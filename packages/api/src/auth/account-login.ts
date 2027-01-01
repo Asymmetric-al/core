@@ -1,23 +1,50 @@
+import type { MailAddress, ProviderAddress } from "@asym/auth/login-mailbox";
+
 import { generateProviderToken } from "./auth-links";
 import type { ProviderToken } from "./auth-links";
+import { reserveDonorLogin } from "../identity/protected-links";
+import type { LoginAnchor } from "../identity/protected-links";
 
-export const loginAddressAt = (_tenantId: string, mailbox: string): string =>
-  mailbox;
+export { readLoginAddress as loginAddressAt } from "../identity/protected-links";
+
+type DonorLogin = ProviderToken | "refused" | "unavailable";
+
+async function openDonorLogin(
+  anchor: LoginAnchor,
+  mailbox: MailAddress,
+  visitor: string | null,
+): Promise<DonorLogin | null> {
+  let address: ProviderAddress | null;
+
+  try {
+    address = await reserveDonorLogin(anchor, mailbox);
+  } catch {
+    return "unavailable";
+  }
+
+  if (address === null) {
+    return null;
+  }
+
+  return (
+    (await generateProviderToken("magiclink", address, visitor)) ?? "refused"
+  );
+}
 
 export async function donorLogin(
-  tenantId: string,
-  mailbox: string,
+  anchor: LoginAnchor,
+  mailbox: MailAddress,
   visitor: string | null,
-): Promise<ProviderToken | "refused" | "unavailable"> {
-  const mint = () =>
-    generateProviderToken(
-      "magiclink",
-      loginAddressAt(tenantId, mailbox),
-      visitor,
-    );
+): Promise<DonorLogin> {
+  const first = await openDonorLogin(anchor, mailbox, visitor);
 
-  const token = await mint();
-  const minted = token === "unavailable" ? await mint() : token;
+  if (first === null) {
+    return "refused";
+  }
 
-  return minted ?? "refused";
+  if (first !== "refused" && first !== "unavailable") {
+    return first;
+  }
+
+  return (await openDonorLogin(anchor, mailbox, visitor)) ?? "refused";
 }

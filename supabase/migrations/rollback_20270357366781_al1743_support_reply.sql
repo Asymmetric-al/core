@@ -5,13 +5,21 @@
 -- answer those by email later, and it goes by the address when somebody answers our reply. If that
 -- conversation has moved to another inbox, the answer then starts a new one.
 --
--- It refuses (55000) while a reply is still waiting or being sent: without its source the mail
--- gateway could neither send nor withhold it. Let those replies end, or run the mail sweep after
--- their 23 hours. It then drops the commands, the helpers, the triggers, the index, the two
--- tables and reply_to_addresses, and restores private.record_mail_communication(),
--- public.mail_delivery_apply_event(jsonb), private.withdraw_sealed_mail(uuid, uuid),
--- private.open_care_senders(uuid), tenant_guard.transfer_support_conversation(uuid, text) and
--- tenant_guard.sealed_care_intake(uuid, uuid, integer). The down files of 20270357366577
+-- Undo 20270357366802 and 20270357366801 (AL-2671) first where they are applied. 20270357366801
+-- changes private.support_reply_author and private.hold_support_reply_author in place: without that
+-- order its own down file fails, and running 20270357366781 again brings them back without the
+-- change. If donor accounts have been moved, repair forward instead.
+--
+-- It refuses (55000) until three later down files of AL-1806 have run: that of 20270357366830, because
+-- removing the words of kept mail clears reply_to_addresses too, that of 20270357366825, whose trigger
+-- on public.email_inbound_messages writes reply_to_addresses, and that of 20270357366824, which gives
+-- private.mail_return_address_proved(uuid, text) its text back. It also refuses while a reply is still
+-- waiting or being sent: without its source the mail gateway could neither send nor withhold it. Let
+-- those replies end, or run the mail sweep after their 23 hours. It then drops the commands, the
+-- helpers, the triggers, the index, the two tables and reply_to_addresses, and restores
+-- private.record_mail_communication(), public.mail_delivery_apply_event(jsonb),
+-- private.withdraw_sealed_mail(uuid, uuid), private.open_care_senders(uuid),
+-- tenant_guard.transfer_support_conversation(uuid, text) and tenant_guard.sealed_care_intake(uuid, uuid, integer). The down files of 20270357366577
 -- (AL-2899) and 20270357366583 (AL-2671) refuse until this one has run.
 --
 -- After it, what the provider says about a reply that was handed to Member Care no longer reaches
@@ -59,6 +67,16 @@ LOCK TABLE public.communication_events IN ACCESS EXCLUSIVE MODE;
 
 DO $check$
 BEGIN
+  IF pg_catalog.to_regprocedure('private.forget_sealed_support_mail()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1743: roll back 20270357366830 first' USING ERRCODE = '55000';
+  END IF;
+  IF pg_catalog.to_regprocedure('private.close_reply_check_copy()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1743: roll back 20270357366825 first' USING ERRCODE = '55000';
+  END IF;
+  IF pg_catalog.to_regprocedure('private.mail_domain_comes_in(uuid, text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1743: roll back 20270357366824 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (
     SELECT FROM private.mail_frozen_messages AS f
       JOIN public.email_send_logs AS l ON l.id = f.send_log_id

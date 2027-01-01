@@ -36,11 +36,12 @@ function renderNotice(
   element: ReactElement,
   conversations: SupportConversation[],
   preferences?: InAppPreferences,
+  restOfMine: SupportConversation[] = [],
 ) {
   vi.setSystemTime(new Date(NOW));
   const { client, staffWrapper } = supportQueries();
   client.setQueryData(keys.agents, [me]);
-  client.setQueryData(keys.conversations, { conversations });
+  client.setQueryData(keys.conversations, { conversations, restOfMine });
   client.setQueryData(keys.notificationPreferences, {
     access: { agentId: me.id, canManageAll: false },
     preferences: preferences
@@ -93,6 +94,19 @@ describe("ForYouNotice", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Show mine" }));
     expect(onShowMine).toHaveBeenCalledOnce();
+  });
+
+  it("also counts what is assigned to them outside the newest conversations", () => {
+    renderNotice(
+      <ForYouNotice showMineAction onShowMine={vi.fn<() => void>()} />,
+      [mine({})],
+      undefined,
+      [mine({ firstResponseDueAt: "2026-04-15T11:00:00.000Z" })],
+    );
+
+    expect(screen.getByRole("status", { name: "For you" }).textContent).toBe(
+      "For you:2 open or pending conversations with incoming mail assigned to you; 1 of yours overdue or due within the hour.Show mine",
+    );
   });
 
   it("respects saved in-app preferences: an off channel is not shown", () => {

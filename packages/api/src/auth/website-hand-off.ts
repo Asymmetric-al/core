@@ -1,3 +1,5 @@
+import { ownCookieName, ownCookieRoute } from "@asym/auth/account-cookies";
+import type { CoreCookieName } from "@asym/auth/account-cookies";
 import { safeNextParam } from "@asym/auth/demo-login";
 import { isDonorAccountZoneSet } from "@asym/auth/donor-account-zone";
 import {
@@ -46,8 +48,8 @@ export {
 
 export type { WebsiteAccountDestination } from "../cms/public/website-links";
 
-export const ENTRY_SITE_COOKIE = "asym-entry-site";
-const ENTRY_GIFT_COOKIE = "asym-entry-gift";
+export const ENTRY_SITE_COOKIE = "asym-entry-site" satisfies CoreCookieName;
+const ENTRY_GIFT_COOKIE = "asym-entry-gift" satisfies CoreCookieName;
 
 const ENTRY_SECONDS = 60 * 60;
 const VERSION = "v1";
@@ -73,6 +75,11 @@ export interface EntrySite {
   readonly siteId: string;
   readonly tenantId: string;
 }
+
+export type EntrySiteLookup =
+  | { readonly kind: "found"; readonly site: EntrySite }
+  | { readonly kind: "none" }
+  | { readonly kind: "unavailable" };
 
 type ReturnPage = "admitted" | "refused" | "unavailable";
 
@@ -194,7 +201,10 @@ export function readCookieValue(request: Request, name: string): string | null {
 function readBinding(
   request: Request,
 ): { siteId: string; returnUrl: string | null } | null {
-  const value = readCookieValue(request, ENTRY_SITE_COOKIE);
+  const value = readCookieValue(
+    request,
+    ownCookieName(request, ENTRY_SITE_COOKIE),
+  );
 
   if (!value) {
     return null;
@@ -248,29 +258,34 @@ const tryAgainResponse = (href: string) =>
     { status: 503 },
   );
 
-export async function readEntrySite(
-  request: Request,
-): Promise<EntrySite | null> {
+async function lookUpEntrySite(request: Request): Promise<EntrySiteLookup> {
   const binding = readBinding(request);
 
   if (!binding) {
-    return null;
+    return { kind: "none" };
   }
 
   const check = await checkHandOff(binding.siteId, null);
 
+  if (check.kind === "unavailable") {
+    return check;
+  }
+
   return check.kind === "bound" && !isForeignTo(request, check.tenantId)
-    ? { siteId: binding.siteId, tenantId: check.tenantId }
-    : null;
+    ? {
+        kind: "found",
+        site: { siteId: binding.siteId, tenantId: check.tenantId },
+      }
+    : { kind: "none" };
 }
 
-export async function readRegistrationSite(
+export async function lookUpRegistrationSite(
   request: Request,
-): Promise<EntrySite | null> {
-  const entry = await readEntrySite(request);
+): Promise<EntrySiteLookup> {
+  const entry = await lookUpEntrySite(request);
   const account = readAccountTenantState(request.headers);
 
-  if (entry || account.kind !== "valid") {
+  if (entry.kind === "found" || account.kind !== "valid") {
     return entry;
   }
 
@@ -279,13 +294,26 @@ export async function readRegistrationSite(
   try {
     const siteId = await readOrganizationAccountSite(tenantId);
 
-    return siteId === null ? null : { siteId, tenantId };
+    return siteId === null
+      ? entry
+      : { kind: "found", site: { siteId, tenantId } };
   } catch {
     console.error("[auth] registration_site_unavailable");
 
-    return null;
+    return { kind: "unavailable" };
   }
 }
+
+const siteOf = (lookup: EntrySiteLookup): EntrySite | null =>
+  lookup.kind === "found" ? lookup.site : null;
+
+export const readEntrySite = async (
+  request: Request,
+): Promise<EntrySite | null> => siteOf(await lookUpEntrySite(request));
+
+export const readRegistrationSite = async (
+  request: Request,
+): Promise<EntrySite | null> => siteOf(await lookUpRegistrationSite(request));
 
 type Binding = { siteId: string; returnUrl: string | null };
 
@@ -314,7 +342,11 @@ function checkoutTerms(params: URLSearchParams): URLSearchParams {
     gift.set("frequency", "monthly");
   }
 
-  gift.set("coverFees", params.get("coverFees")?.trim() === "1" ? "1" : "0");
+  const coverFees = params.get("coverFees")?.trim();
+
+  if (coverFees === "1" || coverFees === "0") {
+    gift.set("coverFees", coverFees);
+  }
 
   if (params.get("anonymous")?.trim() === "1") {
     gift.set("anonymous", "1");
@@ -367,7 +399,10 @@ export function keepEntryGift(next: string | undefined): string | null {
 }
 
 function readEntryGift(request: Request): URLSearchParams | null {
-  const value = readCookieValue(request, ENTRY_GIFT_COOKIE);
+  const value = readCookieValue(
+    request,
+    ownCookieName(request, ENTRY_GIFT_COOKIE),
+  );
 
   return giftTerms(value && Buffer.from(value, "base64url").toString("utf-8"));
 }
@@ -402,7 +437,7 @@ export async function readEntryGiving(
     : null;
 }
 
-export async function handOffGET(request: Request): Promise<Response> {
+async function handOff(request: Request): Promise<Response> {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusalResponse();
   }
@@ -492,6 +527,8 @@ export async function handOffGET(request: Request): Promise<Response> {
     endEntryGift(),
   ]);
 }
+
+export const handOffGET = ownCookieRoute(handOff);
 
 export async function readWebsiteAccount(host: string): Promise<{
   siteId: string;

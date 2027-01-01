@@ -2,10 +2,26 @@ import { givableOrganizationFunds } from "@asym/api/donate/guest/giving-accepted
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { cn } from "@asym/ui/lib/utils";
 
 import { NoGiftsHere } from "./no-gifts-here";
+import { RELEASE_GIVING_ID } from "./release-landmarks";
 import { SupportFragmentScroll } from "./support-fragment-scroll";
+
+export function SupportOurMinistryLoading() {
+  return (
+    <div
+      aria-hidden="true"
+      className="hidden min-h-svh border-t border-border bg-background py-16 not-noscript:group-target:block"
+    >
+      <div className="container mx-auto max-w-5xl px-6">
+        <Skeleton className="h-9 w-72 max-w-full" />
+        <Skeleton className="mt-3 h-6 w-full max-w-2xl" />
+      </div>
+    </div>
+  );
+}
 
 export async function SupportOurMinistry({
   host,
@@ -28,6 +44,7 @@ export async function SupportOurMinistry({
 
   return (
     <section
+      id={RELEASE_GIVING_ID}
       aria-labelledby="support-our-ministry-heading"
       className="border-t border-border bg-background py-16"
     >

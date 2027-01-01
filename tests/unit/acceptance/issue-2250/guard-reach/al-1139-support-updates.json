@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-1139: a review, such as the one before Field Accounts start, refers to one proof of who takes part in and who can open the support assignments of a legal entity and currency, and asks later whether it still holds. Both functions are postgres-owned invokers. They read what the guard may already read, under the guard's own row security, return counts and a hash without a name or an ID, and write nothing.",
+    "AL-1139: the read of who gets updates says which of them Core offers at all. private.field_support_notice_offered_since reads no table and answers never for each of them until the owner of the message keys replaces it. The check of a waiting notice, private.field_support_notice_objection, stays out of the guard's reach."
+  ],
+  "entries": [
+    "private.field_support_notice_offered_since(text,text) EXECUTE",
+    "private.field_support_reader_faults(uuid,uuid,text,text) EXECUTE",
+    "private.field_support_reader_proof(uuid,uuid,text) EXECUTE"
+  ]
+}

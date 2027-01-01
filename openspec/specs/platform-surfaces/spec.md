@@ -31,7 +31,7 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-d7751393e2d515
 
 The donor/supporter portal (`apps/donor`) SHALL be the unified self-service home for all non-staff, non-appointed-missionary people (`ADR-0242`, `ADR-0243`, `ADR-0245`).
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-67d9597b2b51388a7591` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-97b0df0346d1e05b1082` MUST apply without exception.
 
 #### Scenario: A donor wants to complete a common giving task
 

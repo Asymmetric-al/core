@@ -37,6 +37,7 @@ export const openingLineSchema = z.strictObject({
   reason: text(OPENING_TEXT_LIMITS.reason),
   purpose: text(OPENING_TEXT_LIMITS.purpose),
   endsOn: z.iso.date().nullable(),
+  dateAlone: z.boolean().nullish(),
   perpetual: z.boolean().nullable(),
   giftId: z.guid().toLowerCase().nullable(),
   giftReference: text(OPENING_TEXT_LIMITS.giftReference),

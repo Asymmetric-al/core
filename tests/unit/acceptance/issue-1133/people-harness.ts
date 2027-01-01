@@ -58,7 +58,7 @@ export async function linkLogin(
 
 export async function missionary(
   db: Database,
-  org: Pick<Org, "tenant" | "entity">,
+  org: Parameters<typeof worker>[1],
   level: Parameters<typeof worker>[2] = "standard",
 ) {
   const workerId = await worker(db, org, level);
@@ -248,4 +248,20 @@ export async function plantEnd(
   );
 
   return participant;
+}
+
+export async function currentGrantVersion(
+  db: Database,
+  support: string,
+  membership: string,
+) {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    `SELECT grant_version FROM authz.assignment_support_grants
+       WHERE support_assignment_id = $1 AND membership_id = $2 AND withdrawn_at IS NULL`,
+    [support, membership],
+  );
+
+  return readText(readRow(rows[0]).grant_version);
 }

@@ -63,6 +63,7 @@ export const FIELD_ACCOUNTS = [
 ];
 
 export const FIELD_ACCOUNT_PEOPLE = ["field_accounts.manage_people"];
+export const PUBLICATION = ["field_accounts.manage_publication"];
 
 export const EXPENSES = [
   "expenses.manage_program",
@@ -70,13 +71,20 @@ export const EXPENSES = [
   "expenses.assign_reviewer",
   "expenses.cancel_program",
   "expenses.review",
+  "expenses.reimburse",
 ];
 
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY_PARTNERS = ["partners.add"];
-export const MISSIONARY_SUPPORT = ["field_accounts.view_own"];
+
+export const MISSIONARY_SUPPORT = [
+  "field_accounts.view_own",
+  "expenses.submit_own",
+];
 
 export const MISSIONARY = [...MISSIONARY_SUPPORT, ...MISSIONARY_PARTNERS];
+
+export const REPLY_ADDRESSES = ["system_messages.reply.manage"];
 
 export const DATA_TOOLS = words(`imports.view imports.prepare imports.run
   imports.replace_values imports.clear_values imports.reverse imports.switch`);
@@ -94,8 +102,10 @@ export const ALL = [
   ...WORKSPACE_RESOURCES,
   ...FIELD_ACCOUNTS,
   ...FIELD_ACCOUNT_PEOPLE,
+  ...PUBLICATION,
   ...EXPENSES,
   ...MISSIONARY,
+  ...REPLY_ADDRESSES,
   ...HELD_BY_NO_BUNDLE,
 ];
 
@@ -123,6 +133,7 @@ export const BUNDLES = {
     ...ACCOUNTING,
     ...FIELD_ACCOUNTS,
     ...FIELD_ACCOUNT_PEOPLE,
+    ...PUBLICATION,
     ...EXPENSES,
   ],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
@@ -139,6 +150,7 @@ export const BUNDLES = {
     ...OPEN_CLOSED_PERIODS,
     ...WORKSPACE_GUIDE,
     ...WORKSPACE_RESOURCES,
+    ...REPLY_ADDRESSES,
     ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: [VIEW],

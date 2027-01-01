@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { policyBlockSchema } from "./answer";
+import { bookHoldSchema, policyBlockSchema } from "./answer";
 
 export const CORRECTIONS_SOURCE = "corrections";
 
@@ -42,6 +42,43 @@ export const CORRECTION_TREATMENTS = [
   "reopen_own_month",
 ] as const;
 
+export const DISPUTE_EVENTS = [
+  "dispute_opened",
+  "dispute_won",
+  "dispute_called_off",
+  "dispute_lost",
+  "dispute_lost_more",
+  "dispute_won_after_loss",
+] as const;
+
+export type DisputeEvent = (typeof DISPUTE_EVENTS)[number];
+
+export const REFUND_EVENTS = [
+  "refund",
+  "refund_returned",
+  ...DISPUTE_EVENTS,
+] as const;
+
+export type RefundEvent = (typeof REFUND_EVENTS)[number];
+
+export const refundDatesSchema = z.object({
+  happenedOn: z.iso.date(),
+  recordedOn: z.iso.date(),
+  accountingDate: z.iso.date(),
+  treatment: z.enum(CORRECTION_TREATMENTS),
+});
+
+export type RefundDates = z.infer<typeof refundDatesSchema>;
+
+export const disputeStepSchema = z.object({
+  id: z.string(),
+  step: z.number().int().positive(),
+  disputed: z.number().int().positive(),
+  aboveTheGift: z.number().int().nonnegative(),
+});
+
+export type DisputeStep = z.infer<typeof disputeStepSchema>;
+
 export const CORRECTION_STATUSES = [
   "recommended",
   "choose",
@@ -59,6 +96,7 @@ export const CORRECTION_REASONS = [
   "month_must_be_reopened",
   "own_month_takes_nothing",
   "own_month_takes_it",
+  ...bookHoldSchema.options,
 ] as const;
 
 export const correctionOutcomeSchema = z.object({

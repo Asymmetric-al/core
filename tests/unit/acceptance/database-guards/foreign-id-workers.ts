@@ -11,6 +11,16 @@ import {
 import { JSON_ARGUMENTS } from "./foreign-id-json";
 import { seededRow } from "./foreign-id-organizations";
 import {
+  RECEIVING_CALL_SETUP,
+  RECEIVING_CROSS_ORGANIZATION,
+  RECEIVING_JSON_ARGUMENTS,
+  RECEIVING_NAMED_ROWS,
+  RECEIVING_SCALARS,
+  RECEIVING_TENANT_ANCHORED,
+  RECEIVING_UNTENANTED_WRITES,
+  releaseKeptMail,
+} from "./foreign-id-receiving";
+import {
   nameReversalRows,
   REVERSAL_CALL_SETUPS,
   REVERSAL_JSON_ARGUMENTS,
@@ -91,6 +101,7 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
   CrossOrganizationEntry
 >(
   Object.entries({
+    ...RECEIVING_CROSS_ORGANIZATION,
     "platform.health()": {
       touches:
         "Reads platform.migration_heads and supabase_migrations.schema_migrations; touches no organization rows",
@@ -172,6 +183,12 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
         "Deletes expired public.eve_audit_events and public.eve_run_summaries rows strictly where tenant_id IS NULL; touches no organization's rows",
       whyCallerCannotChoose:
         "Takes only p_limit (integer) and filters tenant_id IS NULL",
+    },
+    "public.due_field_account_gifts(integer)": {
+      touches:
+        "Reads tenant_guard.field_account_due_gifts (backed by private.field_account_due_work, private.field_account_gift_work and private.field_support_sources) across all organizations and returns up to p_limit due posted_gift_id values in fair per-tenant turn order",
+      whyCallerCannotChoose:
+        "Takes only p_limit (integer); has no organization or row argument",
     },
     "public.expired_eve_launch_manifests(integer)": {
       touches:
@@ -483,6 +500,7 @@ export const WORKER_UNTENANTED_WRITES_BY_DESIGN = new Map<
   WorkerUntenantedWrite
 >(
   Object.entries({
+    ...RECEIVING_UNTENANTED_WRITES,
     "public.advance_login_link_epoch": {
       tables: ["private.login_link_epochs"],
       phases: ["cross"],
@@ -724,6 +742,7 @@ export const WORKER_UNREACHED_OWN_CALLS = new Map<string, string>(
 const WORKER_NAMED_ROW = new Map<string, string | null>(
   Object.entries({
     ...REVERSAL_NAMED_ROWS,
+    ...RECEIVING_NAMED_ROWS,
     access_digest: "authz.agent_tokens:access_digest",
     account_id: "public.payment_provider_accounts",
     acting_profile_id: "operator profile",
@@ -870,6 +889,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "leave_out_held_import_row.membership_id": "staff membership",
     "leave_out_held_import_row.operation_id": null,
     "leave_out_held_import_row.record_id": "public.donors:party_id",
+    "login_address_at.mailbox": "private.donor_logins:mailbox",
     "login_link_epoch.user_id": "public.profiles:user_id",
     "login_recovery_unused.user_id": "public.profiles:user_id",
     "mail_delivery_claim.id": "receipt delivery",
@@ -932,6 +952,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "reissued_receipt_still_due.id": "receipt delivery",
     "release_contribution_refund_claim_locked.expected_updated_at":
       "public.contribution_refund_attempts:updated_at",
+    "reserve_donor_login.mailbox": "private.donor_logins:mailbox",
     "release_contribution_refund_claim_locked.idempotency_key":
       "public.contribution_refund_attempts:idempotency_key",
     "release_eve_engineering_monitor_lease.lease_token":
@@ -978,6 +999,7 @@ export const TENANT_ANCHORED_WORKERS = new Map<
   { anchor: string; liveCallerTenantSource: string }
 >(
   Object.entries({
+    ...RECEIVING_TENANT_ANCHORED,
     "public.admin_contributions_summary": {
       anchor: "p_tenant_id",
       liveCallerTenantSource:
@@ -992,6 +1014,11 @@ export const TENANT_ANCHORED_WORKERS = new Map<
       anchor: "p_tenant_id",
       liveCallerTenantSource:
         "Called only via readDonorAccountLabel in packages/api/src/identity/protected-links.ts from packages/api/src/auth/website-hand-off.ts using the server-resolved organization tenantId from the verified website hand-off",
+    },
+    "public.login_address_at": {
+      anchor: "p_tenant_id",
+      liveCallerTenantSource:
+        "loginAddressAt in packages/api/src/auth/sign-in.ts uses the resolved donor account host after checking membership. Recovery in auth/link-request.ts uses the resolved account, site or sole membership",
     },
     "public.mail_read_tenant_sender": {
       anchor: "p_tenant_id",
@@ -1057,12 +1084,14 @@ const WORKER_ANCHOR_OVERRIDES = new Map<string, string>([
     "public.record_staff_proof": "p_session_id",
     "public.release_contribution_refund_claim_locked": "p_idempotency_key",
     "public.request_eve_policy_approval": "p_actor_profile_id",
+    "public.reserve_donor_login": "p_site_id",
     "public.resolve_eve_shared_context_conflict": "p_resolution",
     "public.set_eve_admin_memory_auto_save": "p_actor_profile_id",
     "public.set_eve_release_safety_control": "p_actor_profile_id",
     "public.upsert_eve_engineering_finding": "p_run_id",
     "tenant_guard.confirm_payment_account_onboarding": "p_intent_id",
     "tenant_guard.issue_invitation_link": "p_invitation_selector",
+    "tenant_guard.reserve_donor_login": "p_site_id",
     "tenant_guard.signed_in_gift": "p_anchor",
     "tenant_guard.signed_in_recurring_gift": "p_anchor",
   }),
@@ -1227,6 +1256,7 @@ const taskPatch = (organization: Organization): Json => ({
 const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
   Object.entries({
     ...REVERSAL_JSON_ARGUMENTS,
+    ...RECEIVING_JSON_ARGUMENTS,
     "advance_contribution_refund_attempt.charge_snapshot": {
       namesNoRow: "Stripe charge snapshot stored on the refund attempt",
       value: { id: "ch_sweep", amount: 1000 },
@@ -2158,6 +2188,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
 
   const bySpecific = new Map<string, string | null>(
     Object.entries({
+      ...RECEIVING_SCALARS,
       "apply_contribution_adjustment_locked.adjustment_type": "amount_change",
       "apply_contribution_adjustment_locked.expected_receipt_decision":
         "not_due",
@@ -2191,6 +2222,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "interrupt_reversal.code": "authority_lost",
       "issue_registration_link.selector": "a".repeat(43),
       "issue_sign_in.selector": "b".repeat(43),
+      "reserve_donor_login.link_selector": null,
       "mail_delivery_defer_target_anchored.reason": "recipient_invalid",
       "mail_delivery_receipt_request_anchored.failure_code":
         "recipient_invalid",
@@ -3065,7 +3097,7 @@ export async function prepareWorkerRows(sweep: Sweep) {
     organization.rows.set("recipient auth email", { email: recipientEmail });
 
     const donorAuthRows = await db.query(
-      "SELECT email FROM auth.users WHERE id = $1",
+      "SELECT private.login_mailbox($1) AS email",
       [organization.donor.user],
     );
 
@@ -3215,6 +3247,15 @@ const setupReleaseInboundDispatch: WorkerRoutineSetup = async (
       ],
     );
   }
+};
+
+const setupRouteInboundDispatch: WorkerRoutineSetup = async (
+  db,
+  organizations,
+  onCleanup,
+) => {
+  await setupReleaseInboundDispatch(db, organizations, onCleanup);
+  await releaseKeptMail(db);
 };
 
 const setupReviewInboundDispatch: WorkerRoutineSetup = async (
@@ -4322,9 +4363,31 @@ const setupMailFrozenSettleAfter: WorkerRoutineSetup = async (
   await db.query("SET LOCAL session_replication_role = origin");
 };
 
+const setupFieldAccountGiftWork: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  await db.query(`CREATE OR REPLACE FUNCTION private.field_accounts_started_at(
+    p_tenant_id uuid, p_legal_entity_id uuid, p_currency text,
+    OUT started_at timestamptz, OUT cutover_zone text)
+    RETURNS record LANGUAGE sql STABLE SET search_path='' AS $$
+    SELECT '2020-01-01'::timestamptz, 'UTC'::text $$`);
+
+  for (const organization of [organizations.north, organizations.south]) {
+    await db.query(
+      `INSERT INTO private.field_account_gift_work
+         (tenant_id, posted_gift_id, reason, attempted_at, next_attempt)
+       VALUES ($1, $2, 'link_busy', now() - interval '1 hour', now() - interval '1 hour')
+       ON CONFLICT (posted_gift_id) DO NOTHING`,
+      [organization.side.tenant, idOf(organization, "public.posted_gifts")],
+    );
+  }
+};
+
 const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   Object.entries({
     ...REVERSAL_CALL_SETUPS,
+    ...RECEIVING_CALL_SETUP,
     "public.advance_contribution_refund_attempt": async (
       db,
       organizations,
@@ -4526,10 +4589,11 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.inbound_email_record_routing_failure": setupRecordRoutingFailure,
     "public.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "public.inbound_email_review_dispatch": setupReviewInboundDispatch,
-    "public.inbound_email_route_dispatch": setupReleaseInboundDispatch,
+    "public.inbound_email_route_dispatch": setupRouteInboundDispatch,
     "public.bind_sign_in": setupSignInLink("redeemed"),
     "public.issue_sign_in": setupDonorAccountZone,
     "public.redeem_sign_in": setupSignInLink("issued"),
+    "public.reserve_donor_login": setupDonorAccountZone,
     "public.release_sign_in": setupSignInLink("redeemed"),
     "public.issue_account_claim_after_link": setupIssueAccountClaimAfterLink,
     "public.issue_registration_link": setupUnconfirmedRecipient,
@@ -4673,10 +4737,11 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       setupRecordRoutingFailure,
     "tenant_guard.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "tenant_guard.inbound_email_review_dispatch": setupReviewInboundDispatch,
-    "tenant_guard.inbound_email_route_dispatch": setupReleaseInboundDispatch,
+    "tenant_guard.inbound_email_route_dispatch": setupRouteInboundDispatch,
     "tenant_guard.bind_sign_in": setupSignInLink("redeemed"),
     "tenant_guard.issue_sign_in": setupDonorAccountZone,
     "tenant_guard.redeem_sign_in": setupSignInLink("issued"),
+    "tenant_guard.reserve_donor_login": setupDonorAccountZone,
     "tenant_guard.release_sign_in": setupSignInLink("redeemed"),
     "tenant_guard.issue_account_claim_after_link":
       setupIssueAccountClaimAfterLink,
@@ -4708,13 +4773,15 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     },
     "tenant_guard.reverse_import_chunk": setupReverseImportChunk,
     "tenant_guard.settle_held_review": setupHandedOutHeldReview,
+    "public.settle_due_field_account_gift": setupFieldAccountGiftWork,
+    "tenant_guard.settle_due_field_account_gift": setupFieldAccountGiftWork,
     "tenant_guard.settle_import_stop": setupSettleImportStop,
     "tenant_guard.start_waiting_import": setupStartWaitingImport,
     "tenant_guard.stop_held_review": setupWaitingHeldReview,
   }),
 );
 
-export const WORKER_ANSWER_DIFF_ONLY_CEILING = 81;
+export const WORKER_ANSWER_DIFF_ONLY_CEILING = 83;
 
 export async function sweepServiceWorkers(
   sweep: Sweep,

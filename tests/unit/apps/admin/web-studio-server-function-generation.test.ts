@@ -170,9 +170,10 @@ describe("on: a server function carries the name's generation byte for byte", ()
       state.headers = claims(generation);
       const handler = vi.fn(async () => "ran");
 
-      const refused = await runForWebStudioDocument(handler).catch(
-        (error: unknown) => error,
-      );
+      const refused = await runForWebStudioDocument(
+        handler,
+        async () => [],
+      ).catch((error: unknown) => error);
 
       expect(handler).not.toHaveBeenCalled();
       assert.instanceOf(refused, Error);
@@ -186,7 +187,9 @@ describe("on: a server function carries the name's generation byte for byte", ()
   it("runs one with 7 and the cookie's tenant and row (guard)", async () => {
     state.headers = claims("7");
     const handler = vi.fn(async () => "ran");
-    await expect(runForWebStudioDocument(handler)).resolves.toBe("ran");
+    await expect(
+      runForWebStudioDocument(handler, async () => []),
+    ).resolves.toBe("ran");
     expect(handler).toHaveBeenCalledOnce();
   });
 });
@@ -198,7 +201,9 @@ describe("off: a selection without a generation reads none (guard)", () => {
     for (const generation of [undefined, "6"]) {
       state.headers = claims(generation);
       const handler = vi.fn(async () => "ran");
-      await expect(runForWebStudioDocument(handler)).resolves.toBe("ran");
+      await expect(
+        runForWebStudioDocument(handler, async () => []),
+      ).resolves.toBe("ran");
     }
   });
 });

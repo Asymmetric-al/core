@@ -363,6 +363,16 @@ function studioNetwork() {
         );
       }
 
+      if (pathname.endsWith("/web-studio/menu-placements")) {
+        return (
+          (await network.session(pathname, headers)) ??
+          Response.json({
+            page: { id: new URLSearchParams(search).get("pageId"), title: "" },
+            menus: [],
+          })
+        );
+      }
+
       return (
         (await network.session(pathname, headers)) ??
         Response.json({ user: studioUser() })

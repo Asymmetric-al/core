@@ -24,6 +24,8 @@ import { createStripePaymentAdapter } from "../../donate/provider-operations/str
 import type { RecurringDispatchPort } from "../../donate/recurring-contract";
 import { runRecurringOperation } from "../../donate/recurring-operations/run";
 import { createStripeRecurringAdapter } from "../../donate/recurring-operations/stripe-adapter";
+import { UnfinishedGiftRecoveryError } from "../../field-accounts/gift-recovery";
+import { createFieldAccountOperationsService } from "../../field-accounts/service";
 import { isObjectValue, isText } from "../../shared/json-coerce";
 import { createStripeClient } from "../../stripe/client";
 import { fetchConnectedAccountSnapshot } from "../../stripe/connect";
@@ -307,15 +309,50 @@ export const recurringDispatch: RecurringDispatchPort = {
   },
 };
 
+async function recoverGifts(rpc: MoneyScheduleRpc) {
+  const deadline = performance.now() + DATABASE_CALL_DEADLINE_MS;
+  const remaining = () => deadline - performance.now();
+  let cutOff = false;
+
+  const worker = createFieldAccountOperationsService.forWorker(
+    boundedScheduleRpc(rpc, remaining, () => {
+      cutOff = true;
+    }),
+    () => !cutOff && remaining() > 0,
+  );
+
+  try {
+    const { failures } = await worker.settleDueGifts();
+
+    if (failures > 0) {
+      console.error("[money-schedule] field_account_retry_failed", {
+        failures,
+      });
+    }
+  } catch (error) {
+    console.error("[money-schedule] field_account_recovery_unfinished", {
+      failures:
+        error instanceof UnfinishedGiftRecoveryError ? error.failures : 0,
+    });
+  }
+}
+
 async function runWithAdminClient() {
-  return await runMoneySchedule({
-    rpc: scheduleRpc(),
-    paymentAdapter: createSchedulePaymentAdapter,
-    accountReader: () => accountReaderFor(testKey()),
-    paymentReader: () => paymentReaderFor(testKey()),
-    recurringAdapter,
-    postingBudgetMs: AUTO_POSTING_BUDGET_MS,
-  });
+  const rpc = scheduleRpc();
+
+  const [result] = await Promise.all([
+    runMoneySchedule({
+      rpc,
+      paymentAdapter: createSchedulePaymentAdapter,
+      accountReader: () => accountReaderFor(testKey()),
+      paymentReader: () => paymentReaderFor(testKey()),
+      recurringAdapter,
+      postingBudgetMs: AUTO_POSTING_BUDGET_MS,
+    }),
+    recoverGifts(rpc),
+  ]);
+
+  return result;
 }
 
 export async function sendFirstPayment(operationId: string) {

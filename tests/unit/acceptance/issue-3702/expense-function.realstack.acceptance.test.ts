@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
+import { LIVE_BALANCE_MIGRATION } from "../issue-1140/occurrences-harness";
 import {
   leftovers,
   removeTenantsAndLogins,
@@ -59,6 +60,10 @@ import {
   LOCKS_MIGRATION,
   MISSIONARY_MIGRATION,
 } from "./missionary-gifts-harness";
+import {
+  filesFrom as fieldFilesFrom,
+  newestFirst,
+} from "../issue-1133/field-files";
 import { filesFrom } from "./books-files";
 import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
@@ -1008,7 +1013,10 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
       MISSIONARY_MIGRATION,
       DISPUTE_FUND_MIGRATION,
       LOCKS_MIGRATION,
-      ...filesFrom(STEPS_MIGRATION),
+      ...newestFirst(
+        filesFrom(STEPS_MIGRATION),
+        fieldFilesFrom(LIVE_BALANCE_MIGRATION),
+      ).toReversed(),
     ];
 
     const laterAgain = LATER.map(sqlOf);
@@ -1017,8 +1025,9 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
       sqlOf(`rollback_${name}`),
     );
 
-    it("goes back and forward while the books hold no line", async () => {
-      await inBooks(async () => {
+    it("goes back and forward before any books have started", async () => {
+      await inTx(db, async () => {
+        await db.query("SET LOCAL search_path = ''");
         const now = await definitions();
         await db.query(laterUndone.join("\n"));
         await db.query(down);
@@ -1062,9 +1071,11 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
           code: "23514",
         });
       });
-      await inBooks(async (books) => {
+      await inTx(db, async () => {
         await db.query(laterUndone.join("\n"));
         await db.query(down);
+        const books = await entryBooks(db);
+
         await posted(db, books.org, asBefore(books));
         await expect(attempt(db, up)).resolves.toMatchObject({
           ok: false,

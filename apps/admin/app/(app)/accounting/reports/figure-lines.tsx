@@ -235,7 +235,6 @@ function OpenedFigure({
       key={entryId}
       legalEntityId={report.legalEntityId}
       entryId={entryId}
-      justPosted={false}
       canManage={false}
       onOpen={show}
       onBack={() => show(null)}

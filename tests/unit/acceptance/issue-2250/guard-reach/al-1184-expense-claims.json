@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1184: five commands read, save, send and put away a missionary's own expenses and show the sent ones to finance staff. They ask three postgres-owned invokers: private.expense_claimant_assignments answers which support assignments a membership may claim for now, from AL-1137's participation and access facts, private.expense_claim_end why an expense can no longer be changed, and private.expense_decision what was decided about a sent version, which is nothing yet. They read only what the guard may already read, under the guard's own row security, and write nothing."
+  ],
+  "entries": [
+    "private.expense_claim_end(uuid,uuid) EXECUTE",
+    "private.expense_claimant_assignments(uuid,uuid) EXECUTE",
+    "private.expense_decision(uuid,uuid,bigint) EXECUTE"
+  ]
+}

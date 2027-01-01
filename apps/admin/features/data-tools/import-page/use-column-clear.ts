@@ -1,110 +1,188 @@
-import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import type { ClearAction } from "@asym/api/admin/imports-migration/column-labels";
+import type {
+  ImportAnswer,
+  SavedAnswer,
+} from "@asym/api/admin/imports-migration/import-answers";
 import {
+  CLEAR_NOTES,
   CLEAR_WORDS,
   MODE_WORDS,
+  PAGE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
-import { useEffect, useEffectEvent, useState } from "react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
+import { askBeforeUnload } from "./choice-saves";
 import type { ClearPress } from "./column-clear";
+import type { ModeColumn } from "./column-modes";
 import { clearColumn } from "./import-api";
-import type { StepProps } from "./step-props";
+import { fitOf } from "./kept-step";
+import { showsOwnChanges } from "./own-changes";
+import type { ImportChange } from "./use-import-change";
 
-interface ClearWish extends ClearPress {
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import { runDetached } from "@/lib/detached";
+
+interface UnsavedClear {
   readonly column: number;
+  readonly label: string;
+  readonly fit: string | undefined;
+  readonly action: ClearAction;
+  readonly same: string;
+  readonly words: string;
 }
 
-const requestsFor = (revision: number, column: number) =>
-  `clear/${revision}/${column}/`;
+const NONE: readonly UnsavedClear[] = [];
 
-const isOffered = (
-  { columnModes }: ImportAnswer,
-  { column, action, values }: ClearWish,
-) => {
-  const clear = columnModes?.find((each) => each.column === column)?.clear;
+const unsavedKey = (importId: string) =>
+  ["data-tools", "clears-not-saved", importId] as const;
 
-  return (
-    clear?.may.includes(action) === true &&
-    (values === undefined || clear.values === values)
-  );
-};
+const isAtStake = (
+  { column, label, clear }: ModeColumn,
+  own: UnsavedClear,
+): boolean =>
+  column === own.column &&
+  label === own.label &&
+  clear?.may.includes(own.action) === true;
 
-export function useColumnClear({
+export interface ColumnClears {
+  readonly waits: boolean;
+  readonly held: string | undefined;
+  readonly unsaved: (column: ModeColumn) => string | undefined;
+  readonly press: (column: ModeColumn, press: ClearPress) => void;
+}
+
+export function useColumnClears({
   view,
-  planRevision,
   waits,
-  isHeld,
-  failed,
-  sending,
-  change,
-}: Pick<StepProps, "change" | "view"> & {
-  planRevision: number;
+  held,
+  told,
+  save,
+}: {
+  view: ImportAnswer;
   waits: boolean;
-  isHeld: boolean;
-  failed: boolean;
-  sending: string | undefined;
-}) {
+  held: string | undefined;
+  told: string | undefined;
+  save: (asked: ImportChange, onSaved: () => void) => Promise<SavedAnswer>;
+}): ColumnClears {
+  const client = useQueryClient();
   const announce = useStatusAnnouncer();
-  const [waiting, setWaiting] = useState<ClearWish>();
+  const queryKey = unsavedKey(view.id);
+  const mapping = view.prepared?.mapping;
+  const fit = mapping ? fitOf(mapping) : undefined;
 
-  if (
-    waiting !== undefined &&
-    (isHeld || failed || !isOffered(view, waiting))
-  ) {
-    setWaiting(undefined);
-  }
-
-  const save = (wish: ClearWish) => {
-    change({
-      same: `${requestsFor(view.revision, wish.column)}${wish.action}`,
-      isForColumn: true,
-      carryOut: async (operationId) => {
-        setWaiting((before) => (before === wish ? undefined : before));
-
-        const saved = await clearColumn(
-          {
-            importId: view.id,
-            operationId: operationId(0),
-            expectedRevision: view.revision,
-          },
-          { ...wish, planRevision },
-        );
-
-        announce("");
-        announce(
-          wish.action === "confirm" ? CLEAR_WORDS.saved : MODE_WORDS.saved,
-        );
-
-        return saved;
-      },
-    });
-  };
-
-  const saveWaiting = useEffectEvent(() => {
-    if (waiting !== undefined) {
-      save(waiting);
-    }
+  const { data: unsaved = NONE } = useQuery<readonly UnsavedClear[]>({
+    queryKey,
+    queryFn: skipToken,
+    gcTime: Number.POSITIVE_INFINITY,
   });
 
+  const columns = view.hidden ? null : view.columnModes;
+
+  const ended = columns
+    ? unsaved.filter(
+        (own) =>
+          own.fit !== fit || !columns.some((each) => isAtStake(each, own)),
+      )
+    : NONE;
+
   useEffect(() => {
-    if (!waits && waiting !== undefined) {
-      saveWaiting();
+    if (ended.length > 0) {
+      client.setQueryData<readonly UnsavedClear[]>(
+        unsavedKey(view.id),
+        (before = NONE) => before.filter((each) => !ended.includes(each)),
+      );
     }
-  }, [waiting, waits]);
+  }, [client, ended, view.id]);
+
+  const note = (column: number, ...now: readonly UnsavedClear[]) => {
+    client.setQueryData<readonly UnsavedClear[]>(queryKey, (before = NONE) => [
+      ...before.filter((each) => each.column !== column),
+      ...now,
+    ]);
+  };
 
   return {
-    wait: (column: number) =>
-      isHeld ||
-      waiting?.column === column ||
-      sending?.startsWith(requestsFor(view.revision, column)) === true,
-    press: (wish: ClearWish) => {
-      if (waits) {
-        setWaiting(wish);
-      } else {
-        save(wish);
+    waits: waits || held !== undefined,
+    held,
+    unsaved: (shown) => {
+      const own = unsaved.find(
+        (each) => !ended.includes(each) && isAtStake(shown, each),
+      );
+
+      return own === undefined || own.same === told ? undefined : own.words;
+    },
+    press: ({ column, label, clear }, { action, seen }) => {
+      const same = `clear/${view.revision}/${column}/${action}`;
+      const asked = { column, label, fit, action, same };
+
+      if (held !== undefined || !showsOwnChanges(client, view)) {
+        if (seen !== undefined) {
+          note(column, { ...asked, words: CLEAR_NOTES.notSaved });
+        }
+
+        return;
       }
+
+      if (seen !== undefined && seen.since !== clear?.since) {
+        note(column, {
+          ...asked,
+          words:
+            seen.values === clear?.values
+              ? CLEAR_NOTES.matchesChanged
+              : CLEAR_NOTES.changed,
+        });
+
+        return;
+      }
+
+      note(column);
+
+      const saving = save(
+        {
+          same,
+          isForColumn: true,
+          carryOut: async (operationId) =>
+            await clearColumn(
+              {
+                importId: view.id,
+                operationId: operationId(0),
+                expectedRevision: view.revision,
+              },
+              {
+                planRevision: view.plan?.revision ?? 0,
+                column,
+                action,
+                values: seen?.values ?? undefined,
+              },
+            ),
+          onUnsaved: (error) => {
+            note(column, {
+              ...asked,
+              words: isUnknownOutcome(error)
+                ? PAGE_WORDS.notKnown
+                : CLEAR_NOTES.notSaved,
+            });
+          },
+        },
+        () => {
+          announce("");
+          announce(action === "confirm" ? CLEAR_WORDS.saved : MODE_WORDS.saved);
+        },
+      );
+
+      const stopAsking = askBeforeUnload();
+      const release = registerUnsavedWork(() => true);
+
+      const finish = async () => {
+        await Promise.allSettled([saving]);
+        stopAsking();
+        release();
+      };
+
+      runDetached(finish());
     },
   };
 }
-
-export type ColumnClears = ReturnType<typeof useColumnClear>;

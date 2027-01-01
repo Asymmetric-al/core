@@ -55,7 +55,11 @@ async function loadPayload({ qualificationConfig = false } = {}) {
     "payload-database-config.ts",
   );
 
-  const service = await fromAdmin("src", "cms", "ports", "service-port.ts");
+  const service = {
+    ...(await fromAdmin("src", "cms", "ports", "service-port.ts")),
+    ...(await fromAdmin("src", "cms", "ports", "fixture-port.ts")),
+  };
+
   const actor = await fromAdmin("src", "cms", "ports", "actor-port.ts");
 
   const constraints = await fromAdmin(
@@ -330,6 +334,7 @@ async function e2eRest({
   handleEndpoints,
   config,
   person,
+  site,
   method,
   pathname,
   body,
@@ -364,6 +369,7 @@ async function e2eRest({
   const selection = await webStudioTenantCookie({
     tenantId: person.tenantId,
     assignmentId: person.assignmentId,
+    siteId: site.id,
   });
 
   return restCall(handleEndpoints, config, pathname, {
@@ -373,6 +379,7 @@ async function e2eRest({
       cookie: `${e2e.E2E_AUTH_COOKIE_NAME}=${identity}; ${selection.name}=${selection.value}`,
       "x-asym-tenant": person.tenantId,
       "x-asym-assignment": person.assignmentId,
+      "x-asym-web-studio-site": site.id,
       "content-type": "application/json",
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -462,6 +469,7 @@ export async function runBaselineProof() {
     handleEndpoints,
     config,
     person: editorA,
+    site: siteA,
     method: "POST",
     pathname: "/web-studio/api/site-presentations",
     body: { id: randomUUID(), tenant: tenantA },
@@ -484,6 +492,7 @@ export async function runBaselineProof() {
     handleEndpoints,
     config,
     person: editorA,
+    site: siteA,
     method: "POST",
     pathname: "/web-studio/api/media",
     body: { id: randomUUID(), tenant: tenantA, alt: "Through REST" },
@@ -527,9 +536,10 @@ export async function runBaselineProof() {
     alt: "Qualification image",
   });
 
-  const blocksPage = await actor.actorCreate(await reqFor(editorA), {
+  const blocksPage = await service.serviceCreate(payload, {
     collection: "pages",
     data: {
+      tenant: tenantA,
       site: siteA.id,
       title: "Blocks",
       slug: "blocks",
@@ -610,6 +620,7 @@ export async function runBaselineProof() {
     handleEndpoints,
     config,
     person: editorA,
+    site: siteA,
     method: "PATCH",
     pathname: `/web-studio/api/pages/${statusTarget.id}`,
     body: { _status: "published" },
@@ -870,6 +881,7 @@ export async function runPoolingProbe() {
         handleEndpoints,
         config,
         person,
+        site,
         method: "PATCH",
         pathname: `/web-studio/api/pages/${id}?depth=0&draft=true&autosave=true`,
         body: { title: written, updatedAt },

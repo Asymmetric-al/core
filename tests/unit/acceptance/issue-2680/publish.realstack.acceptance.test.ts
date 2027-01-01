@@ -1,3 +1,4 @@
+import { confirmPicture, removePictureEvidence } from "./picture-fixture";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
@@ -430,6 +431,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query("rollback").catch(() => undefined);
         const tenants = [id.TA, id.TB];
+        await removePictureEvidence(db, tenants);
 
         const users = [
           id.UDA,
@@ -948,6 +950,10 @@ describe.skipIf(!ADMIN_URL)(
         [controlReadyAsset, id.TA, id.UST],
       );
 
+      await expect(
+        runAs(dev, confirmPicture(id.TA, siteA, controlReadyAsset)),
+      ).resolves.toMatchObject({ ok: true });
+
       const controlFulfil = await runService(
         fulfilPublishSql({
           intentId: assetIntentId,
@@ -1268,6 +1274,9 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("withdraws live heads on manual withdraw and on worker restriction without writing media_uses, while standard/sensitive/alias edits and status flips withdraw nothing", async () => {
+      await expect(
+        runAs(dev, confirmPicture(id.TA, siteA, assetA1)),
+      ).resolves.toMatchObject({ ok: true });
       const workerPageDoc = randomUUID();
       const workerPageVer = randomUUID();
 
@@ -1469,6 +1478,12 @@ describe.skipIf(!ADMIN_URL)(
       const pageDoc = randomUUID();
       const v1 = randomUUID();
       const v2 = randomUUID();
+
+      for (const asset of [assetA2, assetContain]) {
+        await expect(
+          runAs(dev, confirmPicture(id.TA, siteA, asset)),
+        ).resolves.toMatchObject({ ok: true });
+      }
 
       const req1 = await runAs(
         dev,

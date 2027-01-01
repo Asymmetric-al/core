@@ -130,6 +130,44 @@ evidence. Publication of this record does not complete those qualification tasks
 - `expenses.review` (the finance sub-role) makes a person eligible as the
   reviewer. It opens nothing by itself, because no decision exists yet.
 
+### Missionary publication (AL-1161)
+
+- `field_accounts.manage_publication` belongs to `staff_finance`. It controls
+  the prospective missionary presentation for a Legal Entity in scope. It grants
+  no access to accounts, changes no entries and starts no account.
+
+### 2026-12-27: Sending an expense (AL-1184)
+
+- `expenses.submit_own` (`member:missionary`, bundle `missionary_support`)
+  saves and sends the person's own expenses. Each needs a live place on the
+  Support Assignment and a live grant for it as well; the right alone shows and
+  changes nothing.
+- `expenses.review` (the finance sub-role) now also reads the expenses that
+  were sent, for the Legal Entities in scope. It still decides nothing.
+
+### 2026-12-27: Deciding about an expense (AL-1192)
+
+- `expenses.review` (the finance sub-role) now also approves, declines and asks
+  for information. The right alone is not enough: the expense must have been
+  sent to this person, who must still be able to review for its Legal Entity,
+  must not take part in its work, and must not be the one who claims it, under
+  any sign-in linked to them.
+- No new capability and no new holder. An approval records an amount owed and
+  moves no money.
+
+### 2026-12-28: Handing over reimbursements (AL-1212, AL-1214)
+
+- `expenses.reimburse` (the finance sub-role) reads what is owed for approved
+  expenses, prepares and downloads a payment package, hands it over for a payment
+  outside Asym, and records payments and returns.
+- It is separate from `expenses.review`, because ADR-0104 keeps the approval and
+  the handoff apart. Finance staff hold both today; a person who should only
+  approve can be given a bundle without it.
+- The right alone is not enough: nobody hands over or records a payment for their
+  own expense, under any sign-in linked to them.
+- It moves no money. Asym calls no provider, and a record says only that finance
+  attests to the payment.
+
 ## Related contracts
 
 - [Amended Phase 3 PRD](../prds/sitestacker-parity/phase-03-minimum-permission-role-scoped-projection-foundation.md)

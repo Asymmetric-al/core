@@ -12,11 +12,8 @@ import {
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type {
-  GuestIntakeDeps,
-  GuestIntakeRpc,
-} from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type { Json } from "@asym/database/types";
+import type { GuestIntakeDeps } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
@@ -48,7 +45,7 @@ type Answer = {
   error: { code?: string; message: string; details?: string } | null;
 };
 
-type RpcArgs = Parameters<GuestIntakeRpc>[1];
+type RpcArgs = JsonObject;
 
 type Call = { fn: string; step?: string; args: RpcArgs };
 
@@ -74,16 +71,18 @@ const CREATED = {
 function rpcFor(answers: Record<string, Answer | undefined>) {
   const calls: Call[] = [];
 
-  const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
-    const step = isText(args.p_step) ? args.p_step : undefined;
-    calls.push({ fn, step, args });
+  const rpc = vi.fn(
+    async (fn: string, args: RpcArgs, _signal?: AbortSignal) => {
+      const step = isText(args.p_step) ? args.p_step : undefined;
+      calls.push({ fn, step, args });
 
-    return (
-      answers[step ? `${fn}:${step}` : fn] ??
-      answers[step ?? fn] ??
-      refused("XX000", "unexpected_call")
-    );
-  });
+      return (
+        answers[step ? `${fn}:${step}` : fn] ??
+        answers[step ?? fn] ??
+        refused("XX000", "unexpected_call")
+      );
+    },
+  );
 
   return { rpc, calls };
 }
@@ -650,13 +649,15 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           const handler = createGivingConfigHandler({
             enabled: () => true,
             publishableKey: () => "pk_test_abc123",
-            rpc: () => async (fn) =>
-              fn === "signed_in_giver_starts_unnamed"
-                ? await setting()
-                : ok({
-                    connected_account_id: "acct_alpha1",
-                    way_back_host: null,
-                  }),
+            rpc:
+              () =>
+              async (...[fn]) =>
+                fn === "signed_in_giver_starts_unnamed"
+                  ? await setting()
+                  : ok({
+                      connected_account_id: "acct_alpha1",
+                      way_back_host: null,
+                    }),
             resolveActor: async () => ACTOR,
           });
 
@@ -879,6 +880,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           step: undefined,
           args: expectedTermsArgs,
         },
+        {
+          fn: "checkout_card_fee",
+          step: undefined,
+          args: { p_host: ORGANIZATION },
+        },
       ]);
     });
 
@@ -967,6 +973,105 @@ describe("a signed-in gift on an organization's own donor address", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("gets the fee from the addressed Fund and keeps the donor's name preference", async () => {
+    const t = config(
+      {
+        config: ok({
+          connected_account_id: "acct_alpha1",
+          way_back_host: null,
+          card_fee: { choice: "optional_opt_in", rate_bps: 220 },
+        }),
+        signed_in_giver_starts_unnamed: ok(true),
+      },
+      ACTOR,
+    );
+
+    const answer = await t.handler(asked("config"));
+    expect(answer.status).toBe(200);
+    await expect(answer.json()).resolves.toMatchObject({
+      cardFee: { choice: "optional_opt_in", rateBps: 220 },
+      nameStart: "hide",
+    });
+    expect(t.calls).toMatchObject([
+      {
+        fn: "signed_in_gift_for_fund",
+        step: "config",
+        args: {
+          p_fund_id: FUND,
+          p_request: { account_organization: HERE, actor: ACTOR },
+        },
+      },
+      NAME_SETTING_CALL,
+    ]);
+  });
+
+  it("keeps the worker's statement with the addressed fee and hides private references", async () => {
+    const statement = {
+      missionary: true,
+      text: "Your gift supports the ministry of the missionary you chose.",
+      digest: "b".repeat(64),
+      lines: [1],
+    };
+
+    const t = config(
+      {
+        config: ok({
+          connected_account_id: "acct_alpha1",
+          way_back_host: null,
+          recipient_name: "Sam Doe",
+          card_fee: { choice: "optional_opt_in", rate_bps: 220 },
+          fund_terms: [
+            {
+              ...statement,
+              reference: { legal_entity_id: HERE },
+              giver_name: "Private giver",
+            },
+          ],
+        }),
+        signed_in_giver_starts_unnamed: ok(true),
+      },
+      ACTOR,
+    );
+
+    const answer = await t.handler(
+      post(
+        OWN,
+        "/api/checkout/config",
+        { surface: "donor_account", targets: [{ missionaryId: WORKER }] },
+        facts,
+      ),
+    );
+
+    expect(answer.status).toBe(200);
+    await expect(answer.json()).resolves.toEqual({
+      publishableKey: "pk_test_abc123",
+      connectedAccountId: "acct_alpha1",
+      wayBackHost: null,
+      cardFee: { choice: "optional_opt_in", rateBps: 220 },
+      recipientName: "Sam Doe",
+      fundTerms: [statement],
+      nameStart: "hide",
+    });
+    expect(t.calls).toMatchObject([
+      {
+        fn: "signed_in_gift_for_worker",
+        step: "config",
+        args: {
+          p_missionary_id: WORKER,
+          p_request: { account_organization: HERE, actor: ACTOR },
+        },
+      },
+      {
+        ...NAME_SETTING_CALL,
+        args: {
+          p_fund_id: null,
+          p_missionary_id: WORKER,
+          p_user_id: ACTOR.user_id,
+        },
+      },
+    ]);
   });
 
   it("names the address's organization in every step", async () => {

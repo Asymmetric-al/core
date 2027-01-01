@@ -8,7 +8,10 @@ import {
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { underFirstRules } from "../issue-1041/accounting-policy-harness";
 import { CORRECTION_MIGRATION } from "../issue-1090/correction-policy-harness";
-import { OCCURRENCES_MIGRATION } from "../issue-1140/occurrences-harness";
+import {
+  LIVE_BALANCE_MIGRATION,
+  OCCURRENCES_MIGRATION,
+} from "../issue-1140/occurrences-harness";
 import {
   callReleases,
   giftIn,
@@ -20,6 +23,7 @@ import {
   reviewOf,
   settle,
 } from "../issue-1041/accounting-release-harness";
+import { MIGRATION as STATEMENT_MIGRATION } from "../issue-2681/al695-missionary-words-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -40,6 +44,10 @@ import {
   readEntry,
 } from "./accounting-entries-harness";
 import { hardClose, month, softClose } from "./accounting-periods-harness";
+import {
+  filesFrom as fieldFilesFrom,
+  newestFirst,
+} from "../issue-1133/field-files";
 import { filesFrom } from "./books-files";
 import { accountFor, accountsOf, addFund } from "./chart-of-accounts-harness";
 import { STEPS_MIGRATION } from "./dispute-steps-harness";
@@ -627,7 +635,10 @@ describe.skipIf(!ADMIN_URL)(
         OCCURRENCES_MIGRATION,
         DISPUTE_FUND_MIGRATION,
         LOCKS_MIGRATION,
-        ...filesFrom(STEPS_MIGRATION),
+        ...newestFirst(filesFrom(STEPS_MIGRATION), [
+          STATEMENT_MIGRATION,
+          ...fieldFilesFrom(LIVE_BALANCE_MIGRATION),
+        ]).toReversed(),
       ];
 
       const later = [

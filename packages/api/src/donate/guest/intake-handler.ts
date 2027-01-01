@@ -1,15 +1,28 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { visitorAddress } from "@asym/auth/visitor-address";
 import type { JsonObject } from "@asym/database/types";
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
 import { accountOrganizationOf } from "./account-organization";
+import {
+  cardFeeChanged,
+  cardRateBpsSchema,
+  shownCardRateContact,
+} from "./card-fee";
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
 import type { ChallengeVerdict, VerifyChallengeInput } from "./challenge";
+import { signedInGiftStep } from "./command-call";
+import type {
+  CommandAnswer,
+  CommandCall,
+  SignedInGiftAnchor,
+  SignedInGiftCommand,
+} from "./command-call";
 import {
-  shownFundTermsSchema,
   shownTermsContact,
+  shownTermsFields,
   termsChanged,
 } from "./fund-terms";
 
@@ -22,13 +35,11 @@ export type GuestRpcError = {
 export type GuestIntakeCommand =
   | "take_intake_attempt"
   | "begin_line_gift"
-  | "signed_in_gift_for_fund"
-  | "signed_in_gift_for_worker";
+  | SignedInGiftCommand;
 
 export type GuestIntakeRpc = (
-  fn: GuestIntakeCommand,
-  args: JsonObject,
-) => Promise<{ data: unknown; error: GuestRpcError | null }>;
+  ...call: CommandCall<GuestIntakeCommand>
+) => CommandAnswer<GuestRpcError>;
 
 export type ProviderPaymentReading = {
   id: string;
@@ -96,11 +107,16 @@ const bodySchema = z.object({
   mode: z.enum(["guest", "signed_in"]).default("guest"),
   lines: z.array(lineSchema).min(1).max(99),
   coverFees: z.boolean(),
+  cardRateBps: cardRateBpsSchema.optional(),
   paymentMethod: z.literal("card"),
   isAnonymous: z.boolean(),
   sourceCode: z.string().max(200).nullish(),
   contact: z.object({
-    email: z.string().min(3).max(254),
+    email: z
+      .string()
+      .min(3)
+      .max(254)
+      .refine((email) => !isDonorLoginAddress(email)),
     firstName: contactNameSchema,
     lastName: contactNameSchema,
     address: z.record(z.string(), z.string().max(500)).nullish(),
@@ -110,7 +126,7 @@ const bodySchema = z.object({
     .enum(["confirmed_repeat", "confirmed_unchecked"])
     .optional(),
   sourceSiteId: z.string().max(100).nullish(),
-  fundTerms: shownFundTermsSchema,
+  ...shownTermsFields,
 });
 
 const attemptSchema = z.union([
@@ -187,6 +203,10 @@ function refusal(error: GuestRpcError): Response {
 
   if (error.code === "22023" && error.message === "terms_changed") {
     return termsChanged(error.details);
+  }
+
+  if (error.code === "22023" && error.message === "fee_changed") {
+    return cardFeeChanged(error.details);
   }
 
   if (error.code === "22023") {
@@ -323,11 +343,10 @@ async function readings(
 
 async function call(
   rpc: GuestIntakeRpc,
-  fn: GuestIntakeCommand,
-  args: JsonObject,
+  ...command: CommandCall<GuestIntakeCommand>
 ) {
   try {
-    return await rpc(fn, args);
+    return await rpc(...command);
   } catch {
     return { data: null, error: { message: "rpc_failed" } };
   }
@@ -435,6 +454,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
           giftAmountCents: giftCents,
           coverFees: true,
           paymentMethod: body.paymentMethod,
+          cardRateBps: body.cardRateBps,
         }).coverAmountCents
       : 0;
 
@@ -449,7 +469,8 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       first_name: cleanContactName(body.contact.firstName),
       last_name: cleanContactName(body.contact.lastName),
       address: body.contact.address ?? null,
-      ...shownTermsContact(body.fundTerms),
+      ...shownTermsContact(body),
+      ...shownCardRateContact(body),
     };
 
     const siteId =
@@ -530,11 +551,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         return invalid();
       }
 
-      const wrapper: GuestIntakeCommand = first.fundId
-        ? "signed_in_gift_for_fund"
-        : "signed_in_gift_for_worker";
-
-      const anchor: JsonObject = first.fundId
+      const anchor: SignedInGiftAnchor = first.fundId
         ? { p_fund_id: first.fundId }
         : { p_missionary_id: first.missionaryId ?? null };
 
@@ -554,11 +571,10 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       };
 
       const step = (name: string, extra: JsonObject = {}) =>
-        call(rpc, wrapper, {
-          ...anchor,
-          p_step: name,
-          p_request: { ...giftRequest, ...extra },
-        });
+        call(
+          rpc,
+          ...signedInGiftStep(anchor, name, { ...giftRequest, ...extra }),
+        );
 
       const noAccount = async () => noDonorAccount(await step("guest_way"));
 

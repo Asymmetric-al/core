@@ -277,10 +277,10 @@ export function CorrectionRules({ canConfirm }: { canConfirm: boolean }) {
           )}
         </div>
         <p className="text-sm text-muted-foreground">
-          These rules decide which date a refund, a lost dispute, a corrected
-          gift or a late gift gets in your books. Review them with your
-          accountant. Nothing is booked by this yet: Asym doesn’t record any of
-          these in your books so far.
+          These rules decide which date a refund, a dispute, a corrected gift or
+          a late gift gets in your books. Review them with your accountant.
+          Refunds and disputes follow these rules when you release them.
+          Corrected gifts and late gifts aren’t recorded in your books yet.
         </p>
       </div>
       {answer.isError ? (

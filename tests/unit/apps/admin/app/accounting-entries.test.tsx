@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { WAITS } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import { Entries } from "../../../../../apps/admin/app/(app)/accounting/entries";
 import { EntryForm } from "../../../../../apps/admin/app/(app)/accounting/entry-form";
 import { amountsOf } from "../../../../../apps/admin/app/(app)/accounting/entries-words";
@@ -70,6 +71,7 @@ const INTEREST: Account = {
   revision: 1,
   retiredAt: null,
   kindIsFixed: false,
+  fixedByBankAccount: null,
 };
 
 const chart: AccountingChart = {
@@ -145,8 +147,11 @@ const LINES = {
       ordinal: 1,
       accountNumber: "5000",
       accountName: "Expenses",
+      fundId: null,
       fundName: "Clean water",
+      restrictionKey: null,
       towardMissionary: false,
+      evidence: null,
       donorRestriction: "without_donor_restrictions" as const,
       expenseFunction: "program" as const,
       activityRegion: "south_asia" as const,
@@ -157,8 +162,11 @@ const LINES = {
       ordinal: 2,
       accountNumber: "1000",
       accountName: "Bank account",
+      fundId: null,
       fundName: "Clean water",
+      restrictionKey: null,
       towardMissionary: false,
+      evidence: null,
       donorRestriction: "not_applicable" as const,
       expenseFunction: null,
       activityRegion: null,
@@ -242,7 +250,22 @@ const periods = json({
   },
 });
 
+const bookCheck = (hold: "restore_check_due" | null) =>
+  json({
+    state: "found",
+    check: {
+      legalEntityId: ENTITY,
+      state: "native",
+      hold,
+      mayCheck: true,
+      progress: null,
+      result: null,
+      earlier: [],
+    },
+  });
+
 const answers = {
+  bookCheck: bookCheck(null),
   list: found(),
   entry: entry(),
   check: checked(),
@@ -259,6 +282,7 @@ let client: QueryClient;
 
 beforeEach(() => {
   Object.assign(answers, {
+    bookCheck: bookCheck(null),
     list: found(),
     entry: entry(),
     check: checked(),
@@ -276,6 +300,10 @@ beforeEach(() => {
 
     if (url.endsWith("/periods")) {
       return periods();
+    }
+
+    if (url.endsWith("/book-check")) {
+      return answers.bookCheck();
     }
 
     read(url);
@@ -445,7 +473,7 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await choose(view, "Month", "All months");
     await choose(view, "Fund", "All funds");
     await choose(view, "Account", "All accounts");
-    await choose(view, "Where from", "From gifts");
+    await choose(view, "Where from", "From gifts, refunds, disputes and fees");
     await waitFor(() => {
       expect(read).toHaveBeenLastCalledWith(`${LIST}&origin=source_fact`);
     });
@@ -554,6 +582,18 @@ describe("AL-3702: the entries of books kept in Asym", () => {
 });
 
 describe("AL-3702: an entry by hand", () => {
+  it("keeps the list readable and says why a new entry waits after a restore", async () => {
+    answers.bookCheck = bookCheck("restore_check_due");
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    const waits = await view.findByText(WAITS);
+    const button = view.getByRole("button", { name: "New entry" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-describedby")).toBe(waits.id);
+    fireEvent.click(button);
+    expect(view.queryByRole("form", { name: "New entry" })).toBeNull();
+  });
+
   it("says where gifts come from and what not to write, and offers the accounts an entry can use", async () => {
     const view = mount();
     await view.findByText("Rent for the office.");
@@ -667,6 +707,7 @@ describe("AL-3702: an entry by hand", () => {
           accountId: EXPENSE,
           fundId: FUND,
           donorRestriction: null,
+          restrictionKey: null,
           expenseFunction: "program",
           activityRegion: "south_asia",
           debitCents: 12_500,
@@ -676,6 +717,7 @@ describe("AL-3702: an entry by hand", () => {
           accountId: BANK,
           fundId: FUND,
           donorRestriction: null,
+          restrictionKey: null,
           expenseFunction: null,
           activityRegion: null,
           debitCents: null,
@@ -718,9 +760,22 @@ describe("AL-3702: an entry by hand", () => {
           line: null,
           fundId: null,
           entryId: null,
+          amountCents: null,
         },
-        { reason: "account_retired", line: 2, fundId: null, entryId: null },
-        { reason: "fund_unbalanced", line: null, fundId: FUND, entryId: null },
+        {
+          reason: "account_retired",
+          line: 2,
+          fundId: null,
+          entryId: null,
+          amountCents: null,
+        },
+        {
+          reason: "fund_unbalanced",
+          line: null,
+          fundId: FUND,
+          entryId: null,
+          amountCents: null,
+        },
       ],
     });
     const view = await checking();
@@ -997,7 +1052,9 @@ describe("AL-3702: one entry and its correction", () => {
   });
 
   const NO_EXPENSE = {
+    fundId: null,
     fundName: "Clean water",
+    restrictionKey: null,
     expenseFunction: null,
     activityRegion: null,
   };
@@ -1014,6 +1071,7 @@ describe("AL-3702: one entry and its correction", () => {
           accountName: "Clearing",
           donorRestriction: "not_applicable",
           towardMissionary: false,
+          evidence: null,
           debitCents: 12_500,
           creditCents: null,
         },
@@ -1026,6 +1084,7 @@ describe("AL-3702: one entry and its correction", () => {
           accountName: "Contributions",
           donorRestriction: "with_donor_restrictions",
           towardMissionary: true,
+          evidence: null,
         },
       ],
     });
@@ -1125,6 +1184,12 @@ describe("AL-3702: one entry and its correction", () => {
     reason: "All checked.",
     reference: null,
     source: {
+      event: "gift_posted" as const,
+      giftEntryId: null,
+      returnsEntryId: null,
+      dispute: null,
+      cost: null,
+      dates: null,
       contributionId: "gift-one",
       releaseId: "release-one",
       releaseSequence: 3,
@@ -1169,6 +1234,172 @@ describe("AL-3702: one entry and its correction", () => {
     const view = await opening();
     await view.findByText("A gift, posted by release 3");
     expect(view.queryByRole("link")).toBeNull();
+  });
+
+  const FROM_REFUND = {
+    ...FROM_GIFT,
+    source: {
+      ...FROM_GIFT.source,
+      event: "refund_returned" as const,
+      giftEntryId: FIRST,
+      returnsEntryId: SECOND,
+      dates: {
+        happenedOn: "2026-01-20",
+        recordedOn: "2026-02-11",
+        accountingDate: "2026-02-01",
+        treatment: "first_open_month" as const,
+      },
+    },
+  };
+
+  it("shows a failed refund with its four dates, and leads to the refund and the gift", async () => {
+    answers.list = found({
+      entries: [{ ...listed, ...FROM_REFUND, entryId: SECOND }],
+    });
+    answers.entry = entry(FROM_REFUND);
+    const view = mount();
+    await view.findByText(/From a failed refund in release 3/u);
+    fireEvent.click(view.getByRole("button", { name: /^Open the entry of/u }));
+
+    const link = await view.findByRole("link", {
+      name: "A failed refund of a gift in Contributions",
+    });
+
+    expect(link.getAttribute("href")).toMatch(/\/contributions\/gift-one$/u);
+
+    const facts = Object.fromEntries(
+      view
+        .getAllByRole("term")
+        .map((term) => [
+          term.textContent,
+          term.nextElementSibling?.textContent,
+        ]),
+    );
+
+    expect(facts).toMatchObject({
+      "Money moved": "January 20, 2026",
+      "Recorded in Asym": "February 11, 2026",
+      "Date in your books": "February 1, 2026",
+      "Date in outside accounting software":
+        "None, because Asym keeps these books",
+    });
+
+    for (const [name, entryId] of [
+      ["Open the entry of the gift", FIRST],
+      ["Open the entry of the refund that failed", SECOND],
+    ] as const) {
+      click(view, name);
+      await waitFor(() =>
+        expect(read).toHaveBeenLastCalledWith(
+          `${ROUTE}/${entryId}?legalEntityId=${ENTITY}`,
+        ),
+      );
+      await view.findByRole("button", { name: "Open the entry of the gift" });
+    }
+  });
+
+  it("says that the gift of a refund has no entry when it is from before the books", async () => {
+    answers.entry = entry({
+      ...FROM_REFUND,
+      source: {
+        ...FROM_REFUND.source,
+        event: "refund",
+        giftEntryId: null,
+        returnsEntryId: null,
+      },
+    });
+    const view = await opening();
+    await view.findByText(
+      "Its gift is from before your books opened, so it has no entry here.",
+    );
+    expect(
+      view.queryByRole("button", { name: "Open the entry of the gift" }),
+    ).toBeNull();
+  });
+
+  it("shows the end of a dispute, leads to the step before it, and says what is above the gift", async () => {
+    const source = {
+      ...FROM_REFUND.source,
+      event: "dispute_won" as const,
+      dispute: { disputed: 10_000, ofTheGift: 6000, aboveTheGift: 4000 },
+    };
+
+    answers.entry = entry({ ...FROM_REFUND, source });
+    const view = await opening();
+    await view.findByRole("link", {
+      name: "A won dispute of a gift in Contributions",
+    });
+    expect(view.getByText("Date in the dispute")).toBeTruthy();
+    expect(
+      view.getByText(
+        "$100.00 was disputed. $40.00 of it was above what was left of this gift, and Asym hasn’t recorded that part in your books yet.",
+      ),
+    ).toBeTruthy();
+    click(view, "Open the entry before this one in the dispute");
+    await waitFor(() =>
+      expect(read).toHaveBeenLastCalledWith(
+        `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+      ),
+    );
+    cleanup();
+    client.clear();
+    answers.entry = entry({
+      ...FROM_REFUND,
+      source: {
+        ...source,
+        dispute: { disputed: 6000, ofTheGift: 6000, aboveTheGift: 0 },
+      },
+    });
+    const whole = await opening();
+    await whole.findByText("Date in the dispute");
+    expect(whole.queryByText(/was disputed/u)).toBeNull();
+  });
+
+  const fromCost = (cost: { bookedBefore: number; whole: number }) => ({
+    ...FROM_GIFT,
+    source: {
+      ...FROM_REFUND.source,
+      event: "processor_cost" as const,
+      giftEntryId: null,
+      returnsEntryId: null,
+      contributionId: null,
+      cost: { componentId: "txn_one", class: "charge" as const, ...cost },
+    },
+  });
+
+  it("shows the entry of a fee with its date and its release, and speaks of no gift", async () => {
+    const posted = fromCost({ bookedBefore: 0, whole: 320 });
+    answers.list = found({
+      entries: [{ ...listed, ...posted, entryId: SECOND }],
+    });
+    answers.entry = entry(posted);
+    const view = mount();
+    await view.findByText(/From a fee of the payment processor in release 3/u);
+    fireEvent.click(view.getByRole("button", { name: /^Open the entry of/u }));
+    await view.findByText("Fee for a payment, posted by release 3");
+    expect(
+      view.getByText("Date of the fee").nextElementSibling?.textContent,
+    ).toBe("January 20, 2026");
+
+    for (const other of [
+      "Money moved",
+      "What changed",
+      "Its gift is from before your books opened, so it has no entry here.",
+    ]) {
+      expect(view.queryByText(other)).toBeNull();
+    }
+
+    expect(view.queryByRole("link")).toBeNull();
+    expect(view.getByText(ENTRY_REFUSED.entry_from_source)).toBeTruthy();
+  });
+
+  it("says from what to what the payment processor changed a fee", async () => {
+    answers.entry = entry(fromCost({ bookedBefore: 320, whole: 350 }));
+    const view = await opening();
+    const changed = await view.findByText("What changed");
+    expect(changed.nextElementSibling?.textContent).toBe(
+      "The payment processor changed this fee: from $3.20, already in your books, to $3.50.",
+    );
   });
 
   it("says that the entry could not load, and loads it again on request", async () => {
@@ -1339,6 +1570,7 @@ describe("AL-3702: what an expense was for, and where", () => {
           line: 1,
           fundId: null,
           entryId: null,
+          amountCents: null,
         },
       ],
     });
@@ -1355,6 +1587,8 @@ describe("AL-3702: the amount of a line", () => {
     accountId: "",
     fundId: "",
     donorRestriction: "",
+    restrictionKey: "",
+    onlyTakesOut: false,
     expenseFunction: "",
     activityRegion: "",
     debit: "",

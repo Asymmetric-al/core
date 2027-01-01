@@ -1,6 +1,7 @@
 import type { Database, Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import type { FieldAccountWorkerCommand } from "../field-accounts/gift-recovery";
 import { isObjectValue, isText } from "../shared/json-coerce";
 import {
   ACCOUNT_READ_DEADLINE_MS,
@@ -40,6 +41,7 @@ export const MONEY_SCHEDULE_PARTS = [
 export type MoneySchedulePart = (typeof MONEY_SCHEDULE_PARTS)[number];
 
 type ScheduleRpcName =
+  | FieldAccountWorkerCommand
   | ProviderOperationRpcName
   | "purge_intake_attempts"
   | "money_due_work"

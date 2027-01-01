@@ -23,7 +23,7 @@ import { Notice, SubmitButton, TryAgain } from "./parts";
 import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
 import type { CorrectionDraft } from "./correction-draft";
-import { useColumnClear } from "./use-column-clear";
+import type { ColumnClears } from "./use-column-clear";
 import type { Decisions } from "./use-decisions";
 
 const IN_THE_WAY = [
@@ -165,8 +165,7 @@ export function ReviewStep({
   modes,
   onMode,
   checkWaits,
-  isHeld,
-  failed,
+  clears,
   decisions,
   correction,
   refresh,
@@ -189,8 +188,7 @@ export function ReviewStep({
   modes: ReadonlyMap<number, ColumnMode>;
   onMode: (column: ModeColumn, mode: ColumnMode) => void;
   checkWaits: boolean;
-  isHeld: boolean;
-  failed: boolean;
+  clears: ColumnClears;
   decisions: Decisions;
   correction: CorrectionDraft;
   refresh: () => Promise<void>;
@@ -240,16 +238,6 @@ export function ReviewStep({
     : undefined;
 
   const waits = busy || decisions.busy || !counted || !current;
-
-  const clears = useColumnClear({
-    view,
-    planRevision: plan.revision,
-    waits: waits || checkWaits,
-    isHeld,
-    failed,
-    sending,
-    change,
-  });
 
   const mayCheck =
     (outOfDate || (plan.needsCheck && !view.readingChanged)) && mayOpen;
@@ -395,6 +383,7 @@ export function ReviewStep({
           correction={correction}
           refresh={refresh}
           isRefreshed={isRefreshed}
+          isChanging={busy}
           onRowAccess={onRowAccess}
         />
       )}

@@ -2,6 +2,7 @@ import {
   stubIdentityRequests,
   ExpectedOutageError,
 } from "./identity-transport";
+import { providerAddress } from "./provider-address";
 import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import { createAuthRequests } from "./next-auth-request";
 import { deliverAuthMail } from "../../../packages/api/src/identity/auth-mail-store";
@@ -173,6 +174,7 @@ beforeEach(() => {
       extendLinkIssuanceLease: h.extend,
       readSoleRecoveryAssignment: h.sole,
       readOrganizationAccount: h.held,
+      readLoginAddress: async (_tenantId, mailbox) => providerAddress(mailbox),
       endUnsentProtectedLink: h.end,
     },
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -320,14 +322,14 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     h.token
       .mockResolvedValueOnce({
         userId: USER,
-        email: "known@example.test",
+        email: providerAddress("known@example.test"),
         tokenHash: HASH,
         verificationType: "recovery",
       })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         userId: USER,
-        email: "unconfirmed@example.test",
+        email: providerAddress("unconfirmed@example.test"),
         tokenHash: HASH,
         verificationType: "recovery",
       });
@@ -369,7 +371,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
   it("sends from the organization's sender a doorway link whose origin is the stored Core host's, never the request's host, with the verifier only in the fragment", async () => {
     h.token.mockResolvedValue({
       userId: USER,
-      email: "known@example.test",
+      email: providerAddress("known@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -454,7 +456,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     const other = "9e9e9e9e-0000-4000-8000-000000000009";
     h.token.mockResolvedValue({
       userId: USER,
-      email: "known@example.test",
+      email: providerAddress("known@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -509,7 +511,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     });
     h.token.mockResolvedValue({
       userId: USER,
-      email: "both@example.test",
+      email: providerAddress("both@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -558,7 +560,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     h.held.mockResolvedValue(MEMBERSHIP);
     h.token.mockResolvedValue({
       userId: USER,
-      email: "known@example.test",
+      email: providerAddress("known@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -631,7 +633,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     h.held.mockResolvedValue(MEMBERSHIP);
     h.token.mockResolvedValue({
       userId: USER,
-      email: "known@example.test",
+      email: providerAddress("known@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -655,7 +657,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
   it("logs no address when the store cannot answer, before or after the link is issued", async () => {
     h.token.mockResolvedValue({
       userId: USER,
-      email: "known@example.test",
+      email: providerAddress("known@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -696,7 +698,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     h.admit.mockResolvedValue(true);
     h.token.mockResolvedValue({
       userId: USER,
-      email: "member@example.test",
+      email: providerAddress("member@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -710,7 +712,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
   it("holds the login's issuance lease from before the provider call until the mail is sent, releases it whatever happens, and calls the provider for nothing while another issuance holds it (fix round F6)", async () => {
     h.token.mockResolvedValue({
       userId: USER,
-      email: "known@example.test",
+      email: providerAddress("known@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -747,7 +749,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
   it("extends the lease to cover the send just before sending, and sends nothing once the lease is lost (issue 2877 item 23)", async () => {
     h.token.mockResolvedValue({
       userId: USER,
-      email: "known@example.test",
+      email: providerAddress("known@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });
@@ -828,7 +830,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     beforeEach(() => {
       h.token.mockResolvedValue({
         userId: USER,
-        email: "known@example.test",
+        email: providerAddress("known@example.test"),
         tokenHash: HASH,
         verificationType: "recovery",
       });

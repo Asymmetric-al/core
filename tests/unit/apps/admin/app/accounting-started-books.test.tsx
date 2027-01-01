@@ -31,6 +31,7 @@ import type {
   AccountingChart,
   Designation,
 } from "../../../../../packages/api/src/admin/accounting/chart-answer";
+import { CHECKED_BOOKS } from "./accounting-book-check-fixture";
 import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 
 const URL = "/api/admin/accounting/chart";
@@ -45,6 +46,7 @@ const SECOND_BANK: Account = {
   revision: 3,
   retiredAt: null,
   kindIsFixed: false,
+  fixedByBankAccount: null,
 };
 
 const RESERVE: Designation = {
@@ -122,6 +124,58 @@ const noReleases = json({
   list: { legalEntityId: ENTITY, releases: [], nextBefore: null },
 });
 
+const noRefunds = json({
+  state: "found",
+  review: {
+    legalEntityId: ENTITY,
+    openingDate: "2026-10-01",
+    inTheOpening: 0,
+    limit: 100,
+    stoppedBy: null,
+    nextAfter: null,
+    mayRelease: true,
+    mayChoose: true,
+    months: [],
+    periodStart: null,
+    periodState: null,
+    policyVersion: null,
+    correctionVersion: null,
+    mappingVersion: null,
+    blocks: [],
+    refunds: [],
+    recorded: [],
+    shortfalls: [],
+    reviewSha256: null,
+  },
+});
+
+const noCosts = json({
+  state: "found",
+  review: {
+    legalEntityId: ENTITY,
+    openingDate: "2026-10-01",
+    inTheOpening: 0,
+    inOtherCurrency: 0,
+    evidence: { accounts: 0, knownUntil: null },
+    limit: 100,
+    stoppedBy: null,
+    nextAfter: null,
+    mayRelease: true,
+    mayChoose: true,
+    months: [],
+    monthStart: null,
+    periodStart: null,
+    periodState: null,
+    decision: null,
+    policyVersion: null,
+    correctionVersion: null,
+    blocks: [],
+    costs: [],
+    recorded: [],
+    reviewSha256: null,
+  },
+});
+
 const nothingPosted = json({
   state: "nothing_posted",
   openingDate: "2026-10-01",
@@ -140,7 +194,45 @@ const noEntries = json({
   },
 });
 
+const checked = json({ state: "found", check: CHECKED_BOOKS });
+
+const noRestrictions = json({
+  state: "found",
+  restrictions: {
+    legalEntityId: ENTITY,
+    state: "native",
+    today: "2026-12-24",
+    earlierExpense: "not_decided",
+    dueCount: 0,
+    dueCents: 0,
+    setAsideCount: 0,
+    restrictions: [],
+    more: false,
+    beyondEvidenceCount: 0,
+    beyondEvidence: [],
+    setAside: [],
+  },
+});
+
+const noTerms = json({
+  state: "found",
+  terms: {
+    legalEntityId: ENTITY,
+    waitingSince: null,
+    sets: [],
+    otherWaiting: [],
+  },
+});
+
 const besideTheChart = (url: string) => {
+  if (url.includes("/accounting/restrictions")) {
+    return noRestrictions;
+  }
+
+  if (url.endsWith("/accounting/terms")) {
+    return noTerms;
+  }
+
   if (url.endsWith("/periods")) {
     return noPeriods;
   }
@@ -149,8 +241,20 @@ const besideTheChart = (url: string) => {
     return noEntries;
   }
 
+  if (url.includes("/releases/refunds/review")) {
+    return noRefunds;
+  }
+
+  if (url.includes("/releases/costs/review")) {
+    return noCosts;
+  }
+
   if (url.includes("/releases/review")) {
     return nothingPosted;
+  }
+
+  if (url.endsWith("/book-check")) {
+    return checked;
   }
 
   return url.includes("/releases") ? noReleases : null;
@@ -178,7 +282,7 @@ beforeEach(() => {
     removeEventListener() {},
   }));
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    if (init?.method !== "POST") {
+    if (init?.method !== "POST" || url.endsWith("/review")) {
       return (besideTheChart(url) ?? answers.chart)();
     }
 
@@ -234,6 +338,12 @@ const changing = async () => {
 };
 
 describe("AL-3702: the accounts of books kept in Asym", () => {
+  it("keeps the earlier checks readable at the end of the books", async () => {
+    const view = await show();
+    await view.findByText("Earlier checks of these books");
+    expect(view.container.textContent).toContain("Why: All agrees.");
+  });
+
   it("lists every account under its class, by number, name and use", async () => {
     const view = await show();
     const assets = within(view.getByRole("list", { name: "Assets" }));
@@ -329,6 +439,71 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     click(view, "Change Field bank");
     expect(view.queryByLabelText("What is it for?")).toBeNull();
     expect(document.activeElement).toBe(view.getByLabelText("Number"));
+  });
+
+  it("still lets staff rename an account from before bank links", async () => {
+    answers.chart = json({
+      state: "found",
+      chart: {
+        ...started,
+        accounts: started.accounts.map((account) => ({
+          ...account,
+          fixedByBankAccount: undefined,
+        })),
+      },
+    });
+    const view = await show();
+    click(view, "Change Field bank");
+    expect(view.queryByText(/linked to the bank account/u)).toBeNull();
+    expect(view.getByLabelText("Name")).toHaveProperty("value", "Field bank");
+  });
+
+  it("says that a linked bank account holds the use, and where to change the link", async () => {
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        {
+          ...SECOND_BANK,
+          kindIsFixed: true,
+          fixedByBankAccount: "Field checking",
+        },
+      ],
+    });
+    const view = await show();
+    click(view, "Change Field bank");
+    expect(view.queryByLabelText("What is it for?")).toBeNull();
+    expect(view.getByText(/linked to the bank account/u).textContent).toBe(
+      "It is linked to the bank account “Field checking”, so what it’s for can’t change. Change the link first, in Bank reconciliation. If that bank account has finished reconciliations, reopen all of them before that, the latest one first.",
+    );
+    expect(
+      view
+        .getByRole("link", { name: "Bank reconciliation" })
+        .getAttribute("href"),
+    ).toContain("/accounting/reconciliation");
+    type(view, "Name", "Kenya bank");
+    type(view, "Why does it change?", "It was renamed.");
+    click(view, "Save account");
+    await waitFor(() => {
+      expect(sent.mock.calls[0]?.[1]).toMatchObject({
+        accountRole: "bank",
+        name: "Kenya bank",
+      });
+    });
+  });
+
+  it("blames no link for a use that can't change without it either", async () => {
+    answers.chart = found({
+      accounts: ACCOUNTS.map((account) => ({
+        ...account,
+        kindIsFixed: true,
+        fixedByBankAccount:
+          account.accountRole === "bank" ? "Field checking" : null,
+      })),
+    });
+    const view = await show();
+    click(view, "Change Bank account");
+    expect(view.queryByLabelText("What is it for?")).toBeNull();
+    expect(view.queryByText(/linked to the bank account/u)).toBeNull();
   });
 
   it.each([

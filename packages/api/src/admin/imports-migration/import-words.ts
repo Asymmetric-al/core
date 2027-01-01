@@ -109,6 +109,7 @@ export const CLEAR_NOTES = {
     "The number changed after this Clear was confirmed. Confirm it again.",
   not_yours: "You can take this Clear back, but you can't confirm it.",
   unchecked: "We couldn't check if you may clear values.",
+  notSaved: "This choice wasn't saved. Choose it again.",
 } as const;
 
 export const CLEAR_WORDS = {
@@ -402,7 +403,8 @@ export const cameFromRow = (row: number) =>
   `This person came in from row ${row}.`;
 
 export const EMAIL_LEFT_OUT_WORDS = {
-  shared: "Added without the email address, which another person has.",
+  shared:
+    "Added without the email address, which another row in your file also has.",
   beforeChoice:
     "If you add this person as new, the email address stays with the person who has it now.",
   beforeGroupChoice:
@@ -509,6 +511,11 @@ export const END_WORDS = {
     label: "Stop after this batch",
     note: `${SAVED_STAY} ${TAKE_BACK}`,
   },
+} as const;
+
+export const CANCEL_TOO_LATE = {
+  happened: "This import has started saving rows.",
+  nextStep: "You can still stop it.",
 } as const;
 
 export const resumeNote = (remaining: number): string =>
@@ -1023,6 +1030,7 @@ export const REVIEW_WORDS = {
   whatChanged: "What changed since the last check",
   newCheck: "This import hasn't started. Your rows need a new check first.",
   saveFirst: "Save them there before you start this import.",
+  closeFirst: "Close your earlier choices before you start this import.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
@@ -1036,6 +1044,7 @@ export const CORRECTION_WORDS = {
     "A colleague changed this import. You can copy your value and review the checked rows.",
   saveYours: "Save my value",
   dismissYours: "Dismiss my edit",
+  finishFirst: "Finish your unsaved edit first.",
   onlyThisGroup: "Only rows in this group.",
   everyDownloadGroup:
     "Includes rows that need fixing, were left out or are held for review.",
@@ -1191,6 +1200,13 @@ export const PAGE_WORDS = {
   showsLatest:
     "This page now shows the latest version. Look at it before you go on.",
   saved: "Your change is saved. This page will show what comes next.",
+  maybeLost: "A change you made may not be saved.",
+  lookAgain: "Look at this import, and make the change again if it's missing.",
+  askPreparer:
+    "You can't prepare this import any more. If your change is missing, ask a person who prepares imports to make it.",
+  afterStart:
+    "This import has started. If your change is missing, make it on this page or on the saved record.",
+  goOn: "Go on with what is saved",
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 

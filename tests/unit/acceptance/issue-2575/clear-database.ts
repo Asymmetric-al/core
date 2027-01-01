@@ -56,6 +56,10 @@ const answered = z.object({ data: z.looseObject({ outcome: z.string() }) });
 
 const dataOf = (answer: unknown) => answered.parse(answer).data;
 
+const sinceChange = z.object({
+  clears_since: z.object({ employer: z.number().int() }),
+});
+
 const problem = z.object({ code: z.string(), message: z.string() });
 
 export function describeStoredClear(
@@ -878,6 +882,36 @@ export function describeStoredClear(
       expect(await read()).not.toHaveProperty("import.replaced_counts.clears");
     });
 
+    it("names the change since which a number stands for the same people", async () => {
+      const { r, id, clear, confirm, read } = await open([
+        { first_name: "Asks", email: "office@example.org" },
+      ]);
+
+      const since = async () =>
+        sinceChange.parse(await read()).clears_since.employer;
+
+      await expect(read()).resolves.toMatchObject({ clears_since: null });
+      await r.adding(id, "employer");
+      const checked = await since();
+
+      await clear("confirm", 2);
+      await expect(since()).resolves.toBe(checked);
+
+      const used = await r.decide(id, 6, "use_match");
+      const joined = await since();
+      expect(joined).toBeGreaterThan(checked);
+
+      await r.decide(id, 6, "leave_out", used);
+      const left = await since();
+      expect(left).toBeGreaterThan(joined);
+
+      await clear("confirm", 2);
+      await expect(since()).resolves.toBe(left);
+
+      await confirm();
+      await expect(read()).resolves.toMatchObject({ clears_since: null });
+    });
+
     it("counts a person in a held and in a written row through the written one", async () => {
       const { world, r } = await open();
 
@@ -929,7 +963,7 @@ export function describeStoredClear(
     const { r, id, clear, confirm } = await open();
 
     const rollback = migrationBody(
-      "supabase/migrations/rollback_20270357366797_al2575_clear_values.sql",
+      "supabase/migrations/rollback_20270357366958_al2575_clear_values.sql",
     );
 
     const check = rollback.slice(

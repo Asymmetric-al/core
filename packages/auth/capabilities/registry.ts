@@ -134,6 +134,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "field_accounts",
     source: "code",
   },
+  "field_accounts.manage_publication": {
+    label: "Choose what missionaries see",
+    description:
+      "Choose whether missionaries with access see nothing, recorded activity alone, or also the support balance for each currency.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "field_accounts.view_own": {
     label: "View your own support account",
     description:
@@ -171,7 +178,21 @@ export const CAPABILITY_REGISTRY = deepFreeze({
   "expenses.review": {
     label: "Review expenses",
     description:
-      "Be named as the reviewer of a legal entity’s expenses. Nobody can decide about an expense yet.",
+      "Be named as the reviewer of a legal entity’s expenses, see the expenses people have sent, and approve, decline or ask about those sent to you. Never your own.",
+    domain: "expenses",
+    source: "code",
+  },
+  "expenses.reimburse": {
+    label: "Hand over reimbursements",
+    description:
+      "Prepare payment packages for approved expenses, record that you handed them over outside Asym, and record payments and money that came back. Never for your own expenses.",
+    domain: "expenses",
+    source: "code",
+  },
+  "expenses.submit_own": {
+    label: "Send your own expenses",
+    description:
+      "Enter an expense you paid yourself, and send it to your organization’s finance team. It shows and changes your own expenses only.",
     domain: "expenses",
     source: "code",
   },
@@ -359,6 +380,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     description:
       "Record a new partner of your own ministry in this organization: a new person and their partnership with your missionary assignment.",
     domain: "partners",
+    source: "code",
+  },
+  "system_messages.reply.manage": {
+    label: "Check reply addresses",
+    description:
+      "Confirm a mailbox with a code, and test an address that people answer to. This right does not change where mail goes.",
+    domain: "system_messages",
     source: "code",
   },
 } as const satisfies Record<string, CapabilityMeta>);

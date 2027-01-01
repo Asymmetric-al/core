@@ -47,8 +47,8 @@ import {
   ChartFields,
   chartOfDraft,
   chartProblems,
+  completeChart,
   draftOf,
-  starterChart,
 } from "./chart-fields";
 import { LockedFields } from "./locked-fields";
 import { Day } from "./moment";
@@ -205,6 +205,7 @@ export function RadioQuestion({
   value,
   onChange,
   problem,
+  required = false,
 }: {
   id: string;
   question: string;
@@ -213,6 +214,7 @@ export function RadioQuestion({
   value: string | undefined;
   onChange: (value: string) => void;
   problem: string | undefined;
+  required?: boolean;
 }) {
   const describedBy = [
     description ? `${id}-description` : null,
@@ -232,6 +234,7 @@ export function RadioQuestion({
         </FieldDescription>
       ) : null}
       <RadioGroup
+        required={required}
         aria-labelledby={`${id}-legend`}
         aria-describedby={describedBy || undefined}
         aria-invalid={problem !== undefined}
@@ -386,7 +389,11 @@ export function BooksForm({
 }) {
   const id = useId();
   const summary = useRef<HTMLDivElement>(null);
-  const [answers, setAnswers] = useState<Answers>(prepared?.answers ?? {});
+
+  const [answers, setAnswers] = useState<Answers>(
+    prepared?.answers ??
+      (books.state === "external" ? { outsideBooks: "exist" } : {}),
+  );
 
   const [firstMonth, setFirstMonth] = useState<number | null>(
     prepared?.answers.fiscalYearFirstMonth ?? null,
@@ -401,11 +408,9 @@ export function BooksForm({
     prepared?.preparation ?? books.preparations[0]?.preparation ?? 0,
   );
 
-  const [draft, setDraft] = useState(() => {
-    const last = books.preparations[0]?.answers.chart ?? [];
-
-    return draftOf(last.length > 0 ? last : starterChart(kinds));
-  });
+  const [draft, setDraft] = useState(() =>
+    draftOf(completeChart(books.preparations[0]?.answers.chart ?? [], kinds)),
+  );
 
   const attested = ticked === books.attestation.sha256;
 

@@ -17,6 +17,7 @@ const LINE_ORDER = [
   "reason",
   "purpose",
   "endsOn",
+  "dateAlone",
   "perpetual",
   "giftId",
   "giftReference",

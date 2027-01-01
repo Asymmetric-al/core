@@ -17,6 +17,7 @@ import { ConversationSnoozeMenu } from "./ConversationSnoozeMenu";
 import { ConversationStatusMenu } from "./ConversationStatusMenu";
 import { useResolveSupportConversation } from "../../hooks/use-resolve-support-conversation";
 import { useSupportInboxSettings } from "../../hooks/use-support-inbox-settings";
+import { lastActivityAt } from "../../lib/conversation-origin";
 import { LABEL_BADGE_VARIANTS } from "../labels/label-badge-variants";
 
 import type { SupportConversation, SupportLabel } from "../../types";
@@ -91,7 +92,8 @@ export function ConversationHeader({
         </h2>
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-xs tabular-nums text-muted-foreground">
-            <RelativeTime value={conversation.lastMessageAt} />
+            {conversation.lastMessageAt ? null : "Recorded "}
+            <RelativeTime value={lastActivityAt(conversation)} />
           </span>
           <ConversationSlaChip conversation={conversation} />
         </div>

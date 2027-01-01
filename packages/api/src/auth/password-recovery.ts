@@ -1,3 +1,4 @@
+import { ownCookieRoute } from "@asym/auth/account-cookies";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import {
   isOrganizationNameRequest,
@@ -58,7 +59,9 @@ async function completeRecovery(
 export function passwordRecoveryCallback(
   markSessionChange: MarkSessionChange = markSharedOriginSessionChange,
 ) {
-  return (request: Request) => completeRecovery(request, markSessionChange);
+  return ownCookieRoute((request) =>
+    completeRecovery(request, markSessionChange),
+  );
 }
 
 export const GET = passwordRecoveryCallback();

@@ -94,6 +94,7 @@ const NEW_CAPABILITIES = {
   "workspace_resources.manage": (s) => s.isTenantAdmin,
   "imports.commit": (s) => s.isTenantAdmin,
   "partners.add": (s) => s.role === "missionary",
+  "system_messages.reply.manage": (s) => s.isTenantAdmin,
   "accounting.view": (s) => s.staffRole === "finance" || s.isTenantAdmin,
   "accounting.manage_setup": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
@@ -109,12 +110,15 @@ const NEW_CAPABILITIES = {
   "field_accounts.manage_assignments": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
   "field_accounts.manage_people": (s) => s.staffRole === "finance",
+  "field_accounts.manage_publication": (s) => s.staffRole === "finance",
   "expenses.activate_program": (s) => s.staffRole === "finance",
   "expenses.assign_reviewer": (s) => s.staffRole === "finance",
   "expenses.cancel_program": (s) => s.staffRole === "finance",
   "expenses.manage_program": (s) => s.staffRole === "finance",
+  "expenses.reimburse": (s) => s.staffRole === "finance",
   "expenses.review": (s) => s.staffRole === "finance",
   "field_accounts.view_own": (s) => s.role === "missionary",
+  "expenses.submit_own": (s) => s.role === "missionary",
 } satisfies Record<
   string,
   (assignment: (typeof ASSIGNMENTS)[number]) => boolean

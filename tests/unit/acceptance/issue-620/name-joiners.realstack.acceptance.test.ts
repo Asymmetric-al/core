@@ -18,6 +18,7 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { Member } from "../issue-2557/real-world";
+import { donorMoves, afterDonorMoves } from "../issue-2674/harness";
 import { readStagedGift } from "../issue-2681/postgres-result";
 import {
   existingDonor,
@@ -45,16 +46,6 @@ const MIGRATION = "20270357366597_al620_name_joiners.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 
 const SEARCH_STACK = [
-  "20270357470900_al2598_reimport.sql",
-  "20270357470600_al2598_run_reversal.sql",
-  "20270357470500_al2594_correct_people.sql",
-  "20270357470400_al2598_heavy_jobs.sql",
-  "20270357470300_al2586_prepare_reversal.sql",
-  "20270357470200_al2586_import_effects.sql",
-  "20270357366798_al2579_bring_held_rows_in.sql",
-  "20270357366797_al2575_clear_values.sql",
-  "20270357366796_al2569_same_file.sql",
-  "20270357366795_al2584_results.sql",
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
   "20270357366751_al2579_held_expiry.sql",
@@ -1201,6 +1192,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("keeps normalize_safety_text unchanged, counts pre-release parties whose display_name lost a joiner, and replays the full search rollback order cleanly", async () => {
+      await db.query(afterDonorMoves.back);
+
       const world = await realWorld(db);
 
       await expect(
@@ -1265,6 +1258,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       };
 
+      await db.query(donorMoves.back);
       const beforeAllRollbacks = await catalog();
 
       for (const file of SEARCH_STACK) {

@@ -77,6 +77,41 @@ const entryByHand: JsonArgument = {
   },
 };
 
+const restrictionRelease: JsonArgument = {
+  names: (organization) => ({
+    entry_date: `${organization.year}-02-01`,
+    entry_kind: "ordinary",
+    reason: "The foreign ID sweep releases this money",
+    fund_id: idOf(organization, "public.funds"),
+    restriction_key: "no_words_saved",
+    other_order: false,
+    evidence: [
+      {
+        entry_id: idOf(organization, "private.accounting_entries"),
+        ordinal: 1,
+        amount: 1,
+      },
+    ],
+  }),
+};
+
+const fundTransfer: JsonArgument = {
+  names: (organization) => ({
+    entry_date: `${organization.year}-02-01`,
+    entry_kind: "ordinary",
+    reason: "The foreign ID sweep moves this money",
+    account_id: String(
+      seededRow(organization, "private.accounting_accounts").account_id,
+    ),
+    from_fund_id: idOf(organization, "public.funds"),
+    to_fund_id: idOf(organization, "worker fund"),
+    restriction_key: "no_words_saved",
+    same_terms: true,
+    reference: null,
+    amount: 1,
+  }),
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -103,6 +138,23 @@ const bankRows: JsonArgument = {
       place: 1,
     },
   ],
+};
+
+const disconnectImpact: JsonArgument = {
+  names: (organization) => ({
+    revision: Number(
+      seededRow(organization, "private.tenant_resend_receiving").revision,
+    ),
+    movedDomains: [
+      String(
+        seededRow(organization, "private.tenant_resend_moved_domains").domain,
+      ),
+    ],
+    lookupSince: String(
+      seededRow(organization, "private.tenant_resend_lookups").since,
+    ),
+    waitingMessages: 0,
+  }),
 };
 
 const jsonArguments = {
@@ -155,6 +207,25 @@ const jsonArguments = {
   "change_imports_switch.gates": {
     namesNoRow: "Names of safety checks and of the switch each belongs to",
     value: [],
+  },
+  "change_bank_matches.matches": {
+    names: (organization) => [
+      {
+        bank: [String(seededRow(organization, "live bank row").observation_id)],
+        books: [
+          {
+            entry_id: idOf(organization, "private.accounting_entries"),
+            ordinal: 1,
+          },
+          {
+            open_item_id: idOf(
+              organization,
+              "private.bank_reconciliation_open_items",
+            ),
+          },
+        ],
+      },
+    ],
   },
   "check_bank_statement.rows": bankRows,
   "checkout_giving_config.targets": {
@@ -214,6 +285,8 @@ const jsonArguments = {
       ),
     }),
   },
+  "disconnect_tenant_email_after_review.impact": disconnectImpact,
+  "disconnect_tenant_email_settings.impact": disconnectImpact,
   "duplicate_email_template.binding": templateBinding,
   "evaluate_eve_model_policy_draft.eval_summary": {
     namesNoRow: "Ignored: the command evaluates the stored policy itself",
@@ -245,6 +318,8 @@ const jsonArguments = {
     }),
   },
   "post_accounting_entry.entry": entryByHand,
+  "post_fund_transfer.transfer": fundTransfer,
+  "post_restriction_release.release": restrictionRelease,
   "prepare_native_books.answers": {
     namesNoRow:
       "Answers from a closed list and an opening date, and other keys are refused",
@@ -256,7 +331,42 @@ const jsonArguments = {
   },
   "import_bank_statement.rows": bankRows,
   "preview_accounting_entry.entry": entryByHand,
+  "preview_fund_transfer.transfer": fundTransfer,
+  "preview_restriction_release.release": restrictionRelease,
   "read_accounting_policy.choices": accountingChoices,
+  "create_accounting_release.costs": {
+    namesNoRow:
+      "A release holds one kind of fact. This sweep sends gifts. The processor-fees test checks who can review and release costs.",
+    value: null,
+  },
+  "create_accounting_release.refunds": {
+    namesNoRow:
+      "A release holds gifts or refunds, never both. This call sends gifts. The AL-1091 refund-release-routes test submits another organization's refund.",
+    value: null,
+  },
+  "read_accounting_refund_review.refunds": {
+    names: (organization) => [
+      { refund_id: idOf(organization, "recorded refund"), treatment: null },
+    ],
+  },
+  "save_bank_reconciliation.statement": {
+    names: (organization) => ({
+      end_date: `${organization.year}-01-31`,
+      closing_balance: organization.cents,
+      opening_balance: null,
+      opening_list: [
+        {
+          open_item_id: idOf(
+            organization,
+            "private.bank_reconciliation_open_items",
+          ),
+          date: `${organization.year}-01-10`,
+          reference: "Check 104",
+          amount: organization.cents,
+        },
+      ],
+    }),
+  },
   "record_eve_governance_decision.record": {
     names: (organization) => ({
       id: idOf(organization, "public.eve_run_summaries"),
@@ -426,6 +536,14 @@ const jsonArguments = {
   "set_field_support_source.sources": {
     names: (organization) => [
       { kind: "fund", id: idOf(organization, "public.funds"), version: 0 },
+    ],
+  },
+  "record_reimbursement_payment.amounts": {
+    names: (organization) => [
+      {
+        amount_id: idOf(organization, "private.reimbursement_obligations"),
+        amount_minor: 1,
+      },
     ],
   },
   "update_crm_table_named_view.settings": tableLayout,

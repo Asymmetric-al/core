@@ -22,11 +22,27 @@ export const workflowSummaryRowSchema = z.object({
   }),
 });
 
+const UNREAD_MAIL_REASONS = [
+  "inbound_receiving_message_too_large",
+  "inbound_receiving_message_missing",
+  "inbound_receiving_key_gone",
+] as const;
+
+export const unreadMailReasons = z.array(
+  z.object({
+    inbound_email_id: z.guid(),
+    reason: z.enum(UNREAD_MAIL_REASONS),
+  }),
+);
+
 const inboundProcessingIssue = z.object({
   inboundEmailRowId: z.guid(),
   failedDispatchRequestId: z.guid(),
   kind: z.enum(["body", "routing"]),
+  reason: z.enum(UNREAD_MAIL_REASONS).optional(),
 });
+
+export type UnreadMailReason = (typeof UNREAD_MAIL_REASONS)[number];
 
 export type InboundProcessingIssue = z.infer<typeof inboundProcessingIssue>;
 

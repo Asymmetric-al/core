@@ -487,13 +487,66 @@ async function withdrawPublishedPage(
     exact: true,
   });
 
-  const dialog = page.getByRole("dialog", { name: "Withdraw from site" });
+  const dialog = page.getByRole("dialog", {
+    name: "Withdraw from the website",
+  });
+
   await withdraw.click();
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("Reason", { exact: true }).fill("The outreach ended");
   await dialog.getByRole("button", { name: "Withdraw now" }).click();
   await expect(dialog).toBeHidden();
   await expect(withdraw).toBeHidden();
+}
+
+async function checkReservedAddress(
+  page: Page,
+  id: string,
+  path: string,
+  title: string,
+) {
+  const api = `${adminBaseURL}/web-studio/api/web-studio`;
+  const siteId = await siteOf(page, adminBaseURL);
+
+  const state = await page.request.get(`${api}/heads`, {
+    params: { siteId, docKind: "page", docId: id, locale: "en" },
+  });
+
+  expect(state.status()).toBe(200);
+
+  const saved = z
+    .object({
+      latestVersionId: z.guid(),
+      latestVersionUpdatedAt: z.string(),
+      plannedPath: z.literal(path),
+      head: z.object({ releaseId: z.guid() }),
+    })
+    .parse(await state.json());
+
+  const refused = await page.request.post(`${api}/publish`, {
+    headers: await writeHeaders(page, adminBaseURL),
+    data: {
+      siteId,
+      locale: "en",
+      reach: "listed",
+      requestKey: crypto.randomUUID(),
+      page: {
+        docId: id,
+        versionId: saved.latestVersionId,
+        versionUpdatedAt: saved.latestVersionUpdatedAt,
+      },
+      expected: {
+        pageReleaseId: saved.head.releaseId,
+        navigationReleaseId: null,
+      },
+    },
+  });
+
+  expect(refused.status(), await refused.text()).toBe(409);
+  expect(await refused.json()).toMatchObject({
+    code: "address_reserved",
+    error: `“${path}” is an old address of the page “${title}”. It can't be used again.`,
+  });
 }
 
 async function expireRefusedPublish(id: string) {
@@ -507,6 +560,188 @@ async function expireRefusedPublish(id: string) {
     );
   } finally {
     await db.end();
+  }
+}
+
+async function pictureViews(
+  page: Page,
+  target: Locator,
+  info: TestInfo,
+  name: string,
+) {
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 980 });
+    await expect(target).toBeVisible();
+    await expect
+      .poll(() =>
+        target.evaluate((node) => node.scrollWidth - node.clientWidth),
+      )
+      .toBeLessThanOrEqual(1);
+    await target.screenshot({
+      path: info.outputPath(`picture-${name}-${width}.png`),
+      animations: "disabled",
+    });
+  }
+}
+
+async function confirmPicture(page: Page, info?: TestInfo) {
+  const panel = page.getByRole("region", {
+    name: "Where this picture may be shown",
+  });
+
+  const start = panel
+    .getByRole("button", { name: "Answer the questions" })
+    .first();
+
+  await start.press("Enter");
+  await panel.getByRole("radio", { name: "We made it" }).press("Space");
+  await panel.getByRole("radio", { name: "No", exact: true }).press("Space");
+  await panel
+    .getByRole("checkbox", { name: /I confirm that this picture/ })
+    .press("Space");
+
+  if (info) {
+    await pictureViews(page, panel, info, "questions");
+
+    const result = await new AxeBuilder({ page })
+      .include('section:has([data-slot="radio-group"])')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+
+    expect(result.violations.map(({ id }) => id)).toEqual([]);
+  }
+
+  await panel.getByRole("button", { name: "Save answers" }).press("Enter");
+  await expect(panel).toContainText("Allowed");
+  await expect(start).toBeFocused();
+}
+
+async function withdrawPicture(page: Page, media: string, panel: Locator) {
+  await page.goto(media);
+  await panel
+    .getByRole("button", { name: "Withdraw permission" })
+    .first()
+    .click();
+  await panel
+    .getByRole("radio", { name: "Permission has ended" })
+    .press("Space");
+  await panel
+    .getByRole("button", { name: "Withdraw permission" })
+    .first()
+    .click();
+  await expect(panel).toContainText("Permission was withdrawn");
+}
+
+async function pickPicture(
+  page: Page,
+  edit: string,
+  alt: string,
+  panel: Locator,
+) {
+  await page.goto(edit);
+
+  const box = page
+    .locator("#field-layout__0__backgroundImage")
+    .getByRole("combobox");
+
+  const toggle = page
+    .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
+    .first();
+
+  if (await toggle.isVisible()) {
+    await toggle.click();
+  }
+
+  await box.scrollIntoViewIfNeeded();
+  await expect(box).toBeInViewport();
+  await box.fill(alt);
+  const picture = page.getByRole("option", { name: alt, exact: true }).first();
+  await expect(picture).toBeInViewport();
+  await picture.click();
+  await expect(
+    panel.getByRole("button", { name: "Use this picture" }),
+  ).toBeVisible();
+}
+
+async function addPicture(page: Page, panel: Locator, pageId: string | number) {
+  const saved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/web-studio/api/pages/${pageId}` &&
+      response.request().method() === "PATCH",
+  );
+
+  await panel.getByRole("button", { name: "Use this picture" }).press("Enter");
+  await expect(
+    page.locator("#field-layout__0__backgroundImage").getByRole("combobox"),
+  ).toBeFocused();
+  await expect(
+    page.locator('[data-ui-sdk-announcer][aria-live="polite"]'),
+  ).toHaveText("Picture added.");
+
+  const save = page.getByRole("button", { name: /^Save Draft$/i });
+
+  if (await save.isEnabled()) {
+    await save.click();
+  }
+
+  return await saved;
+}
+
+async function visitorPicture(
+  page: Page,
+  browser: Browser,
+  media: string,
+  panel: Locator,
+  slug: string,
+  id: string,
+  edit: string,
+  info: TestInfo,
+) {
+  const visitor = await browser.newContext();
+  const origin = new URL(donorBaseURL);
+  origin.hostname = "give-hope-demo.localhost";
+
+  try {
+    const publicPage = await visitor.newPage();
+
+    if (process.env.PUBLIC_RELEASES_ENABLED === "true") {
+      await publicPage.goto(new URL(slug, origin).href);
+      const image = publicPage.locator(`img[src*="/api/media/${id}"]`).first();
+      await expect(image).toBeVisible();
+      const src = z.string().parse(await image.getAttribute("src"));
+      const address = new URL(src, origin).href;
+
+      const readPicture = (tag?: string) =>
+        publicPage.evaluate(
+          async ({ url, etag }) => {
+            const response = await fetch(url, {
+              cache: "no-store",
+              headers: etag ? { "If-None-Match": etag } : {},
+            });
+
+            return {
+              status: response.status,
+              etag: response.headers.get("etag"),
+            };
+          },
+          { url: address, etag: tag },
+        );
+
+      const live = await readPicture();
+      expect(live.status).toBe(200);
+      const validator = z.string().min(1).parse(live.etag);
+      expect((await readPicture(validator)).status).toBe(304);
+      await withdrawPicture(page, media, panel);
+      expect((await readPicture(validator)).status).toBe(404);
+      expect((await readPicture()).status).toBe(404);
+    } else {
+      await withdrawPicture(page, media, panel);
+    }
+
+    await pictureViews(page, panel, info, "withdrawn");
+  } finally {
+    await visitor.close();
+    await withdrawPublishedPage(page, edit, true);
   }
 }
 
@@ -1014,6 +1249,249 @@ test.describe("@cms-local strict local CMS happy path", () => {
     ).toBe(200);
   });
 
+  test.describe("Old web addresses", () => {
+    test.use({ hasTouch: true });
+
+    test("a publisher fixes one old web address and deliberately sends a withdrawn page to a listed one", async ({
+      page,
+    }, info) => {
+      test.setTimeout(360_000);
+      await signInToStudio(page);
+      const suffix = Date.now().toString(36);
+      const target = `Team ${suffix}`;
+      const previous = `Calendar ${suffix}`;
+      const source = `Camp ${suffix}`;
+      const path = `/camp-${suffix}`;
+      const legacy = `/retreat-${suffix}`;
+      const targetId = await createDraftPage(page, adminBaseURL, target);
+      const previousId = await createDraftPage(page, adminBaseURL, previous);
+      const sourceId = await createDraftPage(page, adminBaseURL, source);
+
+      const edit = (id: string) =>
+        `${adminBaseURL}/web-studio/collections/pages/${id}`;
+
+      const published = new Set<string>();
+
+      const publish = async (id: string) => {
+        await page.goto(edit(id));
+        await page
+          .getByRole("button", { name: "Publish", exact: true })
+          .click();
+        const dialog = page.getByRole("dialog", { name: "Publish page" });
+        await dialog.getByRole("radio", { name: /^Listed/ }).click();
+        await dialog.getByRole("button", { name: "Publish now" }).click();
+        await expect(dialog).toBeHidden();
+        await expect(
+          page.getByRole("button", { name: "Withdraw", exact: true }),
+        ).toBeVisible();
+        published.add(id);
+      };
+
+      const inspect = async (name: string) => {
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        expect(
+          await dialog.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth,
+          ),
+        ).toBe(true);
+        await page.screenshot({
+          path: info.outputPath(`${name}.png`),
+          animations: "disabled",
+        });
+
+        const scan = await new AxeBuilder({ page })
+          .include('[role="dialog"]')
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+          .analyze();
+
+        expect(scan.violations.map(({ id }) => id)).toEqual([]);
+      };
+
+      try {
+        await page.setViewportSize({ width: 1440, height: 960 });
+        await publish(previousId);
+        await publish(targetId);
+        await publish(sourceId);
+
+        const launcher = page
+          .getByRole("complementary", { name: "Inspector" })
+          .getByRole("button", { name: "Old web addresses" });
+
+        await launcher.focus();
+        await page.keyboard.press("Enter");
+        const dialog = page.getByRole("dialog", { name: "Old web addresses" });
+        await expect(dialog.getByText("No old addresses yet.")).toBeVisible();
+        await dialog
+          .getByRole("button", { name: "Fix an old web address" })
+          .press("Enter");
+        await dialog
+          .getByLabel("Old web address", { exact: true })
+          .fill(legacy);
+        await dialog.getByLabel("Find a listed page").fill(source);
+        await dialog
+          .getByRole("button", { name: new RegExp(source) })
+          .press("Enter");
+        await expect(
+          dialog.getByText(new RegExp(`Visitors at ${legacy}.*${path}`)),
+        ).toBeVisible();
+        await expect(
+          dialog.getByRole("button", { name: "Choose a different page" }),
+        ).toBeFocused();
+        await inspect("review-desktop");
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = "200%";
+        });
+
+        try {
+          await inspect("review-zoom-200");
+        } finally {
+          await page.evaluate(() => {
+            document.documentElement.style.removeProperty("zoom");
+          });
+        }
+
+        await page.setViewportSize({ width: 820, height: 1180 });
+        await inspect("review-tablet");
+        await page.setViewportSize({ width: 720, height: 480 });
+        await inspect("review-double-size");
+
+        await page.route(
+          "**/web-studio/api/web-studio/repair-address",
+          async (route) => {
+            const reply = await route.fetch();
+            expect(reply.status()).toBe(200);
+            await route.abort("failed");
+          },
+          { times: 1 },
+        );
+
+        await dialog
+          .getByRole("button", { name: "Confirm fix" })
+          .press("Enter");
+        await expect(dialog.getByRole("alert")).toContainText(
+          "couldn’t confirm",
+        );
+        const headsRoute = "**/web-studio/api/web-studio/heads?**";
+        await page.route(
+          headsRoute,
+          (route) => route.fulfill({ status: 503 }),
+          { times: 1 },
+        );
+
+        const checkHeads = async (status: number) => {
+          const response = page.waitForResponse(
+            (reply) =>
+              reply.url().includes("/web-studio/heads?") &&
+              reply.status() === status,
+          );
+
+          await page.evaluate(() =>
+            window.dispatchEvent(new Event("visibilitychange")),
+          );
+          await response;
+        };
+
+        await checkHeads(503);
+        await expect(
+          page
+            .getByRole("button", { name: "Retry", includeHidden: true })
+            .first(),
+        ).toBeAttached();
+        await expect(
+          dialog.getByLabel("Old web address", { exact: true }),
+        ).toHaveValue(legacy);
+        await expect(
+          dialog.getByText(new RegExp(`Visitors at ${legacy}.*${path}`)),
+        ).toBeVisible();
+        await checkHeads(200);
+        await dialog.getByRole("button", { name: "Try again" }).press("Enter");
+        await expect(
+          dialog.getByRole("button", { name: `Change ${legacy}` }),
+        ).toBeVisible();
+        await page.setViewportSize({ width: 1440, height: 960 });
+        await page.keyboard.press("Escape");
+        await expect(launcher).toBeFocused();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByRole("button", { name: "Details", exact: true }).tap();
+        await page.getByRole("button", { name: "Old web addresses" }).tap();
+        await expect(
+          dialog.getByRole("button", { name: `Remove ${legacy}` }),
+        ).toBeVisible();
+        await inspect("history-phone");
+        await dialog.getByRole("button", { name: `Remove ${legacy}` }).tap();
+        await expect(
+          dialog.getByText(/Visitors at .*Page not found/),
+        ).toBeVisible();
+        await dialog.getByRole("button", { name: "Confirm removal" }).tap();
+        await expect(
+          dialog.getByText("Old web address updated."),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Withdraw", exact: true }).tap();
+
+        const withdraw = page.getByRole("dialog", {
+          name: "Withdraw from the website",
+        });
+
+        await expect(
+          withdraw.getByText("Visitors will see “Page not found”."),
+        ).toBeVisible();
+        await withdraw.getByLabel("Reason", { exact: true }).fill("Camp ended");
+        await withdraw
+          .getByRole("checkbox", {
+            name: "Send visitors to another page instead",
+          })
+          .tap();
+        await expect(withdraw.getByText(/Choose a listed page/)).toBeVisible();
+        const picker = withdraw.getByLabel("Find a listed page");
+        await picker.fill(previous);
+        await withdraw
+          .getByRole("button", { name: new RegExp(previous) })
+          .tap();
+        const colleague = await page.context().newPage();
+
+        try {
+          await withdrawPublishedPage(colleague, edit(previousId), true);
+          published.delete(previousId);
+        } finally {
+          await colleague.close();
+        }
+
+        const confirm = withdraw.getByRole("button", { name: "Withdraw now" });
+        await confirm.tap();
+        await expect(
+          withdraw.getByText(/The destination changed/),
+        ).toBeVisible();
+        await expect(
+          withdraw.getByLabel("Reason", { exact: true }),
+        ).toHaveValue("Camp ended");
+        await expect(picker).toBeFocused();
+        await expect(confirm).toBeDisabled();
+        await inspect("stale-phone");
+        await picker.fill(target);
+        await withdraw.getByRole("button", { name: new RegExp(target) }).tap();
+        await expect(
+          withdraw.getByText(new RegExp(`Visitors.*${target}.*team-${suffix}`)),
+        ).toBeVisible();
+        await expect(
+          withdraw.getByText(/fixed by hand.*Page not found/),
+        ).toBeVisible();
+        await inspect("withdraw-phone");
+        await confirm.tap();
+        await expect(withdraw).toBeHidden();
+        published.delete(sourceId);
+      } finally {
+        await page.setViewportSize({ width: 1440, height: 960 });
+
+        for (const id of [sourceId, targetId, previousId]) {
+          await withdrawPublishedPage(page, edit(id), published.has(id));
+          await deleteDocument(page, adminBaseURL, "pages", id);
+        }
+      }
+    });
+  });
+
   test("a publisher sees what happens to old links and retries immediately after a refusal, only deletion needs the refused attempt to expire", async ({
     page,
   }, info) => {
@@ -1080,12 +1558,11 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await expect(dialog).toBeHidden();
 
       await rename(original);
-      await send.click();
       await expect(
-        dialog.getByText(
-          `“/${original}” is an old address of the page “${title}”. It can't be used again.`,
-        ),
+        dialog.getByText("This address is already in use or reserved."),
       ).toBeVisible();
+      await expect(send).toBeDisabled();
+      await checkReservedAddress(page, id, `/${original}`, title);
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await rename(`${original}-corrected`);
       await send.click();
@@ -1264,19 +1741,30 @@ test.describe("@cms-local strict local CMS happy path", () => {
       "local-cms-draft-preview",
     );
 
-    const navigation = await findPayloadDoc(
-      page.request,
-      "navigation",
-      "label",
-      "Main Navigation",
-    );
-
     const media = await findPayloadDoc(
       page.request,
       "media",
       "alt",
       "Local CMS Demo Image",
     );
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/navigation`);
+    await expect(
+      page.getByTestId("web-studio-native-shell").filter({ visible: true }),
+    ).toBeVisible();
+
+    const menu = page.getByRole("link", {
+      name: "Main Navigation",
+      exact: true,
+    });
+
+    await expect(menu).toBeVisible();
+    await expectNoPayloadFailure(page);
+
+    const menuHref = z
+      .string()
+      .regex(/^\/web-studio\/collections\/navigation\/[\da-f-]+$/i)
+      .parse(await menu.getAttribute("href"));
 
     const collectionRoutes: CollectionRouteExpectation[] = [
       {
@@ -1288,11 +1776,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
         textbox: { name: /^Title/, value: "Local CMS Home" },
       },
       {
-        href: "/web-studio/collections/navigation",
-        text: "Main Navigation",
-      },
-      {
-        href: `/web-studio/collections/navigation/${navigation.id}`,
+        href: menuHref,
         text: "Main Navigation",
       },
       {
@@ -1694,6 +2178,179 @@ test.describe("@cms-local strict local CMS happy path", () => {
     expect(docs?.map((entry) => entry.id)).toEqual(starts);
   });
 
+  test("a publisher qualifies an uploaded picture, sees both refusals and withdraws it from a live page", async ({
+    page,
+    browser,
+  }, info) => {
+    test.setTimeout(420_000);
+    await signInToStudio(page, "/web-studio/collections/media");
+    await stopUnfinishedUploads(page);
+    const slug = `field-picture-${Date.now()}`;
+    const alt = `Blue sky over field ${Date.now() % 10_000}`;
+
+    const buffer = await sharp({
+      create: { width: 1024, height: 576, channels: 3, background: "#426495" },
+    })
+      .png()
+      .toBuffer();
+
+    const registered = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          "/web-studio/api/web-studio/media/register" &&
+        response.request().method() === "POST",
+    );
+
+    const upload = await beginUpload(
+      page,
+      { name: "sky.png", mimeType: "image/png", buffer },
+      alt,
+    );
+
+    const receipt = await registered;
+    expect(receipt.status()).toBe(200);
+    const { id } = registeredMediaSchema.parse(await receipt.json());
+    await expect(upload).toHaveCount(0);
+    const site = await siteOf(page, adminBaseURL);
+    const media = `${adminBaseURL}/web-studio/collections/media/${id}`;
+    const api = `${adminBaseURL}/web-studio/api`;
+
+    const panel = page.getByRole("region", {
+      name: "Where this picture may be shown",
+    });
+
+    const headers = await writeHeaders(page, adminBaseURL);
+
+    async function withdraw(revision: number) {
+      const changed = await page.request.post(
+        `${api}/web-studio/media/answers`,
+        {
+          headers,
+          data: {
+            siteId: site,
+            assetId: id,
+            revision,
+            action: "withdraw",
+            reason: "rights",
+          },
+        },
+      );
+
+      expect(changed.status(), await changed.text()).toBe(200);
+    }
+
+    await page.goto(media);
+    await expect(panel).toContainText("Needs review");
+    await pictureViews(page, panel, info, "needs-review");
+    await panel
+      .getByRole("button", { name: "Answer the questions" })
+      .first()
+      .press("Enter");
+    await expect(panel.getByRole("radio", { checked: true })).toHaveCount(0);
+    await panel.getByRole("radio", { name: "We made it" }).press("Space");
+    await panel.getByRole("radio", { name: "Yes" }).press("Space");
+    await expect(panel.getByRole("checkbox")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Save answers" }).press("Enter");
+    await expect(panel).toContainText("Blocked");
+    await pictureViews(page, panel, info, "blocked");
+    await confirmPicture(page, info);
+    await pictureViews(page, panel, info, "allowed");
+
+    const created = await page.request.post(`${api}/pages?draft=true`, {
+      headers,
+      data: {
+        title: "A bright morning",
+        slug,
+        site,
+        family: "standard",
+        layout: [{ blockType: "hero", headline: "Early morning" }],
+      },
+    });
+
+    expect(created.ok(), await created.text()).toBe(true);
+    const pageId = createdDocResponseSchema.parse(await created.json()).doc.id;
+    const edit = `${adminBaseURL}/web-studio/collections/pages/${pageId}`;
+
+    async function publish() {
+      await page.getByRole("button", { name: "Publish", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+      await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await dialog.getByRole("button", { name: "Publish now" }).click();
+
+      return dialog;
+    }
+
+    await pickPicture(page, edit, alt, panel);
+    await pictureViews(page, panel.locator(".."), info, "picker");
+    await panel
+      .getByRole("button", { name: "Answer the questions" })
+      .press("Enter");
+    await panel
+      .getByRole("radio", { name: "We were given permission to use it" })
+      .press("Space");
+    await page.route(
+      "**/web-studio/api/web-studio/media/answers",
+      (route) => route.fulfill({ status: 409 }),
+      { times: 1 },
+    );
+    await panel.getByRole("button", { name: "Save answers" }).press("Enter");
+    await expect(panel.getByRole("alert")).toContainText(
+      "The answers changed.",
+    );
+    await expect(panel.getByRole("alert")).toBeFocused();
+    await panel
+      .getByRole("button", { name: "Cancel", exact: true })
+      .press("Enter");
+    await withdraw(2);
+    const refused = await addPicture(page, panel, pageId);
+    expect(refused.status()).toBe(400);
+    const message = `“${alt}” can’t be used here. Permission was withdrawn. Choose another picture.`;
+    expect(await refused.text()).toContain(message);
+    const picker = panel.locator("..");
+    const notice = picker.locator(':scope > [role="alert"]');
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveText(message);
+    await pictureViews(page, picker, info, "save");
+    await page.goto(media);
+    await confirmPicture(page);
+    await pickPicture(page, edit, alt, panel);
+    expect((await addPicture(page, panel, pageId)).ok()).toBe(true);
+    const field = page.locator("#field-layout__0__backgroundImage");
+    const box = field.getByRole("combobox");
+    const other = "Local CMS Demo Image";
+    await box.fill(other);
+    await expect(
+      page.getByRole("option", { name: other }).first(),
+    ).toBeVisible();
+    await box.press("Enter");
+    await expect(field.getByText(alt, { exact: true })).toBeVisible();
+    await expect(field.getByTitle(other)).toHaveCount(0);
+    await expect(
+      page.getByRole("status").filter({ hasText: "Not on the page yet." }),
+    ).toContainText(other);
+    await page.getByRole("button", { name: "Cancel choice" }).press("Enter");
+    await expect(box).toBeFocused();
+    await expect(field.getByText(alt, { exact: true })).toBeVisible();
+    await expect(
+      page.locator('[data-ui-sdk-announcer][aria-live="polite"]'),
+    ).toHaveText("Choice cancelled.");
+    await withdraw(4);
+    const dialog = await publish();
+    const failure = dialog.getByRole("alert").filter({ hasText: message });
+    await expect(failure).toBeFocused();
+    await pictureViews(page, failure, info, "publish");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.goto(media);
+    await confirmPicture(page);
+    await page.goto(edit);
+    await publish();
+    await expect(
+      page.getByRole("button", { name: "Withdraw", exact: true }),
+    ).toBeVisible();
+
+    await visitorPicture(page, browser, media, panel, slug, id, edit, info);
+  });
+
   test("an editor uploads an image to the media library, sees its thumbnail from /api/media, previews it in a draft, edits its alt text and deletes it; signed out, its address is refused (WP6 rest, pull request 2)", async ({
     page,
     browser,
@@ -1752,6 +2409,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     }
 
     const site = await siteOf(page, adminBaseURL);
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/media/${id}`);
+    await confirmPicture(page);
 
     const draft = await page.request.post(
       `${adminBaseURL}/web-studio/api/pages?draft=true`,
@@ -1829,5 +2489,201 @@ test.describe("@cms-local strict local CMS happy path", () => {
     );
 
     expect(gone.status()).toBe(404);
+  });
+
+  test("moves a published page branch through the real review dialog without mocks", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await signInToStudio(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const stamp = Date.now();
+    const site = await siteOf(page, adminBaseURL);
+
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
+
+    const api = `${adminBaseURL}/web-studio/api/pages`;
+    const parentSlug = `branch-parent-${stamp}`;
+    const renamedSlug = `branch-moved-${stamp}`;
+    const createdIds: string[] = [];
+    const publishedIds: string[] = [];
+
+    const publishSinglePage = async (id: string) => {
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      await page.getByRole("button", { name: "Publish", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+      await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await dialog.getByRole("button", { name: "Publish now" }).click();
+      await expect(
+        page.getByRole("button", { name: "Withdraw", exact: true }),
+      ).toBeVisible();
+      publishedIds.push(id);
+    };
+
+    try {
+      const parentRes = await page.request.post(`${api}?draft=true`, {
+        headers,
+        data: {
+          title: `Live Branch Parent ${stamp}`,
+          slug: parentSlug,
+          site,
+          family: "standard",
+        },
+      });
+
+      expect(parentRes.ok(), await parentRes.text()).toBe(true);
+
+      const parentId = String(
+        createdDocResponseSchema.parse(await parentRes.json()).doc.id,
+      );
+
+      createdIds.push(parentId);
+
+      const childRes = await page.request.post(`${api}?draft=true`, {
+        headers,
+        data: {
+          title: `Live Branch Child ${stamp}`,
+          slug: "team",
+          parentPage: parentId,
+          site,
+          family: "standard",
+        },
+      });
+
+      expect(childRes.ok(), await childRes.text()).toBe(true);
+
+      const childId = String(
+        createdDocResponseSchema.parse(await childRes.json()).doc.id,
+      );
+
+      createdIds.push(childId);
+
+      const grandchildRes = await page.request.post(`${api}?draft=true`, {
+        headers,
+        data: {
+          title: `Live Branch Grandchild ${stamp}`,
+          slug: "lead",
+          parentPage: childId,
+          site,
+          family: "standard",
+        },
+      });
+
+      expect(grandchildRes.ok(), await grandchildRes.text()).toBe(true);
+
+      const grandchildId = String(
+        createdDocResponseSchema.parse(await grandchildRes.json()).doc.id,
+      );
+
+      createdIds.push(grandchildId);
+
+      await publishSinglePage(parentId);
+      await publishSinglePage(childId);
+      await publishSinglePage(grandchildId);
+
+      await page.goto(
+        `${adminBaseURL}/web-studio/collections/pages/${parentId}`,
+      );
+
+      const inspector = page.getByRole("complementary", { name: "Inspector" });
+
+      const addressPart = inspector.getByRole("textbox", {
+        name: "Address part",
+      });
+
+      await expect(addressPart).toHaveValue(parentSlug);
+      await expect(
+        page.getByRole("link", { name: "Versions 1", exact: true }),
+      ).toBeVisible();
+      await addressPart.fill(renamedSlug);
+
+      const saveDraftButton = page.getByRole("button", {
+        name: /^Save Draft$/i,
+      });
+
+      const savedDraft = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+            `/web-studio/api/pages/${parentId}` &&
+          response.request().method() === "PATCH",
+      );
+
+      await saveDraftButton.click();
+      expect((await savedDraft).status()).toBe(200);
+      await expect(page.getByText("Submitting...")).toBeHidden();
+      await expect(saveDraftButton).toBeDisabled();
+      await expect(
+        page.getByRole("link", { name: "Versions 2", exact: true }),
+      ).toBeVisible();
+      await expect(
+        inspector.getByText("Older version public", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        inspector.getByText(
+          `Live now: /${parentSlug}. After publishing: /${renamedSlug}.`,
+        ),
+      ).toBeVisible();
+
+      const publishButton = page.getByRole("button", {
+        name: "Publish",
+        exact: true,
+      });
+
+      await expect(publishButton).toBeEnabled();
+      await publishButton.click();
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByText("2 pages below it move with it"),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(`/${parentSlug}`, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(`/${renamedSlug}`, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(`/${parentSlug}/team → /${renamedSlug}/team`),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(
+          `/${parentSlug}/team/lead → /${renamedSlug}/team/lead`,
+        ),
+      ).toBeVisible();
+      await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await dialog
+        .getByRole("button", { name: "Publish and change 3 addresses" })
+        .click();
+      await expect(dialog).toBeHidden();
+      await expect(
+        inspector.getByText(`Web address: /${renamedSlug}`),
+      ).toBeVisible();
+
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages`);
+      await page
+        .getByRole("button", { name: "Structure", exact: true })
+        .click();
+      await expect(
+        page.getByText(`/${renamedSlug}/team`, { exact: true }),
+      ).toBeVisible();
+    } finally {
+      for (const id of [...publishedIds].reverse()) {
+        await withdrawPublishedPage(
+          page,
+          `${adminBaseURL}/web-studio/collections/pages/${id}`,
+          true,
+        ).catch(() => undefined);
+      }
+
+      for (const id of [...createdIds].reverse()) {
+        await deleteDocument(page, adminBaseURL, "pages", id).catch(
+          () => undefined,
+        );
+      }
+    }
   });
 });

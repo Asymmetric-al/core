@@ -20,7 +20,7 @@ const GIFTS = "/auth/monthly-gifts";
 const FUND = "20000000-0000-4000-8000-0000000000f1";
 
 const waitingGift = (): [string, string] => [
-  "asym-entry-gift",
+  "entry-gift",
   Buffer.from(`/checkout?fund_id=${FUND}&amount=25.00`).toString("base64url"),
 ];
 
@@ -90,7 +90,9 @@ describe("signing in with the code of a sign-in mail (AL-2671 FR-59, FR-87)", ()
       expect(isSignedIn(browser)).toBe(true);
       expect(browser.has(ASK)).toBe(false);
       expect(visit.world.row().status).toBe("opened");
-      expect(visit.world.row().user).toBe(visit.world.logins.get(EMAIL)?.id);
+      expect(visit.world.row().user).toBe(
+        visit.world.loginAt(TENANT_A, EMAIL)?.id,
+      );
       expect(visit.world.claimed).toEqual([TENANT_A]);
       expect(visit.world.settled).toEqual(["accepted"]);
 
@@ -102,7 +104,10 @@ describe("signing in with the code of a sign-in mail (AL-2671 FR-59, FR-87)", ()
   );
 
   it("takes away the password that was set before the address was confirmed", async () => {
-    const login = visit.world.addLogin(EMAIL, { confirmed: false });
+    const login = visit.world.addDonorLogin(TENANT_A, EMAIL, {
+      confirmed: false,
+    });
+
     const { code } = await visit.askForMail(EMAIL, { browser });
     expect((await visit.enterCode(code, { browser })).status).toBe(200);
 
@@ -111,7 +116,7 @@ describe("signing in with the code of a sign-in mail (AL-2671 FR-59, FR-87)", ()
   });
 
   it("leaves the password of a confirmed login alone", async () => {
-    const login = visit.world.addLogin(EMAIL);
+    const login = visit.world.addDonorLogin(TENANT_A, EMAIL);
     const { code } = await visit.askForMail(EMAIL, { browser });
     expect((await visit.enterCode(code, { browser })).status).toBe(200);
     expect(login.password).toBe(PASSWORD);

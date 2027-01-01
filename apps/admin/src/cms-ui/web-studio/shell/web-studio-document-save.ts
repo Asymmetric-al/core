@@ -135,6 +135,7 @@ type Submission = {
   sentText: string | null;
   scope: DocumentScope;
   send: (request: Request) => Promise<Response>;
+  onAccepted: () => void;
   withoutMessage: (response: Response) => Response;
 };
 
@@ -170,13 +171,19 @@ async function sameSave(first: PendingSave, next: PendingSave) {
   );
 }
 
-function currentScope({ userId, tenantId, assignmentId }: DocumentScope) {
+function currentScope({
+  userId,
+  tenantId,
+  assignmentId,
+  webStudioSiteId,
+}: DocumentScope) {
   const current = readDocumentScopeForSend();
 
   return current.kind === "scoped" &&
     current.scope.userId === userId &&
     current.scope.tenantId === tenantId &&
-    current.scope.assignmentId === assignmentId
+    current.scope.assignmentId === assignmentId &&
+    current.scope.webStudioSiteId === webStudioSiteId
     ? current.scope
     : null;
 }
@@ -237,8 +244,14 @@ function failedAnswer(message: string | null): Response {
   );
 }
 
-function skippedSave(): Response {
-  return Response.json({ errors: [] }, { status: 409 });
+function skippedSave(refusal?: string | null): Response {
+  return Response.json(
+    { errors: [] },
+    {
+      status: 409,
+      headers: refusal ? { [WEB_STUDIO_REFUSAL_HEADER]: refusal } : undefined,
+    },
+  );
 }
 
 export function refuseDocumentSave({ key }: DocumentSave): void {
@@ -249,7 +262,7 @@ export function sendDocumentSave(
   { autosave, key }: DocumentSave,
   submission: Submission,
 ): Promise<Response> {
-  const { request, scope, sentText, withoutMessage } = submission;
+  const { request, scope, sentText, onAccepted, withoutMessage } = submission;
   const { owner, requests } = readLoadedSave(key) ?? {};
   const sentForm = request.method === "PATCH" ? readForm(key) : null;
 
@@ -368,6 +381,11 @@ export function sendDocumentSave(
 
       const savedAt = read?.savedAt ?? null;
       const stale = read?.stale ?? null;
+      const isSettled = savedAt !== null || result.outcome.kind === "invalid";
+
+      if (isSettled || stale) {
+        onAccepted();
+      }
 
       if (!isOpen()) {
         if (loaded?.whileAway) {
@@ -381,7 +399,9 @@ export function sendDocumentSave(
           };
         }
 
-        return skippedSave();
+        return skippedSave(
+          read?.response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
+        );
       }
 
       if (savedAt) {
@@ -389,17 +409,17 @@ export function sendDocumentSave(
         keepSavedForm(key, savedAt, command.sentForm);
       }
 
-      const isEarlierSettled =
+      if (
         command !== wanted &&
-        (savedAt !== null || result.outcome.kind === "invalid");
-
-      if (isEarlierSettled && !(await sameSave(command, wanted))) {
+        isSettled &&
+        !(await sameSave(command, wanted))
+      ) {
         settleEarlierSave(key);
         command = wanted;
         continue;
       }
 
-      if (stale) {
+      if (stale && loaded?.owner) {
         refuseLoadedSave(key, stale);
       }
 

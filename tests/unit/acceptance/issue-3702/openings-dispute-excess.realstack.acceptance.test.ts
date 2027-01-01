@@ -11,16 +11,17 @@ import {
   paymentIntent,
   recordReference,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { month, opensIn } from "./accounting-periods-harness";
 import { addFund } from "./chart-of-accounts-harness";
-import { NEXT_OPENING } from "./native-books-answers";
 import {
   FIRST_MOMENT,
   GIVEN,
-  LAST_MOMENT_BEFORE,
   LATER,
-  OPENING,
   disputed,
   disputesKit,
+  midnightOf,
+  noonAfter,
+  noonFromOpening,
 } from "./openings-disputes-harness";
 import {
   changeOfGift,
@@ -35,6 +36,14 @@ const REFUND = {
   cents: 4000,
   status: "succeeded",
 };
+
+const AHEAD = opensIn(month(6));
+
+const AFTER_AHEAD = `${AHEAD.opening_date}T12:00:00Z`;
+
+const MONTH_LATER = opensIn(month(-1, "UTC"));
+
+const MIDNIGHT = midnightOf(MONTH_LATER.opening_date);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -96,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
           const lines = holding(org.fund, cents, { gift_id: gift });
 
           const version = await saved(db, org, lines, {
-            answers: { opening_date: NEXT_OPENING },
+            answers: AHEAD,
           });
 
           return await packageAt(db, org, version);
@@ -120,7 +129,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           giving.dispute(org, stage, {
             ...disputed(13_000, "lost"),
-            at: `${NEXT_OPENING}T05:00:00Z`,
+            at: AFTER_AHEAD,
             id,
           }),
         ).resolves.toMatchObject({ outcome: "applied" });
@@ -157,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
             ...holding(org.fund, 6667, { gift_id: gift }),
             ...holding(second, 3333, { gift_id: gift }),
           ],
-          { answers: { opening_date: NEXT_OPENING } },
+          { answers: AHEAD },
         );
 
         await expect(packageAt(db, org, version)).resolves.toMatchObject({
@@ -166,7 +175,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await giving.dispute(org, stage, {
           ...disputed(13_000, "lost"),
-          at: `${NEXT_OPENING}T05:00:00Z`,
+          at: AFTER_AHEAD,
           id,
         });
         await expect(reversed(gift)).resolves.toEqual(
@@ -200,38 +209,33 @@ describe.skipIf(!ADMIN_URL)(
         second: 3200,
       },
     ] as const)(
-      "uses what came back from an earlier $kind before February, even when the original hold was smaller",
+      "uses what came back from an earlier $kind before the opening, even when the original hold was smaller",
       async ({ kind, cents, status, outcome, amount, held, first, second }) => {
         await inTx(db, async () => {
           const org = await ready();
           const fund = await addFund(db, org);
-          const year = OPENING.slice(0, 4);
 
-          const { stage, gift } = await giving.posted(
-            org,
-            `${year}-01-10T12:00:00Z`,
-            [
-              { amount: 6000, fund: org.fund },
-              { amount: 4000, fund },
-            ],
-          );
+          const { stage, gift } = await giving.posted(org, noonFromOpening(9), [
+            { amount: 6000, fund: org.fund },
+            { amount: 4000, fund },
+          ]);
 
           const earlier = await giving[kind](org, stage, {
             status,
             cents,
-            at: `${year}-01-15T12:00:00Z`,
+            at: noonFromOpening(14),
           });
 
           const { id } = await giving.dispute(org, stage, {
             ...disputed(amount),
-            at: `${year}-01-20T12:00:00Z`,
+            at: noonFromOpening(19),
           });
 
           await giving[kind](org, stage, {
             status: outcome,
             cents,
             id: earlier.id,
-            at: `${year}-01-25T12:00:00Z`,
+            at: noonFromOpening(24),
           });
           await expect(recorded(stage.donation)).resolves.toContainEqual({
             amount,
@@ -240,12 +244,10 @@ describe.skipIf(!ADMIN_URL)(
             reserved: held,
           });
 
-          const answers = {
-            opening_date: `${year}-02-01`,
-            fiscal_year_first_month: 2,
-          };
+          const draft = await saved(db, org, [], {
+            answers: MONTH_LATER,
+          });
 
-          const draft = await saved(db, org, [], { answers });
           const review = await packageAt(db, org, draft);
           const disputes = rowsIn(review.open_disputes);
           expect(disputes).toMatchObject([{ amount, beyond: 0 }]);
@@ -265,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
               ...holding(org.fund, first, { gift_id: gift }),
               ...holding(fund, second, { gift_id: gift }),
             ],
-            { answers },
+            { answers: MONTH_LATER },
           );
 
           await expect(packageAt(db, org, version)).resolves.toMatchObject({
@@ -274,7 +276,7 @@ describe.skipIf(!ADMIN_URL)(
           await giving.dispute(org, stage, {
             ...disputed(amount, "lost"),
             id,
-            at: `${year}-02-05T12:00:00Z`,
+            at: noonAfter(MONTH_LATER.opening_date, 4),
           });
           await expect(reversed(gift)).resolves.toEqual(
             expect.arrayContaining([
@@ -357,7 +359,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([]);
 
         const version = await saved(db, org, [], {
-          answers: { opening_date: NEXT_OPENING },
+          answers: AHEAD,
         });
 
         const review = await packageAt(db, org, version);
@@ -377,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
           { pi },
           {
             ...disputed(15_000, "lost"),
-            at: `${NEXT_OPENING}T05:00:00Z`,
+            at: AFTER_AHEAD,
             id,
           },
         );
@@ -439,8 +441,8 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it.each([
-      [LAST_MOMENT_BEFORE, 10_000],
-      [FIRST_MOMENT, 6000],
+      [MIDNIGHT.before, 10_000],
+      [MIDNIGHT.first, 6000],
     ] as const)(
       "recomputes posted cash when a refund returns at %s",
       async (at, left) => {
@@ -459,7 +461,10 @@ describe.skipIf(!ADMIN_URL)(
           await expect(recorded(stage.donation)).resolves.toMatchObject([
             { status: "open", gift: 6000, reserved: 6000 },
           ]);
-          await expect(listed(org, [])).resolves.toMatchObject([
+
+          const version = await saved(db, org, [], { answers: MONTH_LATER });
+          const { open_disputes } = await packageAt(db, org, version);
+          expect(open_disputes).toMatchObject([
             {
               amount: 12_000,
               beyond: 12_000 - left,
@@ -469,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
           await giving.dispute(org, stage, {
             ...disputed(12_000, "lost"),
             id,
-            at: LATER,
+            at: noonAfter(MONTH_LATER.opening_date, 19),
           });
           await expect(reversed(gift)).resolves.toEqual([
             { fund_id: org.fund, cents: 10_000 },

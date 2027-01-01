@@ -191,18 +191,19 @@ export async function seedDonorPortalFixture(
 export async function seedGiverDonor(
   dbUrl: string,
   email: string,
+  tenantId: string = AUTH_MAIL_TENANT_ID,
 ): Promise<string> {
   let donorId = "";
 
   await donorFixtureTransaction(dbUrl, async (db) => {
     await db.query("select set_config('app.current_tenant_id', $1, true)", [
-      AUTH_MAIL_TENANT_ID,
+      tenantId,
     ]);
 
     const { rows } = await db.query(
       `select private.insert_giver_donor(
                 $1::uuid, public.donor_party_for_insert($1::uuid, null, 'Auth Mail Giver', $2), 'Auth Mail Giver', $2, null) as id`,
-      [AUTH_MAIL_TENANT_ID, email],
+      [tenantId, email],
     );
 
     donorId = readRowId(rows[0]);
@@ -211,28 +212,36 @@ export async function seedGiverDonor(
   return donorId;
 }
 
-export async function removeGiverDonor(dbUrl: string, donorId: string) {
+export async function removeGiverDonor(
+  dbUrl: string,
+  donorId: string,
+  tenantId: string = AUTH_MAIL_TENANT_ID,
+) {
   await donorFixtureTransaction(dbUrl, async (db) => {
     const { rows } = await db.query(
       "select party_id as id from public.donors where tenant_id=$1 and id=$2",
-      [AUTH_MAIL_TENANT_ID, donorId],
+      [tenantId, donorId],
     );
 
     const partyId = readRowId(rows[0]);
     await db.query(
+      "delete from public.communication_events where tenant_id=$1 and recipient_party_id=$2",
+      [tenantId, partyId],
+    );
+    await db.query(
       "delete from public.account_claim_requests where tenant_id=$1 and donor_id=$2",
-      [AUTH_MAIL_TENANT_ID, donorId],
+      [tenantId, donorId],
     );
     await db.query(
       "delete from public.account_links where tenant_id=$1 and party_id=$2",
-      [AUTH_MAIL_TENANT_ID, partyId],
+      [tenantId, partyId],
     );
     await db.query("delete from public.donors where tenant_id=$1 and id=$2", [
-      AUTH_MAIL_TENANT_ID,
+      tenantId,
       donorId,
     ]);
     await db.query("delete from public.parties where tenant_id=$1 and id=$2", [
-      AUTH_MAIL_TENANT_ID,
+      tenantId,
       partyId,
     ]);
   });
@@ -360,11 +369,10 @@ export async function createConfirmedUser(
   }
 }
 
-/** The login behind an address, through the profile the sign-up trigger made. */
-export async function findUserIdByEmail(
+export async function findUserIdsByEmail(
   env: AuthMailEnv,
   email: string,
-): Promise<string | null> {
+): Promise<string[]> {
   const response = await fetch(
     `${env.supabaseUrl}/rest/v1/profiles?select=user_id&email=eq.${encodeURIComponent(email)}`,
     { headers: serviceHeaders(env) },
@@ -373,7 +381,17 @@ export async function findUserIdByEmail(
   expect(response.status, await response.clone().text()).toBe(200);
   const rows = profileRowsSchema.parse(await response.json());
 
-  return rows[0]?.user_id ?? null;
+  return rows.map(({ user_id }) => user_id);
+}
+
+/** The login behind an address, through the profile the sign-up trigger made. */
+export async function findUserIdByEmail(
+  env: AuthMailEnv,
+  email: string,
+): Promise<string | null> {
+  const [userId = null] = await findUserIdsByEmail(env, email);
+
+  return userId;
 }
 
 const SESSION_COOKIE =

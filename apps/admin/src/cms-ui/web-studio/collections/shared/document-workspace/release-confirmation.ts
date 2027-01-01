@@ -11,6 +11,7 @@ import {
 const question = z.strictObject({
   requestKey: z.guid(),
   withdrawal: z.boolean(),
+  replacementReleaseId: z.guid().optional(),
   time: z.number(),
 });
 
@@ -69,14 +70,19 @@ const withdrawn = z.object({
 
 export type ConfirmationOutcome =
   | { kind: "confirmed"; message: string }
-  | { kind: "refused"; message: string; status: number }
+  | {
+      kind: "refused";
+      message: string;
+      status: number;
+      code?: string | undefined;
+    }
   | {
       kind: "unchecked";
       message: string | null;
       status: number;
       keepQuestion: boolean;
     }
-  | { kind: "unknown" };
+  | { kind: "unknown"; message?: string };
 
 const unknownOutcome: ConfirmationOutcome = { kind: "unknown" };
 
@@ -104,7 +110,7 @@ async function post(
       },
     );
 
-    if (response.status >= 500) {
+    if (response.status >= 500 && response.status !== 503) {
       return null;
     }
 
@@ -174,11 +180,12 @@ export async function checkConfirmation(
       siteId: target.siteId,
       requestKey: saved.requestKey,
       withdrawal: saved.withdrawal,
+      replacementReleaseId: saved.replacementReleaseId,
     }),
     signal,
   );
 
-  if (!result || result.status === 404) {
+  if (!result || result.status === 404 || result.status === 503) {
     return unknownOutcome;
   }
 
@@ -289,6 +296,7 @@ function explainRefusal(
     return {
       kind: "refused",
       status: response.status,
+      code: detail.code,
       message: withdrawal
         ? "The published version changed. Check which version is published before withdrawing it."
         : "The published version changed while you were deciding. Look at what is live now, then publish again if you still want to.",
@@ -298,6 +306,7 @@ function explainRefusal(
   return {
     kind: "refused",
     status: response.status,
+    code: detail?.code,
     message:
       detail?.error?.trim() || detail?.errors?.[0]?.message?.trim() || fallback,
   };
@@ -320,6 +329,7 @@ export async function submitConfirmation(
   const path = saved.withdrawal ? "withdraw" : "publish";
 
   const deadline = performance.now() + 15_000;
+  let waitMessage: string | undefined;
 
   for (const delay of [0, 500, 1500, 3000]) {
     if (performance.now() + delay > deadline) {
@@ -349,8 +359,20 @@ export async function submitConfirmation(
     );
 
     if (!response) {
+      waitMessage = undefined;
       continue;
     }
+
+    if (response.status === 503) {
+      const detail = refusal.safeParse(response.data).data;
+      waitMessage =
+        detail?.error?.trim() ||
+        detail?.errors?.[0]?.message?.trim() ||
+        undefined;
+      continue;
+    }
+
+    waitMessage = undefined;
 
     if (!response.ok) {
       const gate =
@@ -389,7 +411,37 @@ export async function submitConfirmation(
     break;
   }
 
-  return await checkConfirmation(target, saved, signal);
+  const result = await checkConfirmation(target, saved, signal);
+
+  return result.kind === "unknown" && waitMessage
+    ? { ...result, message: waitMessage }
+    : result;
+}
+
+export async function checkMovedRelease(
+  apiRoute: string,
+  siteId: string,
+  releaseId: string,
+  signal: AbortSignal,
+) {
+  const response = await post(
+    apiRoute,
+    "publish-result",
+    JSON.stringify({ siteId, requestKey: releaseId, withdrawal: true }),
+    signal,
+  );
+
+  const receipt = response?.ok
+    ? withdrawalResult.safeParse(response.data).data
+    : undefined;
+
+  if (!receipt) {
+    return receipt;
+  }
+
+  return receipt.status === "not_withdrawn"
+    ? (receipt.movedToReleaseId ?? null)
+    : null;
 }
 
 const menuHead = z.object({

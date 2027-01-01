@@ -13,21 +13,25 @@ import { EmailMessage } from "./timeline/EmailMessage";
 import { EmptyTimeline } from "./timeline/EmptyTimeline";
 import { mergeTimeline } from "./timeline/merge-timeline";
 import { PrivateNote } from "./timeline/PrivateNote";
+import { RecordedRequest } from "./timeline/RecordedRequest";
 import { TimelineSeparator } from "./timeline/TimelineSeparator";
 import { useSupportMessages } from "../../hooks/use-support-messages";
 import { useSupportNow } from "../../lib/now";
 import type { SupportMove } from "@asym/database/collections/support-hub.schema";
 
+import type { SupportConversation } from "../../types";
+
 interface ConversationTimelineProps {
   conversationId: string;
   messageCount?: number;
   moves?: SupportMove[];
+  request?: SupportConversation;
 }
 
-function renderEntry({
-  kind,
-  message,
-}: ReturnType<typeof mergeTimeline>[number]) {
+function renderEntry(
+  { kind, message }: ReturnType<typeof mergeTimeline>[number],
+  request: SupportConversation | undefined,
+) {
   switch (kind) {
     case "email":
     case "draft": {
@@ -35,7 +39,11 @@ function renderEntry({
     }
 
     case "note": {
-      return <PrivateNote message={message} />;
+      return request && message.id === `msg-${request.id}` ? (
+        <RecordedRequest request={request} message={message} />
+      ) : (
+        <PrivateNote message={message} />
+      );
     }
 
     case "activity": {
@@ -74,10 +82,11 @@ export function ConversationTimeline({
   conversationId,
   messageCount,
   moves,
+  request,
 }: ConversationTimelineProps) {
   const { data, isLoading, isError, isRefused, refetch } = useSupportMessages(
     conversationId,
-    { messageCount },
+    { messageCount, refresh: request !== undefined },
   );
 
   const nowIso = useSupportNow();
@@ -125,7 +134,7 @@ export function ConversationTimeline({
             {entry.isFirstOfDay ? (
               <TimelineSeparator label={entry.dayLabel} />
             ) : null}
-            {renderEntry(entry)}
+            {renderEntry(entry, request)}
           </li>
         ))}
       </ol>

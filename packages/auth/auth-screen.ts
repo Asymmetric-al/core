@@ -4,7 +4,7 @@ import { createClient } from "@asym/database/supabase/server";
 import { connection } from "next/server";
 
 import { getDefaultPostLoginPathForApp, safeNextParam } from "./demo-login";
-import { isText } from "./guards";
+import { loginMailbox } from "./login-mailbox";
 import { passwordRecoverySecondsLeft } from "./password-recovery";
 import type { MailboxProofMethod } from "./password-recovery";
 import { keySetWatch } from "./password-recovery-session";
@@ -54,10 +54,11 @@ export async function readPasswordRecovery(
 ): Promise<PasswordRecoveryRead> {
   await connection();
   const keySet = keySetWatch();
+  let supabase;
   let read;
 
   try {
-    const supabase = await createClient(null, { fetch: keySet.fetch });
+    supabase = await createClient(null, { fetch: keySet.fetch });
     read = await supabase.auth.getClaims();
   } catch {
     return "unavailable";
@@ -85,10 +86,9 @@ export async function readPasswordRecovery(
     return null;
   }
 
-  const { email } = data.claims;
-
-  return {
-    email: isText(email) && email !== "" ? email : null,
-    secondsLeft,
-  };
+  try {
+    return { email: await loginMailbox(supabase, data.claims), secondsLeft };
+  } catch {
+    return "unavailable";
+  }
 }

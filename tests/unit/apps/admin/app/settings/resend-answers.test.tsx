@@ -12,8 +12,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import ResendSettingsPage from "../../../../../../apps/admin/app/(app)/settings/integrations/resend/page-client";
+import ResendPage from "../../../../../../apps/admin/app/(app)/settings/integrations/resend/page-client";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { RECEIVING_NOT_SET_UP } from "../../../../../fixtures/receiving-status";
 
 const mocks = {
   fetch: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
@@ -30,13 +35,25 @@ const json = (body: unknown) =>
 
 const notificationId: unknown = expect.any(Number);
 let toastStart = 0;
+let queryClient = new QueryClient();
+
+const ResendSettingsPage = () => (
+  <QueryClientProvider client={queryClient}>
+    <ResendPage />
+  </QueryClientProvider>
+);
 
 beforeEach(() => {
+  queryClient = new QueryClient();
   toastStart = toast.getHistory().length;
   vi.clearAllMocks();
   mocks.fetch.mockReset();
 
-  const request: typeof fetch = (path, init) => {
+  const request: typeof fetch = async (path, init) => {
+    if (path === "/api/email/receiving") {
+      return Response.json({ ...RECEIVING_NOT_SET_UP, isOn: false });
+    }
+
     if (
       (path !== "/api/email/connect" && path !== "/api/email/test-send") ||
       init?.cache !== "no-store"
@@ -44,7 +61,7 @@ beforeEach(() => {
       throw new Error("Unexpected email settings request");
     }
 
-    return mocks.fetch(path, init);
+    return await mocks.fetch(path, init);
   };
 
   vi.stubGlobal("fetch", request);

@@ -5,6 +5,8 @@ import { z } from "zod";
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
 
+import { KEY_READS_MAIL } from "./receiving/administrator";
+import type { DisconnectDecision } from "./receiving/answers";
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { Json } from "@asym/database/types";
 
@@ -155,6 +157,7 @@ interface UpsertTenantEmailSettingsInput {
   replyToEmail?: string;
   encryptedApiKey: string;
   apiKeyHint: string;
+  apiKeyFingerprint: string;
   webhookUrl?: string | null;
 }
 
@@ -171,10 +174,15 @@ export async function upsertTenantEmailSettings(
         reply_to_email: input.replyToEmail ?? null,
         resend_api_key_encrypted: input.encryptedApiKey,
         resend_api_key_hint: input.apiKeyHint,
+        resend_api_key_fingerprint: input.apiKeyFingerprint,
         webhook_url: input.webhookUrl ?? null,
       },
     },
   );
+
+  if (error?.message === "key_saved_for_receiving") {
+    throw new ApiHttpError(422, KEY_READS_MAIL);
+  }
 
   if (error) {
     throw settingsError(error);
@@ -192,10 +200,29 @@ export async function upsertTenantEmailSettings(
 export async function disconnectTenantEmailSettings(
   client: RequestSessionClient,
   tenantId: string,
+  decision: DisconnectDecision,
 ): Promise<TenantEmailSettingsRow | null> {
-  const { data, error } = await client.rpc("disconnect_tenant_email_settings", {
-    p_tenant_id: tenantId,
-  });
+  const { data, error } = await client.rpc(
+    "disconnect_tenant_email_after_review",
+    {
+      p_tenant_id: tenantId,
+      p_impact: decision,
+    },
+  );
+
+  if (error?.code === "PGRST202" || error?.code === "42883") {
+    throw new ApiHttpError(
+      503,
+      "Disconnect is unavailable. Refresh the settings and try again.",
+    );
+  }
+
+  if (error?.code === "40001" && error.message === "receiving_impact_changed") {
+    throw new ApiHttpError(
+      409,
+      "Receiving changed. Review the new details before disconnecting. If this page doesn’t show them, reload it.",
+    );
+  }
 
   if (error) {
     throw settingsError(error);

@@ -80,8 +80,15 @@ test("a check-in save uses the stored revision and a fresh operation, and can se
   ]);
 });
 
+test("sends SQL NULL for refunds when sweeping a release of gifts", () => {
+  expect(sentTo("create_accounting_release", "p_refunds", "jsonb")).toEqual([
+    null,
+  ]);
+});
+
 test("sends the day of the call, not the day on which the file was loaded", () => {
   const sent = () => ({
+    firstDay: sentTo("confirm_accounting_connection", "p_first_day", "date"),
     "pause from": sentTo("pause_recurring_gift", "p_starts_on", "date"),
     "resume on": sentTo("resume_recurring_gift", "p_ends_on", "date"),
     skip: sentTo("skip_recurring_gift", "p_date", "date"),
@@ -96,6 +103,7 @@ test("sends the day of the call, not the day on which the file was loaded", () =
   expect(sent()).toEqual({
     "pause from": ["2026-12-31"],
     "resume on": ["2026-12-31"],
+    firstDay: ["2027-01-01"],
     skip: ["2027-01-01"],
     "expenses start": ["2027-01-01"],
     month: ["2026-12-31"],
@@ -108,6 +116,7 @@ test("sends the day of the call, not the day on which the file was loaded", () =
   expect(sent()).toEqual({
     "pause from": ["2027-01-01"],
     "resume on": ["2027-01-01"],
+    firstDay: ["2027-02-01"],
     skip: ["2027-02-01"],
     "expenses start": ["2027-02-01"],
     month: ["2027-01-01"],

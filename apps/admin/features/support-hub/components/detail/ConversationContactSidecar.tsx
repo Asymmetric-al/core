@@ -8,6 +8,12 @@ import {
 import { Mail } from "lucide-react";
 
 import { ConversationCrmLinks } from "./ConversationCrmLinks";
+import {
+  contactLabel,
+  contactLine,
+  requestChannel,
+} from "../../lib/conversation-origin";
+import { REQUEST_ICONS } from "../request-icons";
 
 import type { SupportConversation } from "../../types";
 
@@ -25,10 +31,10 @@ interface ConversationContactSidecarProps {
 export function ConversationContactSidecar({
   conversation,
 }: ConversationContactSidecarProps) {
-  const name =
-    conversation.externalContactName ?? conversation.externalContactEmail;
-
-  const initials = (name ?? "??").charAt(0).toUpperCase();
+  const name = contactLabel(conversation);
+  const initials = name.charAt(0).toUpperCase();
+  const channel = requestChannel(conversation);
+  const Icon = channel ? REQUEST_ICONS[channel] : Mail;
 
   return (
     <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
@@ -39,8 +45,16 @@ export function ConversationContactSidecar({
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-semibold text-foreground">{name}</p>
         <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <Mail className="size-3 shrink-0 text-muted-foreground" />
-          <span className="truncate">{conversation.externalContactEmail}</span>
+          <Icon
+            aria-hidden="true"
+            className="size-3 shrink-0 text-muted-foreground"
+          />
+          <span className="truncate">
+            {channel
+              ? contactLine(conversation)
+              : (conversation.externalContactEmail ??
+                "No sender address that can be read")}
+          </span>
         </p>
         <ConversationCrmLinks
           contact={conversation.contact}

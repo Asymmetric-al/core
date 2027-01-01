@@ -209,7 +209,6 @@ export async function preparation(
     p_expected_preparation: last ? readInteger(last.preparation) : 0,
     p_answers: {
       ...ANSWERS,
-      opening_date: `${readText(books.today).slice(0, 4)}-01-01`,
       ...answers,
     },
     p_attested: true,
@@ -322,9 +321,11 @@ export async function confirmNativePolicy(
   db: Client,
   org: Org,
   choices: JsonObject = {},
+  giftChoices: JsonObject = {},
 ) {
   const { data } = await confirm(db, org, {
     ...START,
+    ...giftChoices,
     native_books: { ...NATIVE_POLICY.native_books, ...choices },
   });
 
@@ -405,8 +406,12 @@ export async function insertOutsideBooks(
   return await attempt(
     db,
     `INSERT INTO ${DESTINATIONS}
-       (tenant_id, legal_entity_id, sequence, kind, effective_from, replaces_sequence, replaces_effective_from)
-     SELECT $1, $2, $3::bigint, $4, clock_timestamp(), p.sequence, p.effective_from
+       (tenant_id, legal_entity_id, sequence, kind, effective_from, replaces_sequence,
+        replaces_effective_from, first_day, time_zone, change_reason)
+     SELECT $1, $2, $3::bigint, $4, clock_timestamp(), p.sequence, p.effective_from,
+            CASE WHEN p.sequence IS NOT NULL THEN CURRENT_DATE END,
+            CASE WHEN p.sequence IS NOT NULL THEN 'UTC' END,
+            CASE WHEN p.sequence IS NOT NULL THEN 'Fixture' END
        FROM (SELECT 1) AS one
        LEFT JOIN ${DESTINATIONS} AS p
          ON p.tenant_id = $1 AND p.legal_entity_id = $2 AND p.sequence = $3::bigint - 1`,

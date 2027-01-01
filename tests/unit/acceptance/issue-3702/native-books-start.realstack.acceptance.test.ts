@@ -11,6 +11,7 @@ import {
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
+import { settle } from "../issue-1041/accounting-release-harness";
 import {
   rowCounts,
   seedTodaysRecords,
@@ -46,12 +47,17 @@ import {
   received,
 } from "../issue-1140/occurrences-harness";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
+import { filesFrom, undoing } from "./books-files";
 import {
   AFTER_NEXT_OPENING,
   ANSWERS,
   LAST_OPENING,
   NEXT_OPENING,
   OPENING,
+  OPENING_MONTH,
+  dayAfter,
+  month,
+  opensIn,
 } from "./native-books-answers";
 import {
   BOOKS_CALLS,
@@ -92,6 +98,7 @@ import {
   withTwoBookSessions,
 } from "./native-books-harness";
 import type { BooksCall } from "./native-books-harness";
+import { sqlOf } from "./posted-gifts-harness";
 import {
   comparisonCase,
   eventCase,
@@ -179,8 +186,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(stored).toMatchObject({
           legal_entity_id: org.entity,
           preparation: 1,
-          fiscal_year_first_month: 1,
-          opening_date: OPENING,
+          ...opensIn(OPENING),
           attested_by: org.finance.user,
           attested_by_assignment_id: org.finance.assignment,
           command_id: args.p_command_id,
@@ -306,12 +312,12 @@ describe.skipIf(!ADMIN_URL)(
       ],
       [
         "a day inside the month",
-        { opening_date: OPENING.replace("-01-01", "-01-02") },
+        { opening_date: dayAfter(OPENING, 1) },
         "opening_date_not_fiscal_year_start",
       ],
       [
         "a month inside the fiscal year",
-        { fiscal_year_first_month: 7 },
+        { fiscal_year_first_month: (OPENING_MONTH % 12) + 1 },
         "opening_date_not_fiscal_year_start",
       ],
       [
@@ -364,21 +370,18 @@ describe.skipIf(!ADMIN_URL)(
     it("accepts a fiscal year that starts in another month and field offices in U.S. dollars", async () => {
       await inTx(db, async () => {
         const org = await startedOrg(db);
-        const opening = OPENING.replace("-01-01", "-07-01");
+        const answers = opensIn(month(-5, "UTC"));
         expect(
           (
             await prepare(db, org, {
-              fiscal_year_first_month: 7,
-              opening_date: opening,
+              ...answers,
               field_offices: "all_usd",
             })
           ).data,
         ).toMatchObject({ outcome: "applied" });
         await expect(
           rowsOf(db, PREPARATIONS, [org.tenant]),
-        ).resolves.toMatchObject([
-          { fiscal_year_first_month: 7, opening_date: opening },
-        ]);
+        ).resolves.toMatchObject([answers]);
       });
     });
 
@@ -428,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(
           `INSERT INTO ${PREPARATIONS}
              (tenant_id, legal_entity_id, preparation, fiscal_year_first_month, opening_date, content,
               content_sha256, attested_at, attested_by, attested_by_assignment_id, command_id)
-           SELECT $1, $2, 1, 1, o.opening_date, o.content,
+           SELECT $1, $2, 1, $6, o.opening_date, o.content,
                   encode(sha256(convert_to(o.content, 'UTF8')), 'hex'), now() - interval '1 year', $4, $5,
                   gen_random_uuid()
              FROM private.native_books_opening($2, $3::jsonb) AS o`,
@@ -438,6 +441,7 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify({ ...ANSWERS, opening_date: LAST_OPENING }),
             org.finance.user,
             org.finance.assignment,
+            OPENING_MONTH,
           ],
         );
         await confirmNativePolicy(db, org);
@@ -746,7 +750,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    const BEFORE = `${LAST_OPENING.slice(0, 4)}-12-31T23:00:00Z`;
+    const BEFORE = `${dayAfter(OPENING, -1)}T23:00:00Z`;
     const AFTER = `${OPENING}T09:00:00Z`;
 
     const startedInUtc = async () => {
@@ -1153,6 +1157,47 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("requires a new preparation when the chart predates transfers between Funds", async () => {
+      await inTx(db, async () => {
+        const upgrade = filesFrom("20270357366841_al3702_fund_transfers.sql");
+
+        const migrate = async (steps: readonly string[]) => {
+          await settle(db);
+
+          for (const file of steps) {
+            await db.query(sqlOf(file));
+            await db.query("RESET search_path");
+          }
+        };
+
+        await migrate(undoing(upgrade));
+        const org = await startedOrg(db);
+
+        const chart = ANSWERS.chart.filter(
+          (account) => account.account_role !== "fund_transfer",
+        );
+
+        expect((await prepare(db, org, { chart })).data).toMatchObject({
+          outcome: "applied",
+        });
+        await confirmNativePolicy(db, org);
+        await migrate(upgrade);
+
+        expect((await start(db, org)).data).toEqual(
+          refused("preparation_out_of_date"),
+        );
+        expect((await abandon(db, org)).data).toMatchObject({
+          outcome: "applied",
+        });
+        expect((await prepare(db, org)).data).toMatchObject({
+          outcome: "applied",
+        });
+        expect((await start(db, org)).data).toMatchObject({
+          outcome: "applied",
+        });
+      });
+    });
+
     it("keeps an abandoned preparation as it was and lets another follow", async () => {
       await inTx(db, async () => {
         const org = await preparedOrg(db);
@@ -1518,6 +1563,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             ...TABLES,
             "private.accounting_accounts",
+            "private.accounting_book_checks",
             "private.accounting_policy_versions",
             "public.audit_logs",
           ].toSorted(),
@@ -1666,8 +1712,12 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await attempt(
             db,
             `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from,
-               replaces_sequence, replaces_effective_from, native_preparation, native_outcome)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+               replaces_sequence, replaces_effective_from, native_preparation, native_outcome,
+               first_day, time_zone, change_reason)
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, b.first_day, b.time_zone, b.reason
+               FROM (SELECT 1) AS one
+               LEFT JOIN (VALUES (DATE '2026-02-01', 'UTC', 'Fixture'))
+                 AS b (first_day, time_zone, reason) ON $3::bigint > 1`,
             [
               row.tenant,
               org.entity,
@@ -1737,8 +1787,10 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
         await db.query(
-          `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from, replaces_sequence, replaces_effective_from)
-           SELECT tenant_id, legal_entity_id, 3, 'xero', clock_timestamp() + interval '1 day', sequence, effective_from
+          `INSERT INTO ${DESTINATIONS} (tenant_id, legal_entity_id, sequence, kind, effective_from,
+             replaces_sequence, replaces_effective_from, first_day, time_zone, change_reason)
+           SELECT tenant_id, legal_entity_id, 3, 'xero', clock_timestamp() + interval '1 day', sequence,
+                  effective_from, CURRENT_DATE + 1, 'UTC', 'Fixture'
              FROM ${DESTINATIONS} WHERE tenant_id = $1 AND sequence = 2`,
           [org.tenant],
         );
@@ -1797,28 +1849,55 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
+          "private.account_reconciled_through_month",
+          "private.accounting_books_line",
           "private.accounting_books_position",
           "private.accounting_books_state",
+          "private.accounting_cost_candidate",
+          "private.accounting_cost_complete",
+          "private.accounting_dispute_complete",
           "private.accounting_earlier_activity",
           "private.accounting_entry_complete",
+          "private.accounting_entry_restrictions_complete",
           "private.accounting_gift_admission",
           "private.accounting_gift_kind",
+          "private.accounting_gift_standing",
           "private.accounting_mapping_books",
+          "private.accounting_mapping_waiting",
           "private.accounting_opening_complete",
+          "private.accounting_opening_zone",
+          "private.accounting_posted_gifts_changed",
+          "private.accounting_refund_candidate",
+          "private.accounting_refund_complete",
           "private.accounting_report",
           "private.accounting_report_gaps",
+          "private.accounting_terms_sets",
+          "private.bank_reconciliation_proposals",
+          "private.bank_reconciliation_scope",
+          "private.bank_reconciliation_start",
+          "private.books_change_earliest_day",
           "private.correction_answer",
           "private.correction_policy_evaluation",
           "private.correction_preview",
           "private.guard_accounting_period_change",
+          "private.hold_native_books",
+          "private.keep_reconciled_balance",
+          "private.native_book_faults",
+          "private.native_book_guards",
+          "private.native_books_change_refusal",
           "private.native_books_path_refusal",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
           "private.native_entry_check",
+          "private.native_entry_faults",
+          "private.native_line_restrictions",
+          "private.native_opening_entry_holds",
           "private.native_period_admission",
           "private.native_periods",
           "private.native_policy_asked",
           "private.native_posting_admission",
+          "private.native_restriction_ends",
+          "private.outside_books_current",
           "private.outside_books_refusal",
           "private.post_native_entry",
           "tenant_guard.abandon_native_books",
@@ -1827,21 +1906,34 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.begin_accounting_connection",
           "tenant_guard.change_accounting_account",
           "tenant_guard.change_accounting_period",
+          "tenant_guard.change_bank_matches",
+          "tenant_guard.check_accounting_books",
+          "tenant_guard.confirm_accounting_book_check",
           "tenant_guard.confirm_accounting_connection",
           "tenant_guard.consume_accounting_connection",
           "tenant_guard.create_accounting_release",
           "tenant_guard.keep_opening_file",
+          "tenant_guard.link_bank_ledger",
           "tenant_guard.place_accounting_login",
           "tenant_guard.post_accounting_entry",
+          "tenant_guard.post_fund_transfer",
+          "tenant_guard.post_restriction_release",
           "tenant_guard.prepare_native_books",
+          "tenant_guard.read_accounting_book_changes",
+          "tenant_guard.read_accounting_book_check",
           "tenant_guard.read_accounting_books",
           "tenant_guard.read_accounting_chart",
           "tenant_guard.read_accounting_entries",
           "tenant_guard.read_accounting_periods",
           "tenant_guard.read_accounting_release_review",
           "tenant_guard.read_accounting_report_lines",
+          "tenant_guard.read_accounting_restrictions",
           "tenant_guard.read_opening_package",
+          "tenant_guard.read_restriction_evidence",
           "tenant_guard.record_board_designation",
+          "tenant_guard.review_restriction_evidence",
+          "tenant_guard.save_bank_reconciliation",
+          "tenant_guard.settle_bank_reconciliation",
           "tenant_guard.stage_accounting_connection",
         ]);
       });

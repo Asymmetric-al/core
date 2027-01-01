@@ -760,6 +760,11 @@ BEGIN
     || CASE WHEN v_rights && ARRAY['imports.prepare', 'imports.run'] THEN pg_catalog.jsonb_build_object(
          'needs', v_needs, 'replaces', CASE WHEN v_replaces THEN v_people -> 'replaces' END,
          'clears', CASE WHEN v_clears THEN v_people -> 'clears' END,
+         -- The change since which each of these numbers stands for the same people. A Clear that waits
+         -- on the page for another choice is only sent while this is still what the person saw.
+         'clears_since', CASE WHEN v_clears THEN (
+           SELECT pg_catalog.jsonb_object_agg(t.key, t.value -> 'revision')
+             FROM pg_catalog.jsonb_each(v_people -> 'clear_targets') AS t) END,
          'clears_confirmed', CASE WHEN v_clears THEN tenant_guard.import_clears_confirmed(v_import) END)
        ELSE '{}'::jsonb END
     || pg_catalog.jsonb_build_object(

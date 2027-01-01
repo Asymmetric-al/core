@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { parseRoleClass, ROLE_CLASS_HEADER } from "@asym/auth/request-headers";
 import { withAppBasePath } from "@asym/database/app-base-path";
 
+import type { CoreCookieName } from "@asym/auth/account-cookies";
+
 const shownName = new AsyncLocalStorage<string | null>();
 
 export const underDoorwayName = <T>(
@@ -155,8 +157,8 @@ export function doorwayRedirect(
   return new Response(null, { status: 303, headers });
 }
 
-export const CSRF_COOKIE = "asym_doorway_csrf";
-export const LANDING_COOKIE = "asym_landing";
+export const CSRF_COOKIE = "asym_doorway_csrf" satisfies CoreCookieName;
+export const LANDING_COOKIE = "asym_landing" satisfies CoreCookieName;
 
 export function doorwayCookie(
   name: string,
@@ -212,8 +214,8 @@ export interface DoorwayAdmission {
   csrf: string;
 }
 
-export interface DoorwayProducer {
-  kind: string;
+export interface DoorwayProducer<Kind extends string = string> {
+  kind: Kind;
   admit?: (admission: DoorwayAdmission) => Promise<Response | null>;
   stillFinishing?: (context: DoorwayContext) => Promise<Response>;
   landing: (

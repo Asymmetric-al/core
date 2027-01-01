@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NOTICE } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import ReportsPage from "../../../../../apps/admin/app/(app)/accounting/reports/page-client";
 import {
   QueryClient,
@@ -30,12 +31,14 @@ import {
 import type { EntryDetail } from "../../../../../packages/api/src/admin/accounting/entries-answer";
 import { REPORT_REFUSED } from "../../../../../packages/api/src/admin/accounting/reports-answer";
 import type { AccountingReport } from "../../../../../packages/api/src/admin/accounting/reports-answer";
+import { HELD_BOOKS } from "./accounting-book-check-fixture";
 import { ENTITY } from "./accounting-chart-fixture";
 import {
   ENTRY,
   GAPS,
   GENERAL,
   MONTHS,
+  MOVED,
   REFUND_LINES,
   REFUND_LINES_REST,
   REPORT,
@@ -62,6 +65,12 @@ const ENTRY_DETAIL: EntryDetail = {
   correction: null,
   correctsEntryId: null,
   source: {
+    event: "gift_posted",
+    giftEntryId: null,
+    returnsEntryId: null,
+    dispute: null,
+    cost: null,
+    dates: null,
     contributionId: CONTRIBUTION,
     releaseId: "77777777-7777-4777-8777-777777777777",
     releaseSequence: 4,
@@ -118,6 +127,7 @@ const usual = {
         : REFUND_LINES,
     })(url)) satisfies Answer,
   entry: json({ entry: ENTRY_DETAIL }),
+  bookCheck: json({ state: "blocked", reason: "setup_not_started" }),
 };
 
 const answers = { ...usual };
@@ -136,6 +146,10 @@ const answerTo = (path: string): Answer => {
 
     case `${ROUTE}/reports`: {
       return answers.report;
+    }
+
+    case `${ROUTE}/book-check`: {
+      return answers.bookCheck;
     }
 
     case `${ROUTE}/reports/gaps`: {
@@ -287,6 +301,16 @@ const POSITION = "?report=financial-position&through=2026-03-01";
 const ACTIVITIES = "?report=activities&through=2026-03-01";
 
 describe("AL-3702: the reports of the books kept in Asym", () => {
+  it("says above a readable report that the books wait for a check", async () => {
+    answers.bookCheck = json({ state: "found", check: HELD_BOOKS });
+    const view = show();
+    await tableOf(view, /^Trial balance/u);
+    await view.findByText(NOTICE);
+    expect(
+      view.getByRole("link", { name: "Go to the check" }).getAttribute("href"),
+    ).toBe("/accounting");
+  });
+
   it("shows the trial balance, with earlier years on a line of their own", async () => {
     const view = show();
     const table = await tableOf(view, /^Trial balance/u);
@@ -536,6 +560,42 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     ]);
   });
 
+  it("shows money that moved between funds with each fund, and leaves the totals of the organization as they were", async () => {
+    const before = show(ACTIVITIES);
+    const totals = ["Total income", "Total expenses", "Change in net assets"];
+    const table = await tableOf(before, /^Activities/u);
+    const were = totals.map((row) => amounts(table, row));
+    cleanup();
+    client.clear();
+
+    answers.report = json({ state: "found", report: MOVED });
+    const view = show(ACTIVITIES);
+    const whole = await tableOf(view, /^Activities/u);
+    expect(totals.map((row) => amounts(whole, row))).toEqual(were);
+    expect(within(whole).queryByText(/Moved between/u)).toBeNull();
+
+    const funds = await tableOf(view, /^Each fund/u);
+
+    for (const [row, moved] of [
+      ["General", "minus $80.00"],
+      [/^A missionary’s fund/u, "$80.00"],
+      ["All funds", "$0.00"],
+    ] as const) {
+      expect(amounts(funds, row)[1], String(row)).toBe(moved);
+    }
+
+    cleanup();
+    client.clear();
+    const one = show(`${ACTIVITIES}&fund=${GENERAL}`);
+    const general = await tableOf(one, /^Activities.*General/u);
+    expect(within(general).getByText("Moved between funds")).toBeTruthy();
+    expect(amounts(general, /^4950 Moved between Funds/u)).toEqual([
+      "minus $80.00",
+      "$0.00",
+      "minus $80.00",
+    ]);
+  });
+
   it("keeps the figures of one fund at an address without its name", async () => {
     const view = show(`${ACTIVITIES}&fund=${GENERAL}`);
     const table = await tableOf(view, /^Activities.*General/u);
@@ -628,6 +688,25 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     expect(view.getByText(/isn’t an issued statement/u)).toBeTruthy();
   });
 
+  it("distinguishes an earlier report without a fee count from a report with no fees waiting", async () => {
+    const { feesNotReleased: _fees, ...earlier } = GAPS;
+    answers.gaps = json({ gaps: earlier });
+    const view = show();
+    await view.findByText(
+      "This report doesn’t say how many processing fees are waiting.",
+    );
+    expect(view.queryByText(/^0 processing fees/u)).toBeNull();
+
+    cleanup();
+    client.clear();
+    answers.gaps = json({ gaps: { ...GAPS, feesNotReleased: 0 } });
+    const current = show();
+    await current.findByText(/^3 gifts aren’t released/u);
+    expect(
+      current.queryByText(/how many processing fees are waiting/u),
+    ).toBeNull();
+  });
+
   it("lists what Asym knows to be missing, and never claims to be complete", async () => {
     const view = show();
 
@@ -637,10 +716,11 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
 
     for (const words of [
       /^3 gifts aren’t released to these books yet/u,
-      /^For 1 posted gift, money went back, or it was voided or corrected\. These books still record it as it was released, because they don’t record refunds, disputes and corrections yet\./u,
+      /^1 posted gift was refunded, disputed, voided or corrected, and these books don’t show all of that yet\. Release refunds and disputes under “Refunds and disputes”\. Asym can’t record corrections yet, or a dispute that isn’t listed there\./u,
       /^2 sets of donor terms aren’t decided yet/u,
       /^1 gift can’t be decided under “Donor terms”\. Your staff changed how it is split, or Asym can’t tell which terms it was given under/u,
       /^Shared costs of 1 month aren’t divided yet/u,
+      /^2 processing fees aren’t released to these books yet/u,
       /which place counts for activity abroad/u,
       /can’t know about anything nobody recorded/u,
     ]) {

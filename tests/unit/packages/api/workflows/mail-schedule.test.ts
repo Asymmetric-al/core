@@ -18,10 +18,25 @@ import {
   runMailParts,
 } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
 import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
+import { SUPPORT_MAIL_EVENT } from "../../../../../packages/api/src/workflows/events";
 
 import { encryptResendApiKey } from "../../../../../packages/api/src/email/crypto";
 
 vi.hoisted(() => vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "schedule-fixture"));
+
+const KEPT_MAIL = ["support_mail_page", "expire_support_mail"];
+
+const otherPartOf = (url: URL) =>
+  KEPT_MAIL.find((name) => url.pathname === `/rest/v1/rpc/${name}`);
+
+let failingPart: string | undefined;
+
+const answerOf = (part: string) =>
+  part === failingPart
+    ? Response.json({ message: "no connection" }, { status: 500 })
+    : Response.json(
+        part === "support_mail_page" ? { next: null, messages: [] } : 0,
+      );
 
 const adminClient = {
   rpc: vi.fn<(fn: string, args: JsonObject) => void>(),
@@ -71,6 +86,14 @@ const provider = vi.fn<typeof fetch>(async (input, init) => {
       return Response.json({ expired: 0, rows: [] });
     }
 
+    const part = otherPartOf(url);
+
+    if (part !== undefined) {
+      adminClient.rpc(part, jsonObjectSchema.parse(await request.json()));
+
+      return answerOf(part);
+    }
+
     adminClient.from(url.pathname);
     throw new Error("An empty sweep reads no table");
   }
@@ -94,6 +117,7 @@ const provider = vi.fn<typeof fetch>(async (input, init) => {
 });
 
 beforeEach(() => {
+  failingPart = undefined;
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "offline-fixture-sealing-key");
 
   vi.stubGlobal("fetch", provider);
@@ -426,6 +450,12 @@ function recordingClient(
   }
 
   async function respond(request: Request, url: URL) {
+    const part = otherPartOf(url);
+
+    if (part !== undefined) {
+      return answerOf(part);
+    }
+
     if (url.pathname.startsWith("/rest/v1/rpc/") && request.method === "POST") {
       const fn = url.pathname.slice("/rest/v1/rpc/".length);
       const result = rpc(fn, jsonObjectSchema.parse(await request.json()));
@@ -634,7 +664,10 @@ async function underAdmin(client: Recording, dependencies?: MailDependencies) {
       procedures.mock.contexts.some((context) => context !== sdk) ||
       !isDeepStrictEqual(
         procedures.mock.calls.map(([name]) => name),
-        client.rpcs.map(([name]) => name),
+        [
+          ...(dependencies ? [] : KEPT_MAIL),
+          ...client.rpcs.map(([name]) => name),
+        ],
       )
     ) {
       throw new Error("Unmatched SDK mail RPC");
@@ -844,9 +877,34 @@ const deferArgs = (reason: string) => [
 ];
 
 describe("AL-2681 P3: the mail schedule takes up delivery records that ended part way", () => {
-  it("runs every 30 minutes, once at a time, with no retries of its own", () => {
+  const step = new Proxy(
+    {},
+    {
+      get: () => () => {
+        throw new Error("the mail schedule takes no step");
+      },
+    },
+  );
+
+  const { fn: handler } = z
+    .object({
+      fn: z.function({
+        input: [
+          z.object({
+            event: z.object({ name: z.string() }),
+            step: z.unknown(),
+          }),
+        ],
+      }),
+    })
+    .parse(mailSchedule);
+
+  it("runs every 30 minutes or when Support asks, once at a time, with no retries of its own", () => {
     expect(mailSchedule.opts.id).toBe("mail-schedule");
-    expect(mailSchedule.opts.triggers).toEqual([{ cron: "*/30 * * * *" }]);
+    expect(mailSchedule.opts.triggers).toEqual([
+      { cron: "*/30 * * * *" },
+      { event: SUPPORT_MAIL_EVENT },
+    ]);
     expect(mailSchedule.opts.retries).toBe(0);
     expect(mailSchedule.opts.concurrency).toEqual([{ limit: 1 }]);
   });
@@ -857,32 +915,35 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     const tables = vi.spyOn(sdk, "from");
     const procedures = vi.spyOn(SupabaseClient.prototype, "rpc");
 
-    const step = new Proxy(
-      {},
-      {
-        get: () => () => {
-          throw new Error("the mail schedule takes no step");
-        },
-      },
-    );
-
-    const { fn: handler } = z
-      .object({
-        fn: z.function({
-          input: [z.object({ step: z.unknown() })],
-        }),
-      })
-      .parse(mailSchedule);
-
-    await expect(handler({ step })).resolves.toMatchObject({ listed: 0 });
+    await expect(
+      handler({ event: { name: "inngest/scheduled.timer" }, step }),
+    ).resolves.toMatchObject({ listed: 0 });
     expect(tables).not.toHaveBeenCalled();
     expect(procedures.mock.calls.map(([name]) => name)).toEqual([
+      ...KEPT_MAIL,
       "mail_delivery_sweep",
     ]);
     expect(adminClient.rpc.mock.calls.map((call) => call[0])).toEqual([
+      ...KEPT_MAIL,
       "mail_delivery_sweep",
     ]);
   });
+
+  it.each(KEPT_MAIL)(
+    "still lists the mail when %s fails for the mail that Support keeps, and reports that afterwards",
+    async (part) => {
+      adminClient.rpc.mockClear();
+      failingPart = part;
+
+      await expect(mailScheduleHandler()).rejects.toThrow(
+        `${part}: no connection`,
+      );
+      expect(adminClient.rpc.mock.calls.map(([name]) => name)).toEqual([
+        ...KEPT_MAIL,
+        "mail_delivery_sweep",
+      ]);
+    },
+  );
 
   it("its handler returns what the run returns", async () => {
     const run = vi.fn(async () => ({ expired: 0, listed: 0 }));
@@ -912,6 +973,8 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     const procedures = vi.spyOn(SupabaseClient.prototype, "rpc");
     const result = await mailScheduleHandler();
     expect(adminClient.rpc.mock.calls).toEqual([
+      ["support_mail_page", { p_limit: 100, p_asked: [], p_since: null }],
+      ["expire_support_mail", { p_limit: 1000 }],
       [
         "mail_delivery_sweep",
         { p_limit: 100, p_purpose: "receipt", p_source_kind: "staged_gift" },
@@ -920,7 +983,13 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(adminClient.from).not.toHaveBeenCalled();
     expect(tables).not.toHaveBeenCalled();
     expect(procedures.mock.calls).toEqual(adminClient.rpc.mock.calls);
-    expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
+    expect(result).toMatchObject({
+      expired: 0,
+      listed: 0,
+      failures: 0,
+      supportMail: { asked: 0, delivered: 0, failed: 0, finished: true },
+      supportMailEmptied: 0,
+    });
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
     vi.resetModules();
 

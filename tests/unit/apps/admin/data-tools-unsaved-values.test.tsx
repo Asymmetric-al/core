@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-page/import-steps";
+import { runDetached } from "../../../../apps/admin/lib/detached";
 import {
   QueryClient,
   QueryClientProvider,
@@ -26,7 +27,10 @@ import type {
   ImportColumnAnswer,
   ValuesAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
-import { ARRIVED_BEFORE_CANCEL } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  ARRIVED_BEFORE_CANCEL,
+  PAGE_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
 import {
@@ -256,6 +260,13 @@ const open = async (shown = view) => {
   await pass();
 
   return {
+    readsAgain: async (next: ImportAnswer) => {
+      view = next;
+      runDetached(
+        client.invalidateQueries({ queryKey: ["data-tools", "import", ID] }),
+      );
+      await pass();
+    },
     turn: async (state: "hidden" | "visible", hidden = view.hidden) => {
       rerender(page(state, hidden));
       await pass();
@@ -2053,7 +2064,9 @@ describe("#2565 a column that this person may not see any more", () => {
     await match("MTH", "Monthly");
 
     expect(heading()).toBe(REVIEW);
-    expect(alertText()).toContain(NOT_ALLOWED);
+    expect(alertText().trim()).toBe(
+      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.askPreparer}${PAGE_WORDS.goOn}`,
+    );
     expect(document.body.textContent).not.toContain("MTH");
     expect(asksToStay()).toBe(false);
   });
@@ -3070,6 +3083,37 @@ describe("#2566 discarding a draft", () => {
       expect(sent("POST discard")).toEqual([]);
     });
 
+    const discardUnanswered = async (meanwhile: ImportAnswer) => {
+      const answer = slowly("POST discard", lost);
+      answerNext("POST discard", lost, lost, lost);
+      await press("Discard draft");
+      view = meanwhile;
+      await pass(5000);
+      expect(alertText()).toBe("");
+      await answer();
+      await pass(8000);
+      expect(sent("POST discard")).toHaveLength(4);
+    };
+
+    it("says that no answer came, also when a colleague changed the draft meanwhile", async () => {
+      await discardUnanswered({ ...READY, revision: 8, mayDiscard: true });
+
+      expect(alertText()).toContain(NO_ANSWER);
+      expect(isHeld("Discard draft")).toBe(false);
+    });
+
+    it("leaves it at the status when a colleague started the import meanwhile", async () => {
+      await discardUnanswered({
+        ...READY,
+        revision: 8,
+        confirmed: true,
+        mayDiscard: false,
+      });
+
+      expect(alertText()).toBe("");
+      expect(button("Discard draft")).toBeNull();
+    });
+
     it("gives the focus back when discarding is refused", async () => {
       answerNext(
         "POST discard",
@@ -3134,6 +3178,162 @@ describe("#2566 a session that ends with a value or a column choice", () => {
     await press(SAVE_MINE);
     expect(sentModes()).toHaveLength(2);
     expect(alertText()).toBe("");
+  });
+
+  const ON_THEIR_WAY = [
+    {
+      what: "a value",
+      address: "PATCH values",
+      shown: TO_MATCH,
+      make: async () => {
+        await match("MTH", "Monthly");
+      },
+    },
+    {
+      what: "a column",
+      address: "POST mode",
+      shown: READY,
+      make: async () => {
+        await choose(ORDERS, "Ignore");
+      },
+    },
+  ].flatMap((choice) =>
+    (["before", "after"] as const).flatMap((when) =>
+      (
+        ["alone", "beside an earlier one", "before another one"] as const
+      ).flatMap((beside) => [
+        {
+          ...choice,
+          when,
+          beside,
+          how: "is",
+          reply: () => Response.json({ importId: ID, revision: 8 }),
+        },
+        {
+          ...choice,
+          when,
+          beside,
+          how: "isn't",
+          reply: () => refuse("changed_elsewhere"),
+        },
+      ]),
+    ),
+  );
+
+  const readOtherwise = (shown: ImportAnswer): ImportAnswer => ({
+    ...shown,
+    revision: 9,
+    prepared: {
+      ...PREPARED,
+      mapping: PREPARED.mapping && { ...PREPARED.mapping, headerRow: 2 },
+    },
+  });
+
+  const toldAbove = () =>
+    [PAGE_WORDS.maybeLost, NO_LONGER_FITS].filter((text) =>
+      alertText().includes(text),
+    );
+
+  it.each(ON_THEIR_WAY)(
+    "says above whether a choice about $what that $how saved may be lost when it was made $beside, the file was read again and its answer comes $when the sign-in",
+    async ({ address, shown, make, when, beside, how, reply }) => {
+      await openUploadScope();
+      const { readsAgain } = await open(shown);
+      const finish = slowly(address, reply);
+      await make();
+      expect(sent(address)).toHaveLength(1);
+      await goTo("Columns");
+
+      if (beside === "beside an earlier one") {
+        await leaveOut("Given name");
+      }
+
+      await readsAgain(readOtherwise(shown));
+
+      if (beside === "before another one") {
+        await leaveOut("Given name");
+      }
+
+      expect(toldAbove()).toEqual([]);
+      signOut();
+      await readsAgain(view);
+
+      const signIn = async () => {
+        await comeBack();
+        await pass(1000);
+      };
+
+      const [first, second] =
+        when === "before"
+          ? ([finish, signIn] as const)
+          : ([signIn, finish] as const);
+
+      await first();
+      const seen = when === "after" ? toldAbove() : [];
+      await second();
+
+      expect(seen).toEqual([]);
+      expect(toldAbove()).toEqual(how === "is" ? [] : [PAGE_WORDS.maybeLost]);
+      expect(asksToStay()).toBe(beside !== "alone");
+      expect(sent(address)).toHaveLength(1);
+    },
+  );
+
+  it.each(
+    ON_THEIR_WAY.filter(
+      ({ when, beside }) =>
+        when === "before" && beside !== "before another one",
+    ),
+  )(
+    "says once whether a choice about $what that $how saved may be lost when it was made $beside and the file was read again",
+    async ({ address, shown, make, beside, how, reply }) => {
+      const { readsAgain } = await open(shown);
+      const finish = slowly(address, reply);
+      await make();
+
+      if (beside !== "alone") {
+        await goTo("Columns");
+        await leaveOut("Given name");
+      }
+
+      await readsAgain(readOtherwise(shown));
+      expect(toldAbove()).toEqual([]);
+      await finish();
+
+      expect(toldAbove()).toEqual(how === "is" ? [] : [NO_LONGER_FITS]);
+      expect(asksToStay()).toBe(beside !== "alone");
+    },
+  );
+
+  it("says it once when the person opened a list of rows before the answer", async () => {
+    const { readsAgain } = await open(READY);
+    const finish = slowly("POST mode", () => refuse("changed_elsewhere"));
+    await choose(ORDERS, "Ignore");
+    await readsAgain(readOtherwise(READY));
+    fireEvent.click(screen.getByRole("link", { name: /^New/ }));
+    await pass();
+    await finish();
+
+    expect(toldAbove()).toEqual([NO_LONGER_FITS]);
+  });
+
+  it("says at its column only that a choice isn't saved when a value was saved before the session ended", async () => {
+    await openUploadScope();
+    await open(TO_MATCH);
+    await match("MTH", "Monthly");
+    await goTo("Columns");
+    const finish = slowly("PATCH columns", () => refuse("sign_in_needed"));
+    await leaveOut("Given name");
+    signOut();
+    await goTo("File");
+    await finish();
+    await comeBack();
+    await pass(1000);
+
+    expect(toldAbove()).toEqual([]);
+    expect(alertText()).toContain(
+      "Your choices on the Columns step aren't saved yet.",
+    );
   });
 
   it("shows and sends nothing of it when another person signs in", async () => {

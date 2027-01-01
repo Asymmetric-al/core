@@ -566,14 +566,16 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("refuses books that have been kept elsewhere through a connection", async () => {
+      it("refuses books that are kept elsewhere while the package says there were none", async () => {
         await inTx(db, async () => {
-          const { org } = await ready();
+          const { org } = await openingOrg(db);
+          const none = { outside: "none" } as const;
+          await saved(db, org, [], none);
           await insertOutsideBooks(db, org, "xero");
           expect((await open(db, org)).data).toEqual(
             refused("external_books_current"),
           );
-          expect((await save(db, org, [])).data).toEqual(
+          expect((await save(db, org, [], none)).data).toEqual(
             refused("external_books_current"),
           );
         });
@@ -730,9 +732,9 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `INSERT INTO ${DECISIONS}
                (tenant_id, legal_entity_id, preparation, outcome, content_sha256, reason,
-                decided_at, decided_by, decided_by_assignment_id, command_id)
+                decided_at, decided_by, decided_by_assignment_id, command_id, tax_time_zone)
              SELECT tenant_id, legal_entity_id, preparation, 'approved', content_sha256, 'By hand.',
-                    now(), attested_by, attested_by_assignment_id, gen_random_uuid()
+                    now(), attested_by, attested_by_assignment_id, gen_random_uuid(), 'UTC'
                FROM private.accounting_native_preparations
               WHERE tenant_id = $1 AND preparation = $2`,
             [org.tenant, preparation],

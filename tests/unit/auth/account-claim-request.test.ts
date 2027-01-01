@@ -258,7 +258,11 @@ beforeEach(() => {
             : Response.json({ message: "Signed out" }, { status: 403 });
         }
 
-        for (const name of ["start_account_claim", "account_claim_status"]) {
+        for (const name of [
+          "start_account_claim",
+          "account_claim_status",
+          "own_login_mailbox",
+        ]) {
           if (
             query.method === "POST" &&
             query.url === `https://entry.example.test/rest/v1/rpc/${name}`
@@ -567,7 +571,13 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
 
   it("counts and holds a claim asked at an organization's donor address for that organization alone", async () => {
     vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
-    await ask({}, { "x-asym-account-tenant": TENANT });
+    await ask(
+      {},
+      {
+        "x-asym-account-tenant": TENANT,
+        cookie: `entry-site=v1.${SITE}.`,
+      },
+    );
     await settle();
     await ask();
     await settle();
@@ -582,6 +592,32 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     expect(first).not.toContain(USER.email);
     expect(h.release.mock.calls[0]?.[0]).toBe(first?.[0]);
     expect(h.extend.mock.calls[0]?.[0]).toBe(first?.[0]);
+  });
+
+  it("counts, checks and holds the claim of a separate donor login by its mailbox, and does nothing while that cannot be read", async () => {
+    const login = { ...USER, email: `${"4".repeat(32)}@donor-login.invalid` };
+    h.getUser.mockResolvedValue({ data: { user: login }, error: null });
+    h.answer.mockImplementation((name) => ({
+      data: name === "own_login_mailbox" ? USER.email : null,
+      error: null,
+    }));
+    expect((await ask()).status).toBe(200);
+    await settle();
+    expect(h.take.mock.calls[0]?.[0]).toBe(USER.email);
+    expect(h.consent).toHaveBeenCalledWith(
+      expect.objectContaining({ email: USER.email }),
+    );
+    expect(h.lease.mock.calls[0]?.[0]).toBe(USER.email);
+
+    h.answer.mockReturnValue({ data: null, error: { message: "down" } });
+    h.take.mockClear();
+    const response = await ask();
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CLAIM_UNAVAILABLE",
+    });
+    await settle();
+    expect(h.take).not.toHaveBeenCalled();
   });
 
   it("limits, checks consent and takes the lease before the claim is opened, and opens nothing when any of them refuses", async () => {
@@ -761,6 +797,63 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
     await expect(page()).resolves.toBe("signed_out");
     h.entry.mockResolvedValueOnce(null);
     await expect(page()).resolves.toBe("no_site");
+  });
+
+  it.each([
+    [
+      "the auth server cannot say who is signed in",
+      () => h.getUser.mockRejectedValue(new ExpectedOutageError("auth down")),
+    ],
+    [
+      "the entry Site cannot be checked",
+      () => h.entry.mockRejectedValue(new ExpectedOutageError("site down")),
+    ],
+  ])(
+    "asks for another try, on the page and for the ask, while %s",
+    async (_outage, arrange) => {
+      arrange();
+      await expect(page()).resolves.toBe("unavailable");
+
+      const response = await ask();
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "CLAIM_UNAVAILABLE",
+      });
+      await settle();
+
+      for (const fn of work()) {
+        expect(fn).not.toHaveBeenCalled();
+      }
+
+      expect(h.calls).toEqual([]);
+    },
+  );
+
+  it("asks for another try while an organization's own address cannot name its Site", async () => {
+    vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
+    h.site.mockRejectedValue(new ExpectedOutageError("site down"));
+
+    const own = { "x-asym-account-tenant": TENANT, cookie: "" };
+
+    const state = await inRequest(
+      new Request("https://give.asymmetric.al/auth/claim", {
+        headers: { host: "give.asymmetric.al", ...own },
+      }),
+      (request) => readClaimPageState(request.headers),
+    );
+
+    expect(state).toBe("unavailable");
+
+    const response = await ask({}, own);
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CLAIM_UNAVAILABLE",
+    });
+    await settle();
+
+    for (const fn of work()) {
+      expect(fn).not.toHaveBeenCalled();
+    }
   });
 
   it("needs no website visit on an organization's own donor address, for the page and for the ask (AL-2671 FR-59)", async () => {

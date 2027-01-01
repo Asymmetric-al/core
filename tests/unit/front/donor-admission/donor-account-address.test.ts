@@ -509,16 +509,21 @@ describe("the page that asks for the address of an account", () => {
       response.headers.get("x-middleware-rewrite") ?? "https://none.test/",
     ).pathname === "/help/not-found";
 
-  it("is on the shared address alone, for a visitor signed in or not", async () => {
-    for (const rows of [[], [D_A, D_B]]) {
-      signedIn(rows);
-      const shared = await visit(BARE, PAGE);
-      expect(shared.status).toBe(200);
-      expect(shared.headers.get("location")).toBeNull();
-      expect(notFound(shared)).toBe(false);
-      expect(notFound(await visit(AT_A, PAGE))).toBe(true);
-    }
-  });
+  it.each([
+    ["the shared address", BARE],
+    ["an organization's address", AT_A],
+  ])(
+    "is reached on %s, for a visitor signed in or not",
+    async (_place, host) => {
+      for (const rows of [[], [D_A, D_B]]) {
+        signedIn(rows);
+        const answer = await visit(host, PAGE);
+        expect(answer.status).toBe(200);
+        expect(answer.headers.get("location")).toBeNull();
+        expect(notFound(answer)).toBe(false);
+      }
+    },
+  );
 
   it("is not there while organizations have no address of their own", async () => {
     vi.stubEnv("DONOR_ACCOUNT_ZONE", "");

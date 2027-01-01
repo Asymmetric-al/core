@@ -1101,7 +1101,9 @@ BEGIN
          AND l.reason_code = 'right_ended'
          AND l.run_revision = v_run),
     -- Only the first batch after a resume can hold a person whom an earlier run had already
-    -- written without one of these fields, and whose answer it had lost.
+    -- written without one of these fields, and whose answer it had lost. Which run gave that batch
+    -- out isn't stored, so the losses of every earlier run count: a complete person can be called
+    -- unfinished then, but an unfinished one never complete.
     'lost_before', (
       SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                'field', l.field_key, 'first_row', l.first_row) ORDER BY l.run_revision, l.field_key), '[]'::jsonb)

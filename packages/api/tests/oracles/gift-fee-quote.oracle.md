@@ -6,6 +6,7 @@
 processing costs. Each quote identifies the requested payment method and
 estimates its fee on the charged amount. A donor who opts out pays the gift
 alone. A donor who opts in pays a charge whose estimated fee can leave the gift.
+Each organization has a card rate of its own; without one the quote uses 2.9%.
 
 ## The contract at a glance
 
@@ -15,6 +16,10 @@ alone. A donor who opts in pays a charge whose estimated fee can leave the gift.
 |             10,000 | ACH    | off    |          10,000 |                     80 |
 |             70,000 | ACH    | on     |          70,500 |                    500 |
 | 1.0000000000000002 | any    | either |         refused |                      — |
+
+The rows above use the default card rate. At an organization's rate of 2.2%, a
+covered $100 card gift is charged 10,255 or 10,256 cents. A rate of 0, 501 or
+220.5 basis points is refused.
 
 ## Where it is easy to get wrong
 
@@ -43,14 +48,21 @@ adding the same 500 cents can make a charge unrepresentable as a safe integer.
   both refuse the same request.
 - `gift.fee-quote.refuses-uncounted-gifts` requires a refusal for each
   non-safe-integer gift under every typed method and cover choice.
+- `gift.fee-quote.uses-the-organizations-card-rate` requires card and wallet
+  quotes to use the rate they are given, from 1 to 500 whole basis points, for
+  the estimate and for the cover. ACH keeps its own rate beside any card rate.
+- `gift.fee-quote.refuses-card-rates-outside-the-limits` requires a refusal for
+  every other number, under card and wallet and either cover choice.
 
 ADR-0118 supplies the quote, rates, cover example and payment-method identity.
+Its amendment of 28 December 2026 supplies the organization's card rate and its
+limits.
 ADR-0208 supplies checked minor units for the first and third laws and exact
 unit validation for the fifth.
 
 ## Model
 
-- `PUBLISHED_RATES` expresses the ADR rates in thousandths. `allowedEstimates`
+- `PUBLISHED_RATES` expresses the ADR rates in basis points. `allowedEstimates`
   computes the exact fee in BigInt arithmetic and gives both adjacent whole
   cents, or one value for an exact integer.
 - `owedFor` supplies the gift, published rate and permission to refuse a
@@ -59,6 +71,8 @@ unit validation for the fifth.
   below gift + cap + 1. The model compares both bounds with the first unsafe
   integer. It checks the fee on the observed charge, which lets it judge
   gross-up independently of the production division.
+- `owedAtTheRate` puts the given card rate in the place of the published one for
+  card and wallet, and leaves ACH as it is.
 - `owedSameAsCard` expresses the relation between two calls with identical
   gift and cover choice. `owedRefusal` predicts a deliberate refusal on every
   invalid gift. Neither model reads fee-policy output to set an expected rate,
@@ -85,18 +99,27 @@ unit validation for the fifth.
   a positive whole cent, other fractions, unsafe integers of either sign,
   NaN and either infinity. Every run constructs each class. All nine original
   examples remain fixed histories. Every such gift is quoted six ways.
+- `ratedRequests` adds a card rate from 1 to 500 to a quote request. `ratedStates`
+  names both limits, 2.2% on $100, a wallet, a gift without cover, an ACH gift
+  beside a card rate of 5%, and overflow at 5%. Every run constructs each.
+- `refusedCardRates` draws any number that is no such rate. `refusedRateStates`
+  names 0, −1, 501, part of a basis point, NaN and infinity.
 
 ## Driver and check
 
 `quoteRequest`, `quoteWithoutCover` and `quoteWithCover` call the public
 quote once. `quoteCardAndWallet` observes a pair. `quoteUncountedGift` records
-a separate checkpoint for each method and cover choice.
+a separate checkpoint for each method and cover choice. `quoteAtTheRate` passes
+the card rate along. `quoteAtARefusedRate` tries a rate on one $100 gift by card
+and by wallet, with and without cover.
 
 `checkEstimate` checks method identity, safe charge and published rate.
 `checkChargeIsGift` checks an uncovered charge. `checkCoverNetsGift` checks
 cover, charge safety, rate and the ADR example. `checkWalletAsCard` checks both
 method names and compares the amounts. `checkUncountedRefused` requires a
-deliberate refusal at all six checkpoints. The driver recognizes an instance
+deliberate refusal at all six checkpoints. `checkQuoteAtTheRate` applies the
+checks of the estimate, and of the cover or the uncovered charge, at the given
+rate. `checkRateRefused` requires a deliberate refusal at all four checkpoints. The driver recognizes an instance
 of the exported `GiftProcessingFeePolicyError` as a refusal and records any
 other exception as a crash. Error names and messages do not identify refusals.
 
@@ -131,6 +154,8 @@ and an invalid fraction that was rounded and quoted.
   Zero, negative safe integers, untyped methods and non-USD schedules are
   outside the laws. The exported policy error is the driver's observation
   boundary. Neither ADR prescribes the error class, name or message.
+- Which rate an organization saved, whether it offers the fee, and the
+  comparison with the present setting belong to intake and the database.
 - The quote receives explicit flags. Defaulting omitted flags in intake,
   persisting method identity in metadata, actual Stripe settlement, SQL bounds,
   the fee-cover line, currency normalization and

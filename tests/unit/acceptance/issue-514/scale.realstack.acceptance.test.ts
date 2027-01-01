@@ -1,6 +1,7 @@
 import { assert, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
+import { steadiest } from "../shared/steady-blocks";
 import {
   createDonor,
   createPair,
@@ -27,8 +28,22 @@ const planJsonSchema = z.object({
   ),
 });
 
+type Measured = z.infer<typeof planJsonSchema>["QUERY PLAN"][number];
+
+const blocksOf = ({ Plan: plan }: Measured) =>
+  (plan["Shared Hit Blocks"] ?? 0) + (plan["Shared Read Blocks"] ?? 0);
+
 describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
   const { db, read, setup } = duplicatesWorld();
+
+  const steadyPlan = (explain: string) =>
+    steadiest(async () => {
+      const [row] = await read(explain);
+      const [result] = planJsonSchema.parse(row)["QUERY PLAN"];
+      assert.isDefined(result);
+
+      return result;
+    }, blocksOf);
 
   it("looks up creation receipts without scanning 100,000 unrelated commands", async () => {
     try {
@@ -41,22 +56,8 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
           incomingDonorId: right.donorId,
         });
 
-        const blocksRead = async () => {
-          const [row] = await read(
-            `explain (analyze, buffers, format json) ${pairSql(pair)}`,
-          );
-
-          const [result] = planJsonSchema.parse(row)["QUERY PLAN"];
-          assert.isDefined(result);
-
-          return (
-            (result.Plan["Shared Hit Blocks"] ?? 0) +
-            (result.Plan["Shared Read Blocks"] ?? 0)
-          );
-        };
-
-        await blocksRead();
-        const before = await blocksRead();
+        const receipts = `explain (analyze, buffers, format json) ${pairSql(pair)}`;
+        const before = blocksOf(await steadyPlan(receipts));
         await db.query(
           `insert into public.crm_command_logs (tenant_id, actor_user_id, action, resource_type, resource_id, status)
            select $1, gen_random_uuid(), case when g % 10 = 0 then 'missionary.partner.create' else 'donor.update' end,
@@ -65,7 +66,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
           [tenant],
         );
         await db.query("analyze public.crm_command_logs");
-        const after = await blocksRead();
+        const after = blocksOf(await steadyPlan(receipts));
         expect(after).toBeLessThan(before + 1000);
       });
     } finally {
@@ -192,19 +193,13 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
            )
            select * from pgrst_source`;
 
-        const [firstRow] = await read(
+        const firstResult = await steadyPlan(
           pgrstList({ p_tenant_id: tenant, p_limit: 50 }),
         );
 
-        const [firstResult] = planJsonSchema.parse(firstRow)["QUERY PLAN"];
-        expect(firstResult).toBeDefined();
-        expect(firstResult?.Plan["Actual Rows"]).toBe(51);
+        expect(firstResult.Plan["Actual Rows"]).toBe(51);
 
-        const firstBlocks =
-          (firstResult?.Plan["Shared Hit Blocks"] ?? 0) +
-          (firstResult?.Plan["Shared Read Blocks"] ?? 0);
-
-        expect(firstBlocks).toBeLessThan(10_000);
+        expect(blocksOf(firstResult)).toBeLessThan(10_000);
 
         const firstPage = await read(
           `select pair_id, confidence_rank, found_at from public.crm_duplicate_pairs('${tenant}', null, null, null, null, null, null, 50)`,
@@ -227,7 +222,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
         const pivot = mid.rows[0];
         expect(pivot).toBeDefined();
 
-        const [deepRow] = await read(
+        const deepResult = await steadyPlan(
           pgrstList({
             p_tenant_id: tenant,
             p_after_rank: 2,
@@ -237,15 +232,9 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
           }),
         );
 
-        const [deepResult] = planJsonSchema.parse(deepRow)["QUERY PLAN"];
-        expect(deepResult).toBeDefined();
-        expect(deepResult?.Plan["Actual Rows"]).toBe(51);
+        expect(deepResult.Plan["Actual Rows"]).toBe(51);
 
-        const deepBlocks =
-          (deepResult?.Plan["Shared Hit Blocks"] ?? 0) +
-          (deepResult?.Plan["Shared Read Blocks"] ?? 0);
-
-        expect(deepBlocks).toBeLessThan(10_000);
+        expect(blocksOf(deepResult)).toBeLessThan(10_000);
 
         const [absentRow] = await read(
           pgrstList({ p_tenant_id: tenant, p_kinds: ["org"], p_limit: 50 }),
@@ -260,7 +249,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
 
         const samplePairId = String(firstPage[0]?.pair_id);
 
-        const [singleRow] = await read(
+        const singleResult = await steadyPlan(
           `explain (analyze, buffers, format json)
            with pgrst_source as (
              select pgrst_call as pair
@@ -279,15 +268,9 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
            select * from pgrst_source`,
         );
 
-        const [singleResult] = planJsonSchema.parse(singleRow)["QUERY PLAN"];
-        expect(singleResult).toBeDefined();
-        expect(singleResult?.Plan["Actual Rows"]).toBe(1);
+        expect(singleResult.Plan["Actual Rows"]).toBe(1);
 
-        const singleBlocks =
-          (singleResult?.Plan["Shared Hit Blocks"] ?? 0) +
-          (singleResult?.Plan["Shared Read Blocks"] ?? 0);
-
-        expect(singleBlocks).toBeLessThan(10_000);
+        expect(blocksOf(singleResult)).toBeLessThan(10_000);
       });
     } finally {
       await db.query(

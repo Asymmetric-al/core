@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1141: the Field Accounts commands say that a command ID was used only to a caller who may still see where. One postgres-owned invoker, private.field_command_reused, decides that from the caller's assignment and the Legal Entity of the first use. It reads only what the guard may already read, under the guard's own row security, and writes nothing.",
+    "AL-1142: a change to who takes part is known again when its time is written differently. One postgres-owned invoker, private.field_person_request_digests, hashes the request it is given. It reads no table and writes nothing."
+  ],
+  "entries": [
+    "private.field_command_reused(uuid,uuid) EXECUTE",
+    "private.field_person_request_digests(jsonb) EXECUTE"
+  ]
+}

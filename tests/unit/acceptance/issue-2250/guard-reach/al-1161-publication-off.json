@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1161: the reader of a missionary's support accounts, which runs as the guard, asks whether finance shows them at all before it names one. A review, such as the one before Field Accounts start, refers to one proof of the view in force and asks later whether it still holds. The three functions are postgres-owned invokers. They read what the guard may already read, under the guard's own row security, return no name and write nothing."
+  ],
+  "entries": [
+    "private.field_account_publication_faults(uuid,uuid,text) EXECUTE",
+    "private.field_account_publication_proof(uuid,uuid) EXECUTE",
+    "private.field_account_shown_profile(uuid,uuid) EXECUTE"
+  ]
+}

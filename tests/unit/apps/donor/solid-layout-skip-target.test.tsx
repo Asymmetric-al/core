@@ -33,7 +33,10 @@ afterEach(async () => {
   }
 });
 
-async function renderLayout(streamed: boolean) {
+async function renderLayout(
+  streamed: boolean,
+  lookUpPortal = async () => Response.json([]),
+) {
   vi.stubGlobal("crypto", webcrypto);
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
   vi.stubEnv("FRONT_STAMP_KEY_ADMIN", "fixture-only-for-test-chrome-signing");
@@ -56,6 +59,10 @@ async function renderLayout(streamed: boolean) {
               name: SITE_NAME,
               navigation: {
                 items: [{ label: "Where we serve", href: "/about-us" }],
+                footer: {
+                  purpose: "footer",
+                  items: [{ label: "Visit us", href: "/visit" }],
+                },
               },
               footer_credit: false,
             },
@@ -66,7 +73,7 @@ async function renderLayout(streamed: boolean) {
           request.url ===
           "http://127.0.0.1:54321/rest/v1/rpc/resolve_verified_host"
         ) {
-          return Response.json([]);
+          return await lookUpPortal();
         }
       }
 
@@ -151,4 +158,49 @@ test("the public layout, which holds the page's main since the (solid) layout le
 test("the public layout, which holds the page's main since the (solid) layout left (AL-2680 4e part 2b), renders one focusable main around its page, and the skip link names that main in the same render, once the Site's header streams in", async () => {
   const headerText = await renderAndCheckMain(true);
   expect(headerText).toContain(SITE_NAME);
+});
+
+test("AL-1356: without scripts the footer arrives whole and in its order when the lookup behind Giving answers last", async () => {
+  vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://give.asymmetric.al");
+  const asked = Promise.withResolvers<boolean>();
+  const answered = Promise.withResolvers<Response>();
+
+  const rendered = renderLayout(false, async () => {
+    asked.resolve(true);
+
+    return await answered.promise;
+  });
+
+  await asked.promise;
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
+  answered.resolve(
+    Response.json([
+      {
+        site_id: siteId,
+        surfaces: ["website"],
+        state: "active",
+        is_home: false,
+      },
+    ]),
+  );
+
+  const streamed = (await rendered).parentElement;
+  assert.isNotNull(streamed);
+  const late = streamed.querySelectorAll("div[hidden] > footer");
+  expect(late).toHaveLength(1);
+  const words = late[0]?.textContent ?? "";
+
+  const places = [
+    SITE_NAME,
+    "Visit us",
+    "Giving",
+    "Donor Portal",
+    "Privacy Policy",
+  ].map((part) => words.indexOf(part));
+
+  expect(places).not.toContain(-1);
+  expect(places).toEqual([...places].sort((a, b) => a - b));
+  expect(streamed.textContent.split("Donor Portal")).toHaveLength(2);
 });

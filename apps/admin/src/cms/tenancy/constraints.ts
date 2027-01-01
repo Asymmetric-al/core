@@ -65,10 +65,17 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
   },
   {
     table: "pages",
-    name: "pages_site_slug_key",
+    name: "pages_root_slug_key",
     kind: "unique index",
     definition:
-      "CREATE UNIQUE INDEX pages_site_slug_key ON cms.pages USING btree (site_id, slug)",
+      "CREATE UNIQUE INDEX pages_root_slug_key ON cms.pages USING btree (tenant, site_id, slug) WHERE (parent_page_id IS NULL)",
+  },
+  {
+    table: "pages",
+    name: "pages_child_slug_key",
+    kind: "unique index",
+    definition:
+      "CREATE UNIQUE INDEX pages_child_slug_key ON cms.pages USING btree (tenant, site_id, parent_page_id, slug)",
   },
   {
     table: "_pages_v",
@@ -88,6 +95,12 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
     kind: "foreign key",
     definition:
       "FOREIGN KEY (version_site_id, version_tenant) REFERENCES cms.site_presentations(id, tenant) ON DELETE RESTRICT",
+  },
+  {
+    table: "navigation",
+    name: "navigation_site_required_check",
+    kind: "check",
+    definition: "CHECK ((site_id IS NOT NULL))",
   },
   {
     table: "navigation",
@@ -126,6 +139,37 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
     name: "forms_site_identity_key",
     kind: "unique",
     definition: "UNIQUE (tenant, site_id, locale, id)",
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_tenant_check",
+    kind: "check",
+    definition: tenantCheck("tenant"),
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_locale_check",
+    kind: "check",
+    definition: "CHECK (((locale)::text = 'en'::text))",
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_position_check",
+    kind: "check",
+    definition: 'CHECK (("position" >= (0)::numeric))',
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_site_same_tenant_fk",
+    kind: "foreign key",
+    definition:
+      "FOREIGN KEY (site_id, tenant) REFERENCES cms.site_presentations(id, tenant) ON DELETE RESTRICT",
+  },
+  {
+    table: "page_orders",
+    name: "page_orders_page_key",
+    kind: "unique",
+    definition: "UNIQUE (tenant, site_id, locale, page_id)",
   },
   {
     table: "media",
@@ -238,29 +282,53 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
               }
 
               case "unique": {
+                if (tableName === "forms") {
+                  return [
+                    constraint.name,
+                    unique(constraint.name).on(
+                      column(t, "tenant"),
+                      column(t, "site_id"),
+                      column(t, "locale"),
+                      column(t, "id"),
+                    ),
+                  ];
+                }
+
+                if (tableName === "page_orders") {
+                  return [
+                    constraint.name,
+                    unique(constraint.name).on(
+                      column(t, "tenant"),
+                      column(t, "site_id"),
+                      column(t, "locale"),
+                      column(t, "page_id"),
+                    ),
+                  ];
+                }
+
                 return [
                   constraint.name,
-                  tableName === "forms"
-                    ? unique(constraint.name).on(
-                        column(t, "tenant"),
-                        column(t, "site_id"),
-                        column(t, "locale"),
-                        column(t, "id"),
-                      )
-                    : unique(constraint.name).on(
-                        column(t, "id"),
-                        column(t, "tenant"),
-                      ),
+                  unique(constraint.name).on(
+                    column(t, "id"),
+                    column(t, "tenant"),
+                  ),
                 ];
               }
 
               case "unique index": {
+                const address = uniqueIndex(constraint.name);
+                const tenant = column(t, "tenant");
+                const site = column(t, "site_id");
+                const parent = column(t, "parent_page_id");
+                const slug = column(t, "slug");
+
                 return [
                   constraint.name,
-                  uniqueIndex(constraint.name).on(
-                    column(t, "site_id"),
-                    column(t, "slug"),
-                  ),
+                  constraint.name === "pages_root_slug_key"
+                    ? address
+                        .on(tenant, site, slug)
+                        .where(sql.raw("parent_page_id IS NULL"))
+                    : address.on(tenant, site, parent, slug),
                 ];
               }
 

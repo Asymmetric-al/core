@@ -194,23 +194,33 @@ describe("AL-1137: a missionary's own support account", () => {
     expect(document.title).toBe(TITLE);
   });
 
-  it("replaces the single account with a notice for several and restores it after a fresh read", async () => {
+  it("keeps the account and the menu entry in place while it asks again", async () => {
     const view = show();
-    await view.findByText(NOT_STARTED);
-    const next = Promise.withResolvers<Response>();
-    own = () => next.promise;
-    const reading = client.invalidateQueries();
-    await waitFor(() => expect(view.queryByText(NOT_STARTED)).toBeNull());
-    expect(view.queryByText("Quiet Org Inc.")).toBeNull();
-    next.resolve(Response.json({ state: "multiple" }));
-    await reading;
+    const account = await view.findByText(NOT_STARTED);
+    const answer = Promise.withResolvers<Response>();
+    own = () => answer.promise;
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() =>
+      expect(asked.filter((route) => route === ROUTE)).toHaveLength(2),
+    );
+    expect(view.getByText(NOT_STARTED)).toBe(account);
+    expect(view.getByRole("link", entry)).toBeTruthy();
+    answer.resolve(none());
+    await view.findByText("Page not found");
+    expect(view.queryByText(NOT_STARTED)).toBeNull();
+    expect(view.queryByRole("link", entry)).toBeNull();
+  });
+
+  it("gives a notice in place of accounts that look the same, and shows the account after a fresh read", async () => {
+    own = () => Response.json({ state: "multiple" });
+    const view = show();
 
     const notice = await view.findByText(
       "This page can’t show your support accounts separately yet. Contact the finance team at your organization for details.",
     );
 
     expect(notice.closest('[role="status"]')).toBeTruthy();
-    expect(view.queryByText(NOT_STARTED)).toBeNull();
     expect(view.queryByRole("list", { name: "Support accounts" })).toBeNull();
     expect(view.container.textContent).not.toMatch(/Quiet Org Inc|USD|f1/u);
     expect(view.getByRole("link", entry)).toBeTruthy();
@@ -220,15 +230,25 @@ describe("AL-1137: a missionary's own support account", () => {
     expect(notice.isConnected).toBe(false);
   });
 
-  it("discards the previous account when the new authorization check fails", async () => {
+  it("shows each of several accounts", async () => {
+    own = () =>
+      Response.json({
+        ...FOUND,
+        accounts: [
+          ...FOUND.accounts,
+          {
+            ...FOUND.accounts[0],
+            fieldAccountId: "f2",
+            legalEntityName: "Quiet Org Canada",
+            currency: "cad",
+          },
+        ],
+      });
     const view = show();
-    await view.findByText(NOT_STARTED);
-    own = broken;
-    await client.invalidateQueries();
-    await view.findByText("We couldn’t load this");
-    expect(view.queryByText("Quiet Org Inc.")).toBeNull();
-    expect(view.queryByRole("link", entry)).toBeNull();
-    expect(document.title).toBe(TITLE);
+    await expect(view.findAllByText(NOT_STARTED)).resolves.toHaveLength(2);
+    expect(
+      view.getByRole("listitem", { name: "Quiet Org Canada" }).textContent,
+    ).toContain("Kept in CAD");
   });
 
   it("answers as any unknown page, with no menu entry and no hint, without access", async () => {
@@ -267,5 +287,142 @@ describe("AL-1137: a missionary's own support account", () => {
     await waitFor(() => expect(view.queryByText(NOT_STARTED)).toBeNull());
     expect(view.getByText("Page not found")).toBeTruthy();
     expect(view.queryByRole("link", entry)).toBeNull();
+  });
+});
+
+describe("AL-1153 recorded support", () => {
+  const published = {
+    ...FOUND.accounts[0],
+    status: "published",
+    exponent: 2,
+    activity: [
+      {
+        kind: "gift_moved",
+        occurredOn: "2026-12-22",
+        amountMinor: "-100",
+        supporter: null,
+      },
+      {
+        kind: "gift_reversal",
+        occurredOn: "2026-12-21",
+        amountMinor: "-200",
+        supporter: null,
+      },
+      {
+        kind: "gift",
+        occurredOn: "2026-12-20",
+        amountMinor: "10000",
+        supporter: "Ada Safe",
+      },
+    ],
+  };
+
+  it("keeps a published activity-only account free of any balance hint and clears failed rereads", async () => {
+    own = () => Response.json({ ...FOUND, accounts: [published] });
+    const view = show();
+    await view.findByText("Gift reversal");
+    expect(view.getByText("Moved to another purpose")).toBeTruthy();
+
+    const details = view.getAllByText("View details");
+
+    expect(details).toHaveLength(3);
+    fireEvent.click(details[1] ?? view.container);
+    expect(view.getByText(/The original gift stays on record/u)).toBeTruthy();
+    expect(view.getAllByText("Private supporter")).toHaveLength(2);
+    expect(view.getByText("Ada Safe")).toBeTruthy();
+    expect(view.container.innerHTML).not.toMatch(
+      /balance|pending|below zero|still being checked|hasn’t started/iu,
+    );
+    own = broken;
+    await client.invalidateQueries();
+    await view.findByText("We couldn’t load this");
+    expect(view.queryByText("Ada Safe")).toBeNull();
+    expect(view.queryByRole("link", entry)).toBeNull();
+    expect(
+      JSON.stringify(client.getQueryData(["missionary", "own-support"])),
+    ).not.toContain("Ada Safe");
+  });
+
+  it.each([
+    { pendingCount: "0", told: "" },
+    {
+      pendingCount: "1",
+      told: "1 gift is still being checked, so this balance may change.",
+    },
+    {
+      pendingCount: "1200",
+      told: "1,200 gifts are still being checked, so this balance may change.",
+    },
+  ])(
+    "says of $pendingCount undecided gifts only that the balance may change",
+    async ({ pendingCount, told }) => {
+      own = () =>
+        Response.json({
+          ...FOUND,
+          accounts: [
+            {
+              ...published,
+              balance: { amountMinor: "7500", pendingCount },
+            },
+          ],
+        });
+      const view = show();
+      await view.findByText("Support balance");
+      expect(
+        view.queryByText(/being checked|being added/u)?.textContent ?? "",
+      ).toBe(told);
+    },
+  );
+
+  it("keeps separate ISO currencies, exact signed values, pending work and a missing reading distinct", async () => {
+    own = () =>
+      Response.json({
+        ...FOUND,
+        accounts: [
+          {
+            ...published,
+            balance: { amountMinor: "-900719925474099312", pendingCount: "1" },
+          },
+          {
+            ...published,
+            fieldAccountId: "f2",
+            currency: "jpy",
+            exponent: 0,
+            activity: [],
+            balance: { amountMinor: "42", pendingCount: "0" },
+          },
+          {
+            ...published,
+            fieldAccountId: "f3",
+            currency: "bhd",
+            exponent: 3,
+            activity: [],
+            balance: null,
+          },
+        ],
+      });
+    const view = show();
+    await view.findByText("Gift reversal");
+    const text = view.container.textContent?.replaceAll(/\s/gu, " ");
+    expect(text).toContain("-USD 9,007,199,254,740,993.12");
+    expect(text).toContain("JPY 42");
+    expect(text).toContain("Below zero");
+    expect(text).toContain("1 gift is still being checked");
+    expect(
+      view.getByText(/1 gift is still being checked/u).getAttribute("dir"),
+    ).toBe("auto");
+    expect(text).toContain("The support balance couldn’t be read");
+    expect(text).not.toMatch(
+      /BHD 0|JPY 42\.00|payable|withdraw|available|combined/iu,
+    );
+    expect(view.getAllByText(/^As of/u)).toHaveLength(2);
+    own = none;
+    await client.invalidateQueries();
+    await view.findByText("Page not found");
+    expect(view.queryByText("Gift reversal")).toBeNull();
+    expect(view.queryByRole("link", entry)).toBeNull();
+    expect(client.getQueryData(["missionary", "own-support"])).toEqual({
+      state: "not_found",
+    });
   });
 });

@@ -614,6 +614,9 @@ const foundSchema = z
       .nullish()
       .transform((replaces) => replaces ?? undefined),
     clears: valuesPerField.nullish().transform((clears) => clears ?? undefined),
+    clears_since: valuesPerField
+      .nullish()
+      .transform((since) => since ?? undefined),
     clears_confirmed: clearsConfirmedSchema
       .nullish()
       .transform((confirmed) => confirmed ?? undefined),

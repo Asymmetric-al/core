@@ -1,3 +1,5 @@
+import { providerAddressOf } from "@asym/auth/login-mailbox";
+import type { ProviderAddress } from "@asym/auth/login-mailbox";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { z } from "zod";
 
@@ -9,7 +11,7 @@ export type ProviderTokenKind = (typeof TOKEN_KINDS)[number];
 
 export interface ProviderToken {
   userId: string;
-  email: string;
+  email: ProviderAddress;
   tokenHash: string;
   verificationType: ProviderTokenKind;
 }
@@ -144,13 +146,15 @@ export async function generateProviderToken(
   const tokenHash =
     link.data.hashed_token ?? link.data.properties?.hashed_token ?? null;
 
-  if (!tokenHash) {
+  const address = providerAddressOf(link.data);
+
+  if (!tokenHash || !address) {
     return "unavailable";
   }
 
   return {
     userId: link.data.id,
-    email: link.data.email,
+    email: address,
     tokenHash,
     verificationType:
       link.data.verification_type ??
@@ -224,6 +228,49 @@ const addressTaken = (answer: { status: number; json: JsonValue }): boolean =>
       refusalCodeSchema.safeParse(answer.json).data?.error_code ===
         "email_exists";
 
+function moveRefused(answer: { status: number; json: JsonValue }) {
+  return (
+    answer.status === 500 &&
+    (refusalCodeSchema.safeParse(answer.json).data?.error_code ===
+      "unexpected_failure" ||
+      ["55P03", "P0001", "P0002", "42501"].includes(
+        databaseCodeSchema.safeParse(answer.json).data?.code ?? "",
+      ))
+  );
+}
+
+export async function createReservedLogin(
+  userId: string,
+  email: string,
+): Promise<LoginAddressChange> {
+  if (!LOGIN_ID.test(userId)) {
+    return "refused";
+  }
+
+  const answer = await callProvider(
+    "/admin/users",
+    { id: userId, email, email_confirm: true },
+    null,
+  );
+
+  if (!answer) {
+    return "unavailable";
+  }
+
+  if (refusedByProvider(answer.status) || moveRefused(answer)) {
+    return "refused";
+  }
+
+  const login = changedLoginSchema.safeParse(answer.json);
+
+  return answer.status === 200 &&
+    login.success &&
+    login.data.id === userId &&
+    login.data.email === email
+    ? "changed"
+    : "unavailable";
+}
+
 export type LoginAddressChange =
   | "changed"
   | "taken"
@@ -233,6 +280,7 @@ export type LoginAddressChange =
 export async function setLoginAddress(
   userId: string,
   email: string,
+  forMove = false,
 ): Promise<LoginAddressChange> {
   if (!LOGIN_ID.test(userId)) {
     return "refused";
@@ -253,7 +301,7 @@ export async function setLoginAddress(
     return "taken";
   }
 
-  if (refusedByProvider(answer.status)) {
+  if (refusedByProvider(answer.status) || (forMove && moveRefused(answer))) {
     return "refused";
   }
 
@@ -309,14 +357,14 @@ export async function loginAwaitsConfirmation(
 
 export async function confirmedLoginAddress(
   userId: string,
-): Promise<{ email: string | null } | "unavailable"> {
+): Promise<{ email: ProviderAddress | null } | "unavailable"> {
   const login = await readLogin(userId);
 
   if (login === "unavailable") {
     return login;
   }
 
-  return { email: login.email_confirmed_at ? (login.email ?? null) : null };
+  return { email: login.email_confirmed_at ? providerAddressOf(login) : null };
 }
 
 export function visitorForwardingFetch(

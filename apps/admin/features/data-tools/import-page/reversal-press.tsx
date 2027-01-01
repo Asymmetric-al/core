@@ -128,7 +128,7 @@ export function ReversalPress({
   const client = useQueryClient();
   const note = useId();
 
-  const { mutate, isPending, error } = useImportChange<PressAnswer>({
+  const { mutate, isPending, error } = useImportChange<undefined>({
     importId,
     onSaved: async () => {
       await reread();
@@ -169,8 +169,9 @@ export function ReversalPress({
               mutate({
                 refreshOnRefusal: true,
                 same: press.same,
-                carryOut: async (operationId) =>
-                  await press.send(operationId(0)),
+                carryOut: async (operationId) => {
+                  await press.send(operationId(0));
+                },
               });
             }}
           >

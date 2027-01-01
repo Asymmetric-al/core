@@ -1,15 +1,20 @@
+import { writeFileSync } from "node:fs";
+import nodePath from "node:path";
 import { pageVideo, prose } from "../fixtures/existing-page-text";
+import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { instant } from "@next/playwright";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import sharp from "sharp";
+import { z } from "zod";
 
 import type { DocumentReleaseHead } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
+import { keepAs, lit } from "../unit/acceptance/issue-2680/harness";
 import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
 import {
   createGivingWorld,
@@ -54,7 +59,50 @@ declare global {
   interface Window {
     __releaseMarkup?: number;
     __publicSoftNavSentinel?: string;
+    __pageTrailShifts?: string[];
   }
+}
+
+const layoutShiftEntrySchema = z.object({
+  value: z.number(),
+  hadRecentInput: z.boolean().optional(),
+});
+
+async function saveOptionalTrailShot(page: Page, filename: string) {
+  const shotsDir = process.env.CMS_PAGE_TREE_SHOTS_DIR;
+
+  if (!shotsDir) {
+    return;
+  }
+
+  await page.screenshot({
+    path: nodePath.join(shotsDir, filename),
+    animations: "disabled",
+  });
+}
+
+function saveOptionalTrailMetric(filename: string, content: string) {
+  const shotsDir = process.env.CMS_PAGE_TREE_SHOTS_DIR;
+
+  if (!shotsDir) {
+    return;
+  }
+
+  writeFileSync(nodePath.join(shotsDir, filename), content, "utf-8");
+}
+
+function measureLayoutShift(entries: readonly string[]): number {
+  let total = 0;
+
+  for (const raw of entries) {
+    const parsed = layoutShiftEntrySchema.parse(JSON.parse(raw));
+
+    if (!parsed.hadRecentInput) {
+      total += parsed.value;
+    }
+  }
+
+  return total;
 }
 
 let db: Client;
@@ -181,13 +229,16 @@ async function setMenu(status: "live" | "withdrawn") {
         SET status = $3, release_id = CASE WHEN $3 = 'live' THEN $4::uuid END,
             withdrawal_cause = CASE WHEN $3 = 'live' THEN NULL ELSE 'manual' END,
             head_revision = head_revision + 1, updated_at = now()
-      WHERE tenant_id = $1 AND site_id = $2 AND doc_kind = 'navigation'`,
+      WHERE tenant_id = $1 AND site_id = $2 AND doc_kind = 'navigation' AND menu_purpose = 'primary'`,
     [world.tenant, world.site, status, menuRelease],
   );
 }
 
 async function withTemporaryMenu(
-  items: { label: string; href: string }[],
+  items: (
+    | { label: string; href: string; prominent?: boolean }
+    | { label: string; items: { label: string; href: string }[] }
+  )[],
   inspect: () => Promise<void>,
 ) {
   await setMenu("withdrawn");
@@ -200,7 +251,7 @@ async function withTemporaryMenu(
       site: world.site,
       path: null,
       kind: "navigation",
-      body: { label: "Main", items },
+      body: { schemaVersion: 2, purpose: "primary", label: "Main", items },
     },
   );
 
@@ -559,9 +610,10 @@ test("cards and questions work with the keyboard", async ({ page }, info) => {
   ).toEqual([]);
 });
 
-test("a public release image revalidates on its organization host and stops serving when withdrawn or contained", async ({
-  page,
-}) => {
+async function checkPublicPicture(
+  page: Page,
+  change: "contained" | "permission",
+) {
   const asset = randomUUID();
   const objectKey = `${world.tenant}/${asset}/w960.png`;
   const { storage, credential } = requireLoopbackStorage();
@@ -610,7 +662,7 @@ test("a public release image revalidates on its organization host and stops serv
       ],
     );
 
-    const path = "/field-report";
+    const path = `/field-report-${change}`;
     const src = `/api/media/${asset}?variant=w960`;
     await publishMediaFeaturePage(asset, path);
     await page.goto(at(path));
@@ -635,6 +687,19 @@ test("a public release image revalidates on its organization host and stops serv
 
     expect((await rawGet(world.host, src, validator)).status).toBe(304);
     expect((await rawGet(giving.hosts.siteB, src, validator)).status).toBe(404);
+
+    if (change === "permission") {
+      await db.query(
+        `insert into private.cms_media_site_uses(tenant_id,site_id,locale,asset_id,revision,continuous_from_revision,action,withdrawal_reason,actor_id,assignment_id)
+        values($1,$2,'en',$3,1,1,'withdraw','rights',$4,$5)`,
+        [world.tenant, world.site, asset, world.user, world.assignment],
+      );
+      expect((await rawGet(world.host, src)).status).toBe(404);
+      expect((await rawGet(world.host, path)).status).toBe(200);
+
+      return (await rawGet(world.host, src, validator)).status;
+    }
+
     await withdrawPath(db, world, path);
     expect((await rawGet(world.host, src, validator)).status).toBe(404);
     await publishMediaFeaturePage(asset, "/field-report-again");
@@ -647,7 +712,8 @@ test("a public release image revalidates on its organization host and stops serv
         )
       ).rowCount,
     ).toBe(1);
-    expect((await rawGet(world.host, src, validator)).status).toBe(404);
+
+    return (await rawGet(world.host, src, validator)).status;
   } finally {
     const removed = await fetch(storage, {
       method: "DELETE",
@@ -658,6 +724,18 @@ test("a public release image revalidates on its organization host and stops serv
 
     expect(removed.ok).toBe(true);
   }
+}
+
+test("a public release image revalidates on its organization host and stops serving when withdrawn or contained", async ({
+  page,
+}) => {
+  expect(await checkPublicPicture(page, "contained")).toBe(404);
+});
+
+test("a public release image refuses the saved validator as soon as permission for this website is withdrawn", async ({
+  page,
+}) => {
+  expect(await checkPublicPicture(page, "permission")).toBe(404);
 });
 
 test("a link-only page is served with X-Robots-Tag noindex", async ({
@@ -2255,4 +2333,571 @@ test("a renamed page keeps the query on one private redirect and every ineligibl
     pageId,
   ]);
   await expect(notFoundBytes(path)).resolves.toEqual(unknown);
+});
+
+const longWord = "Welcome".repeat(8);
+
+async function withBothMenus(
+  inspect: () => Promise<void>,
+  main: Parameters<typeof withTemporaryMenu>[0] = [
+    { label: "About", items: [{ label: "Our story", href: "/about-us" }] },
+    { label: "More", items: [{ label: longWord, href: "/privacy" }] },
+    { label: "Give", prominent: true, href: "/#support-our-ministry" },
+  ],
+) {
+  const footer = await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    path: null,
+    kind: "navigation",
+    menuPurpose: "footer",
+    body: {
+      label: "Footer",
+      schemaVersion: 2,
+      purpose: "footer",
+      items: [
+        { label: "Start here", href: "/" },
+        { label: "Our work", items: [{ label: longWord, href: "/about-us" }] },
+      ],
+    },
+  });
+
+  try {
+    await withTemporaryMenu(main, inspect);
+  } finally {
+    await db.query(
+      "DELETE FROM public.site_release_heads WHERE release_id = $1",
+      [footer],
+    );
+  }
+}
+
+async function checkContrastAndStructure(page: Page, scope: string) {
+  const scan = await new AxeBuilder({ page })
+    .include(scope)
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+
+  expect(
+    scan.violations.filter(
+      ({ impact }) => impact === "serious" || impact === "critical",
+    ),
+  ).toEqual([]);
+}
+
+async function switchGroup(page: Page, main: Locator, story: Locator) {
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(main.getByText("More", { exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(main.getByText("More", { exact: true })).toBeFocused();
+  await expect(story).toBeHidden();
+  await expect(main.getByRole("link", { name: longWord })).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
+test("clicking a plain page heading closes the menu and returns focus to its label", async ({
+  page,
+}) => {
+  await withBothMenus(async () => {
+    await page.goto(at("/"));
+    await expectHome(page);
+    const main = page.getByRole("navigation", { name: "Main navigation" });
+    const summary = main.getByText("About", { exact: true });
+    const story = main.getByRole("link", { name: "Our story" });
+    await summary.click();
+    await expect(story).toBeVisible();
+    await page.getByRole("heading", { name: WORDS.homeHeadline }).click();
+    await expect(story).toBeHidden();
+    await expect(summary).toBeFocused();
+  });
+});
+
+test("clicking a checkout field closes a menu group without taking focus from the field", async ({
+  page,
+}) => {
+  await withBothMenus(async () => {
+    await page.goto(at(`/checkout?fund_id=${giving.funds.A1}`));
+    const main = page.getByRole("navigation", { name: "Main navigation" });
+    const story = main.getByRole("link", { name: "Our story" });
+    const amount = page.getByLabel("Amount (USD)");
+    await expect(amount).toBeVisible();
+    await main.getByText("About", { exact: true }).click();
+    await expect(story).toBeVisible();
+    await amount.click();
+    await expect(story).toBeHidden();
+    await expect(amount).toBeFocused();
+  });
+});
+
+for (const width of [390, 820, 1440]) {
+  test(`both menus work by keyboard at ${width}`, async ({ page }, info) => {
+    await withBothMenus(async () => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(at("/"));
+      await expectHome(page);
+      const main = page.getByRole("navigation", { name: "Main navigation" });
+
+      const footer = page.getByRole("navigation", {
+        name: "Footer navigation",
+      });
+
+      await expect(
+        footer.getByRole("heading", { name: "Our work" }),
+      ).toBeVisible();
+      await expect(page.getByText(/Explore missionary profiles/)).toHaveCount(
+        0,
+      );
+      const trigger = main.getByRole("button", { name: "Open menu" });
+      const summary = main.getByText("About", { exact: true });
+      const mobile = width === 390;
+      const opener = mobile ? trigger : summary;
+      await tabUntilFocused(page, opener, 6);
+      await expect(opener).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      const menu = mobile
+        ? page.getByRole("dialog", { name: "Main navigation" })
+        : main;
+
+      await expect(
+        menu.getByRole("link", { name: "Give", exact: true }),
+      ).toHaveAttribute("href", "/#support-our-ministry");
+      const story = menu.getByRole("link", { name: "Our story" });
+      await expect(story).toBeVisible();
+      await tabUntilFocused(page, story, 5);
+      await expect(story).toBeFocused();
+      await page.screenshot({
+        path: info.outputPath("main.png"),
+        fullPage: true,
+      });
+      await checkContrastAndStructure(
+        page,
+        mobile ? "#mobile-menu" : "[data-site-header]",
+      );
+      await page.keyboard.press("Escape");
+      await expect(opener).toBeFocused();
+
+      if (!mobile) {
+        await switchGroup(page, main, story);
+      }
+
+      const bottom = footer.getByRole("link", { name: longWord });
+      await tabUntilFocused(page, bottom, 30);
+      await expect(bottom).toBeFocused();
+      await checkContrastAndStructure(
+        page,
+        'nav[aria-label="Footer navigation"]',
+      );
+      await page.screenshot({
+        path: info.outputPath("footer.png"),
+        fullPage: true,
+      });
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("heading", { name: WORDS.aboutTitle }),
+      ).toBeVisible();
+    });
+  });
+
+  test.describe(`200 percent zoom at ${width}`, () => {
+    test.use({
+      viewport: { width: width / 2, height: 450 },
+      deviceScaleFactor: 2,
+    });
+
+    test("both menus fit and the last of six long groups is reachable", async ({
+      page,
+    }, info) => {
+      const groups = Array.from({ length: 6 }, (_, index) => ({
+        label: `${longWord} ${index + 1}`,
+        items: [
+          { label: `Story ${index + 1}`, href: `/about-us?story=${index + 1}` },
+        ],
+      }));
+
+      await withBothMenus(async () => {
+        await page.goto(at("/"));
+        await expectHome(page);
+        expect(await page.evaluate(() => window.innerWidth)).toBe(width / 2);
+        expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2);
+        const trigger = page.getByRole("button", { name: "Open menu" });
+        await expect(trigger).toBeInViewport({ ratio: 1 });
+        await tabUntilFocused(page, trigger, 6);
+        await expect(trigger).toBeFocused();
+        await page.keyboard.press("Enter");
+        const menu = page.getByRole("dialog", { name: "Main navigation" });
+        await expect(
+          menu.getByRole("heading", { level: 2, name: /Welcome/ }),
+        ).toHaveCount(6);
+        const last = menu.getByRole("link", { name: "Story 6" });
+        await tabUntilFocused(page, last, 10);
+        await expect(last).toBeFocused();
+        await expect(last).toBeInViewport({ ratio: 1 });
+        expect(
+          await menu.evaluate((node) => node.scrollWidth <= node.clientWidth),
+        ).toBe(true);
+        await page.screenshot({ path: info.outputPath("zoom-menu.png") });
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+
+        const footer = page.getByRole("navigation", {
+          name: "Footer navigation",
+        });
+
+        const link = footer.getByRole("link", { name: longWord });
+        await link.scrollIntoViewIfNeeded();
+        await expect(link).toBeInViewport();
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+        ).toBe(true);
+        await page.screenshot({ path: info.outputPath("zoom-footer.png") });
+      }, groups);
+    });
+  });
+}
+
+test.describe("without scripts", () => {
+  test.use({ javaScriptEnabled: false });
+
+  for (const width of [390, 1440]) {
+    test(`both menus surround the article at ${width}`, async ({
+      page,
+    }, info) => {
+      await withBothMenus(async () => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(at("/"));
+        const main = page.getByRole("navigation", { name: "Main navigation" });
+        const bottom = page.getByRole("contentinfo");
+
+        const footer = bottom.getByRole("navigation", {
+          name: "Footer navigation",
+        });
+
+        const title = page.getByRole("heading", { name: WORDS.homeHeadline });
+        const brand = bottom.getByText(SITE_NAME, { exact: true });
+        await expect(main).toBeVisible();
+        await expect(title).toBeVisible();
+        await expect(page.getByRole("main")).toMatchAriaSnapshot(`
+          - article:
+            - heading "${WORDS.homeHeadline}"
+        `);
+        await expect(page.getByText(SITE_NAME, { exact: true })).toHaveCount(2);
+        await expect(brand).toBeVisible();
+        await expect(footer).toBeVisible();
+        await expect(
+          bottom.getByRole("link", { name: "Privacy Policy" }),
+        ).toBeVisible();
+
+        const top = (loc: Locator) =>
+          loc.evaluate((el) => el.getBoundingClientRect().top);
+
+        expect(await top(main)).toBeLessThan(await top(title));
+
+        const givingHeading = bottom.getByRole("heading", {
+          name: "Giving",
+          exact: true,
+        });
+
+        expect(await top(title)).toBeLessThan(await top(brand));
+        expect(await top(brand)).toBeLessThan(await top(footer));
+        expect(await top(footer)).toBeLessThanOrEqual(await top(givingHeading));
+        const summary = main.getByText("About", { exact: true });
+        await tabUntilFocused(page, summary, 5);
+        await expect(summary).toBeFocused();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Tab");
+        await expect(
+          main.getByRole("link", { name: "Our story" }),
+        ).toBeFocused();
+        await page.screenshot({
+          path: info.outputPath("no-scripts.png"),
+          fullPage: true,
+        });
+        await page.keyboard.press("Enter");
+        await expect(
+          page.getByRole("heading", { name: WORDS.aboutTitle }),
+        ).toBeVisible();
+        const home = footer.getByRole("link", { name: "Start here" });
+        await tabUntilFocused(page, home, 30);
+        await expect(home).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expectHome(page);
+      });
+    });
+  }
+
+  test("the line of links stands above the page it leads to", async ({
+    page,
+  }, info) => {
+    const rootPath = `/plain-trail-${randomUUID().slice(0, 8)}`;
+    const leafPath = `${rootPath}/team`;
+
+    for (const [path, title] of [
+      [rootPath, "About us"],
+      [leafPath, "Our team"],
+    ] as const) {
+      await insertRelease(db, world, {
+        tenant: world.tenant,
+        site: world.site,
+        kind: "page",
+        path,
+        reach: "listed",
+        body: pageBody({ title, path, blocks: [] }),
+      });
+    }
+
+    await page.goto(at(leafPath));
+    const trail = page.getByRole("navigation", { name: "Breadcrumb" });
+    await expect(trail.getByText("Our team")).toBeVisible();
+    await expect(page.getByRole("main")).toMatchAriaSnapshot(`
+      - navigation "Breadcrumb"
+      - article:
+        - heading "Our team" [level=1]
+    `);
+    const above = await trail.boundingBox();
+
+    const title = await page
+      .getByRole("heading", { level: 1, name: "Our team" })
+      .boundingBox();
+
+    assert.ok(above && title);
+    expect(above.y + above.height).toBeLessThanOrEqual(title.y);
+    await page.screenshot({
+      path: info.outputPath("trail-without-scripts.png"),
+      fullPage: true,
+    });
+    await trail.getByRole("link", { name: "About us" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "About us" }),
+    ).toBeVisible();
+  });
+});
+
+test("nested public pages render a live breadcrumb trail, reflect renames and withdrawals, and avoid layout shift", async ({
+  page,
+}, info: TestInfo) => {
+  const suffix = randomUUID().slice(0, 8);
+  const rootPath = `/trail-about-${suffix}`;
+  const midPath = `${rootPath}/ministry`;
+  const leafPath = `${midPath}/team`;
+
+  const rootRelease = await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: rootPath,
+    reach: "listed",
+    body: pageBody({ title: "About us", path: rootPath, blocks: [] }),
+  });
+
+  const rootDocRow = await db.query<{ doc_id: string }>(
+    "select doc_id from public.site_releases where id = $1",
+    [rootRelease],
+  );
+
+  const rootId = requireValue(rootDocRow.rows[0], "root page doc id").doc_id;
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: midPath,
+    reach: "listed",
+    body: pageBody({ title: "Ministry", path: midPath, blocks: [] }),
+  });
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: leafPath,
+    reach: "listed",
+    body: pageBody({ title: "Our team", path: leafPath, blocks: [] }),
+  });
+
+  await page.addInitScript(() => {
+    window.__pageTrailShifts = [];
+
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        window.__pageTrailShifts?.push(JSON.stringify(entry));
+      }
+    });
+
+    observer.observe({ type: "layout-shift", buffered: true });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const response = await page.goto(at(leafPath));
+  expect(response?.status()).toBe(200);
+
+  const nav = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(nav).toBeVisible();
+  await expect(nav.getByRole("link", { name: "About us" })).toHaveAttribute(
+    "href",
+    rootPath,
+  );
+  await expect(nav.getByRole("link", { name: "Ministry" })).toHaveAttribute(
+    "href",
+    midPath,
+  );
+  await expect(nav.getByText("Our team")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  const cls = measureLayoutShift(
+    await page.evaluate(() => window.__pageTrailShifts ?? []),
+  );
+
+  expect(cls).toBeGreaterThanOrEqual(0);
+  expect(cls).toBeLessThan(0.1);
+  saveOptionalTrailMetric(
+    "public-page-trail-cls.txt",
+    `CLS=${cls.toFixed(4)}\n`,
+  );
+  await info.attach("public-page-trail-cls.txt", {
+    body: `CLS=${cls.toFixed(4)}`,
+    contentType: "text/plain",
+  });
+
+  const scan = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+
+  expect(scan.violations.map(({ id, impact }) => ({ id, impact }))).toEqual([]);
+
+  await saveOptionalTrailShot(page, "10-public-visitor-breadcrumb.png");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+
+  expect(overflow).toBeLessThanOrEqual(2);
+  await saveOptionalTrailShot(page, "11-public-visitor-breadcrumb-390px.png");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await nav.getByRole("link", { name: "Ministry" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Ministry", level: 1 }),
+  ).toBeVisible();
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    pageId: rootId,
+    kind: "page",
+    path: rootPath,
+    reach: "listed",
+    body: pageBody({ title: "Who we are", path: rootPath, blocks: [] }),
+  });
+
+  await page.goto(at(leafPath));
+  await expect(nav.getByRole("link", { name: "Who we are" })).toHaveAttribute(
+    "href",
+    rootPath,
+  );
+
+  await withdrawPath(db, world, midPath);
+  await page.goto(at(leafPath));
+  await expect(nav.getByRole("link", { name: "Who we are" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Ministry" })).toHaveCount(0);
+  await expect(nav.getByText("Our team")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("a repair and a withdrawal lead straight to the live page only on public reads", async ({
+  page,
+}) => {
+  const suffix = randomUUID().slice(0, 8);
+  const legacy = `/old-camp-${suffix}`;
+  const source = `/closed-camp-${suffix}`;
+  const destination = `/camp-guide-${suffix}`;
+  const current = await publishPlainPage(db, world, source, "Camp");
+  const target = await publishPlainPage(db, world, destination, "Guide");
+
+  const heads = await db.query<{ doc_id: string }>(
+    "select doc_id from public.site_release_heads where tenant_id=$1 and site_id=$2 and release_id=$3",
+    [world.tenant, world.site, current],
+  );
+
+  const doc = requireValue(heads.rows[0], "camp").doc_id;
+  const run = keepAs(db, { user: world.user });
+
+  const publisher = {
+    sub: "user",
+    headers: {
+      "x-asym-tenant": world.tenant,
+      "x-asym-assignment": world.assignment,
+    },
+  };
+
+  const scope = `${lit(world.tenant)},${lit(world.site)}`;
+  await db.query("begin");
+
+  try {
+    await db.query("delete from authz.memberships where user_id=$1", [
+      world.user,
+    ]);
+    await db.query(
+      "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active) values ($1,$2,$3,'staff','development',true)",
+      [world.assignment, world.user, world.tenant],
+    );
+
+    for (const command of [
+      `repair_site_address(${scope},${lit(legacy)},${lit(target)},null,${lit(randomUUID())})`,
+      `withdraw_site_page_to(${scope},${lit(doc)},'Season ended',${lit(current)},${lit(target)})`,
+    ]) {
+      const answer = await run(
+        "authenticated",
+        publisher,
+        `select public.${command}`,
+      );
+
+      expect(answer.code, answer.message).toBeNull();
+    }
+
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  }
+
+  const query = "?next=%2Felsewhere&via=church&via=camp";
+  const headers = { host: new URL(at(source)).host };
+
+  for (const path of [legacy, source]) {
+    const url = `http://127.0.0.1:${PUBLIC_RELEASE_PORT}${path}${query}`;
+    const get = await rawGet(world.host, path + query);
+    expect(get.status).toBe(308);
+    expect(get.headers.location).toBe(destination + query);
+    expect(get.headers["cache-control"]).toBe("private, no-store");
+    const head = await page.request.head(url, { headers, maxRedirects: 0 });
+    expect(head.status()).toBe(308);
+    expect(head.headers().location).toBe(destination + query);
+    expect(head.headers()["cache-control"]).toBe("private, no-store");
+    const post = await page.request.post(url, { headers, maxRedirects: 0 });
+    expect(post.headers().location).toBeUndefined();
+  }
+
+  await withdrawPath(db, world, destination);
+
+  for (const path of [legacy, source]) {
+    const response = await page.goto(at(path));
+    expect(response?.status()).toBe(404);
+    expect(response?.headers().location).toBeUndefined();
+    await expect(
+      page.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+  }
 });

@@ -1,14 +1,22 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { visitorAddress } from "@asym/auth/visitor-address";
 import type { Json } from "@asym/database/types";
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 import { z } from "zod";
 
 import { accountOrganizationOf } from "./account-organization";
 import type { AccountOrganization } from "./account-organization";
-import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
 import {
-  shownFundTermsSchema,
+  cardFeeChanged,
+  cardRateBpsSchema,
+  shownCardRateContact,
+} from "./card-fee";
+import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
+import { signedInGiftStep } from "./command-call";
+import type { CommandAnswer, CommandCall } from "./command-call";
+import {
   shownTermsContact,
+  shownTermsFields,
   termsChanged,
 } from "./fund-terms";
 import { isNoDonorAccount, noDonorAccount } from "./intake-handler";
@@ -29,6 +37,7 @@ export type RecurringCommand =
   | "begin_recurring_gift"
   | "checkout_payment_state"
   | "checkout_shown_terms"
+  | "checkout_card_fee"
   | "recurring_restart_terms"
   | "signed_in_giver_starts_unnamed"
   | "signed_in_recurring_gift_for_fund"
@@ -39,9 +48,8 @@ export type RecurringRpcArgs = {
 };
 
 export type RecurringRpc = (
-  fn: RecurringCommand,
-  args: RecurringRpcArgs,
-) => Promise<{ data: unknown; error: GuestRpcError | null }>;
+  ...call: CommandCall<RecurringCommand>
+) => CommandAnswer<GuestRpcError>;
 
 type Dependencies = Pick<
   GuestIntakeDeps,
@@ -82,9 +90,15 @@ const schema = z
     lines: z.tuple([destination], destination),
     paymentMethod: z.literal("card"),
     coverFees: z.boolean(),
+    cardRateBps: cardRateBpsSchema.optional(),
     isAnonymous: z.boolean(),
     contact: z.object({
-      email: z.string().trim().min(3).max(254),
+      email: z
+        .string()
+        .trim()
+        .min(3)
+        .max(254)
+        .refine((email) => !isDonorLoginAddress(email)),
       firstName: name,
       lastName: name,
       address: z.record(z.string(), z.string().max(500)).nullish(),
@@ -92,7 +106,7 @@ const schema = z
     sourceCode: z.string().max(200).nullish(),
     sourceSiteId: uuid.nullish(),
     challengeToken: z.string().trim().min(1),
-    fundTerms: shownFundTermsSchema,
+    ...shownTermsFields,
     restart: z
       .object({ groupId: uuid, known: z.array(uuid).max(100) })
       .optional(),
@@ -173,6 +187,7 @@ export function recurringCommand(
     giftAmountCents: lines.reduce((sum, line) => sum + line.amount, 0),
     coverFees: body.coverFees,
     paymentMethod: "card",
+    cardRateBps: body.cardRateBps,
   });
 
   const fee = body.coverFees ? quote.coverAmountCents : 0;
@@ -183,7 +198,8 @@ export function recurringCommand(
     first_name: body.contact.firstName || null,
     last_name: body.contact.lastName || null,
     address: body.contact.address ?? null,
-    ...shownTermsContact(body.fundTerms),
+    ...shownTermsContact(body),
+    ...shownCardRateContact(body),
     ...restartContact(body.restart),
   };
 
@@ -210,10 +226,6 @@ export function recurringCommand(
     } as const;
   }
 
-  const anchor = first.fund_id
-    ? { p_fund_id: first.fund_id }
-    : { p_missionary_id: first.missionary_id };
-
   const request = {
     host,
     key: body.key,
@@ -229,14 +241,38 @@ export function recurringCommand(
     ...organization,
   };
 
+  if (first.fund_id !== undefined) {
+    const anchor = { p_fund_id: first.fund_id };
+
+    return {
+      amount,
+      fn: "signed_in_recurring_gift_for_fund",
+      args: { ...anchor, p_req: request },
+      anchor,
+    } as const;
+  }
+
+  const anchor = { p_missionary_id: first.missionary_id };
+
   return {
     amount,
-    fn: first.fund_id
-      ? "signed_in_recurring_gift_for_fund"
-      : "signed_in_recurring_gift_for_worker",
+    fn: "signed_in_recurring_gift_for_worker",
     args: { ...anchor, p_req: request },
     anchor,
   } as const;
+}
+
+async function beginGift(
+  rpc: RecurringRpc,
+  gift: ReturnType<typeof recurringCommand>,
+) {
+  if (gift.fn === "begin_recurring_gift") {
+    return await rpc(gift.fn, gift.args);
+  }
+
+  return gift.fn === "signed_in_recurring_gift_for_fund"
+    ? await rpc(gift.fn, gift.args)
+    : await rpc(gift.fn, gift.args);
 }
 
 const failure = (status: number, error: string) =>
@@ -340,17 +376,10 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         }
 
         const guestWay = await rpc(
-          gift.anchor.p_fund_id
-            ? "signed_in_gift_for_fund"
-            : "signed_in_gift_for_worker",
-          {
-            ...gift.anchor,
-            p_step: "guest_way",
-            p_request: {
-              source_site: body.sourceSiteId ?? null,
-              ...organization,
-            },
-          },
+          ...signedInGiftStep(gift.anchor, "guest_way", {
+            source_site: body.sourceSiteId ?? null,
+            ...organization,
+          }),
         ).catch(() => ({ data: null, error: { message: "rpc_failed" } }));
 
         return noDonorAccount(guestWay, reason);
@@ -366,20 +395,13 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
               p_user_id: null,
             })
           : await rpc(
-              gift.anchor.p_fund_id
-                ? "signed_in_gift_for_fund"
-                : "signed_in_gift_for_worker",
-              {
-                ...gift.anchor,
-                p_step: "limit",
-                p_request: {
-                  host,
-                  key: body.key,
-                  actor,
-                  address,
-                  ...organization,
-                },
-              },
+              ...signedInGiftStep(gift.anchor, "limit", {
+                host,
+                key: body.key,
+                actor,
+                address,
+                ...organization,
+              }),
             );
 
       if (
@@ -409,7 +431,7 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         );
       }
 
-      const begin = () => rpc(gift.fn, gift.args);
+      const begin = () => beginGift(rpc, gift);
       const answer = await begin();
 
       if (answer.error) {
@@ -444,6 +466,10 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
 
           if (answer.error.message === "terms_changed") {
             return termsChanged(answer.error.details);
+          }
+
+          if (answer.error.message === "fee_changed") {
+            return cardFeeChanged(answer.error.details);
           }
 
           return failure(

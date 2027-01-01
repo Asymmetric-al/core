@@ -1,9 +1,11 @@
 name: Local Supabase Stack
 
-# The proof job and the five mail jobs each start a fresh Supabase stack.
+# The proof job, the six mail jobs and the journey job each start a fresh
+# Supabase stack.
 # The migration chain and seed run with the real image's roles and grants.
 # local-supabase-auth-mail-b runs no test: it is the required check for
-# local-supabase-auth-mail-b-1 through local-supabase-auth-mail-b-4.
+# local-supabase-auth-mail-b-1 through local-supabase-auth-mail-b-5 and for
+# local-supabase-journey.
 # Every merge group runs them all (AL-2671) on the commit that lands. So a
 # same-repository pull request skips them (AL-3450) and the push to develop
 # does not start them again (AL-3537, docs/ci.md); develop-landed.yml
@@ -29,6 +31,9 @@ name: Local Supabase Stack
 #   stack does. It compares with the image the pinned CLI starts, not with
 #   hosted: a change of the defaults on hosted is caught by the release's
 #   gates.
+#
+# - One gift through every surface (WP9, #2682): the public website, the donor
+#   portal, Mission Control and the missionary workspace.
 #
 # Its own workflow, so that no frozen suite of ci.yml or ci-integration.yml
 # changes.
@@ -436,9 +441,11 @@ jobs:
           bun run test:e2e:auth-mail
           tests/e2e/auth-agents-settings.spec.ts
           tests/e2e/auth-approval-policy-settings.spec.ts
+          tests/e2e/auth-card-fee-setting.spec.ts
           tests/e2e/auth-crm-relationships.spec.ts
           tests/e2e/auth-crm-duplicates.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
+          tests/e2e/auth-missionary-statement.spec.ts
           tests/e2e/auth-resource-library.spec.ts
           tests/e2e/auth-starting-guide.spec.ts
           tests/e2e/auth-two-organizations.spec.ts
@@ -483,14 +490,14 @@ jobs:
           AUTH_MAIL_DONOR_ACCOUNT_ADDRESSES: "1"
         run: >-
           bun run test:e2e:auth-mail
-          tests/e2e/auth-accounting-doorway.spec.ts
-          tests/e2e/auth-bank-evidence.spec.ts
           tests/e2e/auth-donor-account-addresses.spec.ts
           tests/e2e/auth-donor-email-sign-in.spec.ts
-          tests/e2e/auth-field-accounts-doorway.spec.ts
-          tests/e2e/auth-member-care.spec.ts
-          tests/e2e/auth-sealed-care.spec.ts
+          tests/e2e/auth-separate-donor-logins.spec.ts
+          tests/e2e/auth-support-address.spec.ts
           tests/e2e/auth-support-reply.spec.ts
+          tests/e2e/auth-support-cover.spec.ts
+          tests/e2e/auth-support-request.spec.ts
+          tests/e2e/auth-support-unassigned.spec.ts
       - *auth-logs
       - name: Upload artifact on failure
         if: failure()
@@ -548,7 +555,92 @@ jobs:
           path: test-results/auth-mail/
           retention-days: 7
 
-  # The required check for the four jobs above (AL-3450). A skipped need never
+  local-supabase-auth-mail-b-5:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *reject-forks
+      - *reserve-ports
+      - *checkout
+      - *node
+      - *cli-pin
+      - *supabase-cli
+      - *bun
+      - *runtime
+      - *stage-canvas
+      - *dependencies
+      - *verify-canvas
+      - *start-stack
+      - *psql
+      - *chromium
+      - name: Run the auth email round trips
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          CI: "1"
+          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+        run: >-
+          bun run test:e2e:auth-mail
+          tests/e2e/auth-accounting-doorway.spec.ts
+          tests/e2e/auth-bank-evidence.spec.ts
+          tests/e2e/auth-field-accounts-doorway.spec.ts
+          tests/e2e/auth-field-accounts-expenses.spec.ts
+          tests/e2e/auth-field-accounts-publication.spec.ts
+          tests/e2e/auth-member-care.spec.ts
+          tests/e2e/auth-sealed-care.spec.ts
+      - *auth-logs
+      - name: Upload artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-supabase-auth-mail-b-5-results
+          path: test-results/auth-mail/
+          retention-days: 7
+
+  # One gift through all four surfaces (WP9, #2682). It builds three apps, so
+  # it has a job of its own. Its reporter fails the run when a step is skipped.
+  local-supabase-journey:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *reject-forks
+      - *reserve-ports
+      - *checkout
+      - *node
+      - *cli-pin
+      - *supabase-cli
+      - *bun
+      - *runtime
+      - *stage-canvas
+      - *dependencies
+      - *verify-canvas
+      - *start-stack
+      - *psql
+      - *chromium
+      - name: Follow one gift through the four surfaces
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 45
+        env:
+          CI: "1"
+        run: node scripts/e2e/run-one-gift.mjs
+      - *auth-logs
+      - name: Upload artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-supabase-journey-results
+          path: test-results/one-gift/
+          retention-days: 7
+
+  # The required check for the six jobs above (AL-3450). A skipped need never
   # passes it.
   local-supabase-auth-mail-b:
     if: >-
@@ -561,15 +653,19 @@ jobs:
       - local-supabase-auth-mail-b-2
       - local-supabase-auth-mail-b-3
       - local-supabase-auth-mail-b-4
+      - local-supabase-auth-mail-b-5
+      - local-supabase-journey
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
-      - name: Fail unless all four mail jobs succeeded
+      - name: Fail unless the five mail jobs and the journey succeeded
         run: |
           echo "local-supabase-auth-mail-b-1: ${{ needs['local-supabase-auth-mail-b-1'].result }}"
           echo "local-supabase-auth-mail-b-2: ${{ needs['local-supabase-auth-mail-b-2'].result }}"
           echo "local-supabase-auth-mail-b-3: ${{ needs['local-supabase-auth-mail-b-3'].result }}"
           echo "local-supabase-auth-mail-b-4: ${{ needs['local-supabase-auth-mail-b-4'].result }}"
+          echo "local-supabase-auth-mail-b-5: ${{ needs['local-supabase-auth-mail-b-5'].result }}"
+          echo "local-supabase-journey: ${{ needs['local-supabase-journey'].result }}"
           if [ "${{ needs['local-supabase-auth-mail-b-1'].result }}" != "success" ]; then
             echo "Root cause: local-supabase-auth-mail-b-1 (${{ needs['local-supabase-auth-mail-b-1'].result }})"
             exit 1
@@ -584,5 +680,13 @@ jobs:
           fi
           if [ "${{ needs['local-supabase-auth-mail-b-4'].result }}" != "success" ]; then
             echo "Root cause: local-supabase-auth-mail-b-4 (${{ needs['local-supabase-auth-mail-b-4'].result }})"
+            exit 1
+          fi
+          if [ "${{ needs['local-supabase-auth-mail-b-5'].result }}" != "success" ]; then
+            echo "Root cause: local-supabase-auth-mail-b-5 (${{ needs['local-supabase-auth-mail-b-5'].result }})"
+            exit 1
+          fi
+          if [ "${{ needs['local-supabase-journey'].result }}" != "success" ]; then
+            echo "Root cause: local-supabase-journey (${{ needs['local-supabase-journey'].result }})"
             exit 1
           fi

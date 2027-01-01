@@ -26,6 +26,7 @@ import {
   answer,
   button,
   importWith,
+  mountReview,
   NO_OUTCOMES,
   openReview,
   pass,
@@ -254,6 +255,72 @@ describe("#2579 the held rows a person can review", () => {
     },
   );
 
+  describe("when some of the chosen rows can't be brought in after the page was left", () => {
+    const wentOn = () =>
+      screen.queryByRole("button", { name: PAGE_WORDS.goOn });
+
+    const bringsIn = async (refused: number[]) => {
+      const reply = Promise.withResolvers<null>();
+      holding(server, eligible(5), eligible(9, "b"));
+      server.on("POST held-rows", async () => {
+        await reply.promise;
+        server.shows(finished(2, 0, { ownReviews: [openRow] }));
+
+        return answer({ ...saved(7), refused });
+      });
+      const visit = await openReview(server);
+      await press(choose(5));
+      await press(choose(9));
+      await press(button("Bring in 2 rows"));
+
+      return {
+        visit,
+        finish: async () => {
+          reply.resolve(null);
+          await pass();
+        },
+      };
+    };
+
+    it("says on a page opened again that the change may not be saved", async () => {
+      const { finish } = await bringsIn([9]);
+      cleanup();
+      await mountReview(server);
+      expect(wentOn()).toBeNull();
+      await finish();
+
+      expect(wentOn()).not.toBeNull();
+    });
+
+    it("says it on its own page when that comes back", async () => {
+      const { visit, finish } = await bringsIn([9]);
+      await visit.turn("hidden");
+      await finish();
+      await visit.turn("visible");
+
+      expect(wentOn()).not.toBeNull();
+    });
+
+    it("says nothing when every row is brought in", async () => {
+      const { finish } = await bringsIn([]);
+      cleanup();
+      await mountReview(server);
+      await finish();
+
+      expect(wentOn()).toBeNull();
+    });
+
+    it("says it among the held rows, and only there, while the page is open", async () => {
+      const { finish } = await bringsIn([9]);
+      await finish();
+
+      expect(notices()).toEqual([
+        "Row 9 is still held. Ask someone who may replace values to bring it in.",
+      ]);
+      expect(wentOn()).toBeNull();
+    });
+  });
+
   it("reuses the operation after a lost answer and drops a choice when the preview changes", async () => {
     holding(server, eligible(5));
     server.on("POST held-rows", async () => {
@@ -410,7 +477,7 @@ describe("#2579 the held rows a person can review", () => {
         return answer(listOf([{ ...held(5), open: "own", choices: [] }]));
       });
 
-      return answer({ ...saved(), refused: [] });
+      return answer({ ...saved(7), refused: [] });
     });
     await openReview(server);
     await pass(2000);

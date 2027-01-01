@@ -8,7 +8,6 @@ import {
   inTx,
   pidOf,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { sqlOf } from "./posted-gifts-harness";
 import { answerOf, reference } from "./settle-message-harness";
 
 import { AT, refundTotalKit } from "./refund-total-harness";
@@ -30,7 +29,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
     ended,
     allowPosting,
     open,
-    migration,
+    downgrade,
     upgrade,
     refuseDowngrade,
   } = refundTotalKit();
@@ -38,7 +37,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
   type Gift = Awaited<ReturnType<typeof charged>>;
 
   async function beforeUpgrade(failures: number[]) {
-    await db.query(`${sqlOf(`rollback_${migration}`)}\nRESET search_path;`);
+    await downgrade();
     const f = await charged();
     const id = reference("re");
     await refund(f, id, "succeeded", 1);
@@ -57,7 +56,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
 
   it("allows rollback before refunds and refuses it once the first total arrives", () =>
     inTx(db, async () => {
-      await db.query(`${sqlOf(`rollback_${migration}`)}\nRESET search_path;`);
+      await downgrade();
       await upgrade();
       const f = await charged();
       const sent = await stop(await total(f, 4000, 3));

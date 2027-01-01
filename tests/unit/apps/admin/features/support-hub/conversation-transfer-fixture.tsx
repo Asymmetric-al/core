@@ -39,7 +39,7 @@ export const message: SupportMessage = {
   emailHeaders: null,
   outboundSendLogId: null,
   inboundEmailId: null,
-  postedAt: supportConversation.lastMessageAt,
+  postedAt: supportConversation.createdAt,
   createdAt: supportConversation.createdAt,
   updatedAt: supportConversation.updatedAt,
 };
@@ -90,6 +90,11 @@ export function mount(layout: "inline" | "sheet" = "inline") {
   const onClose = vi.fn<() => void>();
 
   client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.inboxCover, {
+    inboxes: [],
+    agents: [],
+    staff: null,
+  });
   client.setQueryData(
     keys.conversation(supportConversation.id),
     supportConversation,

@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import { ownCookieRoute } from "@asym/auth/account-cookies";
+import { isDonorAccountZoneSet } from "@asym/auth/donor-account-zone";
+import { providerAddressOf } from "@asym/auth/login-mailbox";
+import type { MailAddress, ProviderAddress } from "@asym/auth/login-mailbox";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -15,6 +19,7 @@ import {
 import { after } from "next/server";
 import { z } from "zod";
 
+import { loginAddressAt } from "./account-login";
 import { generateProviderToken } from "./auth-links";
 import type { ProviderTokenKind } from "./auth-links";
 import type { AuthMail } from "./auth-mail";
@@ -34,7 +39,8 @@ import {
   signInClientAddress,
   visitorAddress,
 } from "./sign-in-answers";
-import { endUnsentLink, mailNotSent } from "./unsent-link";
+import { endUnsentLink, mailNotSent, reportLinkOutcome } from "./unsent-link";
+import type { LinkOutcome } from "./unsent-link";
 import {
   keepEntryGift,
   readEntrySite,
@@ -52,6 +58,7 @@ import {
   readOrganizationAccount,
   readSoleRecoveryAssignment,
   releaseLinkIssuanceLease,
+  reserveDonorLogin,
   takeLinkIssuance,
   takeLinkIssuanceLease,
 } from "../identity/protected-links";
@@ -85,7 +92,7 @@ export type OrganizationAnchor =
   | { readonly membership: string };
 
 export interface LinkRequest {
-  email: string;
+  email: MailAddress;
   tenantId: string;
   anchor: OrganizationAnchor;
   surface: ProtectedSurface;
@@ -142,21 +149,49 @@ export interface MailedLink {
 const purposeOf = (link: MailedLink) =>
   link.kind === "recovery" ? "auth_recovery" : "auth_registration";
 
+async function loginAddressFor(
+  { surface, tenantId, anchor, addressTenantId, email }: LinkRequest,
+  kind: MailedLink["kind"],
+): Promise<ProviderAddress | null> {
+  const shared = providerAddressOf({ email });
+
+  if (surface !== "donor_account" || !isDonorAccountZoneSet()) {
+    return shared;
+  }
+
+  if (kind === "recovery") {
+    return await loginAddressAt(tenantId, email);
+  }
+
+  const reserved =
+    "site" in anchor
+      ? await reserveDonorLogin({ kind: "site", siteId: anchor.site }, email)
+      : null;
+
+  return reserved ?? (addressTenantId === null ? shared : null);
+}
+
 async function issueAndSend(
   request: LinkRequest,
   link: MailedLink,
   dispatch: LinkMail,
   holdForSend: () => Promise<boolean>,
-): Promise<string> {
+): Promise<LinkOutcome> {
   const mailTo = link.mail(request);
 
   if (mailTo === null) {
     return "unavailable";
   }
 
+  const loginAddress = await loginAddressFor(request, link.kind);
+
+  if (loginAddress === null) {
+    return "no-login";
+  }
+
   const token = await generateProviderToken(
     link.tokenKind,
-    request.email,
+    loginAddress,
     request.visitor,
   );
 
@@ -168,6 +203,7 @@ async function issueAndSend(
     return "unavailable";
   }
 
+  const mailbox = request.email.toLowerCase();
   const { selector, verifier } = newLinkSecrets();
 
   const issuedLink = {
@@ -183,7 +219,7 @@ async function issueAndSend(
     surface: request.surface,
     kind: link.kind,
     recipientUserId: token.userId,
-    recipientEmail: token.email,
+    recipientEmail: mailbox,
     selector,
     verifierDigest: issuedLink.verifierDigest,
     sealedCredential: sealWithVerifier(token.tokenHash, verifier, {
@@ -215,7 +251,7 @@ async function issueAndSend(
         tenantId: request.tenantId,
         purpose: purposeOf(link),
         requestId: randomUUID(),
-        recipient: { kind: "login", id: token.userId, email: token.email },
+        recipient: { kind: "login", id: token.userId, email: mailbox },
       },
       mailTo(url),
       { selector },
@@ -237,11 +273,11 @@ async function issueAndSend(
   }
 }
 
-export async function underSendLease(
+export async function underSendLease<Outcome extends string>(
   leaseKey: string,
   label: string,
-  send: (holdForSend: () => Promise<boolean>) => Promise<string>,
-): Promise<string> {
+  send: (holdForSend: () => Promise<boolean>) => Promise<Outcome>,
+): Promise<Outcome | "leased"> {
   const lease = await takeLinkIssuanceLease(leaseKey);
 
   if (!lease) {
@@ -265,7 +301,7 @@ export async function issueMailedLink(
   request: LinkRequest,
   link: MailedLink,
   dispatch: LinkMail = defaultLinkMail(),
-): Promise<string> {
+): Promise<LinkOutcome> {
   if (!request.address) {
     return "no-address";
   }
@@ -387,9 +423,7 @@ async function issueQuietly(
       dispatch,
     );
 
-    if (outcome === "unavailable" || outcome === "send-failed") {
-      console.error(`[auth] ${link.kind}_link_${outcome.replace("-", "_")}`);
-    }
+    reportLinkOutcome(link.kind, outcome);
   } catch {
     console.error(`[auth] ${link.kind}_link_unavailable`);
   }
@@ -434,7 +468,7 @@ export function mailedLinkRoute(
   link: MailedLink,
   dispatch: LinkMail = defaultLinkMail(),
 ) {
-  return async function POST(request: Request): Promise<Response> {
+  return ownCookieRoute(async (request): Promise<Response> => {
     if (isOrganizationNameRequest(request)) {
       return organizationNameRefusalResponse();
     }
@@ -471,5 +505,5 @@ export function mailedLinkRoute(
     }
 
     return sent;
-  };
+  });
 }

@@ -163,8 +163,19 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/bank/statements/check`                  | Node.js (no `runtime` segment export) | Caller-session look at an import before it happens (`withOperation`)        |
 | admin      | `/api/admin/accounting/bank/statements/columns`                | Node.js (no `runtime` segment export) | Caller-session reading of a file's columns (`withOperation`)                |
 | admin      | `/api/admin/accounting/bank/statements/withdraw`               | Node.js (no `runtime` segment export) | Caller-session withdrawal of a statement (`withOperation`)                  |
+| admin      | `/api/admin/accounting/reconciliation`                         | Node.js (no `runtime` segment export) | Caller-session bank reconciliations, read (`withOperation`)                 |
+| admin      | `/api/admin/accounting/reconciliation/finished`                | Node.js (no `runtime` segment export) | Caller-session finished reconciliation, read (`withOperation`)              |
+| admin      | `/api/admin/accounting/reconciliation/links`                   | Node.js (no `runtime` segment export) | Caller-session ledger account of a bank account (`withOperation`)           |
+| admin      | `/api/admin/accounting/reconciliation/list`                    | Node.js (no `runtime` segment export) | Caller-session rows and lines to match, read (`withOperation`)              |
+| admin      | `/api/admin/accounting/reconciliation/matches`                 | Node.js (no `runtime` segment export) | Caller-session matches of a reconciliation (`withOperation`)                |
+| admin      | `/api/admin/accounting/reconciliation/one`                     | Node.js (no `runtime` segment export) | Caller-session one bank reconciliation, read (`withOperation`)              |
+| admin      | `/api/admin/accounting/reconciliation/settlements`             | Node.js (no `runtime` segment export) | Caller-session finish or reopening (`withOperation`)                        |
+| admin      | `/api/admin/accounting/reconciliation/statements`              | Node.js (no `runtime` segment export) | Caller-session end date and closing balance (`withOperation`)               |
 | admin      | `/api/admin/accounting/terms`                                  | Node.js (no `runtime` segment export) | Caller-session donor terms, read and decide (`withOperation`)               |
 | admin      | `/api/admin/accounting/books`                                  | Node.js (no `runtime` segment export) | Caller-session books, read and prepare (`withOperation`)                    |
+| admin      | `/api/admin/accounting/book-check`                             | Node.js (no `runtime` segment export) | Caller-session check after a restore, read (`withOperation`)                |
+| admin      | `/api/admin/accounting/book-check/parts`                       | Node.js (no `runtime` segment export) | Caller-session check of one part of the books (`withOperation`)             |
+| admin      | `/api/admin/accounting/book-check/confirm`                     | Node.js (no `runtime` segment export) | Caller-session end of the check (`withOperation`)                           |
 | admin      | `/api/admin/accounting/books/abandon`                          | Node.js (no `runtime` segment export) | Caller-session end of a preparation (`withOperation`)                       |
 | admin      | `/api/admin/accounting/books/approve`                          | Node.js (no `runtime` segment export) | Caller-session approval of a books start (`withOperation`)                  |
 | admin      | `/api/admin/accounting/books/opening`                          | Node.js (no `runtime` segment export) | Caller-session opening package, read (`withOperation`)                      |
@@ -176,11 +187,22 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/chart/accounts`                         | Node.js (no `runtime` segment export) | Caller-session change of one account (`withOperation`)                      |
 | admin      | `/api/admin/accounting/chart/designations`                     | Node.js (no `runtime` segment export) | Caller-session record of a board designation (`withOperation`)              |
 | admin      | `/api/admin/accounting/releases`                               | Node.js (no `runtime` segment export) | Caller-session releases to the books, list and create (`withOperation`)     |
+| admin      | `/api/admin/accounting/releases/refunds`                       | Node.js (no `runtime` segment export) | Caller-session release of refunds (`withOperation`)                         |
+| admin      | `/api/admin/accounting/releases/refunds/review`                | Node.js (no `runtime` segment export) | Caller-session read of the refunds to release (`withOperation`)             |
 | admin      | `/api/admin/accounting/releases/release`                       | Node.js (no `runtime` segment export) | Caller-session read of one release (`withOperation`)                        |
 | admin      | `/api/admin/accounting/releases/review`                        | Node.js (no `runtime` segment export) | Caller-session review of the gifts to release (`withOperation`)             |
+| admin      | `/api/admin/accounting/releases/costs`                         | Node.js (no `runtime` segment export) | Caller-session release of processing fees (`withOperation`)                 |
+| admin      | `/api/admin/accounting/releases/costs/review`                  | Node.js (no `runtime` segment export) | Caller-session read of processing fees to release (`withOperation`)         |
+| admin      | `/api/admin/accounting/restrictions`                           | Node.js (no `runtime` segment export) | Caller-session donor restrictions, read (`withOperation`)                   |
+| admin      | `/api/admin/accounting/restrictions/evidence`                  | Node.js (no `runtime` segment export) | Caller-session evidence for a release, read (`withOperation`)               |
+| admin      | `/api/admin/accounting/restrictions/releases`                  | Node.js (no `runtime` segment export) | Caller-session release from restriction, posted (`withOperation`)           |
+| admin      | `/api/admin/accounting/restrictions/releases/preview`          | Node.js (no `runtime` segment export) | Caller-session check of a release (`withOperation`)                         |
+| admin      | `/api/admin/accounting/restrictions/reviews`                   | Node.js (no `runtime` segment export) | Caller-session reason not to release, recorded (`withOperation`)            |
 | admin      | `/api/admin/accounting/entries`                                | Node.js (no `runtime` segment export) | Caller-session entries of the books, read and post (`withOperation`)        |
 | admin      | `/api/admin/accounting/entries/[entryId]`                      | Node.js (no `runtime` segment export) | Caller-session read of one entry (`withOperation`)                          |
 | admin      | `/api/admin/accounting/entries/preview`                        | Node.js (no `runtime` segment export) | Caller-session check of an entry that stores nothing (`withOperation`)      |
+| admin      | `/api/admin/accounting/fund-transfers`                         | Node.js (no `runtime` segment export) | Caller-session move of money between funds (`withOperation`)                |
+| admin      | `/api/admin/accounting/fund-transfers/preview`                 | Node.js (no `runtime` segment export) | Caller-session check of a move between funds (`withOperation`)              |
 | admin      | `/api/admin/accounting/reports`                                | Node.js (no `runtime` segment export) | Caller-session figures of the reports (`withOperation`)                     |
 | admin      | `/api/admin/accounting/reports/gaps`                           | Node.js (no `runtime` segment export) | Caller-session counts of what the books wait for (`withOperation`)          |
 | admin      | `/api/admin/accounting/reports/lines`                          | Node.js (no `runtime` segment export) | Caller-session lines behind one figure (`withOperation`)                    |
@@ -188,6 +210,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/payouts/[payoutId]`                     | Node.js (no `runtime` segment export) | Caller-session read of what one payout is made of (`withOperation`)         |
 | admin      | `/api/admin/accounting/periods`                                | Node.js (no `runtime` segment export) | Caller-session months of the books, read and change (`withOperation`)       |
 | admin      | `/api/admin/accounting/connection`                             | Node.js (no `runtime` segment export) | Caller-session outside company, read (`withOperation`)                      |
+| admin      | `/api/admin/accounting/connection/changes`                     | Node.js (no `runtime` segment export) | Caller-session earlier and coming books, read (`withOperation`)             |
 | admin      | `/api/admin/accounting/connection/begin`                       | Node.js (no `runtime` segment export) | Caller-session start of a provider sign-in (`withOperation`)                |
 | admin      | `/api/admin/accounting/connection/confirm`                     | Node.js (no `runtime` segment export) | Caller-session confirmation of a company (`withOperation`)                  |
 | admin      | `/api/admin/accounting/connection/quickbooks/callback`         | Node.js (no `runtime` segment export) | Caller-session return from QuickBooks (`withOperation`)                     |
@@ -216,9 +239,16 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                       |
 | admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`)     |
 | admin      | `/api/admin/field-accounts/expense-program`                    | Node.js (no `runtime` segment export) | Caller-session Expense Program setup, read and change (`withOperation`)     |
+| admin      | `/api/admin/field-accounts/expenses`                           | Node.js (no `runtime` segment export) | Sent expenses and the decision, caller session (`withOperation`)            |
 | admin      | `/api/admin/field-accounts/people`                             | Node.js (no `runtime` segment export) | People on a Support Assignment and their access, caller session             |
+| admin      | `/api/admin/field-accounts/publication`                        | Node.js (no `runtime` segment export) | Missionary publication choices, caller session (`withOperation`)            |
+| admin      | `/api/admin/field-accounts/reimbursements`                     | Node.js (no `runtime` segment export) | What is owed and recorded payments, caller session (`withOperation`)        |
+| admin      | `/api/admin/field-accounts/reimbursements/packages`            | Node.js (no `runtime` segment export) | Payment packages, read and prepare, caller session                          |
+| admin      | `/api/admin/field-accounts/reimbursements/packages/download`   | Node.js (no `runtime` segment export) | One payment package as an audited CSV, caller session                       |
+| admin      | `/api/admin/field-accounts/reimbursements/packages/release`    | Node.js (no `runtime` segment export) | The handoff of a package outside Asym, caller session                       |
 | admin      | `/api/admin/field-accounts/support-assignments`                | Node.js (no `runtime` segment export) | Caller-session Support Assignment list and create (`withOperation`)         |
 | admin      | `/api/admin/field-accounts/support-sources`                    | Node.js (no `runtime` segment export) | Caller-session Support Source list and change (`withOperation`)             |
+| admin      | `/api/admin/field-accounts/support-updates`                    | Node.js (no `runtime` segment export) | Who gets updates about a Support Assignment, read and change                |
 | admin      | `/api/admin/recurring`                                         | Node.js (no `runtime` segment export) | Caller-token monthly gift list (`withOperation`)                            |
 | admin      | `/api/admin/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Caller-token monthly gift staff cancel (`withOperation`)                    |
 | admin      | `/api/admin/recurring/invoice-cases/[caseId]/adopt`            | Node.js (no `runtime` segment export) | Caller-token invoice case adoption (`withOperation`)                        |
@@ -339,6 +369,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/organization-funds/shortcuts`                      | Node.js (no `runtime` segment export) | Caller-token organization fund shortcuts (`withOperation`)                  |
 | admin      | `/api/admin/organization-funds/summary`                        | Node.js (no `runtime` segment export) | Caller-token organization fund figures (`withOperation`)                    |
 | admin      | `/api/admin/payment-accounts`                                  | Node.js (no `runtime` segment export) | Caller-token Stripe Connect onboarding (`withOperation`)                    |
+| admin      | `/api/admin/payment-accounts/card-fee`                         | Node.js (no `runtime` segment export) | Caller-token card processing fee setting (`withOperation`)                  |
+| admin      | `/api/admin/payment-accounts/missionary-statement`             | Node.js (no `runtime` segment export) | Caller-token words before a missionary gift (`withOperation`)               |
 | admin      | `/api/admin/payment-accounts/tax-id`                           | Node.js (no `runtime` segment export) | Caller-token legal entity tax ID (`withOperation`)                          |
 | admin      | `/api/admin/payment-accounts/tax-time-zone`                    | Node.js (no `runtime` segment export) | Caller-token legal entity tax time zone (`withOperation`)                   |
 | admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; `staff_post_authors` RPC names authors                |
@@ -357,6 +389,14 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/staff-session/password`                            | Node.js (no `runtime` segment export) | Current-password proof for a live staff session in its organization         |
 | admin      | `/api/admin/source-codes`                                      | Node.js (no `runtime` segment export) | Caller-token giving source codes (`withOperation`)                          |
 | admin      | `/api/admin/support`                                           | Node.js (no `runtime` segment export) | Admin client                                                                |
+| admin      | `/api/admin/support/address-setups`                            | Node.js (no `runtime` segment export) | Caller-session setups of Support addresses: the list, and save              |
+| admin      | `/api/admin/support/address-setups/[id]`                       | Node.js (no `runtime` segment export) | Caller-session setup of a Support address: what its page shows              |
+| admin      | `/api/admin/support/address-setups/[id]/activate`              | Node.js (no `runtime` segment export) | Setup step (tenant administrator); then asks to let in waiting mail         |
+| admin      | `/api/admin/support/address-setups/[id]/cancel`                | Node.js (no `runtime` segment export) | Setup step (tenant administrator)                                           |
+| admin      | `/api/admin/support/address-setups/[id]/confirmation`          | Node.js (no `runtime` segment export) | Caller-session read of the mail service's code (tenant administrator)       |
+| admin      | `/api/admin/support/address-setups/[id]/older-mail`            | Node.js (no `runtime` segment export) | Setup step (tenant administrator); then asks to let in waiting mail         |
+| admin      | `/api/admin/support/address-setups/[id]/register`              | Node.js (no `runtime` segment export) | Setup step (tenant administrator)                                           |
+| admin      | `/api/admin/support/address-setups/[id]/review`                | Node.js (no `runtime` segment export) | Caller-session review before activation: what is missing, what waits        |
 | admin      | `/api/admin/support/agents`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/automation-rules`                          | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/automation-rules/[id]`                     | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
@@ -377,10 +417,14 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/conversations/[id]/snooze`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/conversations/[id]/status`                 | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/conversations/[id]/transfer`               | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
+| admin      | `/api/admin/support/conversations/unassigned`                  | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/counts`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
+| admin      | `/api/admin/support/held-mail`                                 | Node.js (no `runtime` segment export) | Caller-session counts of the mail Support keeps (tenant administrator)      |
 | admin      | `/api/admin/support/inbox-settings`                            | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/inboxes`                                   | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
+| admin      | `/api/admin/support/inboxes/[id]/cover`                        | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/inboxes/[id]/moves`                        | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
+| admin      | `/api/admin/support/inboxes/cover`                             | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/labels`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/labels/[id]`                               | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/macros`                                    | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
@@ -388,6 +432,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/notification-preferences`                  | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/reports`                                   | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/reports/export`                            | Node.js (no `runtime` segment export) | Governed Support Hub report export (`withOperation`, audited)               |
+| admin      | `/api/admin/support/requests`                                  | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/saved-views`                               | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/saved-views/[id]`                          | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/signatures`                                | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
@@ -441,6 +486,16 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/email/connect`                                           | Node.js (no `runtime` segment export) | Resend admin integration                                                    |
 | admin      | `/api/email/assets/upload`                                     | Node.js (no `runtime` segment export) | Email Studio asset upload                                                   |
 | admin      | `/api/email/test-send`                                         | Node.js (no `runtime` segment export) | Resend admin integration                                                    |
+| admin      | `/api/email/receiving`                                         | Node.js (no `runtime` segment export) | How an organization's own receiving stands (tenant administrator)           |
+| admin      | `/api/email/receiving/change`                                  | Node.js (no `runtime` segment export) | Pauses, resumes, moves or ends receiving (tenant administrator)             |
+| admin      | `/api/email/receiving/check`                                   | Node.js (no `runtime` segment export) | Asks Resend about the whole receiving connection (administrator)            |
+| admin      | `/api/email/receiving/domains/check`                           | Node.js (no `runtime` segment export) | Asks Resend again about one receiving domain (tenant administrator)         |
+| admin      | `/api/email/receiving/key`                                     | Node.js (no `runtime` segment export) | Stores a receiving key for the next check (tenant administrator)            |
+| admin      | `/api/email/reply-destinations`                                | Node.js (no `runtime` segment export) | Proved mailboxes and the tests of a reply address (`withOperation`)         |
+| admin      | `/api/email/reply-destinations/mailbox-checks`                 | Node.js (no `runtime` segment export) | Mails a code to a mailbox outside Asym, fresh password                      |
+| admin      | `/api/email/reply-destinations/mailbox-checks/[id]/confirm`    | Node.js (no `runtime` segment export) | Takes the code that was mailed, fresh password                              |
+| admin      | `/api/email/reply-destinations/route-checks`                   | Node.js (no `runtime` segment export) | Mails the test message for a public address, fresh password                 |
+| admin      | `/api/email/reply-destinations/route-checks/[id]/accept`       | Node.js (no `runtime` segment export) | Accepts a tested public address, fresh password                             |
 | admin      | `/api/email/templates`                                         | Node.js (no `runtime` segment export) | Email Studio template store                                                 |
 | admin      | `/api/email/templates/[templateId]`                            | Node.js (no `runtime` segment export) | Email Studio template store                                                 |
 | admin      | `/api/email/templates/[templateId]/duplicate`                  | Node.js (no `runtime` segment export) | Email Studio template store                                                 |
@@ -450,6 +505,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/email/templates/[templateId]/versions/[version]/restore` | Node.js (no `runtime` segment export) | Email Studio version restore                                                |
 | admin      | `/api/email/templates/test-send`                               | Node.js (no `runtime` segment export) | Email Studio draft test-send                                                |
 | admin      | `/api/email/webhooks/resend`                                   | Node.js (no `runtime` segment export) | Resend webhook handling                                                     |
+| admin      | `/api/email/webhooks/resend/connection`                        | Node.js (no `runtime` segment export) | Signed calls from an organization's own Resend account                      |
 | admin      | `/api/health`                                                  | Node.js (no `runtime` segment export) | Shared release-health probe                                                 |
 | admin      | `/api/health/db`                                               | Node.js (no `runtime` segment export) | Database health probe                                                       |
 | admin      | `/api/health/migrations`                                       | Node.js (no `runtime` segment export) | Migration-head check for the release job                                    |
@@ -568,6 +624,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/donors/[donorId]/activities`                  | Node.js (no `runtime` segment export) | Missionary donor activity log, `@asym/api`                                  |
 | missionary | `/api/missionary/donors/[donorId]/gifts`                       | Node.js (no `runtime` segment export) | One partner's gifts to the missionary, masked, `@asym/api`                  |
 | missionary | `/api/missionary/donors/[donorId]/update-access`               | Node.js (no `runtime` segment export) | Remove a partner from partners-only updates, `@asym/api`                    |
+| missionary | `/api/missionary/expenses`                                     | Node.js (no `runtime` segment export) | A missionary's own expenses, read and change (`withOperation`)              |
 | missionary | `/api/missionary/recurring`                                    | Node.js (no `runtime` segment export) | Missionary monthly support, masked donors, `@asym/api`                      |
 | missionary | `/api/missionaries`                                            | Node.js (no `runtime` segment export) | Admin client                                                                |
 | missionary | `/api/missionaries/[id]/metrics`                               | Node.js (no `runtime` segment export) | Admin client                                                                |

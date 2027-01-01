@@ -233,7 +233,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(refusal(turningOn(org, today))).resolves.toEqual([
           409,
           "not_available_yet",
-          "Not available yet. Expenses can be turned on once a reviewer can approve or decline them in Asym. Nothing was saved.",
+          "Not available yet. Expenses can be turned on once an approved expense also lowers the support balance. Nothing was saved.",
         ]);
       });
     });

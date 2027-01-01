@@ -12,6 +12,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { RECEIVING_NEWEST_FIRST } from "../issue-2681/support-address-migrations";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const PR1_MIGRATION =
@@ -106,10 +107,15 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
   "20270357366781_al1743_support_reply.sql",
-  "20270357366795_al2584_results.sql",
-  "20270357366796_al2569_same_file.sql",
-  "20270357366797_al2575_clear_values.sql",
-  "20270357366798_al2579_bring_held_rows_in.sql",
+  "20270357366795_al1668_support_cover.sql",
+  "20270357366796_al1835_recorded_requests.sql",
+  "20270357366798_al1668_unassigned_conversations.sql",
+  "20270357366811_al1668_cover_refuses_first.sql",
+  ...RECEIVING_NEWEST_FIRST.toReversed(),
+  "20270357366956_al2584_results.sql",
+  "20270357366957_al2569_same_file.sql",
+  "20270357366958_al2575_clear_values.sql",
+  "20270357366959_al2579_bring_held_rows_in.sql",
   "20270357470200_al2586_import_effects.sql",
   "20270357470300_al2586_prepare_reversal.sql",
   "20270357470400_al2598_heavy_jobs.sql",

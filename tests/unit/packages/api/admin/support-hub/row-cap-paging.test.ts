@@ -142,7 +142,11 @@ function strictDataApiFetch(
     readsByTable.set(table, read);
     await beforeRead?.(table, read, searchParams);
 
-    const combined = [...(foreignTables[table] ?? []), ...rows];
+    const after = /^gt\.(.+)$/.exec(searchParams.get("id") ?? "")?.[1];
+
+    const combined = [...(foreignTables[table] ?? []), ...rows].filter(
+      (row) => after === undefined || field(row, "id") > after,
+    );
 
     const client = strictTableClient(
       { [table]: read % 2 === 0 ? combined.toReversed() : combined },
@@ -172,6 +176,10 @@ function strictDataApiFetch(
         }
       } else if (filter.startsWith("eq.")) {
         query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("neq.")) {
+        query.neq(column, filter.slice(4));
+      } else if (column === "id" && filter === `gt.${after}`) {
+        continue;
       } else if (filter.startsWith("gte.")) {
         query.gte(column, filter.slice(4));
       } else if (filter.startsWith("in.(")) {
@@ -1731,6 +1739,7 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
       tenant_id: TENANT,
       id: message.inbound_email_id,
       attachment_retrieval_status: "available",
+      attachment_count: 2,
     }));
 
     const listed = await inTenant(
@@ -1755,7 +1764,9 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     );
     expect(
       listed.filter(
-        (message) => message.inboundAttachmentStatus === "available",
+        (message) =>
+          message.inboundAttachmentStatus === "available" &&
+          message.inboundAttachmentCount === 2,
       ),
     ).toHaveLength(1100);
   });
@@ -2082,3 +2093,347 @@ describe("ISM-37: Support tickets and contacts past the Data API row cap", () =>
     },
   );
 });
+
+describe("AL-1668: what a person took stays in their list past the 2,000 limit", () => {
+  const ANNA = "auth-user-anna";
+  const ANNAS_AGENT = "row-00001";
+  const COLLEAGUE = "row-00002";
+
+  const agents = [
+    { ...settingsRow(1), user_id: ANNA, name: "Anna" },
+    settingsRow(2),
+  ];
+
+  const listed = z.object({
+    conversations: z.array(z.object({ id: z.string() })),
+    restOfMine: z
+      .array(
+        z.object({
+          id: z.string(),
+          status: z.string(),
+          snoozedUntil: z.string().nullable(),
+          assignee: z.object({ id: z.string(), name: z.string() }),
+          labels: z.array(z.object({ slug: z.string() })),
+        }),
+      )
+      .optional(),
+    truncated: z.boolean(),
+  });
+
+  const stored = (index: number, fields: Row = {}) => ({
+    ...conversation(index),
+    ...fields,
+  });
+
+  const hers = (index: number, fields: Row = {}) =>
+    stored(index, { assignee_agent_id: ANNAS_AGENT, ...fields });
+
+  const newer = (fields: Row = {}) =>
+    upTo(2000, (index) => stored(index, fields));
+
+  const isReadOfHers = (searchParams: URLSearchParams) =>
+    searchParams.get("assignee_agent_id") === `eq.${ANNAS_AGENT}`;
+
+  async function askAsAnna(
+    tables: Record<string, Row[]>,
+    {
+      beforeRead,
+      foreignTables,
+      refuseHers = false,
+      search = "",
+    }: AnnasRequest = {},
+  ) {
+    const answer = strictDataApiFetch(
+      supportTables({ support_agents: agents, ...tables }),
+      beforeRead,
+      { ...foreignSupportTables(), ...foreignTables },
+    );
+
+    const fetchRows: typeof fetch = async (input, init) =>
+      refuseHers && isReadOfHers(postgrestRequestUrl(input).searchParams)
+        ? Response.json(
+            { code: "42501", message: "denied", details: null, hint: null },
+            { status: 403 },
+          )
+        : await answer(input, init);
+
+    vi.spyOn(console, "warn").mockReturnValue();
+    vi.stubGlobal("fetch", fetchRows);
+
+    return await runWithSupportRouteServices(
+      {
+        readAuth: async () => ({
+          userId: ANNA,
+          email: "anna@example.test",
+          tenantId: TENANT,
+          role: "staff",
+          assignment: {
+            assignmentId: "00000000-0000-4000-8000-000000000001",
+            tenantId: TENANT,
+            userId: ANNA,
+            membershipRole: "staff",
+            staffRole: "development",
+            isTenantAdmin: false,
+            revision: "1",
+          },
+          memberships: membershipsForRole("staff", TENANT),
+          profileId: "profile-anna",
+          isAuthenticated: true,
+        }),
+        adapter: supabaseSupportHubAdapter,
+      },
+      () =>
+        getSupportConversations(
+          new Request(
+            `https://admin.example.test/api/admin/support/conversations${search}`,
+            {
+              headers: {
+                cookie: "__Host-sb-127-auth-token=session",
+                authorization: "Bearer fixture",
+              },
+            },
+          ),
+        ),
+    );
+  }
+
+  async function listForAnna(...request: Parameters<typeof askAsAnna>) {
+    const response = await askAsAnna(...request);
+    expect(response.status).toBe(200);
+
+    return listed.parse(await response.json());
+  }
+
+  const idsOf = (rows: { id: string }[] | undefined) =>
+    rows?.map(({ id }) => id);
+
+  it("adds everything unfinished that is hers, also snoozed and after its reminder, the last changed first", async () => {
+    const list = await listForAnna(
+      {
+        support_conversations: [
+          ...newer(),
+          hers(2000, { status: "pending" }),
+          hers(3000, { status: "resolved" }),
+          hers(3001, {
+            status: "snoozed",
+            snoozed_until: "2099-01-04T09:00:00.000Z",
+          }),
+          hers(3002, {
+            status: "snoozed",
+            snoozed_until: "2026-01-04T09:00:00.000Z",
+          }),
+          hers(3003),
+          stored(3004, { assignee_agent_id: COLLEAGUE }),
+          stored(3005),
+        ].toReversed(),
+        support_labels: [label(0)],
+        support_conversation_labels: [labelJoin(3002, 0)],
+      },
+      {
+        foreignTables: {
+          support_conversations: [
+            hers(3006, { tenant_id: OTHER_TENANT, id: "another-tenants" }),
+          ],
+        },
+      },
+    );
+
+    expect(list.truncated).toBe(true);
+    expect(idsOf(list.conversations)).toEqual(
+      upTo(2000, (index) => `conv-${pad(index)}`),
+    );
+    expect(list.restOfMine).toEqual([
+      {
+        id: "conv-02000",
+        status: "pending",
+        snoozedUntil: null,
+        assignee: { id: ANNAS_AGENT, name: "Anna" },
+        labels: [],
+      },
+      {
+        id: "conv-03001",
+        status: "snoozed",
+        snoozedUntil: "2099-01-04T09:00:00.000Z",
+        assignee: { id: ANNAS_AGENT, name: "Anna" },
+        labels: [],
+      },
+      {
+        id: "conv-03002",
+        status: "snoozed",
+        snoozedUntil: "2026-01-04T09:00:00.000Z",
+        assignee: { id: ANNAS_AGENT, name: "Anna" },
+        labels: [{ slug: "label-0" }],
+      },
+      {
+        id: "conv-03003",
+        status: "open",
+        snoozedUntil: null,
+        assignee: { id: ANNAS_AGENT, name: "Anna" },
+        labels: [],
+      },
+    ]);
+  });
+
+  it("repeats none of hers that the list shows already", async () => {
+    const [first, ...others] = newer();
+
+    const list = await listForAnna({
+      support_conversations: [
+        { ...first, assignee_agent_id: ANNAS_AGENT },
+        ...others,
+        hers(3000),
+      ],
+    });
+
+    expect(idsOf(list.conversations)).toContain("conv-00000");
+    expect(idsOf(list.restOfMine)).toEqual(["conv-03000"]);
+  });
+
+  it("adds no rest to a list that is complete", async () => {
+    const [first, ...others] = newer();
+
+    const list = await listForAnna({
+      support_conversations: [
+        { ...first, assignee_agent_id: ANNAS_AGENT },
+        ...others,
+      ],
+    });
+
+    expect(list.truncated).toBe(false);
+    expect(list).not.toHaveProperty("restOfMine");
+  });
+
+  it("gives an empty rest to somebody who is no agent", async () => {
+    const list = await listForAnna({
+      support_agents: [settingsRow(2)],
+      support_conversations: [
+        ...newer(),
+        stored(3000, { assignee_agent_id: COLLEAGUE }),
+        stored(3001),
+      ],
+    });
+
+    expect(list.truncated).toBe(true);
+    expect(list.restOfMine).toEqual([]);
+  });
+
+  it.each<{ filter: string; search: string; fields: Row }>([
+    {
+      filter: "inbox",
+      search: "?inboxId=inbox-2",
+      fields: { inbox_id: "inbox-2" },
+    },
+    {
+      filter: "status",
+      search: "?status=pending",
+      fields: { status: "pending" },
+    },
+    { filter: "words", search: "?q=the+well", fields: { subject: "The well" } },
+    { filter: "label", search: "?labels=label-0", fields: {} },
+  ])(
+    "narrows the rest of hers by $filter like the list",
+    async ({ search, fields }) => {
+      const list = await listForAnna(
+        {
+          support_conversations: [
+            ...newer(fields),
+            hers(3000, fields),
+            hers(3001),
+          ],
+          support_labels: [label(0)],
+          support_conversation_labels: [labelJoin(3000, 0)],
+        },
+        { search },
+      );
+
+      expect(idsOf(list.restOfMine)).toEqual(["conv-03000"]);
+    },
+  );
+
+  it("adds nothing of hers to a colleague's list", async () => {
+    const list = await listForAnna(
+      {
+        support_conversations: [
+          ...newer({ assignee_agent_id: COLLEAGUE }),
+          hers(3000),
+          stored(3001, { assignee_agent_id: COLLEAGUE }),
+        ],
+      },
+      { search: `?assigneeAgentId=${COLLEAGUE}` },
+    );
+
+    expect(list.truncated).toBe(true);
+    expect(list.restOfMine).toEqual([]);
+  });
+
+  it("keeps the labels of hers when only the listed conversations' labels are read", async () => {
+    let batches = 0;
+
+    const list = await listForAnna(
+      {
+        support_conversations: [...newer(), hers(3000)],
+        support_labels: [label(0)],
+        support_conversation_labels: [
+          labelJoin(3000, 0),
+          ...upTo(10_000, (index) => labelJoin(10_000 + index, 0)),
+        ],
+      },
+      {
+        beforeRead: (table, _read, searchParams) => {
+          if (table !== "support_conversation_labels") {
+            return;
+          }
+
+          if (searchParams.has("conversation_id")) {
+            batches += 1;
+          } else {
+            searchParams.set("limit", "500");
+          }
+        },
+      },
+    );
+
+    expect(batches).toBeGreaterThan(0);
+    expect(list.restOfMine).toMatchObject([
+      { id: "conv-03000", labels: [{ slug: "label-0" }] },
+    ]);
+  });
+
+  it("loses none of hers when one is finished between two pages", async () => {
+    const finished = hers(3000);
+    const unfinished = upTo(700, (index) => hers(3001 + index));
+
+    const list = await listForAnna(
+      { support_conversations: [...newer(), finished, ...unfinished] },
+      {
+        beforeRead: (_table, _read, searchParams) => {
+          if (isReadOfHers(searchParams) && searchParams.has("id")) {
+            finished.status = "resolved";
+          }
+        },
+      },
+    );
+
+    expect(finished.status).toBe("resolved");
+    expect(idsOf(list.restOfMine)).toEqual(
+      upTo(701, (index) => `conv-${pad(3000 + index)}`),
+    );
+  });
+
+  it("refuses the list instead of leaving hers out when they cannot be read", async () => {
+    const response = await askAsAnna(
+      { support_conversations: [...newer(), hers(3000)] },
+      { refuseHers: true },
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ error: "Forbidden." });
+  });
+});
+
+interface AnnasRequest {
+  beforeRead?: BeforeRead;
+  foreignTables?: Record<string, Row[]>;
+  refuseHers?: boolean;
+  search?: string;
+}

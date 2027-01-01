@@ -2,7 +2,8 @@
 
 **Status:** Accepted on 2026-11-17 by the owner's instruction to implement the
 CRM, CMS and database plan ([AL-2688](https://github.com/Asymmetric-al/core/issues/2688)).
-Decision 5 amended on 2026-11-17 for AL-2674 (see Amendments).
+Decision 5 amended on 2026-11-17 for AL-2674. Decision 3 has one accepted
+exception, for release 14 only (2026-12-28). See Amendments.
 
 This records target intent. It does not say that anything is built; see the
 [implementation record](../audits/core-crm-cms-database-implementation-record.md).
@@ -32,7 +33,8 @@ plan's decision 6 (section 11.2) is to take a census, then rebuild from source.
    and blocks promotion when the database is behind. A database that is ahead
    passes, so an application can be rolled back after a migration. Every
    migration is therefore safe for the release already running: expand first,
-   contract in a later release.
+   contract in a later release. _One exception was accepted for release 14 only
+   (2026-12-28, see Amendments)._
 4. **Previews with migrations use one `preview` project** that carries the
    `disposable` marker. Its rebuild, the deployment that uses it and its smoke run
    are one job in a repository-wide concurrency group with no cancellation. It
@@ -100,6 +102,24 @@ plan's decision 6 (section 11.2) is to take a census, then rebuild from source.
   (`postgres`) or a superuser can. A local stack
   that already held data is recovered once by recreating it from source. The
   implementation record lists this as deviation D-13.
+
+### 2026-12-28: one accepted gap in the upgrade from release 13 (AL-2671)
+
+- **Clause concerned.** The last sentence of decision 3, that every migration is
+  safe for the release already running. The decision itself is unchanged.
+- **The gap.** Migration `20270311020000` returns a shorter row for a monthly
+  gift that waits for the donor's proof. Release 13 rejects the whole response if
+  any row needs proof, even the extra row it fetches to check for another page.
+  Previously loaded gifts can stay visible. This lasts from the commit of that
+  migration until the new donor app serves, and returns if the donor app is
+  rolled back to release 13. See the [release
+  history](../ops/release-job.md#before-upgrading-from-release-13).
+- **What the owner accepted.** On 28 December 2026 the owner accepted this gap
+  for release 14 only. No later release may rely on this note.
+- **Our own condition.** The gifts awaiting proof were to be counted again right
+  before the release, and the owner told first if the result had changed.
+- **Outcome.** The check was repeated at 22:25 UTC. Release 14 was live at
+  22:50 UTC, which closed the gap.
 
 ## Source
 

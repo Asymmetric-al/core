@@ -66,6 +66,8 @@ const LONG_TESTS = {
     "local-supabase-auth-mail-b-2",
     "local-supabase-auth-mail-b-3",
     "local-supabase-auth-mail-b-4",
+    "local-supabase-auth-mail-b-5",
+    "local-supabase-journey",
     "local-supabase-auth-mail-b",
   ],
 };
@@ -437,6 +439,14 @@ describe("a change to Web Studio runs its browser steps before it joins the queu
       `\${{ failure() || cancelled() }}`,
       `\${{ failure() || cancelled() }}`,
     ]);
+  });
+
+  it("shares the tests between the same runners as test-e2e-cms, and keeps the report of each", () => {
+    for (const { job, steps } of [cms(), full()]) {
+      expect(job.strategy).toEqual(full().job.strategy);
+      expect(job.strategy).toMatchObject({ "fail-fast": false });
+      expect(steps.at(-1)?.with?.name).toMatch(/-\$\{\{ matrix\.shard \}\}$/);
+    }
   });
 
   it("is red when either step fails, and still runs the other", () => {

@@ -39,6 +39,7 @@ const h = vi.hoisted(() => ({
     >(),
   clear: vi.fn(),
   waiting: true,
+  mailbox: ((): string | null => null)(),
   gone: false,
   adminDown: new Array<string>(),
   othersStatus: 204,
@@ -563,6 +564,10 @@ function provider(
           refresh_token: result.refreshToken,
           user: { id: result.userId },
         });
+      }
+
+      if (url.endsWith("/rest/v1/rpc/own_login_mailbox")) {
+        return h.mailbox === null ? DOWN() : Response.json(h.mailbox);
       }
 
       if (url.endsWith("/auth/v1/user") && call.method === "GET") {

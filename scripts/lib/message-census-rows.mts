@@ -58,6 +58,10 @@ export const SEND_FUNCTIONS: readonly SendFunction[] = [
     symbol: "deliverFrozenMailNow",
   },
   {
+    file: "packages/api/src/email/sender-secrets.ts",
+    symbol: "deliverReplyCheck",
+  },
+  {
     file: "packages/api/src/identity/auth-mail-store.ts",
     symbol: "deliverAuthMail",
   },
@@ -122,6 +126,26 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       {
         file: "packages/email/resend/inbound.ts",
         symbol: "listReceivedEmails",
+      },
+      {
+        file: "packages/email/resend/received.ts",
+        symbol: "listReceivedAttachments",
+      },
+      {
+        file: "packages/email/resend/received.ts",
+        symbol: "listReceivedPage",
+      },
+      {
+        file: "packages/email/resend/received.ts",
+        symbol: "readReceivedMail",
+      },
+      {
+        file: "packages/email/resend/receiving.ts",
+        symbol: "readReceivingDomain",
+      },
+      {
+        file: "packages/email/resend/receiving-account.ts",
+        symbol: "askSlowly",
       },
       {
         file: "packages/email/resend/sdk.ts",
@@ -274,6 +298,7 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
     id: "RUN-008",
     place: "The test of an organization's Resend connection.",
     anchors: [
+      { file: "apps/admin/app/api/email/test-send/route.ts", symbol: "POST" },
       { file: "packages/api/src/email/test-send.ts", symbol: "POST" },
       {
         file: "packages/api/src/email/test-send.ts",
@@ -292,6 +317,14 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
     id: "RUN-009",
     place: "The test send of an email template.",
     anchors: [
+      {
+        file: "apps/admin/app/api/email/templates/test-send/route.ts",
+        symbol: "POST",
+      },
+      {
+        file: "apps/admin/app/api/email/templates/[templateId]/test-send/route.ts",
+        symbol: "POST",
+      },
       {
         file: "packages/api/src/email/template-test-send.ts",
         symbol: "sendTemplateTestEmail",
@@ -326,6 +359,10 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       {
         file: "packages/api/src/email/webhooks/resend.ts",
         symbol: "processResendWebhook",
+      },
+      {
+        file: "packages/api/src/email/webhooks/mail-event.ts",
+        symbol: "deliveryEventOf",
       },
     ],
     owner: "Email",
@@ -574,6 +611,14 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       { file: "apps/admin/app/api/email/connect/route.ts", symbol: "DELETE" },
       { file: "packages/api/src/email/connect.ts", symbol: "POST" },
       { file: "packages/api/src/email/connect.ts", symbol: "DELETE" },
+      {
+        file: "packages/api/src/email/connect.ts",
+        symbol: "createConnectHandler",
+      },
+      {
+        file: "packages/api/src/email/connect.ts",
+        symbol: "checkReceivingAgain",
+      },
       {
         file: "packages/api/src/email/settings-store.ts",
         symbol: "upsertTenantEmailSettings",
@@ -1084,6 +1129,269 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       state: "open",
       action:
         "Keep it on the mail gateway under auth_sign_in and assign a stable catalog key in the second part of #874.",
+    },
+  },
+  {
+    id: "RUN-043",
+    place:
+      "The code that proves that a person reads a mailbox outside Asym, before an organization uses it as a control mailbox.",
+    anchors: [
+      {
+        file: "packages/api/src/email/reply-mailbox.ts",
+        symbol: "startMailboxCheck",
+      },
+      {
+        file: "supabase/migrations/20270357366825_al1806_reply_mailboxes.sql",
+        symbol: "tenant_guard.issue_reply_mailbox_check",
+      },
+    ],
+    owner: "Email",
+    disposition: "target_live_candidate",
+    closure: {
+      state: "open",
+      action:
+        "One mail for one check, through the frozen mail gateway. It carries a code, so no copy of it reaches Support Hub.",
+    },
+  },
+  {
+    id: "RUN-044",
+    place:
+      "The test message that proves that mail to a public address, and an answer to it, arrive in Asym.",
+    anchors: [
+      {
+        file: "packages/api/src/email/reply-route.ts",
+        symbol: "startRouteCheck",
+      },
+      {
+        file: "supabase/migrations/20270357366827_al1806_reply_route_checks.sql",
+        symbol: "tenant_guard.issue_reply_route_check",
+      },
+    ],
+    owner: "Email",
+    disposition: "target_live_candidate",
+    closure: {
+      state: "open",
+      action:
+        "One mail with a fixed text for one check, to a mailbox that the same person proved, through the frozen mail gateway.",
+    },
+  },
+  {
+    id: "RUN-045",
+    place: "The shared last step of both mails that prove where answers go.",
+    anchors: [
+      {
+        file: "packages/api/src/email/sender-secrets.ts",
+        symbol: "deliverReplyCheck",
+      },
+      {
+        file: "packages/api/src/email/reply-destinations.ts",
+        symbol: "portsOf",
+      },
+    ],
+    owner: "Email",
+    disposition: "not_a_message",
+    closure: {
+      state: "open",
+      action: "Keep it for these two purposes only.",
+    },
+  },
+  {
+    id: "RUN-046",
+    place:
+      "What Core may do at the provider with an organization's own receiving key. It sends nothing.",
+    anchors: [
+      {
+        file: "packages/api/src/email/sender-secrets.ts",
+        symbol: "receivingMail",
+      },
+      {
+        file: "packages/api/src/email/receiving/operations.ts",
+        symbol: "receivingOperations",
+      },
+      {
+        file: "packages/api/src/email/receiving/account-check.ts",
+        symbol: "accountQuestion",
+      },
+      {
+        file: "packages/api/src/email/receiving/answers.ts",
+        symbol: "RECEIVING_EVENTS",
+      },
+    ],
+    owner: "Email",
+    disposition: "inbound_owned_elsewhere",
+    closure: {
+      state: "open",
+      action:
+        "Keep it to reads. It stays off until RESEND_RECEIVING_ENABLED is on. Phase 26 owns received mail.",
+    },
+  },
+  {
+    id: "RUN-047",
+    place:
+      "The signed address where an organization's own Resend account reports received and sent mail. It creates no message.",
+    anchors: [
+      {
+        file: "apps/admin/app/api/email/webhooks/resend/connection/route.ts",
+        symbol: "POST",
+      },
+      {
+        file: "packages/api/src/email/webhooks/resend-connection.ts",
+        symbol: "POST",
+      },
+      {
+        file: "packages/api/src/email/webhooks/resend-connection.ts",
+        symbol: "takeSignedCall",
+      },
+      {
+        file: "packages/api/src/email/receiving/ingress.ts",
+        symbol: "signatureOf",
+      },
+      {
+        file: "packages/api/src/email/receiving/ingress.ts",
+        symbol: "takeAt",
+      },
+      {
+        file: "packages/api/src/email/receiving/ingress.ts",
+        symbol: "takeDelivery",
+      },
+      {
+        file: "packages/api/src/email/sender-secrets.ts",
+        symbol: "receivingIngress",
+      },
+    ],
+    owner: "Email",
+    disposition: "inbound_owned_elsewhere",
+    closure: {
+      state: "open",
+      action:
+        "Keep one address for all receiving connections. It takes nothing until RESEND_RECEIVING_ENABLED is on. Phase 26 owns received mail.",
+    },
+  },
+  {
+    id: "RUN-048",
+    place:
+      "The part of the inbound job that reads a message with an organization's own receiving key. It sends nothing.",
+    anchors: [
+      {
+        file: "packages/api/src/workflows/adapters/received-mail.ts",
+        symbol: "retrieveReceivedMail",
+      },
+      {
+        file: "packages/api/src/workflows/adapters/received-mail.ts",
+        symbol: "readFilesOf",
+      },
+      {
+        file: "packages/api/src/workflows/adapters/received-mail.ts",
+        symbol: "listFilesOf",
+      },
+      {
+        file: "packages/api/src/workflows/adapters/received-mail.ts",
+        symbol: "readOriginal",
+      },
+      {
+        file: "packages/api/src/workflows/adapters/received-mail.ts",
+        symbol: "readMissingOriginal",
+      },
+    ],
+    owner: "Support Hub",
+    disposition: "inbound_owned_elsewhere",
+    closure: {
+      state: "open",
+      action:
+        "Keep every read behind the key the database hands out for one message. Phase 26 owns received mail.",
+    },
+  },
+  {
+    id: "RUN-049",
+    place:
+      "The regular job that lists the mail an organization's own Resend account received and nobody told Asym about. It sends nothing.",
+    anchors: [
+      {
+        file: "packages/api/src/workflows/received-mail-recovery.ts",
+        symbol: "lookUp",
+      },
+    ],
+    owner: "Support Hub",
+    disposition: "inbound_owned_elsewhere",
+    closure: {
+      state: "open",
+      action:
+        "Keep it to the list of received mail, with that organization's own receiving key. Phase 26 owns received mail.",
+    },
+  },
+  {
+    id: "RUN-050",
+    place:
+      "What an administrator does with the connection for received mail: see its state, save its key, check it, change it and check one domain. It sends nothing and takes no event.",
+    anchors: [
+      { file: "apps/admin/app/api/email/receiving/route.ts", symbol: "GET" },
+      {
+        file: "apps/admin/app/api/email/receiving/key/route.ts",
+        symbol: "POST",
+      },
+      {
+        file: "apps/admin/app/api/email/receiving/check/route.ts",
+        symbol: "POST",
+      },
+      {
+        file: "apps/admin/app/api/email/receiving/change/route.ts",
+        symbol: "POST",
+      },
+      {
+        file: "apps/admin/app/api/email/receiving/domains/check/route.ts",
+        symbol: "POST",
+      },
+      {
+        file: "packages/api/src/email/receiving/connection.ts",
+        symbol: "GET",
+      },
+      {
+        file: "packages/api/src/email/receiving/connection.ts",
+        symbol: "SAVE_KEY",
+      },
+      {
+        file: "packages/api/src/email/receiving/connection.ts",
+        symbol: "CHECK",
+      },
+      {
+        file: "packages/api/src/email/receiving/connection.ts",
+        symbol: "CHANGE",
+      },
+      {
+        file: "packages/api/src/email/receiving/domain-check.ts",
+        symbol: "POST",
+      },
+      {
+        file: "apps/admin/app/(app)/settings/integrations/resend/page.tsx",
+        symbol: "Page",
+      },
+      {
+        file: "apps/admin/app/(app)/settings/integrations/resend/receiving/receiving-words.ts",
+        symbol: "isTakingMail",
+      },
+      {
+        file: "apps/admin/app/(app)/settings/integrations/resend/receiving/receiving-domains.tsx",
+        symbol: "DomainRow",
+      },
+      {
+        file: "apps/admin/app/(app)/settings/integrations/resend/page-client.tsx",
+        symbol: "ResendSettingsPage",
+      },
+      {
+        file: "apps/admin/app/(app)/settings/integrations/resend/receiving/receiving-address.tsx",
+        symbol: "eventsToChoose",
+      },
+      {
+        file: "apps/admin/app/(app)/settings/integrations/resend/receiving/receiving-section.tsx",
+        symbol: "ReceivingSection",
+      },
+    ],
+    owner: "Email",
+    disposition: "inbound_owned_elsewhere",
+    closure: {
+      state: "open",
+      action:
+        "Keep it to tenant administrators. It names the provider's events only to check that the signed address reports them. Phase 26 owns received mail.",
     },
   },
 ];

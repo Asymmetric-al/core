@@ -1,8 +1,8 @@
 import {
-  registerMediaRecord,
   serviceCreate,
   serviceFind,
-} from "../../../apps/admin/src/cms/ports/service-port.ts";
+} from "../../../apps/admin/src/cms/ports/fixture-port.ts";
+import { registerMediaRecord } from "../../../apps/admin/src/cms/ports/service-port.ts";
 import {
   ensureSitePresentation,
   uuidKey,
@@ -191,6 +191,7 @@ export async function seedScopeDocuments(payload) {
           tenant: tenantId,
           site: siteId,
           label: marker,
+          purpose: "footer",
           items: [{ label: marker, page: page.doc.id }],
         },
       });

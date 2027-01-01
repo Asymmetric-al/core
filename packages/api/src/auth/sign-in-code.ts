@@ -1,3 +1,4 @@
+import { ownCookieRoute } from "@asym/auth/account-cookies";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import {
   isOrganizationNameRequest,
@@ -118,7 +119,7 @@ async function proveByCode(
     const attempt = await proveMailbox({
       tenantId,
       selector: selectorOf(ask, asked.secret),
-      proof: { codeDigest: codeDigest(asked.secret, code) },
+      proof: { kind: "code", digest: codeDigest(asked.secret, code) },
     });
 
     if (attempt.status !== "refused" && attempt.status !== "ended") {
@@ -145,7 +146,7 @@ function answerOf(finish: SignInFinish): Response {
   return refuse(ANSWERS[finish.status]);
 }
 
-export async function POST(request: Request): Promise<Response> {
+async function signInWithCode(request: Request): Promise<Response> {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusalResponse();
   }
@@ -213,3 +214,5 @@ export async function POST(request: Request): Promise<Response> {
 
   return refuse(answer);
 }
+
+export const POST = ownCookieRoute(signInWithCode);

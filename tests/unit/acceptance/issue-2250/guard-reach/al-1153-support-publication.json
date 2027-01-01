@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-1153: the existing own-support reader can ask for an account projection. This postgres-owned read checks the current assignment, tenant and exact support grant again, then checks the explicit publication and start before reading any gift. The guard gets no direct ledger access."
+  ],
+  "entries": [
+    "private.published_support_account(uuid,uuid,timestamp with time zone) EXECUTE"
+  ]
+}

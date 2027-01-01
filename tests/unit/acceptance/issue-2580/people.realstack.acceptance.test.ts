@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import * as pg from "pg";
@@ -183,6 +184,35 @@ describe.skipIf(!ADMIN_URL)(
           code: "42501",
         });
       }
+    });
+
+    it("keeps the list of changed people when the step is taken back", async () => {
+      const down = readFileSync(
+        "supabase/migrations/rollback_20270357366956_al2584_results.sql",
+        "utf-8",
+      );
+
+      const guard = down.slice(
+        down.indexOf("LOCK TABLE public."),
+        down.indexOf("END;\n$$;") + 8,
+      );
+
+      const { id } = await ended();
+      await db.query("begin");
+      await expect(db.query(guard)).resolves.toHaveLength(2);
+      await db.query(
+        `insert into ${OUTCOMES}
+         select (jsonb_populate_record(o, jsonb_build_object(
+                  'row_number', 1000, 'outcome', 'filled_in', 'reason_code', null,
+                  'saved_with_kept', false, 'added_record_id', null,
+                  'changed_record_id', gen_random_uuid()))).*
+           from ${OUTCOMES} o where import_id = $1 limit 1`,
+        [id],
+      );
+      await expect(db.query(guard)).rejects.toMatchObject({
+        code: "55000",
+        message: "imports: the people an import changed are still listed",
+      });
     });
 
     it("opens the read to the server alone", async () => {

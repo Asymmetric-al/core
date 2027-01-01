@@ -1,10 +1,8 @@
 import { z } from "zod";
 
 import { policyBlockSchema } from "./answer";
-import {
-  donorRestrictionSchema,
-  expenseFunctionSchema,
-} from "./entries-answer";
+import { ENTRY_ORIGINS, donorRestrictionSchema } from "./entries-answer";
+import { expenseFunctionSchema } from "./expense-answers";
 import { ACCOUNT_ROLES, nativeChoicesSchema } from "./native-choices";
 import { periodStateSchema } from "./periods-answer";
 
@@ -15,6 +13,7 @@ export const ACCOUNT_CLASSES = [
   "revenue",
   "reduction_of_contributions",
   "reclassification",
+  "transfer",
   "expense",
 ] as const;
 
@@ -185,7 +184,7 @@ const reportLineSchema = z.object({
   ordinal: z.number().int().positive(),
   entryDate: z.iso.date(),
   entryKind: z.string(),
-  origin: z.enum(["by_hand", "opening", "source_fact"]),
+  origin: z.enum(ENTRY_ORIGINS),
   correction: z.enum(["reversal", "adjustment"]).nullable(),
   accountId: z.string(),
   accountNumber: z.string(),
@@ -255,6 +254,11 @@ export const reportGapsSchema = z.object({
     "Gifts waiting because Asym cannot match them to a set of donor terms for a decision. These gifts are also included in giftsNotReleased.",
   ),
   sharedCostMonths: count.describe("Months with shared costs still to divide."),
+  feesNotReleased: count
+    .optional()
+    .describe(
+      "Processing fees still waiting for release to these books. Absent when the confirmed rules don't record fees.",
+    ),
   activityLocation:
     nativeChoicesSchema.shape.foreign_activity_location.describe(
       "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide.",

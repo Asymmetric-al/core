@@ -81,6 +81,7 @@ function SaveViewForm({
           view: routeState.view,
           layout: routeState.layout,
           status: routeState.status,
+          inboxId: routeState.inboxId,
           q: routeState.q,
           labelSlugs: routeState.labelSlugs,
           assignee: routeState.assignee,
@@ -103,7 +104,8 @@ function SaveViewForm({
         </DialogTitle>
         <DialogDescription>
           {editingView ? "Saving also replaces its filters with" : "Saves"} the
-          inbox’s current view, layout, status, labels, assignee, and search.
+          inbox’s current view, layout, inbox, status, labels, assignee, and
+          search.
         </DialogDescription>
       </DialogHeader>
       {/* `contents` keeps the dialog's grid spacing between body and footer. */}

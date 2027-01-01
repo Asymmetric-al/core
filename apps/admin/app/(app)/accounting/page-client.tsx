@@ -54,6 +54,7 @@ import {
   startAccountingSetup,
 } from "./accounting-api";
 import { BankActivity } from "./bank";
+import { BookCheckSection } from "./book-check";
 import { Books, useBooks } from "./books";
 import { NOT_MANAGED, booksInAsym, stateWords } from "./books-words";
 import { ConnectionSection } from "./connection";
@@ -64,13 +65,15 @@ import { DonorTermsSection } from "./donor-terms";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
+import { reconciliationHref } from "./reconciliation/reconciliation-address";
 import { reportHref } from "./reports/report-address";
 import { payoutsHref } from "./settlements/payout-address";
 import { usePayoutsStatus } from "./settlements/use-payouts";
+import { SetsOfBooks } from "./sets-of-books";
 import { StartedBooks } from "./started-books";
 import { useAccountingDoorway } from "./use-accounting-doorway";
 import { useBankStatus } from "./use-bank";
-import { useConnectResult } from "./use-connection";
+import { useBookChanges, useConnectResult } from "./use-connection";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -336,6 +339,32 @@ function SourceList({ sources }: { sources: readonly AccountingSource[] }) {
   );
 }
 
+function ReconciliationLink() {
+  const headingId = useId();
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+          Bank reconciliation
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Show that your books and a bank statement say the same, to the cent.
+        </p>
+      </div>
+      <ButtonLink
+        variant="outline"
+        render={<Link href={reconciliationHref()} />}
+      >
+        Open reconciliations
+      </ButtonLink>
+    </section>
+  );
+}
+
 function ReportsLink({ legalEntityId }: { legalEntityId: string }) {
   const headingId = useId();
 
@@ -439,6 +468,14 @@ function Doorway({
   const [connecting, setConnecting] = useState(false);
   const known = books.data?.state === "found" ? books.data.books : null;
   const inAsym = known ? booksInAsym(known) : null;
+
+  const bookChanges = useBookChanges(
+    known !== null && known.state !== "not_managed",
+  );
+
+  const changes =
+    bookChanges.data?.state === "found" ? bookChanges.data.changes : undefined;
+
   const waiting = started && books.isPending;
 
   const start = useMutation({
@@ -489,6 +526,7 @@ function Doorway({
 
   return (
     <div className="flex flex-col gap-8">
+      {started ? <BookCheckSection /> : null}
       {connectResult && !known && !waiting ? (
         <ReturnNotice result={connectResult} />
       ) : null}
@@ -547,10 +585,18 @@ function Doorway({
         </Empty>
       </section>
       <SourceList sources={sources} />
-      {started ? <Books answer={books} canManage={canManage} /> : null}
+      {started ? (
+        <Books
+          answer={books}
+          canManage={canManage}
+          changePlanned={changes?.refusal === "change_scheduled"}
+        />
+      ) : null}
+      {known ? <SetsOfBooks answer={bookChanges} /> : null}
       {inAsym === "books_exist" ? (
         <>
           <ReportsLink legalEntityId={legalEntity.id} />
+          <ReconciliationLink />
           <StartedBooks canManage={canManage} />
         </>
       ) : null}
@@ -566,6 +612,8 @@ function Doorway({
         <ConnectionSection
           canManage={canManage}
           blockedBy={inAsym}
+          changes={changes}
+          changesPending={bookChanges.isLoading}
           result={connectResult}
           onStep={() => {
             clearConnectResult();

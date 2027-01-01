@@ -94,6 +94,35 @@ test("accepts import instructions but refuses file bytes at the app boundary", a
   ).toBe(403);
 });
 
+test("admits an unattended call at the signed address of a receiving connection, and at no address beside it", async () => {
+  const id = "7b1a4c5e-3f0d-4e55-9a51-0d4c5b7e2f10";
+  const address = `/api/email/webhooks/resend/connection?id=${id}`;
+
+  const call = async (path: string, headers: Record<string, string> = {}) =>
+    await admin(
+      request(path, { "content-type": "application/json", ...headers }, "{}"),
+    );
+
+  expect((await call(address)).headers.get("x-middleware-next")).toBe("1");
+
+  for (const other of [
+    `/api/email/webhooks/resend/${id}`,
+    `/api/email/webhooks/resend/connection/${id}`,
+    `/api/email/webhooks/resend/connections?id=${id}`,
+    `/api/email/webhooks?id=${id}`,
+  ]) {
+    expect((await call(other)).status, other).toBe(403);
+  }
+
+  expect((await call(address, { cookie: "session=1" })).status).toBe(403);
+  expect(
+    (await call(address, { origin: "https://elsewhere.example" })).status,
+  ).toBe(403);
+  expect((await call(address, { "content-type": "text/plain" })).status).toBe(
+    415,
+  );
+});
+
 test("admits only Web Studio's same-origin POST-as-GET form transport", async () => {
   const path = "/web-studio/api/media";
   const form = { origin, "content-type": "application/x-www-form-urlencoded" };

@@ -102,9 +102,9 @@ export function NotAvailableYet() {
       <AlertTitle>Not available yet</AlertTitle>
       <AlertDescription>
         <p>
-          Expenses can be turned on once a reviewer can approve or decline them
-          in Asym. You can read below how it will work. Nothing you choose here
-          is kept.
+          Expenses can be turned on once an approved expense also lowers the
+          support balance. You can read below how it will work. Nothing you
+          choose here is kept.
         </p>
       </AlertDescription>
     </Alert>
@@ -138,7 +138,7 @@ export function MissingFirst({ setup }: { setup: ExpenseProgramSetup }) {
   );
 }
 
-function ReviewerProblem({ setup }: { setup: ExpenseProgramSetup }) {
+export function ReviewerProblem({ setup }: { setup: ExpenseProgramSetup }) {
   const chosen = new Set(
     [setup.current, setup.planned].flatMap((version) =>
       version?.state === "on" ? [version.reviewerId] : [],
@@ -186,7 +186,7 @@ function ReviewerProblem({ setup }: { setup: ExpenseProgramSetup }) {
   );
 }
 
-function NowText({ setup }: { setup: ExpenseProgramSetup }) {
+export function NowText({ setup }: { setup: ExpenseProgramSetup }) {
   const nameOf = reviewerNameIn(setup);
   const { current, planned } = setup;
 

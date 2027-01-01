@@ -612,6 +612,22 @@ screen-reader proof.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-97b0df0346d1e05b1082"></a>
+
+## Donor Portal As The Donor Self-Service Surface
+
+<!-- BEGIN CONTRACT {"id":"97b0df0346d1e05b1082","name":"Donor Portal As The Donor Self-Service Surface"} -->
+
+The donor/supporter portal (`apps/donor`) SHALL be the unified self-service home for all non-staff, non-appointed-missionary people (`ADR-0242`, `ADR-0243`, `ADR-0245`). It MUST let supporters manage giving, recurring gifts, payment methods, receipts, and statements alongside context-gated tabs that appear only when relevant to that person: **Ministry Updates & Prayer** (financial donors and approved non-donor prayer partners with zero financial-donor prerequisite), **My Campaigns** (Phase 36 P2P/trip fundraising), **My Trips & Events** (Phase 37 registrations and trip dashboards), and **My Journey / Application** (Phase 41 mobilization applications). People graduate to the Missionary Workspace only upon actual missionary appointment.
+
+The portal SHALL feel calm, clear, confidence-building, and easy to use, styled with the organization's bounded, WCAG-AA-enforced, data-only **Unified Tenant Brand Version** (`ADR-0243` — zero custom CSS, zero-FOUC SSR CSS tokens, Core structure/layout/status colors locked). It MUST NOT be modeled as a Site or become a staff operations surface; accounts and authorized history SHALL remain Tenant-wide across all Sites. Sign-in, callbacks, session cookies and the Donor Portal SHALL be served only on names Core controls, with one stable Tenant Donor Account Brand (amended 2026-12-02 by the owner's decision on item 61 of issue #2877, ADR-0185). A public Site MAY hand off to Core for sign-in. A return MUST lead only to a public page on an active name of the same Tenant.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-9f40c7bf594042486384"></a>
 
 ## Mission Control Provides One Review Operations And Settings Home

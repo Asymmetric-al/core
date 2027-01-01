@@ -13,7 +13,7 @@ export const SUPPORT_CONVERSATION_STATUSES = [
 
 export const SUPPORT_PRIORITIES = ["urgent", "high", "normal", "low"] as const;
 
-const SUPPORT_CHANNELS = ["email"] as const;
+const SUPPORT_CHANNELS = ["email", "phone", "in_person"] as const;
 
 export const SUPPORT_INBOX_VIEWS = [
   "all",
@@ -288,6 +288,7 @@ export const supportMessageSchema = z.object({
     .enum(["none", "pending", "retrying", "failed", "available"])
     .nullable()
     .optional(),
+  inboundAttachmentCount: z.number().int().nonnegative().nullable().optional(),
   postedAt: isoString,
   createdAt: isoString,
   updatedAt: isoString,
@@ -318,16 +319,19 @@ export const supportConversationSchema = z.object({
   channel: z.enum(SUPPORT_CHANNELS),
   assignee: supportAssigneeSchema.nullable(),
   team: supportTeamSchema.nullable(),
-  externalContactEmail: sqlCheckEmail,
+  externalContactEmail: sqlCheckEmail.nullable(),
   externalContactName: z.string().nullable(),
+  requestCallback: z.string().nullish(),
+  requestReceivedAt: isoString.nullish(),
+  requestReceivedOn: z.string().nullish(),
   contact: supportContactRefSchema.nullable(),
   labels: z.array(supportLabelSchema),
   unreadCount: z.number().int().nonnegative(),
   messageCount: z.number().int().nonnegative(),
-  firstMessageAt: isoString,
-  lastMessageAt: isoString,
+  firstMessageAt: isoString.nullable(),
+  lastMessageAt: isoString.nullable(),
   lastCustomerMessageAt: isoString.nullable(),
-  lastMessageDirection: z.enum(SUPPORT_LAST_MESSAGE_DIRECTIONS),
+  lastMessageDirection: z.enum(SUPPORT_LAST_MESSAGE_DIRECTIONS).nullable(),
   firstRespondedAt: isoString.nullable(),
   firstResponseDueAt: isoString.nullable(),
   nextResponseDueAt: isoString.nullable(),
@@ -340,20 +344,32 @@ export const supportConversationSchema = z.object({
   updatedAt: isoString,
 });
 
-export const supportInboxSchema = z.object({
-  id: z.string().min(1),
-  tenantId: z.string().min(1),
-  name: z.string().min(1),
-  channel: z.enum(SUPPORT_CHANNELS),
-  inboundAddress: sqlCheckEmail,
-  fromAddress: sqlCheckEmail,
-  fromName: z.string().min(1),
-  replyToAddress: sqlCheckEmail.nullable(),
-  description: z.string().nullable(),
-  isDefault: z.boolean(),
-  createdAt: isoString,
-  updatedAt: isoString,
-});
+export const supportInboxSchema = z
+  .object({
+    id: z.string().min(1),
+    tenantId: z.string().min(1),
+    name: z.string().min(1),
+    channel: z.literal("email"),
+    inboundAddress: sqlCheckEmail.nullable(),
+    fromAddress: sqlCheckEmail.nullable(),
+    fromName: z.string().min(1).nullable(),
+    replyToAddress: sqlCheckEmail.nullable(),
+    description: z.string().nullable(),
+    isDefault: z.boolean(),
+    createdAt: isoString,
+    updatedAt: isoString,
+  })
+  .refine(
+    ({ inboundAddress, fromAddress, fromName, replyToAddress }) => {
+      const address = [inboundAddress, fromAddress, fromName];
+
+      return (
+        address.every((part) => part !== null) ||
+        [...address, replyToAddress].every((part) => part === null)
+      );
+    },
+    { error: "must have a whole email address or none" },
+  );
 
 export const supportInboxSettingsSchema = z.object({
   id: z.string().min(1),
@@ -420,6 +436,7 @@ const supportSavedViewFilterSchema = z.object({
   view: z.enum(SUPPORT_INBOX_VIEWS),
   layout: z.enum(SUPPORT_INBOX_LAYOUTS),
   status: z.union([z.enum(SUPPORT_CONVERSATION_STATUSES), z.literal("all")]),
+  inboxId: z.string().optional(),
   q: z.string(),
   labelSlugs: z.array(z.string()),
   assignee: z.string(),

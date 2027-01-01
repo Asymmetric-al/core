@@ -11,8 +11,14 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "paths": {
+      "@payload-config": ["../../../apps/admin/payload.config.ts"],
       "@/features/mission-control/*": [
         "../../../apps/admin/features/mission-control/*"
+      ],
+      "@/lib/value-guards": ["../../../apps/admin/lib/value-guards"],
+      "@/lib/detached": ["../../../apps/admin/lib/detached"],
+      "@/app/(app)/settings/editor-parts": [
+        "../../../apps/admin/app/(app)/settings/editor-parts"
       ],
       "@/*": ["../../../packages/ui/*"],
       "nuqs/adapters/react": [

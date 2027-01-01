@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   alsoFromService,
+  PAGE_WORDS,
   REASON_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -16,10 +17,12 @@ import {
   checking,
   choiceIn,
   CHOICES,
+  correctSurname,
   decided,
   importWith,
   link,
   mountReview,
+  namesOfChanges,
   openReview,
   pageOf,
   pass,
@@ -34,6 +37,8 @@ import {
   saved,
   SEARCH,
   startReadingAgain,
+  surnameRow,
+  SURNAMES,
   waiting,
   waitingRow,
   NO_OUTCOMES,
@@ -1235,27 +1240,11 @@ describe("#2567 corrections in Review", () => {
 });
 
 describe("#2567 correction recovery", () => {
-  const surname = (row: number, value: string | null) =>
-    plainRow(row, "needs_fixing", {
-      repairs: [
-        { column: 2, code: "missing_value", label: "Last name", value },
-      ],
-      problems: [
-        {
-          label: "Last name",
-          happened: "The surname is missing.",
-          nextStep: "Enter the person's last name.",
-        },
-      ],
-    });
+  const surname = surnameRow;
+  const prepared = SURNAMES;
 
-  const enter = () => {
-    fireEvent.keyDown(screen.getByRole("gridcell", { name: "Old" }), {
-      key: "Enter",
-    });
-    const edit = screen.getByRole("textbox", { name: "Last name, row 4" });
-    fireEvent.change(edit, { target: { value: "Chen" } });
-    fireEvent.keyDown(edit, { key: "Enter" });
+  const enter = async () => {
+    await correctSurname("Old", "Chen");
   };
 
   const field = (key: string, label: string) => ({
@@ -1266,29 +1255,6 @@ describe("#2567 correction recovery", () => {
     kind: "text" as const,
     blankTokens: [],
   });
-
-  const prepared = {
-    ...PREPARED,
-    fields: [field("last_name", "Last name")],
-    mapping: {
-      sheet: null,
-      fileId: "source-one",
-      version: 2,
-      headerRow: 1,
-      separator: "," as const,
-      confirmed: true,
-      columns: [
-        {
-          column: 2,
-          header: "Last name",
-          examples: [],
-          empty: false,
-          proposed: "last_name",
-          field: "last_name",
-        },
-      ],
-    },
-  };
 
   const conflict = async (
     page = pageOf([surname(4, "Reyes")]),
@@ -1305,9 +1271,41 @@ describe("#2567 correction recovery", () => {
       return changedBy(TOO_LATE);
     });
     await openReview(server, "?group=needs_fixing", hiddenAtEntry);
-    enter();
-    await pass();
+    await enter();
   };
+
+  it("sends the same value as the same change after an answer was lost, and another value as another one", async () => {
+    server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on(
+      "POST edits",
+      async () => await Promise.reject(new TypeError("Failed to fetch")),
+    );
+    await openReview(server, "?group=needs_fixing");
+
+    const losesAnswer = async (value: string) => {
+      await correctSurname("Old", value);
+      await pass(6000);
+    };
+
+    await losesAnswer("Chen");
+    await losesAnswer("Chen");
+    await losesAnswer("Reyes");
+
+    const sent = server.askedFor("POST edits");
+
+    const changesTo = (value: string) =>
+      new Set(
+        sent
+          .filter((each) => each.sent.value === value)
+          .map((each) => each.sent.operationId),
+      );
+
+    expect(sent).toHaveLength(12);
+    expect(changesTo("Chen").size).toBe(1);
+    expect(changesTo("Reyes").size).toBe(1);
+    expect(changesTo("Reyes")).not.toEqual(changesTo("Chen"));
+  });
 
   const expectCleared = (
     details = /people\.csv|Chen|Reyes|row4@example\.org/u,
@@ -1320,15 +1318,75 @@ describe("#2567 correction recovery", () => {
         client.getQueriesData({ queryKey: ["data-tools", "import"] }),
       ),
     ).not.toMatch(details);
-    expect(
-      JSON.stringify(
-        client
-          .getMutationCache()
-          .getAll()
-          .map((item) => item.state.variables),
-      ),
-    ).not.toMatch(details);
+    expect(namesOfChanges()).not.toMatch(details);
   };
+
+  it.each(["access_refused", "sign_in_needed"] as const)(
+    "keeps no value of a fix that is still on its way after %s",
+    async (code) => {
+      const reply = Promise.withResolvers<Response>();
+      server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+      server.on("POST edits", async () => await reply.promise);
+      await openReview(server, "?group=needs_fixing");
+      await enter();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+
+      server.on("GET", () => refuse(code));
+      await readAgain();
+      expectCleared();
+
+      reply.resolve(refuse(code));
+      await pass();
+      expectCleared();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  describe("a fix that is still on its way", () => {
+    const sends = async () => {
+      const reply = Promise.withResolvers<Response>();
+      server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+      server.on("POST edits", async () => await reply.promise);
+      await openReview(server, "?group=needs_fixing");
+      await enter();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+
+      return async () => {
+        reply.resolve(refuse("access_refused"));
+        await pass();
+      };
+    };
+
+    it.each(["access_refused", "sign_in_needed"] as const)(
+      "is kept without its values when a page opened again is refused with %s",
+      async (code) => {
+        const finish = await sends();
+        cleanup();
+        await pass(5000);
+        server.on("GET", () => refuse(code));
+        await mountReview(server);
+
+        expect(namesOfChanges()).not.toBe("[]");
+        expectCleared(/people\.csv|Chen|Old/u);
+        await finish();
+        expectCleared(/people\.csv|Chen|Old/u);
+      },
+    );
+
+    it("is kept without its values for a person who may only follow the import", async () => {
+      const finish = await sends();
+      server.shows(
+        importWith({ needs_fixing: 1 }, { followOnly: true, prepared: null }),
+      );
+      await readAgain();
+
+      expect(namesOfChanges()).not.toBe("[]");
+      expectCleared(/people\.csv|Chen|Old/u);
+      await finish();
+    });
+  });
 
   it("offers a retry only if the refresh after a saved fix returns stale rows", async () => {
     const view = importWith({ needs_fixing: 1 }, { prepared });
@@ -1340,8 +1398,7 @@ describe("#2567 correction recovery", () => {
     );
     await openReview(server, "?group=needs_fixing");
     server.on("GET", async () => await reload.promise);
-    enter();
-    await pass();
+    await enter();
     expect(server.askedFor("GET")).toHaveLength(2);
     expect(screen.getByText(/Fix saved/, { selector: "p" })).toBeDefined();
     expect(screen.queryByText("Refresh to see the latest rows.")).toBeNull();
@@ -1831,35 +1888,32 @@ describe("#2567 correction recovery", () => {
     expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
-  const conflictAtConfirm = async () => {
+  const refusesConfirm = async () => {
     const next = importWith(
       { new: 3 },
       { revision: 10, prepared, confirm: "Add 3 people" },
     );
 
-    await conflict(pageOf([]), next);
-    expect(screen.getByText("Chen")).toBeDefined();
+    server.shows(next);
+    server.on("GET rows", () => answer(pageOf([plainRow(4, "new")])));
     server.on("POST confirm", () => refuse("access_refused"));
+    await openReview(server, "?group=new");
+    expect(rowNamed(4).textContent).toContain("row4@example.org");
 
     return next;
   };
 
-  it("keeps the preparer's recovery when only Run is refused", async () => {
-    const next = await conflictAtConfirm();
+  it("keeps the preparer's Review when only Run is refused", async () => {
+    const next = await refusesConfirm();
     server.shows({ ...next, confirm: null });
     await press(button("Add 3 people"));
-    expect(screen.getByText("Chen")).toBeDefined();
+    expect(rowNamed(4).textContent).toContain("row4@example.org");
     expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
     expect(server.askedFor("POST confirm")).toHaveLength(1);
-    expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
   it("conceals Review on refused Confirm, even when an older read arrives before View-only counts", async () => {
-    const next = await conflictAtConfirm();
-    server.on("GET rows", () => answer(pageOf([plainRow(4, "new")])));
-    await press(link(/^New/));
-    expect(screen.getByText("Chen")).toBeDefined();
-    expect(rowNamed(4).textContent).toContain("row4@example.org");
+    const next = await refusesConfirm();
     const earlier = Promise.withResolvers<Response>();
     const reload = Promise.withResolvers<Response>();
     server.on("GET", async () => await earlier.promise);
@@ -1877,9 +1931,7 @@ describe("#2567 correction recovery", () => {
     expect(screen.queryAllByRole("link")).toEqual([]);
     server.shows(next);
     await readAgain();
-    expect(screen.queryByText("Chen")).toBeNull();
     expect(server.askedFor("POST confirm")).toHaveLength(1);
-    expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
   it.each(["reopening the import", "lifting Hide values"])(
@@ -1960,8 +2012,8 @@ describe("#2567 correction recovery", () => {
     },
   );
 
-  it("restores a draft only after retry proves Prepare following a refused Confirm", async () => {
-    const next = await conflictAtConfirm();
+  it("restores Review only after retry proves Prepare following a refused Confirm", async () => {
+    const next = await refusesConfirm();
     server.on("GET", () => refuse("temporarily_unavailable"));
     await press(button("Add 3 people"));
     expectCleared();
@@ -1971,10 +2023,9 @@ describe("#2567 correction recovery", () => {
     expectCleared();
     reload.resolve(answer({ ...next, confirm: null }));
     await pass();
-    expect(screen.getByText("Chen")).toBeDefined();
+    expect(rowNamed(4).textContent).toContain("row4@example.org");
     expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
     expect(server.askedFor("POST confirm")).toHaveLength(1);
-    expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
   it("lets a preparer put an excluded row back only after the refused Confirm is rechecked", async () => {
@@ -2066,6 +2117,7 @@ describe("#2567 correction recovery", () => {
     server.on("GET rows", () => answer(pageOf([surname(4, null)])));
     await readAgain();
     expect(screen.queryByText("Chen")).toBeNull();
+    expect(button(PAGE_WORDS.goOn)).toBeDefined();
     server.on("GET rows", () => answer(pageOf([row])));
     await readAgain();
     expect(screen.queryByText("Chen")).toBeNull();
@@ -2078,8 +2130,7 @@ describe("#2567 correction recovery", () => {
     server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
     server.on("POST edits", async () => await late.promise);
     await openReview(server, "?group=needs_fixing");
-    enter();
-    await pass();
+    await enter();
     server.shows({ ...checking(true), revision: 9, prepared });
     await readAgain();
     server.shows(
@@ -2275,8 +2326,7 @@ describe("#2567 correction recovery", () => {
       });
     });
     await openReview(server, "?group=needs_fixing");
-    enter();
-    await pass();
+    await enter();
     expect(
       screen.queryByRole("button", { name: "Take back the last fix" }),
     ).toBeNull();

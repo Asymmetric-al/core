@@ -413,46 +413,50 @@ adjust app-level deployment branch gates.
 
 Set these Vercel variables in the **Production** scope before deploying:
 
-| Variable                               | Admin                               | Donor                       | Missionary                | Notes                                                                                                                                                                                    |
-| -------------------------------------- | ----------------------------------- | --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`             | Yes                                 | Yes                         | Yes                       | Development project until WP11                                                                                                                                                           |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY`        | Yes                                 | Yes                         | Yes                       | Client-safe key from that same project                                                                                                                                                   |
-| `SUPABASE_SERVICE_ROLE_KEY`            | Yes                                 | Yes                         | Yes                       | Server-only key from that same project                                                                                                                                                   |
-| `STRIPE_SECRET_KEY`                    | Yes                                 | Yes                         | Yes                       | Use test mode pending live cutover; not observable from the public bundle                                                                                                                |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`   | Yes                                 | Yes                         | Yes                       | Use test mode; verify the delivered bundle before accepting the release                                                                                                                  |
-| `STRIPE_CONNECT_WEBHOOK_SECRET`        | Optional until configured           | No                          | No                        | Signing secret (`whsec_...`) of the thin event destination for Accounts v2 account events at `/api/webhooks/stripe-connect`; returns `503` while unset                                   |
-| `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` | Optional until configured           | No                          | No                        | Signing secret (`whsec_...`) of the snapshot event destination for connected accounts' payment events at `/api/webhooks/stripe-payment-events`; returns `503` while unset                |
-| `TURNSTILE_SECRET_KEY`                 | No                                  | Optional until giving opens | No                        | Secret of this environment's Cloudflare Turnstile key pair; server-only                                                                                                                  |
-| `GUEST_GIVING_ENABLED`                 | No                                  | `false` until giving opens  | No                        | `true` opens the anonymous checkout config read; while `false` it answers "giving unavailable"                                                                                           |
-| `PUBLIC_RELEASES_ENABLED`              | No                                  | `false` until releases open | No                        | `true` admits by one `admit_public_request` read and renders live pages; other values keep the name lookup, 404 page paths and fail validation unless empty or `false`                   |
-| `RECEIPT_FILE_RENDERING_ENABLED`       | `false` until the owner turns it on | No                          | No                        | `true` lets the half-hourly receipt-file job render through the PDF provider when that provider is configured in production mode; unset or `false` renders nothing and calls no provider |
-| `CRM_DUPLICATE_SCAN_ENABLED`           | `false` until the owner turns it on | No                          | No                        | Enable only after the duplicate comparison migration (`20270357366777`) and policy are live. While off, the job makes no database call and staff search returns 503.                     |
-| `SETTLEMENT_EVIDENCE_ENABLED`          | `false` until the owner turns it on | No                          | No                        | `true` lets the hourly settlement job read payouts and balance movements of test-mode accounts; unset or `false` calls neither provider nor database                                     |
-| `AGENT_CONNECTIONS_ENABLED`            | `false` until the owner turns it on | Same value as admin         | No                        | `true` lets programs connect as an organization's agent (admin) and read at `/api/mcp` on its address (donor), while `CORE_SERVE_UNDER_PATHS` is off. A person can always disconnect     |
-| `AGENT_CONNECTIONS_ISSUER`             | No                                  | When connections are on     | No                        | Server-only. Match admin’s `NEXT_PUBLIC_APP_URL` with no path or trailing slash. In Production use `https://admin.asymmetric.al`. Missing or wrong: reads stay off, builds still run     |
-| `SUPPORT_REPLY_SENDING_ENABLED`        | `false` until the owner turns it on | No                          | No                        | `true` lets Support Hub email replies through the organization's own connection; otherwise they are only recorded. Turn it on once nobody would go back to the release before AL-1743    |
-| `UNSCANNED_FILE_UPLOADS_ENABLED`       | Unset; only the owner may set it    | No                          | No                        | `true` lets private files be added without a malware scan; unset or `false` refuses them ([Private files](../security/private-files.md))                                                 |
-| `SENTRY_DSN`                           | Yes                                 | Yes                         | Yes                       | Required by protected deployment env validation                                                                                                                                          |
-| `NEXT_PUBLIC_SENTRY_DSN`               | Yes                                 | Yes                         | Yes                       | Public client DSN when browser reporting is enabled                                                                                                                                      |
-| `SENTRY_AUTH_TOKEN`                    | If uploading source maps            | If uploading source maps    | If uploading source maps  | Build-only token; enables Sentry release creation and source map upload                                                                                                                  |
-| `SENTRY_ORG`                           | Optional                            | Optional                    | Optional                  | Build-time Sentry org override; defaults to `asymmetrical-4w`                                                                                                                            |
-| `SENTRY_PROJECT`                       | Optional                            | Optional                    | Optional                  | Build-time Sentry project override; defaults to `javascript-nextjs`                                                                                                                      |
-| `SENTRY_RELEASE`                       | Optional                            | Optional                    | Optional                  | Manual release name override; otherwise the Vercel commit SHA is used                                                                                                                    |
-| `RESEND_API_KEY`                       | Yes                                 | Yes                         | Yes                       | Production Resend API key; use `re_...`                                                                                                                                                  |
-| `RESEND_WEBHOOK_SECRET`                | Yes                                 | Yes                         | Yes                       | Production Resend webhook signing secret                                                                                                                                                 |
-| `RESEND_ENCRYPTION_KEY`                | Yes                                 | Yes                         | Yes                       | At least 32 characters; protects tenant email secrets                                                                                                                                    |
-| `RESEND_ENCRYPTION_KEY_PREVIOUS`       | Unset (optional rotation)           | Unset (optional rotation)   | Unset (optional rotation) | At least 32 characters when set; read, never written; set only during a rotation (section 9, step 1)                                                                                     |
-| `NEXT_PUBLIC_APP_URL`                  | Yes                                 | Yes                         | Yes                       | App canonical origin                                                                                                                                                                     |
-| `NEXT_PUBLIC_SITE_URL`                 | Yes                                 | Yes                         | Yes                       | Same origin as the app unless a split site exists                                                                                                                                        |
-| `NEXT_PUBLIC_MAIN_DOMAIN`              | Yes                                 | Yes                         | Yes                       | `asymmetric.al`                                                                                                                                                                          |
-| `PAYLOAD_SECRET`                       | Yes                                 | No                          | No                        | Required by admin Web Studio outside local/test                                                                                                                                          |
-| `PAYLOAD_DATABASE_URI`                 | Yes                                 | No                          | No                        | Restricted `cms_runtime` login via the development session pooler; verify-full.                                                                                                          |
-| `PAYLOAD_DATABASE_SSL_CA`              | Yes                                 | No                          | No                        | Development database CA.                                                                                                                                                                 |
-| `INNGEST_EVENT_KEY`                    | Yes                                 | Yes                         | Yes                       | From Inngest Production; server-side event publishing.                                                                                                                                   |
-| `INNGEST_SIGNING_KEY`                  | Yes                                 | Yes                         | Yes                       | From Inngest Production; verifies signed requests.                                                                                                                                       |
-| `PAYLOAD_DATABASE_POOL_MAX`            | Optional                            | No                          | No                        | Optional Payload Postgres pool override; hosted runtime defaults to `2`                                                                                                                  |
-| `NEXT_PUBLIC_DONOR_URL`                | Yes                                 | No                          | No                        | `https://donor.asymmetric.al` for Web Studio previews                                                                                                                                    |
-| `DONOR_APP_URL`                        | Yes                                 | No                          | No                        | Server-side donor origin for Web Studio previews                                                                                                                                         |
+| Variable                               | Admin                               | Donor                       | Missionary                | Notes                                                                                                                                                                                                                                                                                             |
+| -------------------------------------- | ----------------------------------- | --------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`             | Yes                                 | Yes                         | Yes                       | Development project until WP11                                                                                                                                                                                                                                                                    |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY`        | Yes                                 | Yes                         | Yes                       | Client-safe key from that same project                                                                                                                                                                                                                                                            |
+| `SUPABASE_SERVICE_ROLE_KEY`            | Yes                                 | Yes                         | Yes                       | Server-only key from that same project                                                                                                                                                                                                                                                            |
+| `STRIPE_SECRET_KEY`                    | Yes                                 | Yes                         | Yes                       | Use test mode pending live cutover; not observable from the public bundle                                                                                                                                                                                                                         |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`   | Yes                                 | Yes                         | Yes                       | Use test mode; verify the delivered bundle before accepting the release                                                                                                                                                                                                                           |
+| `STRIPE_CONNECT_WEBHOOK_SECRET`        | Optional until configured           | No                          | No                        | Signing secret (`whsec_...`) of the thin event destination for Accounts v2 account events at `/api/webhooks/stripe-connect`; returns `503` while unset                                                                                                                                            |
+| `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` | Optional until configured           | No                          | No                        | Signing secret (`whsec_...`) of the snapshot event destination for connected accounts' payment events at `/api/webhooks/stripe-payment-events`; returns `503` while unset                                                                                                                         |
+| `TURNSTILE_SECRET_KEY`                 | No                                  | Optional until giving opens | No                        | Secret of this environment's Cloudflare Turnstile key pair; server-only                                                                                                                                                                                                                           |
+| `GUEST_GIVING_ENABLED`                 | No                                  | `false` until giving opens  | No                        | `true` opens the anonymous checkout config read; while `false` it answers "giving unavailable"                                                                                                                                                                                                    |
+| `PUBLIC_RELEASES_ENABLED`              | No                                  | `false` until releases open | No                        | `true` admits by one `admit_public_request` read and renders live pages; other values keep the name lookup, 404 page paths and fail validation unless empty or `false`                                                                                                                            |
+| `RECEIPT_FILE_RENDERING_ENABLED`       | `false` until the owner turns it on | No                          | No                        | `true` lets the half-hourly receipt-file job render through the PDF provider when that provider is configured in production mode; unset or `false` renders nothing and calls no provider                                                                                                          |
+| `CRM_DUPLICATE_SCAN_ENABLED`           | `false` until the owner turns it on | No                          | No                        | Enable only after the duplicate comparison migration (`20270357366777`) and policy are live. While off, the job makes no database call and staff search returns 503.                                                                                                                              |
+| `SETTLEMENT_EVIDENCE_ENABLED`          | `false` until the owner turns it on | No                          | No                        | `true` lets the hourly settlement job read payouts and balance movements of test-mode accounts; unset or `false` calls neither provider nor database                                                                                                                                              |
+| `AGENT_CONNECTIONS_ENABLED`            | `false` until the owner turns it on | Same value as admin         | No                        | `true` lets programs connect as an organization's agent (admin) and read at `/api/mcp` on its address (donor), while `CORE_SERVE_UNDER_PATHS` is off. A person can always disconnect                                                                                                              |
+| `AGENT_CONNECTIONS_ISSUER`             | No                                  | When connections are on     | No                        | Server-only. Match admin’s `NEXT_PUBLIC_APP_URL` with no path or trailing slash. In Production use `https://admin.asymmetric.al`. Missing or wrong: reads stay off, builds still run                                                                                                              |
+| `REPLY_CHECK_SENDING_ENABLED`          | `false` until the owner turns it on | No                          | No                        | `true` mails a code to a mailbox outside Asym that a staff administrator wants to prove, and the test message for a public address to a proved mailbox, through the organization's own connection; unset or `false` sends nothing. A code that was mailed before can still be entered             |
+| `RESEND_RECEIVING_ENABLED`             | `false` until the owner turns it on | No                          | No                        | `true` lets an administrator set up receiving through the organization's own Resend connection, lets its signed address take mail and lets the half-hourly job look for missed mail; unset or `false` does none of it. Not before the release has tested how Resend marks arriving mail (AL-1806) |
+| `SUPPORT_ADDRESS_SETUP_ENABLED`        | `false` until the owner turns it on | No                          | No                        | `true` lets a tenant administrator set up an email address for a Support inbox. Unset or `false` starts, changes and activates nothing; an administrator can still see and end what was begun, held mail stays held, and an address that is already active keeps working                          |
+| `SUPPORT_REPLY_SENDING_ENABLED`        | `false` until the owner turns it on | No                          | No                        | `true` lets Support Hub email replies through the organization's own connection; otherwise they are only recorded. Turn it on once nobody would go back to the release before AL-1743                                                                                                             |
+| `SUPPORT_REQUESTS_ENABLED`             | `false` until the owner turns it on | No                          | No                        | `true` lets Support agents record requests made by phone or in person, and administrators add an inbox without an address. Sends nothing. Turn it on once no release before AL-1835 runs                                                                                                          |
+| `UNSCANNED_FILE_UPLOADS_ENABLED`       | Unset; only the owner may set it    | No                          | No                        | `true` lets private files be added without a malware scan; unset or `false` refuses them ([Private files](../security/private-files.md))                                                                                                                                                          |
+| `SENTRY_DSN`                           | Yes                                 | Yes                         | Yes                       | Required by protected deployment env validation                                                                                                                                                                                                                                                   |
+| `NEXT_PUBLIC_SENTRY_DSN`               | Yes                                 | Yes                         | Yes                       | Public client DSN when browser reporting is enabled                                                                                                                                                                                                                                               |
+| `SENTRY_AUTH_TOKEN`                    | If uploading source maps            | If uploading source maps    | If uploading source maps  | Build-only token; enables Sentry release creation and source map upload                                                                                                                                                                                                                           |
+| `SENTRY_ORG`                           | Optional                            | Optional                    | Optional                  | Build-time Sentry org override; defaults to `asymmetrical-4w`                                                                                                                                                                                                                                     |
+| `SENTRY_PROJECT`                       | Optional                            | Optional                    | Optional                  | Build-time Sentry project override; defaults to `javascript-nextjs`                                                                                                                                                                                                                               |
+| `SENTRY_RELEASE`                       | Optional                            | Optional                    | Optional                  | Manual release name override; otherwise the Vercel commit SHA is used                                                                                                                                                                                                                             |
+| `RESEND_API_KEY`                       | Yes                                 | Yes                         | Yes                       | Production Resend API key; use `re_...`                                                                                                                                                                                                                                                           |
+| `RESEND_WEBHOOK_SECRET`                | Yes                                 | Yes                         | Yes                       | Production Resend webhook signing secret                                                                                                                                                                                                                                                          |
+| `RESEND_ENCRYPTION_KEY`                | Yes                                 | Yes                         | Yes                       | At least 32 characters; protects tenant email secrets                                                                                                                                                                                                                                             |
+| `RESEND_ENCRYPTION_KEY_PREVIOUS`       | Unset (optional rotation)           | Unset (optional rotation)   | Unset (optional rotation) | At least 32 characters when set; read, never written; set only during a rotation (section 9, step 1)                                                                                                                                                                                              |
+| `NEXT_PUBLIC_APP_URL`                  | Yes                                 | Yes                         | Yes                       | App canonical origin                                                                                                                                                                                                                                                                              |
+| `NEXT_PUBLIC_SITE_URL`                 | Yes                                 | Yes                         | Yes                       | Same origin as the app unless a split site exists                                                                                                                                                                                                                                                 |
+| `NEXT_PUBLIC_MAIN_DOMAIN`              | Yes                                 | Yes                         | Yes                       | `asymmetric.al`                                                                                                                                                                                                                                                                                   |
+| `PAYLOAD_SECRET`                       | Yes                                 | No                          | No                        | Required by admin Web Studio outside local/test                                                                                                                                                                                                                                                   |
+| `PAYLOAD_DATABASE_URI`                 | Yes                                 | No                          | No                        | Restricted `cms_runtime` login via the development session pooler; verify-full.                                                                                                                                                                                                                   |
+| `PAYLOAD_DATABASE_SSL_CA`              | Yes                                 | No                          | No                        | Development database CA.                                                                                                                                                                                                                                                                          |
+| `INNGEST_EVENT_KEY`                    | Yes                                 | Yes                         | Yes                       | From Inngest Production; server-side event publishing.                                                                                                                                                                                                                                            |
+| `INNGEST_SIGNING_KEY`                  | Yes                                 | Yes                         | Yes                       | From Inngest Production; verifies signed requests.                                                                                                                                                                                                                                                |
+| `PAYLOAD_DATABASE_POOL_MAX`            | Optional                            | No                          | No                        | Optional Payload Postgres pool override; hosted runtime defaults to `2`                                                                                                                                                                                                                           |
+| `NEXT_PUBLIC_DONOR_URL`                | Yes                                 | No                          | No                        | `https://donor.asymmetric.al` for Web Studio previews                                                                                                                                                                                                                                             |
+| `DONOR_APP_URL`                        | Yes                                 | No                          | No                        | Server-side donor origin for Web Studio previews                                                                                                                                                                                                                                                  |
 
 Production Stripe webhook endpoints (`<prefix>` as in section 5.5):
 
@@ -477,6 +481,13 @@ endpoint above. Use the guarded manual workflow
 returned `whsec_...` signing secret, and sync that value into all three Vercel
 Production projects as `RESEND_WEBHOOK_SECRET`. It requires typing
 `configure-resend-production-webhook` and defaults to dry-run.
+
+An organization that receives mail through its own Resend account has a second
+endpoint, `https://admin.asymmetric.al<prefix>/api/email/webhooks/resend/connection?id=<id>`,
+with an id of its own. An administrator of that organization enters it in their
+Resend account. Its signing secret is stored sealed in the database, never in
+Vercel, and this workflow does not touch it. The endpoint answers `503` until
+`RESEND_RECEIVING_ENABLED` is `true`.
 
 Local equivalent for inspection only when `RESEND_API_KEY` is available in the
 shell:
@@ -774,10 +785,154 @@ signed in only at an organization signs in again on the shared address. The DNS 
 certificate and the labels stay. The down file of the migration keeps the labels
 too, so an address never passes to another organization while its own exists.
 
+This way back ends with the first donor login of its own: see
+[5.11](#511-auth-server-settings-and-donor-logins).
+
 See Vercel's
 [wildcard domains with an external DNS provider](https://vercel.com/docs/domains/working-with-domains/add-a-domain#use-wildcard-domains-with-an-external-dns-provider)
 and Cloudflare's
 [hostname management](https://developers.cloudflare.com/turnstile/additional-configuration/hostname-management/).
+
+#### Move existing donor accounts
+
+Once the release with separate logins is the oldest rollback target, the zone
+is live and the organization has tested its own address, its administrator
+tells donors where to sign in, to request a link by email and to set a new
+password if needed. The platform operator then runs one organization at a
+time. The command sends no mail.
+
+Use the same database settings as the giving backfill, `BACKFILL_DATABASE_URL`
+and, for a hosted project, `BACKFILL_SUPABASE_PROJECT_REF`. Set
+`DONOR_ACCOUNT_ZONE` to the deployed zone. For apply, supply the matching
+`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SECRET_KEY` through the operator's
+secret store. Never pass a credential as an argument.
+
+Set `DONOR_ADDRESS` to the organization's current donor hostname, for example
+`example.give.example.org`. Verify it independently with the administrator.
+Use the hostname alone, without a scheme, path or trailing slash.
+
+For each `--apply`, including a return, set `OPERATOR` to the identifier of
+the person running the command and `REASON` to the reason for this run.
+Both values must be nonblank, at most 500 characters each and free of
+control characters. Leave out email addresses, donor names and secrets.
+The command prints counts only.
+
+```sh
+bun --no-env-file scripts/db/move-donor-accounts.mjs --tenant-id "$ORGANIZATION_ID"
+bun --no-env-file scripts/db/move-donor-accounts.mjs --tenant-id "$ORGANIZATION_ID" --address "$DONOR_ADDRESS" --apply --actor "$OPERATOR" --reason "$REASON"
+```
+
+The first command only previews counts. Review them before applying. Each
+account counts under its first hold reason. A donor with only this account
+keeps the same login. A donor at several organizations or with another role
+gets a separate login for this organization. Existing passwords stay with
+their original logins. The count `left` includes holds and unfinished moves.
+
+- For `zone_unset` or `no_address`, finish the donor address setup.
+  For `zone_differs` or `address_differs`, verify the deployed zone, the
+  organization ID and the current donor hostname before continuing.
+- For `open_gift`, let payment or setup finish. A gift with a declined card
+  can still be paid and closes by itself after seven days. Staff must link
+  received or refunded gifts that have no donor record. For `open_upload`,
+  `open_address_change` or `unfinished_link`, let the upload, change, claim,
+  proof or sign-in finish or expire. For `invited`, let the invitation to
+  this mailbox be accepted or expire, or have it withdrawn. It can come from
+  any organization.
+- For `no_mailbox`, have the donor verify the mailbox. For `another_login`,
+  check which login already holds the account or mailbox. A return is also held with
+  this reason once the account is connected with a further login of the same
+  person, because the return would lose that connection. That hold does not end by
+  itself: leave the account on its separate login. Never combine
+  logins on a mailbox match alone. A donor role can move without a donor
+  record. Staff can link the record later.
+- `worker_party` and `operator` stay in place. A worker who gives here
+  keeps one login for both activities. No staff action is needed. A platform
+  operator must use a different mailbox to give.
+- For `unfinished_move`, run the apply command again. It clears obsolete
+  reservations and leaves any login already created for an old mailbox
+  with that mailbox. A retry uses the person's current roles.
+- `previous_login_deleted` means the old shared login is gone. The account
+  keeps its separate login. Leave it in place and refer the hold to the
+  platform operator. A new login with the same mailbox cannot take its place.
+
+A nonzero exit means some work needs attention. `changed` counts accounts
+that failed a fresh check or met a lock or time limit. Other accounts can
+continue. After a provider refusal the command checks whether the account
+is still in place. Three consecutive refusals stop the run. For `stopped`,
+check the reported reason. Verify the project's Auth URL and key for
+`provider_differs`, the Auth service for `provider_refused` or
+`provider_unavailable`, database access for `database_refused`, and the
+`BACKFILL_` settings above for `settings_refused`.
+Preview again, then repeat the apply command. Check `completed` and `left`.
+
+To return accounts, keep the zone and address live and add `--back` to
+both commands. Use the reason for the return on the second command.
+Applying the return also clears reservations without a login.
+Comments, likes, prayers and fires follow the donor in both directions.
+Duplicate reactions become one. Gift records keep their original authors.
+A separate login stays open. Its password and any name, telephone or picture
+changes stay with it. Staff who give keep their staff role and assignments
+in CRM and stay eligible for new ones, also when they opened the donor account
+themselves with the same confirmed mailbox. Core cannot connect a donor account
+that was never moved with a staff login that never had the same confirmed mailbox. A changed mailbox returns as changed for a same-login
+move. For a separate login a mailbox mismatch holds the return until resolved.
+
+Each move and return leaves a separate audit record for the organization,
+even when only the sign-in address changes. It records the operator, reason,
+case, both login IDs and the donor record ID when linked. The original
+record stays after a return or deletion of the old shared login. Previews,
+failed transfers and retries that change nothing add no record.
+
+Return all moved accounts before rolling back the migrations, validation
+first. Rollback refuses while any account remains moved. It keeps the
+previous login and reservation details on bound logins for reuse.
+
+Undo `20270357366802` and `20270357366801` before the rollback of the inbox
+cover (`20270357366795`) or of Support replies (`20270357366781`). The move
+changes functions of both in place. In another order its rollback fails, and
+running those migrations again can show a protected worker's name or address.
+If accounts have been moved, repair forward instead.
+
+### 5.11 Auth server settings and donor logins
+
+A donor account may have a login of its own, with a generated address at the
+auth server that receives no mail (`20270357366799`). Core mails donors itself.
+No donor login depends on one of these settings being right.
+
+Confirming a change of sign-in address, on any app, ends the person's other
+sessions before the address changes. If the address is then declined, those
+sessions stay ended. The page says only that the address wasn't changed: the
+same words for every reason, so it doesn't reveal whether an address has a
+login. If the sessions can't be ended, nothing changes and the person can
+confirm again.
+
+| Setting at the auth server                          | Wanted                                                                                  | What it gives                                                           | Without it                                                                                                             |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Notices about a changed address, password or factor | Off                                                                                     | The auth server sends no mail of its own about a login.                 | A notice about a donor login goes to its generated address and reaches nobody. Core's own mails go on.                 |
+| Send Email hook                                     | One that drops every mail                                                               | No mail leaves the auth server, whatever it is asked.                   | The auth server can send its own confirmation of an address change. For a donor login the database refuses the change. |
+| Own mail server                                     | None                                                                                    | Nothing: Core's mails go through Core's own mail service.               | The same.                                                                                                              |
+| Public sign-ups                                     | Off, once no running release registers through the public call                          | Only the server creates logins.                                         | A login made outside Core belongs to no organization and cannot take a donor login's address.                          |
+| Forwarded visitor addresses                         | On                                                                                      | Sign-in limits count each visitor.                                      | All visitors share one limit, and more of them are asked to wait.                                                      |
+| `rate_limit_verify`                                 | 300                                                                                     | Many people behind one internet address can sign in at once.            | Some of them are asked to wait.                                                                                        |
+| Social sign-in                                      | No provider                                                                             | Nothing for donor logins: one social account belongs to one login only. | Donors sign in by email or password.                                                                                   |
+| Single sign-on (SAML)                               | No provider, and no login with `is_sso_user = true`. Check both before setting the zone | Every login is found by its confirmed mailbox.                          | Core does not connect a single sign-on login with the same person's donor logins.                                      |
+
+To go back (5.10) is possible as written there only before the first donor has
+a login of its own. Afterwards keep both settings, `donor_account_zone` and
+`DONOR_ACCOUNT_ZONE`: without them such a donor cannot sign in, because only the
+organization's own address finds that login. The release refuses to take the
+zone away while a donor login exists, says how many accounts have one and
+writes nothing; it cannot check the variable on the donor app. Changing one zone
+for another stays possible. From then on the oldest release to go back to is the
+one with separate logins, and a fault is repaired with a new release. Accounts
+that were moved to a login of their own can be moved back; accounts that were
+created with one cannot.
+
+Deleting a donor login at the auth server, or marking it deleted there, also
+deletes the donor's email address from `private.donor_logins`
+(`20270357366800`). Both are refused while the login still has an account link or
+an active membership: end those first. A donor's password at one organization does not
+work at another; the sign-in page there always offers a mail instead.
 
 ## 6. Deploy Flows
 

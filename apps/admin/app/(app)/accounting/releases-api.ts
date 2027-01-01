@@ -4,6 +4,10 @@ import {
   releaseListAnswerSchema,
   releaseReviewAnswerSchema,
 } from "@asym/api/admin/accounting/releases-answer";
+import { costReviewAnswerSchema } from "@asym/api/admin/accounting/cost-releases-answer";
+import type { CostTreatment } from "@asym/api/admin/accounting/cost-releases-answer";
+import { refundReviewAnswerSchema } from "@asym/api/admin/accounting/refund-releases-answer";
+import type { RefundChoice } from "@asym/api/admin/accounting/refund-releases-answer";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { ACCOUNTING_QUERY_KEY } from "./accounting-api";
@@ -102,21 +106,136 @@ export function loadRelease(
   );
 }
 
-export interface ReleaseAsked {
+export interface RefundPlace extends ReviewPlace {
+  refunds: readonly RefundChoice[];
+}
+
+export const refundReviewQueryKey = ({
+  legalEntityId,
+  periodStart,
+  after,
+  refunds,
+}: RefundPlace) =>
+  [
+    ...RELEASES_QUERY_KEY,
+    "refunds",
+    legalEntityId,
+    periodStart,
+    after,
+    refunds,
+  ] as const;
+
+export interface CostPlace {
   legalEntityId: string;
-  postedGiftIds: string[];
+  monthStart: string | null;
+  after: string | null;
+  treatment: CostTreatment | null;
+}
+
+export const costReviewQueryKey = ({
+  legalEntityId,
+  monthStart,
+  after,
+  treatment,
+}: CostPlace) =>
+  [
+    ...RELEASES_QUERY_KEY,
+    "costs",
+    legalEntityId,
+    monthStart,
+    after,
+    treatment,
+  ] as const;
+
+const sending = (
+  body:
+    | RefundPlace
+    | CostPlace
+    | ((ReleaseAsked | RefundReleaseAsked | CostReleaseAsked) & {
+        commandId: string;
+      }),
+  signal?: AbortSignal,
+): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+  signal,
+});
+
+export function loadRefundReview(place: RefundPlace, signal?: AbortSignal) {
+  return readRoute(
+    () => ownApiFetch(`${ROUTE}/refunds/review`, sending(place, signal)),
+    refundReviewAnswerSchema,
+    {
+      refused: "The refunds and disputes to release couldn’t be read.",
+      unread: "The refunds and disputes to release couldn’t be read.",
+    },
+  );
+}
+
+export function loadCostReview(place: CostPlace, signal?: AbortSignal) {
+  return readRoute(
+    () => ownApiFetch(`${ROUTE}/costs/review`, sending(place, signal)),
+    costReviewAnswerSchema,
+    {
+      refused: "The fees to release couldn’t be read.",
+      unread: "The fees to release couldn’t be read.",
+    },
+  );
+}
+
+export interface Reviewed {
+  legalEntityId: string;
   reviewSha256: string;
   reason: string;
 }
 
+export interface ReleaseAsked extends Reviewed {
+  postedGiftIds: string[];
+}
+
+export interface RefundReleaseAsked extends Reviewed {
+  refunds: RefundChoice[];
+}
+
+export interface CostReleaseAsked extends Reviewed {
+  costIds: string[];
+  treatment: CostTreatment | null;
+}
+
+export async function createCostRelease(
+  body: CostReleaseAsked,
+  commandId: string,
+) {
+  await writeRoute(
+    () => ownApiFetch(`${ROUTE}/costs`, sending({ ...body, commandId })),
+    releaseCreatedSchema,
+    {
+      refused: "Nothing was released or posted.",
+      unknown:
+        "We couldn’t tell whether the fees were released and posted. You can try again: they won’t be posted twice.",
+    },
+  );
+}
+
+export async function createRefundRelease(
+  body: RefundReleaseAsked,
+  commandId: string,
+) {
+  await writeRoute(
+    () => ownApiFetch(`${ROUTE}/refunds`, sending({ ...body, commandId })),
+    releaseCreatedSchema,
+    {
+      refused: "Nothing was released or posted.",
+      unknown:
+        "We couldn’t tell whether the refunds and disputes were released and posted. You can try again: they won’t be posted twice.",
+    },
+  );
+}
+
 export async function createRelease(body: ReleaseAsked, commandId: string) {
   await writeRoute(
-    () =>
-      ownApiFetch(ROUTE, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, commandId }),
-      }),
+    () => ownApiFetch(ROUTE, sending({ ...body, commandId })),
     releaseCreatedSchema,
     {
       refused: "Nothing was released or posted.",

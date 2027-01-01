@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const PUBLISH_ENDPOINTS = "apps/admin/src/cms/publish-endpoints.ts";
 const MEDIA_ENDPOINTS = "apps/admin/src/cms/media-endpoints.ts";
+const PAGE_ORDER_ENDPOINT = "apps/admin/src/cms/page-order-endpoint.ts";
 
 function parse(path: string) {
   return ts.createSourceFile(
@@ -73,16 +74,20 @@ function objectProperties(path: string, name: string) {
 }
 
 describe("Web Studio's mounted endpoints bind the real ports", () => {
-  it("builds the publish, withdraw, heads and page publication endpoints once, from ports that open the caller's own session and find through the actor", () => {
+  it("binds publishing and branch review to the signed-in editor's own access and page lookup", () => {
     expect(
       factoryBindings(PUBLISH_ENDPOINTS, "createPublishEndpoints"),
     ).toEqual([
       {
         names: [
+          "webStudioAddressesEndpoint",
+          "webStudioAddressTargetsEndpoint",
+          "webStudioRepairEndpoint",
           "webStudioPublishEndpoint",
           "webStudioPublishResultEndpoint",
           "webStudioWithdrawEndpoint",
           "webStudioHeadsEndpoint",
+          "webStudioPageBranchEndpoint",
           "webStudioPagePublicationEndpoint",
         ],
         arguments: ["publishPorts"],
@@ -104,5 +109,22 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
         arguments: ["registerMediaRecord", "deleteMediaRecord"],
       },
     ]);
+  });
+
+  it("binds page ordering to the signed-in editor's page lookup", () => {
+    expect(
+      factoryBindings(PAGE_ORDER_ENDPOINT, "createPageOrderEndpoint"),
+    ).toEqual([
+      {
+        names: ["webStudioPageOrderEndpoint"],
+        arguments: ["pageOrderPorts"],
+      },
+    ]);
+    expect(
+      objectProperties(PAGE_ORDER_ENDPOINT, "pageOrderPorts"),
+    ).toMatchObject({
+      find: "actorFind",
+      writeOrders: "writeSitePageOrders",
+    });
   });
 });

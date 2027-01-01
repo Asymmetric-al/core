@@ -1,3 +1,4 @@
+import { loginMailbox } from "@asym/auth/login-mailbox";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
@@ -13,6 +14,7 @@ import {
   sendFirstPayment,
 } from "../../workflows/functions/money-schedule";
 
+import type { CommandCall } from "./command-call";
 import { isGuestGivingOpen } from "./giving-open";
 import { createGuestIntakeHandler } from "./intake-handler";
 import type { GuestActor } from "./intake-handler";
@@ -20,7 +22,6 @@ import { createRecurringIntakeHandler } from "./recurring-intake-handler";
 import type {
   RecurringCommand,
   RecurringRpc,
-  RecurringRpcArgs,
 } from "./recurring-intake-handler";
 import type {
   RecurringDispatchPort,
@@ -115,10 +116,11 @@ const nameStartArgsSchema = z.object({
   p_user_id: z.string(),
 });
 
+const checkoutCardFeeArgsSchema = z.object({ p_host: z.string() });
+
 async function runGuestIntakeRpc(
   client: AdminSupabaseClient,
-  fn: RecurringCommand,
-  args: RecurringRpcArgs,
+  ...[fn, args]: CommandCall<RecurringCommand>
 ) {
   switch (fn) {
     case "take_intake_attempt": {
@@ -179,6 +181,13 @@ async function runGuestIntakeRpc(
       );
     }
 
+    case "checkout_card_fee": {
+      return await client.rpc(
+        "checkout_card_fee",
+        checkoutCardFeeArgsSchema.parse(args),
+      );
+    }
+
     case "signed_in_recurring_gift_for_fund": {
       return await client.rpc(
         "signed_in_recurring_gift_for_fund",
@@ -224,8 +233,8 @@ export function serviceGivingRpc(): RecurringRpc | null {
     return null;
   }
 
-  return async (fn, args) => {
-    const { data, error: rpcError } = await runGuestIntakeRpc(client, fn, args);
+  return async (...call) => {
+    const { data, error: rpcError } = await runGuestIntakeRpc(client, ...call);
 
     return { data, error: rpcError };
   };
@@ -253,7 +262,7 @@ export async function sessionGiver(): Promise<GuestActor | null> {
 
   return {
     user_id: user.id,
-    email: user.email ?? null,
+    email: await loginMailbox(supabase, user),
     email_confirmed: Boolean(user.email_confirmed_at),
   };
 }

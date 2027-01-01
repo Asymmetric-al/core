@@ -13,10 +13,16 @@ import { POST as ownMemberCare } from "../../../../packages/api/src/admin/member
 import { POST as revokeInvitation } from "../../../../packages/api/src/admin/members/revoke-invitation";
 import { POST_INVITE as inviteWorker } from "../../../../packages/api/src/admin/workers/commands";
 import { PATCH as taxId } from "../../../../packages/api/src/admin/payment-accounts/tax-id";
+import { PATCH as cardFee } from "../../../../packages/api/src/admin/payment-accounts/card-fee";
+import { PATCH as missionaryStatement } from "../../../../packages/api/src/admin/payment-accounts/missionary-statement";
 import { PATCH as taxTimeZone } from "../../../../packages/api/src/admin/payment-accounts/tax-time-zone";
 import { POST as createSite } from "../../../../packages/api/src/admin/sites/settings";
 import { POST as siteStatus } from "../../../../packages/api/src/admin/sites/status";
 import { POST as siteBrand } from "../../../../packages/api/src/admin/sites/brand";
+import {
+  CHANGE as changeReceiving,
+  SAVE_KEY as saveReceivingKey,
+} from "../../../../packages/api/src/email/receiving/connection";
 
 const h = {
   user: "00000000-0000-0000-0000-000000000101",
@@ -45,6 +51,8 @@ const cases = [
   ["worker invitation", inviteWorker, {}],
   ["tax ID", taxId, {}],
   ["tax time zone", taxTimeZone, {}],
+  ["card processing fee", cardFee, {}],
+  ["words for donors to missionaries", missionaryStatement, {}],
   ["create site", createSite, {}],
   ["site status", siteStatus, {}],
   ["site brand", siteBrand, {}],
@@ -55,6 +63,8 @@ const cases = [
   ["check", domains.checkPOST, {}],
   ["designate home", domains.homePOST, {}],
   ["activate", domains.activatePOST, {}],
+  ["receiving key", saveReceivingKey, {}],
+  ["receiving change", changeReceiving, {}],
 ] as const;
 
 beforeEach(() => {

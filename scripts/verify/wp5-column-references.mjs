@@ -83,6 +83,25 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
     reason:
       "The local seed still fills the legacy columns beside the account links it seeds; it runs after the full migration chain, so the contract release removes these writes in the same change as the drop.",
   },
+  {
+    path: "scripts/db/move-donor-accounts.mjs",
+    references: [
+      pinned(
+        "sql-write",
+        "donors",
+        "`UPDATE public.donors d SET profile_id=$3 FROM public.account_links a",
+        ["profile_id"],
+      ),
+      pinned(
+        "sql-column",
+        "donors",
+        "AND d.party_id=a.party_id AND d.profile_id=$2`,",
+        [],
+      ),
+    ],
+    reason:
+      "Moving a donor account to a separate login keeps the legacy column on the login that holds the account, where it was set. The command looks for the column first and skips the write without it, so it works after the drop; the contract release removes the block.",
+  },
 ]);
 
 const FK_HINT =

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { Activity, Profiler } from "react";
 import { vi } from "vitest";
 import { z } from "zod";
 
@@ -75,6 +76,38 @@ export const PREPARED: Prepared = {
         proposed: "email",
         examples: [],
         field: "email",
+      },
+    ],
+  },
+};
+
+const SURNAME_FIELD = {
+  key: "last_name",
+  label: "Last name",
+  required: false,
+  address: false,
+  kind: "text" as const,
+  blankTokens: [],
+};
+
+export const SURNAMES = {
+  ...PREPARED,
+  fields: [SURNAME_FIELD],
+  mapping: {
+    sheet: null,
+    fileId: "source-one",
+    version: 2,
+    headerRow: 1,
+    separator: "," as const,
+    confirmed: true,
+    columns: [
+      {
+        column: 2,
+        header: "Last name",
+        examples: [],
+        empty: false,
+        proposed: "last_name",
+        field: "last_name",
       },
     ],
   },
@@ -177,6 +210,18 @@ export const waitingRow = (row: number, changes: Partial<Row> = {}): Row =>
     choices: Object.values(CHOICES),
     notPossible: [],
     ...changes,
+  });
+
+export const surnameRow = (row: number, value: string | null): Row =>
+  plainRow(row, "needs_fixing", {
+    repairs: [{ column: 2, code: "missing_value", label: "Last name", value }],
+    problems: [
+      {
+        label: "Last name",
+        happened: "The surname is missing.",
+        nextStep: "Enter the person's last name.",
+      },
+    ],
   });
 
 export const pageOf = (
@@ -326,9 +371,11 @@ export const mountReview = async (
   server: ReviewServer,
   search = "",
   hidden = false,
+  onCommit?: () => void,
 ) => {
   const client = getQueryClient();
-  render(
+
+  const contentOf = (isHidden: boolean) => (
     <NuqsTestingAdapter
       searchParams={search}
       hasMemory
@@ -337,20 +384,33 @@ export const mountReview = async (
       }}
     >
       <QueryClientProvider client={client}>
-        <ImportSteps importId={ID} hidden={hidden} />
+        <Profiler id="review" onRender={() => onCommit?.()}>
+          <ImportSteps importId={ID} hidden={isHidden} />
+        </Profiler>
       </QueryClientProvider>
-    </NuqsTestingAdapter>,
+    </NuqsTestingAdapter>
   );
+
+  const content = contentOf(hidden);
+  const { rerender } = render(<Activity>{content}</Activity>);
   await pass();
+
+  return {
+    hide: async (isHidden: boolean) => {
+      rerender(<Activity>{contentOf(isHidden)}</Activity>);
+      await pass();
+    },
+    turn: async (mode: "hidden" | "visible") => {
+      rerender(<Activity mode={mode}>{content}</Activity>);
+      await pass();
+    },
+  };
 };
 
-export const openReview = async (
-  server: ReviewServer,
-  search = "",
-  hidden = false,
-) => {
+export const openReview = async (...given: Parameters<typeof mountReview>) => {
   getQueryClient().clear();
-  await mountReview(server, search, hidden);
+
+  return await mountReview(...given);
 };
 
 export const startReadingAgain = () => {
@@ -371,6 +431,33 @@ export const press = async (element: HTMLElement) => {
   fireEvent.click(element);
   await pass();
 };
+
+export const correctSurname = async (from: string, to: string) => {
+  fireEvent.keyDown(screen.getByRole("gridcell", { name: from }), {
+    key: "Enter",
+  });
+  const edit = screen.getByRole("textbox", { name: /^Last name, row/ });
+  fireEvent.change(edit, { target: { value: to } });
+  fireEvent.keyDown(edit, { key: "Enter" });
+  await pass();
+};
+
+type Json = z.output<ReturnType<typeof z.json>>;
+
+const tellsText = (value: Json | (() => string)): value is () => string =>
+  typeof value === "function" && value.length === 0;
+
+const asRead = (_key: string, value: Json | (() => string)): Json =>
+  tellsText(value) ? value() : value;
+
+export const namesOfChanges = (client = getQueryClient()) =>
+  JSON.stringify(
+    client
+      .getMutationCache()
+      .getAll()
+      .map(({ state }) => [state.status, state.variables]),
+    asRead,
+  );
 
 export const rowNamed = (row: number): HTMLElement => {
   const item = screen

@@ -66,6 +66,7 @@ describe("#2547 the browser cannot continue a chunk", () => {
       "packages/api/src/admin/imports-migration/legal-hold-storage.ts",
       "packages/api/src/admin/imports-migration/retention-sweep-job.ts",
       "packages/api/src/admin/imports-migration/reversal-notice-job.ts",
+      "packages/api/src/admin/support-hub/route-resume-job.ts",
       FUNCTIONS,
     ]);
     expect(importersOf(sources, [FUNCTIONS])).toEqual([SERVE]);

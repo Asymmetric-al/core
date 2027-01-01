@@ -25,7 +25,9 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { contactLabel, lastActivityAt } from "../../lib/conversation-origin";
 import { labelsWithoutName } from "../../lib/selectors";
+import { snoozeReminder } from "../../lib/snooze";
 import { CONVERSATION_STATUS_LABELS } from "../../lib/status-labels";
 import { SUPPORT_CONVERSATION_STATUSES } from "../../types/conversation";
 import { isPastDue } from "../../lib/time";
@@ -36,6 +38,7 @@ import type { SupportConversation, SupportLabel } from "../../types";
 
 interface BoardCardProps {
   conversation: SupportConversation;
+  inboxName?: string | undefined;
   isSelected: boolean;
   isDragging: boolean;
   /**
@@ -83,10 +86,14 @@ function joinWithAnd(items: string[]): string {
 
 function boardCardAriaLabel({
   conversation,
+  reminder,
+  inboxName,
   isFirstReplyPastDue,
   isEscalated,
 }: {
   conversation: SupportConversation;
+  reminder: string | null;
+  inboxName: string | undefined;
   isFirstReplyPastDue: boolean;
   isEscalated: boolean;
 }) {
@@ -98,10 +105,10 @@ function boardCardAriaLabel({
 
   return [
     conversation.subject,
-    `from ${
-      conversation.externalContactName ?? conversation.externalContactEmail
-    }`,
+    `from ${contactLabel(conversation)}`,
     `status ${conversation.status}`,
+    reminder,
+    inboxName ? `inbox ${inboxName}` : null,
     priority ? `${priority.toLowerCase()} priority` : null,
     labels.length > 0
       ? `${labels.length === 1 ? "label" : "labels"} ${joinWithAnd(labels)}`
@@ -124,10 +131,10 @@ function BoardCardHeader({
   return (
     <header className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
       <span className="truncate font-medium text-foreground">
-        {conversation.externalContactName ?? conversation.externalContactEmail}
+        {contactLabel(conversation)}
       </span>
       <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
-        <RelativeTime value={conversation.lastMessageAt} compact />
+        <RelativeTime value={lastActivityAt(conversation)} compact />
       </span>
     </header>
   );
@@ -253,6 +260,7 @@ function BoardCardFooter({
  */
 export function BoardCard({
   conversation,
+  inboxName,
   isSelected,
   isDragging,
   nowIso,
@@ -268,6 +276,7 @@ export function BoardCard({
 
   const isEscalated = conversation.escalatedAt !== null;
   const isUnassigned = conversation.assignee === null;
+  const reminder = snoozeReminder(conversation, nowIso);
 
   return (
     <article
@@ -291,6 +300,8 @@ export function BoardCard({
         aria-current={isSelected}
         aria-label={boardCardAriaLabel({
           conversation,
+          reminder,
+          inboxName,
           isFirstReplyPastDue,
           isEscalated,
         })}
@@ -301,6 +312,14 @@ export function BoardCard({
         <p className="line-clamp-2 text-xs font-medium leading-snug text-foreground">
           {conversation.subject}
         </p>
+        {reminder ? (
+          <p className="text-xs text-muted-foreground">{reminder}</p>
+        ) : null}
+        {inboxName ? (
+          <p className="text-xs wrap-anywhere text-muted-foreground">
+            {`Inbox: ${inboxName}`}
+          </p>
+        ) : null}
       </button>
       <BoardCardFooter
         conversation={conversation}
@@ -317,10 +336,7 @@ export function BoardCard({
                       type="button"
                       size="icon-sm"
                       variant="ghost"
-                      aria-label={`Move ${conversation.subject} from ${
-                        conversation.externalContactName ??
-                        conversation.externalContactEmail
-                      }`}
+                      aria-label={`Move ${conversation.subject} from ${contactLabel(conversation)}`}
                       disabled={movePending}
                     >
                       <MoreHorizontal aria-hidden="true" />

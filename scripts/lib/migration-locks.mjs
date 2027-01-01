@@ -30,6 +30,8 @@ export const LOCK_RULE_LOCATION = 'supabase/AGENTS.md, "Locks on large tables"';
 export const LARGE_TABLES = Object.freeze({
   "private.bank_evidence_observations":
     "one row per line of every imported bank statement, kept for good",
+  "private.bank_reconciliation_members":
+    "one row per bank row and per line of the books in every bank reconciliation, kept for good",
   "private.bank_statement_repeats":
     "one row per statement line that was already here, kept for good",
   "private.processor_payouts":
@@ -57,6 +59,8 @@ export const LARGE_TABLES = Object.freeze({
     "the ledger's entries, several rows per posted gift and per correction",
   "public.posted_gift_successors":
     "one row per correction or void of a posted gift, kept with the ledger",
+  "private.gift_change_days":
+    "one row per refund or dispute movement on a posted gift, kept with the ledger",
   "private.accounting_posting_intents":
     "one row per posted gift handed to the books, kept for good with its balanced effect",
   "private.accounting_effect_lines":
@@ -73,6 +77,10 @@ export const LARGE_TABLES = Object.freeze({
     "one row per entry in books kept in Asym, kept for good and never changed",
   "private.accounting_entry_lines":
     "two or more rows per entry in books kept in Asym, its debits and credits",
+  "private.accounting_release_reviews":
+    "one row per decision to leave a donor restriction unreleased in books kept in Asym, kept for good",
+  "private.field_account_gift_work":
+    "one row for each posted gift whose Field Account effect still needs work",
   "private.field_account_occurrences":
     "one row per thing that happened to a posted gift under a Field Account, kept for good",
   "private.field_account_entries":
@@ -232,6 +240,18 @@ export const LARGE_TABLES = Object.freeze({
     "at most one row per field and run of an import, kept as run evidence",
   "public.imports_migration_row_duplicates":
     "one row per person an import added after an uncertain match, kept as run evidence",
+  "public.media_uses":
+    "one row per picture in every published page release and approved update",
+  "private.cms_media_site_uses":
+    "one row per answer, confirmation or withdrawal for a picture on a website, kept as evidence",
+  "private.cms_media_release_answers":
+    "one row per picture in every published page release, kept as evidence",
+  "private.mail_receiving_arrivals":
+    "one row per message that arrives at an organization's own signed address, for each Resend account it came through",
+  "private.mail_receiving_origins":
+    "one row per message that arrived at an organization's own signed address and was read",
+  "private.site_address_receipts":
+    "one row per confirmed repair or replacement of a page address, kept as evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({

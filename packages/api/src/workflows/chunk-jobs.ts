@@ -6,6 +6,7 @@ import { createPeopleImportJob } from "../admin/imports-migration/people-import-
 import { createRetentionSweepJob } from "../admin/imports-migration/retention-sweep-job";
 import { createReversalJob } from "../admin/imports-migration/reversal-job";
 import { createReversalNoticeJob } from "../admin/imports-migration/reversal-notice-job";
+import { createSupportRouteResumeJob } from "../admin/support-hub/route-resume-job";
 import type { ChunkJob } from "./chunk-job";
 
 export const CHUNK_JOBS: readonly ChunkJob[] = [
@@ -17,4 +18,5 @@ export const CHUNK_JOBS: readonly ChunkJob[] = [
   createReversalNoticeJob(),
   createRetentionSweepJob(),
   createLegalHoldJob(),
+  createSupportRouteResumeJob(),
 ];

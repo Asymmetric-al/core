@@ -1,4 +1,5 @@
 import { sql } from "@payloadcms/db-postgres";
+import { APIError } from "payload";
 import { z } from "zod";
 
 import {
@@ -27,11 +28,21 @@ import type {
   BasePayload,
   CollectionSlug,
   PayloadRequest,
-  RequestContext,
   Where,
 } from "payload";
 
-const SERVICE_PORT = Symbol("asym.cms.service-port");
+import {
+  serviceContext,
+  isServicePortRequest as hasServiceMarker,
+} from "./service-context";
+
+export function isServicePortRequest(
+  req: Pick<PayloadRequest, "context"> | null | undefined,
+) {
+  return hasServiceMarker(req);
+}
+
+export { SERVICE_COMMANDS } from "./service-commands";
 
 type PayloadStore = Pick<
   BasePayload,
@@ -67,32 +78,6 @@ const pageVersionDocSchema = z.object({
   updatedAt: z.union([z.string(), z.date()]).nullish(),
   version: z.record(z.string(), payloadFieldValueSchema).nullish(),
 });
-
-function hasServicePortMarker(
-  value: RequestContext | undefined,
-): value is RequestContext & { [SERVICE_PORT]: boolean } {
-  return value !== undefined && SERVICE_PORT in value;
-}
-
-function serviceContext(): RequestContext {
-  const ctx: RequestContext = { _asymServicePort: true };
-
-  Object.defineProperty(ctx, SERVICE_PORT, {
-    value: true,
-    enumerable: true,
-    configurable: true,
-  });
-
-  return ctx;
-}
-
-export function isServicePortRequest(
-  req: Pick<PayloadRequest, "context"> | null | undefined,
-): boolean {
-  const context = req?.context;
-
-  return hasServicePortMarker(context) && context[SERVICE_PORT];
-}
 
 function errorText(cause: unknown): string {
   if (!isObjectValue(cause)) {
@@ -133,10 +118,117 @@ function errorText(cause: unknown): string {
   return parts.join(" ");
 }
 
-export function isUniqueViolation(cause: unknown): boolean {
+function isUniqueViolation(cause: unknown): boolean {
   const text = errorText(cause);
 
   return text.includes("code:23505") || /must be unique/i.test(text);
+}
+
+function isLockTimeout(cause: unknown): boolean {
+  return errorText(cause).includes("code:55P03");
+}
+
+export async function writeSitePageOrders(
+  req: PayloadRequest,
+  input: {
+    tenantId: string;
+    siteId: string;
+    parentPage: string | null;
+    pages: readonly { id: string; position: number | null }[];
+    locale?: string;
+  },
+): Promise<
+  | { ok: true; positions: Record<string, number> }
+  | { ok: false; reason: "level_mismatch" | "busy" }
+> {
+  const tenantId = input.tenantId.toLowerCase();
+  const siteId = input.siteId.toLowerCase();
+  const parentPage = input.parentPage ? input.parentPage.toLowerCase() : null;
+  const locale = input.locale ?? "en";
+  const orderedIds = input.pages.map(({ id }) => id.toLowerCase());
+  const lockKey = `page_tree:${siteId}`;
+
+  const client = await req.payload.db.pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL lock_timeout = '5s'");
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+      [lockKey],
+    );
+
+    const level = await client.query<{ id: string; position: number | null }>(
+      `SELECT p.id, o.position::float8 AS position
+         FROM cms.pages p
+         JOIN LATERAL (
+           SELECT version_parent_page_id FROM cms._pages_v
+            WHERE parent_id=p.id AND latest
+              AND version_tenant=p.tenant AND version_site_id=p.site_id
+            ORDER BY updated_at DESC, id DESC LIMIT 1
+         ) v ON true
+         LEFT JOIN cms.page_orders o ON o.page_id=p.id AND o.tenant=p.tenant
+           AND o.site_id=p.site_id AND o.locale=$3
+        WHERE p.tenant=$1 AND p.site_id=$2::uuid
+          AND v.version_parent_page_id IS NOT DISTINCT FROM $4::uuid`,
+      [tenantId, siteId, locale, parentPage],
+    );
+
+    const stored = new Map(level.rows.map((row) => [row.id, row.position]));
+
+    const changes = orderedIds.flatMap((id, position) =>
+      stored.get(id) === position ? [] : [{ id, position }],
+    );
+
+    if (
+      stored.size !== orderedIds.length ||
+      (changes.length > 0 &&
+        orderedIds.some(
+          (id, index) => stored.get(id) !== input.pages[index]?.position,
+        ))
+    ) {
+      await client.query("ROLLBACK");
+
+      return { ok: false, reason: "level_mismatch" };
+    }
+
+    if (changes.length > 0) {
+      await client.query(
+        `INSERT INTO cms.page_orders (tenant, site_id, locale, page_id, position, updated_at, created_at)
+         SELECT $1, $2::uuid, $3, t.page_id, t.position, now(), now()
+           FROM unnest($4::uuid[], $5::numeric[]) AS t(page_id, position)
+         ON CONFLICT (tenant, site_id, locale, page_id)
+         DO UPDATE SET position = EXCLUDED.position, updated_at = now()`,
+        [
+          tenantId,
+          siteId,
+          locale,
+          changes.map((row) => row.id),
+          changes.map((row) => row.position),
+        ],
+      );
+    }
+
+    await client.query("COMMIT");
+
+    const positions: Record<string, number> = {};
+
+    for (const [index, pageId] of orderedIds.entries()) {
+      positions[pageId] = index;
+    }
+
+    return { ok: true, positions };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+
+    if (isLockTimeout(error)) {
+      return { ok: false, reason: "busy" };
+    }
+
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function findOne(
@@ -441,91 +533,95 @@ export async function deleteMediaRecord(
   }
 }
 
-export type ServiceWrite = {
-  collection: CollectionSlug;
-  data: JsonBodyObject;
-  draft?: boolean;
-};
-
-export async function serviceCreate(
+export async function readSitePresentation(
   payload: PayloadStore,
-  { collection, data, draft }: ServiceWrite,
-): Promise<ServiceDocument> {
-  const created = await payload.create({
-    collection,
-    context: serviceContext(),
-    data,
-    depth: 0,
-    draft,
-    overrideAccess: true,
+  siteId: string,
+) {
+  return await findOne(payload, "site-presentations", {
+    id: { equals: siteId },
   });
-
-  return payloadDocumentSchema.parse(created);
 }
 
-export async function serviceUpdate(
-  payload: PayloadStore,
-  { collection, data, draft, id }: ServiceWrite & { id: string },
-): Promise<ServiceDocument> {
-  const updated = await payload.update({
-    id,
-    collection,
-    context: serviceContext(),
-    data,
-    depth: 0,
-    draft,
-    overrideAccess: true,
-  });
-
-  return payloadDocumentSchema.parse(updated);
-}
-
-export async function serviceFind(
-  payload: PayloadStore,
-  {
-    collection,
-    where,
-    depth = 0,
-    draft,
-    req,
-  }: {
-    collection: CollectionSlug;
-    where?: Where;
-    depth?: number;
-    draft?: boolean;
-    req?: PayloadRequest;
-  },
-): Promise<ServiceDocument[]> {
-  if (req !== undefined && !isServicePortRequest(req)) {
+export async function readReferenceTargets(
+  req: PayloadRequest,
+  tenant: string,
+  collection: "site-presentations" | "media" | "pages" | "forms",
+  ids: readonly string[],
+) {
+  if (!isServicePortRequest(req)) {
     throw new Error(
-      "The service port joins only a request it made; a person's request never becomes a service read.",
+      "The reference guard reads as the service only for a request the service port made.",
     );
   }
 
-  const { docs } = await payload.find({
+  const { docs } = await req.payload.find({
     collection,
-    context: serviceContext(),
-    depth,
-    draft,
+    context: req.context,
+    depth: 0,
     limit: 0,
+    pagination: false,
+    req,
+    overrideAccess: true,
+    select:
+      collection === "pages" || collection === "forms"
+        ? { tenant: true, site: true }
+        : { tenant: true },
+    where: { and: [{ tenant: { equals: tenant } }, { id: { in: [...ids] } }] },
+  });
+
+  return docs;
+}
+
+async function serviceMatches(
+  req: PayloadRequest,
+  options: {
+    collection: "pages" | "navigation";
+    where: Where;
+    draft?: boolean;
+  },
+) {
+  if (!isServicePortRequest(req)) {
+    throw new Error(
+      "The service port reads as the service only for a request it made.",
+    );
+  }
+
+  const { docs } = await req.payload.find({
+    ...options,
+    context: req.context,
+    depth: 0,
+    limit: 2,
     overrideAccess: true,
     pagination: false,
     req,
-    where,
   });
 
   return docs.map((doc) => payloadDocumentSchema.parse(doc));
 }
 
-export async function serviceDelete(
-  payload: PayloadStore,
-  { collection, id }: { collection: CollectionSlug; id: string },
-): Promise<void> {
-  await payload.delete({
-    id,
-    collection,
-    context: serviceContext(),
-    overrideAccess: true,
+export async function readPagesToPlace(
+  req: PayloadRequest,
+  where: Where,
+  draft: boolean,
+) {
+  return await serviceMatches(req, { collection: "pages", where, draft });
+}
+
+export async function readMenuForPurpose(
+  req: PayloadRequest,
+  menu: { tenant: string; site: string; purpose: "primary" | "footer" },
+) {
+  const { tenant, site, purpose } = menu;
+
+  return await serviceMatches(req, {
+    collection: "navigation",
+    where: {
+      and: [
+        { tenant: { equals: tenant } },
+        { site: { equals: site } },
+        { purpose: { equals: purpose } },
+      ],
+    },
   });
 }
 
@@ -678,6 +774,19 @@ async function saveTransaction(req: PayloadRequest): Promise<WriteSession> {
   return session;
 }
 
+export async function lockMenuCreation(
+  req: PayloadRequest,
+  tenant: string,
+  site: string,
+  purpose: string,
+) {
+  const { db } = await saveTransaction(req);
+  const scope = `menu:${tenant}:${site}:en:${purpose}`;
+  await db.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${scope}::text,0))`,
+  );
+}
+
 export async function lockWebsiteForm(
   req: PayloadRequest,
   id: string,
@@ -764,19 +873,144 @@ export async function insertSaveReceipt(
   }
 }
 
+const placementRows = z.array(
+  z.object({
+    id: z.string(),
+    parent: z.string().nullable(),
+    title: z.string(),
+    slug: z.string(),
+    family: z.string(),
+  }),
+);
+
+export async function lockPageTree(
+  req: PayloadRequest,
+  scope:
+    | { site: string; tenant: string; parent: string | null; id: string | null }
+    | { page: string; tenant: string | null },
+) {
+  const { db } = await saveTransaction(req);
+  let site: string;
+  let tenant: string;
+
+  if ("page" in scope) {
+    const found = await db.execute(sql`
+      select site_id, tenant from cms.pages where id = ${scope.page}
+        and (${scope.tenant}::text is null or tenant = ${scope.tenant})`);
+
+    const row = found.rows[0];
+
+    if (!row || !isString(row.site_id) || !isString(row.tenant)) {
+      return [];
+    }
+
+    site = row.site_id;
+    tenant = row.tenant;
+  } else {
+    ({ site, tenant } = scope);
+  }
+
+  const parent = "parent" in scope ? scope.parent : null;
+  const documentId = "page" in scope ? scope.page : scope.id;
+
+  try {
+    await db.execute(sql`
+      with previous as materialized (select current_setting('lock_timeout') as value),
+           bounded as materialized (select value,set_config('lock_timeout','5s',true) from previous),
+           locked as materialized (
+             select value,pg_advisory_xact_lock(hashtextextended('page_tree:' || ${site}::text,0)) from bounded
+           )
+      select set_config('lock_timeout',locked.value,true)
+        from locked left join lateral (
+          select id from cms.pages where tenant=${tenant} and site_id=${site} and id=${documentId}
+            and locked.value is not null for no key update
+        ) as document on true`);
+  } catch (error) {
+    const timeout = z.object({ code: z.literal("55P03") });
+
+    if (
+      timeout.safeParse(error).success ||
+      timeout.safeParse(error instanceof Error ? error.cause : null).success
+    ) {
+      throw new APIError(
+        "Somebody else is changing the page structure. Your text is still here. Try again.",
+        503,
+        undefined,
+        true,
+      );
+    }
+
+    throw error;
+  }
+
+  const result = await db.execute(sql`
+    select p.id,p.parent_page_id as parent,coalesce(v.version_title,p.title,'Page') as title,coalesce(p.slug,'') as slug,
+           coalesce(case when p.id=${parent} then v.version_family::text end,p.family::text,'standard') as family
+      from cms.pages p
+      left join lateral (
+        select version_title,version_family from cms._pages_v
+         where parent_id=p.id and latest and version_tenant=p.tenant and version_site_id=p.site_id
+         order by updated_at desc,id desc limit 1
+      ) v on true
+     where p.site_id = ${site} and p.tenant = ${tenant}`);
+
+  return placementRows.parse(result.rows);
+}
+
 export async function lockNewestSave(
   req: PayloadRequest,
   collection: SaveCheckedCollection,
   id: string,
 ): Promise<number | null> {
-  const session = await saveTransaction(req);
+  const { db } = await saveTransaction(req);
+  await db.execute(NEWEST_SAVE[collection].lock(id));
 
-  await session.db.execute(NEWEST_SAVE[collection].lock(id));
-
-  const { rows } = await session.db.execute(NEWEST_SAVE[collection].read(id));
+  const { rows } = await db.execute(NEWEST_SAVE[collection].read(id));
   const savedAt = rows[0]?.saved_at;
 
   return isNumber(savedAt) ? savedAt : null;
+}
+
+const lockedPageSaveSchema = z.object({
+  saved_at: z.number(),
+  slug: z.string(),
+  parent_page_id: z.string().nullable(),
+});
+
+export async function lockNewestPageSave(
+  req: PayloadRequest,
+  id: string,
+): Promise<{
+  savedAt: number;
+  slug: string;
+  parentPage: string | null;
+} | null> {
+  const { db } = await saveTransaction(req);
+  await db.execute(NEWEST_SAVE.pages.lock(id));
+
+  const { rows } = await db.execute(sql`
+    select (extract(epoch from coalesce(v.version_updated_at, p.updated_at)) * 1000)::float8 as saved_at,
+           coalesce(p.slug, '') as slug,
+           p.parent_page_id
+      from cms.pages as p
+      left join lateral (
+        select version_updated_at
+          from cms._pages_v
+         where parent_id = p.id and latest = true
+         order by updated_at desc
+         limit 1
+      ) as v on true
+     where p.id = ${id}`);
+
+  const parsed = lockedPageSaveSchema.safeParse(rows[0]);
+
+  return parsed.success
+    ? {
+        savedAt: parsed.data.saved_at,
+        slug: parsed.data.slug,
+        parentPage: parsed.data.parent_page_id,
+      }
+    : null;
 }
 
 export type PublishPageVersion = {
@@ -954,7 +1188,13 @@ export async function readPublishDocuments(
     navigationDoc = row;
   }
 
-  const tenantMedia = await serviceFind(payload, {
+  const { docs: tenantMedia } = await payload.find({
+    context: serviceContext(),
+    depth: 0,
+    limit: 0,
+    pagination: false,
+    overrideAccess: true,
+    select: { alt: true },
     collection: "media",
     where: { tenant: { equals: tenant } },
   });
@@ -998,8 +1238,10 @@ export async function readPublishDocuments(
   const mediaAltById = new Map<string, string>();
 
   for (const item of tenantMedia) {
-    if (isString(item.alt)) {
-      mediaAltById.set(item.id.toLowerCase(), item.alt);
+    const id = idOf(item.id);
+
+    if (id && isString(item.alt)) {
+      mediaAltById.set(id.toLowerCase(), item.alt);
     }
   }
 

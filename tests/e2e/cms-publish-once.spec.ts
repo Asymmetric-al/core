@@ -109,8 +109,14 @@ async function interceptPublication(
           confirmationScope: mockVersion,
           orgDefaultReach: "listed",
           latestVersionId: mockVersion,
+          plannedPath: "/about",
           head: keys.size
-            ? { id: mockVersion, status: "live", releaseId: lastRelease }
+            ? {
+                id: mockVersion,
+                status: "live",
+                releaseId: lastRelease,
+                path: "/about",
+              }
             : null,
           siteNavigations: [],
         },

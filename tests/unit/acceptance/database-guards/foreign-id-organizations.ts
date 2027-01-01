@@ -56,6 +56,18 @@ const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
 const CHECK_IN_DAYS = 90;
 
+const CLAIM_AMOUNTS_AGREE = [
+  "expense_claim_versions_items",
+  "expense_claim_items_add_up",
+  "reimbursement_packages_match",
+  "reimbursement_package_items_match",
+  "reimbursement_execution_claims_match",
+  "external_payment_occurrences_match",
+  "reimbursement_payment_coverage_match",
+]
+  .map((check) => `private.${check}`)
+  .join(", ");
+
 const hexDigest = () => `${randomUUID()}${randomUUID()}`.replaceAll("-", "");
 
 const minutesFromNow = (minutes: number) =>
@@ -88,13 +100,16 @@ const sortsFirst = () => `00000000${randomUUID().slice(8)}`;
 const homeHost = ({ marker }: Organization) =>
   `giving-${marker.toLowerCase()}.example.org`;
 
-const dayFromNow = () => {
-  const startedAt = minutesFromNow(0);
+const fromNowFor = (minutes: number) => {
+  const from = minutesFromNow(0);
 
-  return {
-    started_at: startedAt,
-    expires_at: new Date(startedAt.getTime() + 24 * 60 * 60_000),
-  };
+  return { from, until: new Date(from.getTime() + minutes * 60_000) };
+};
+
+const dayFromNow = () => {
+  const { from, until } = fromNowFor(24 * 60);
+
+  return { started_at: from, expires_at: until };
 };
 
 const adjustedGift = (rows: Map<string, Row>) => ({
@@ -339,6 +354,20 @@ const image = ({ marker }: Organization): Row => ({
   height: 10,
 });
 
+const packageOf = (rows: Organization["rows"], owed: Row | undefined): Row => {
+  const content =
+    owed &&
+    `{"schema_version":1,"legal_entity_id":"${readText(owed.legal_entity_id)}","currency":"${readText(owed.currency)}","items":[{"obligation_id":"${readText(owed.id)}","payee_id":"${readText(rows.get("private.expense_claims")?.claimant_party_id)}","amount_minor":${Number(owed.amount_minor)}}]}`;
+
+  return {
+    legal_entity_id: owed?.legal_entity_id,
+    currency: owed?.currency,
+    content,
+    content_sha256:
+      content && createHash("sha256").update(content).digest("hex"),
+  };
+};
+
 const importStaging = (rows: Organization["rows"]) => ({
   environment: "preview",
   import_id: rows.get("public.imports_migration_imports")?.id,
@@ -428,6 +457,13 @@ const sentFile = (
   retention_class: "unfinished_upload",
 });
 
+const accountOf = (rows: Organization["rows"]): Row => {
+  const { id, legal_entity_id, currency } =
+    rows.get("private.tenant_bank_accounts") ?? {};
+
+  return { bank_account_id: id, legal_entity_id, currency };
+};
+
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   Object.entries({
     "authz.assignment_legal_entity_grants": ({ staff: holder }) => ({
@@ -506,6 +542,40 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       reviewer_assignment_id: finance.assignment,
       recorded_by_assignment_id: finance.assignment,
     }),
+    "private.expense_claim_versions": ({ cents }) => ({
+      incurred_on: "2026-01-10",
+      amount_minor: cents,
+    }),
+    "private.expense_draft_closures": ({ rows }) => ({
+      claim_id: rows.get("put away expense")?.id,
+    }),
+    "private.expense_claim_items": ({ cents }) => ({
+      amount_minor: cents,
+    }),
+    "private.approved_expense_snapshots": ({ rows, cents }) => ({
+      currency: rows.get("private.expense_claim_versions")?.currency,
+      amount_minor: cents,
+    }),
+    "private.reimbursement_packages": ({ rows }) =>
+      packageOf(rows, rows.get("private.reimbursement_obligations")),
+    "private.external_payment_occurrences": ({ rows, cents, marker }) => {
+      const id = randomUUID();
+
+      return {
+        id,
+        legal_entity_id: rows.get("private.reimbursement_obligations")
+          ?.legal_entity_id,
+        kind: "payment",
+        payment_id: id,
+        amount_minor: cents,
+        happened_on: "2026-02-15",
+        reference: `${marker} check`,
+      };
+    },
+    "private.reimbursement_payment_coverage": ({ cents }) => ({
+      covered_minor: cents,
+      overpaid_minor: 0,
+    }),
     "private.field_support_sources": ({ rows }) => ({
       target_kind: "fund",
       fund_id: rows.get("closed fund")?.id,
@@ -551,6 +621,64 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       repeated_count: 0,
       accepts_changes: false,
     }),
+    "private.bank_ledger_links": ({ rows }) => ({
+      ...accountOf(rows),
+      revision: 1,
+      native_preparation: 1,
+      account_id: rows.get("private.accounting_accounts")?.account_id,
+      reason: "The bank's name is on the account.",
+    }),
+    "private.bank_reconciliations": ({ rows, cents, year }) => ({
+      ...accountOf(rows),
+      native_preparation: 1,
+      account_id: rows.get("private.accounting_accounts")?.account_id,
+      number: 1,
+      end_date: `${year}-01-31`,
+      closing_balance: cents,
+      opening_balance: null,
+      state: "working",
+      revision: 1,
+      request_sha256: hexDigest(),
+    }),
+    "private.bank_reconciliation_open_items": ({ marker, cents, year }) => ({
+      item_date: `${year}-01-10`,
+      reference: `${marker} check 104`,
+      amount: cents,
+    }),
+    "private.bank_reconciliation_members": ({ rows }) => ({
+      place: 1,
+      observation_id: null,
+      entry_id: null,
+      ordinal: null,
+      open_item_id: rows.get("private.bank_reconciliation_open_items")?.id,
+    }),
+    "private.bank_reconciliation_events": ({ marker, cents }) => {
+      const content = JSON.stringify({
+        note: `${marker} finished work`,
+        closing_balance: cents,
+        funds: [],
+        opening_list: [],
+        open_list: [],
+        matches: [],
+      });
+
+      return {
+        sequence: 1,
+        outcome: "finished",
+        revision: 1,
+        reason: "Checked against the paper statement.",
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
+    "private.cms_media_site_uses": () => ({
+      action: "save",
+      continuous_from_revision: 0,
+      source: "own",
+      safety: "no",
+      locale: "en",
+      revision: 1,
+    }),
     "private.cms_media_intakes": ({ staff: uploader, rows, marker }) => {
       const { started_at, expires_at } = dayFromNow();
 
@@ -575,15 +703,26 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         other_party_id: rows.get("public.parties")?.id,
       };
     },
+    "private.donor_logins": ({ marker, donor }) => ({
+      mailbox: `${marker.toLowerCase()}@example.test`,
+      login_address: `${randomUUID().replaceAll("-", "")}@donor-login.invalid`,
+      user_id: donor.user,
+    }),
     "private.tenant_bank_accounts": () => ({
       label: "Main checking",
       last4: "4417",
     }),
-    "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
+    "private.accounting_entries": ({
+      side,
+      marker,
+      cents,
+      year,
+      staff: actor,
+    }) => {
       const seal = randomUUID();
 
       const content = JSON.stringify({
-        format: "native_entry.v4",
+        format: "native_entry.v5",
         content_seal: seal,
         lines: [`${marker} entry line`],
       });
@@ -591,6 +730,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       const digest = createHash("sha256").update(content).digest("hex");
 
       return {
+        legal_entity_id: side.entity,
         origin: "by_hand",
         entry_kind: "ordinary",
         entry_date: `${year}-02-01`,
@@ -612,6 +752,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       debit_amount: cents,
       donor_restriction: "not_applicable",
     }),
+    "private.accounting_release_reviews": ({ rows, marker }) => ({
+      sequence: 1,
+      finding: "not_released",
+      fund_id: rows.get("public.funds")?.id,
+      restriction_key: "no_words_saved",
+      evidence_entry_id: rows.get("private.accounting_entries")?.id,
+      evidence_ordinal: 1,
+      reason: `${marker} keeps this for the new roof`,
+    }),
     "private.accounting_period_changes": ({ marker, year }) => ({
       sequence: 1,
       period_start: `${year}-01-01`,
@@ -619,6 +768,17 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       to_state: "soft_closed",
       reason: `${marker} checked the month`,
     }),
+    "private.accounting_book_check_parts": () => {
+      const entry = randomUUID();
+
+      return {
+        check_sequence: 1,
+        first_entry_id: entry,
+        last_entry_id: entry,
+        entry_count: 1,
+        findings: "[]",
+      };
+    },
     "private.accounting_connection_attempts": () => ({
       provider: "quickbooks_online",
       environment: "production",
@@ -671,12 +831,23 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.field_account_gift_work": ({ rows }) => ({
+      posted_gift_id: rows.get("public.posted_gifts")?.id,
+      reason: "needs_opening",
+      last_error_code: null,
+      attempts: 0,
+    }),
     "private.field_account_coverage": ({ rows }) => ({
       source_kind: "line",
       source_id: rows.get("public.posted_gift_lines")?.id,
     }),
+    "private.missionary_gift_statements": ({ marker }) => ({
+      version: 1,
+      statement: `${marker} tells givers this`,
+    }),
     "private.accounting_native_decisions": ({ marker }) => ({
       outcome: "approved",
+      tax_time_zone: "America/New_York",
       reason: `${marker} starts these books`,
     }),
     "private.accounting_native_preparations": ({ marker, year }) => {
@@ -702,12 +873,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         content_sha256: createHash("sha256").update(content).digest("hex"),
       };
     },
-    "private.accounting_posting_intents": ({ marker, cents }) => {
+    "private.accounting_posting_intents": ({ rows, marker, cents }) => {
       const content = JSON.stringify({ lines: [`${marker} effect line`] });
       const digest = createHash("sha256").update(content).digest("hex");
 
       return {
         amount: cents,
+        posted_gift_id: rows.get("public.posted_gifts")?.id,
         intent_content: content,
         intent_sha256: digest,
         effect_content: content,
@@ -768,6 +940,113 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       conversation_id: `${marker}-before-handover`,
       intake_id: null,
     }),
+    "private.mail_receiving_arrivals": ({ marker }) => ({
+      provider_event_id: `${marker} event`,
+      older_domain: null,
+    }),
+    "private.mail_receiving_origins": ({ marker }) => ({
+      mail_server: "inbound.example.test",
+      address: `${marker.toLowerCase()}@in.example.test`,
+      address_reason: null,
+      sender_domain: `${marker.toLowerCase()}.example.test`,
+      sender_reason: null,
+    }),
+    "private.tenant_resend_accounts": () => ({ environment: "preview" }),
+    "private.tenant_resend_evidence": () => ({
+      kind: "domains",
+      outcome: "read",
+    }),
+    "private.tenant_resend_lookups": ({ marker }) => ({
+      since: "2026-02-15T12:00:00Z",
+      begun_at: "2026-02-15T13:00:00Z",
+      after_message: `${marker} message`,
+    }),
+    "private.tenant_resend_moved_domains": ({ marker }) => ({
+      domain: `${marker.toLowerCase()}.example.test`,
+    }),
+    "private.tenant_resend_secret_revisions": ({ marker }) => ({
+      purpose: "receiving_key",
+      state: "current",
+      sealed: `${marker} sealed key`,
+      key_id: "fixture",
+      hint: "9f2c",
+    }),
+    "private.reply_destinations": ({ marker, staff: actor }) => ({
+      method: "external_mailbox",
+      address: `${marker.toLowerCase()}-box@outside.example.test`,
+      label: `${marker} box`,
+      created_by: actor.user,
+    }),
+    "private.reply_mailbox_checks": ({ marker, staff: actor }) => {
+      const { from, until } = fromNowFor(15);
+
+      return {
+        address_key: `${marker.toLowerCase()}-box@outside.example.test`,
+        started_by: actor.user,
+        assignment_id: actor.assignment,
+        started_at: from,
+        key_id: "sweep",
+        code_digest: Buffer.alloc(32, 1),
+        issued_at: from,
+        expires_at: until,
+        matched_at: minutesFromNow(60),
+      };
+    },
+    "private.reply_destination_revisions": ({ staff: actor }) => ({
+      revision: 1,
+      check_id: randomUUID(),
+      proved_by: actor.user,
+      proved_at: minutesFromNow(0),
+    }),
+    "private.reply_route_checks": ({ marker, staff: actor }) => ({
+      ...dayFromNow(),
+      receiving_address: `${marker.toLowerCase()}@route.example.test`,
+      reference: `TEST-${randomUUID().slice(0, 8).toUpperCase()}`,
+      started_by: actor.user,
+      assignment_id: actor.assignment,
+      new_message_problem: null,
+      reply_problem: null,
+      ended_at: null,
+      ended_reason: null,
+      accept_request_id: null,
+      accepted_by: null,
+      accept_assignment_id: null,
+      monitored_by: null,
+    }),
+    "private.support_address_setups": () => ({
+      state: "open",
+      inbox_id: null,
+      path: null,
+      existing_address: null,
+      new_address: null,
+      address_policy: null,
+      mail_service: null,
+      receiving_address: null,
+      connection_id: null,
+    }),
+    "private.support_address_requests": () => ({
+      input_digest: Buffer.alloc(32, 1),
+    }),
+    "private.support_address_targets": ({ marker }) => ({
+      address: `sweep-${marker}@inbound.example.test`,
+      public_address: `sweep-${marker}@inbound.example.test`,
+      address_policy: "mailbox/1",
+      connection_id: randomUUID(),
+      mailbox_proof_id: null,
+    }),
+    "private.support_address_mail": ({ marker }) => {
+      const { from, until } = fromNowFor(14 * 24 * 60);
+
+      return {
+        state: "held",
+        reason: "in_setup",
+        receiving_address: `sweep-${marker}@inbound.example.test`,
+        received_at: from,
+        receipt: "provider",
+        expires_at: until,
+        emptied_at: null,
+      };
+    },
     "private.support_reply_drafts": ({ marker, staff: actor }) => ({
       user_id: actor.user,
       body: JSON.stringify({ type: "doc", note: `${marker} draft` }),
@@ -778,11 +1057,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
     "private.field_support_participant_ends": () => ({
-      ends_at: "2026-02-01T00:00:00Z",
+      ends_at: "2100-01-01T00:00:00Z",
       reason: "no_longer_takes_part",
     }),
     "private.field_support_participants": () => ({
       starts_at: "2026-01-01T00:00:00Z",
+    }),
+    "private.field_support_update_choices": () => ({
+      version: 1,
+      effective_at: "2026-01-01T00:00:00Z",
     }),
     "private.file_holds": ({ marker }) => ({
       kind: "statement",
@@ -1697,11 +1980,25 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       actions: JSON.stringify([{ type: "assign" }]),
       conditions: "[]",
     }),
+    "public.support_conversations": ({ marker }) => ({
+      external_contact_email: `${marker.toLowerCase()}-contact@example.test`,
+      first_message_at: "2026-01-05T09:00:00Z",
+      last_message_at: "2026-01-05T09:00:00Z",
+      last_message_direction: "inbound",
+    }),
     "public.support_inboxes": ({ marker }) => ({
       inbound_address: `${marker.toLowerCase()}-in@example.test`,
       from_address: `${marker.toLowerCase()}-from@example.test`,
+      from_name: marker,
     }),
     "public.support_teams": ({ marker }) => ({ initials: marker.slice(0, 2) }),
+    "public.tenant_fee_cover_config": ({ year }) => ({
+      method: "card",
+      enabled: true,
+      rate_bps: 220,
+      mode: "optional_opt_in",
+      revision: year,
+    }),
     "private.processor_payouts": ({ rows, marker, cents }) => ({
       settlement_account_id: rows.get("private.settlement_accounts")?.id,
       payout_id: `po_${marker}`,
@@ -1862,6 +2159,7 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       type: "individual",
     }),
   ],
+  ["put away expense", "private.expense_claims", () => ({})],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],
@@ -2033,13 +2331,6 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
   ],
 ];
 
-const accountOf = ({ rows }: Organization): Row => {
-  const { id, legal_entity_id, currency } =
-    rows.get("private.tenant_bank_accounts") ?? {};
-
-  return { bank_account_id: id, legal_entity_id, currency };
-};
-
 const bankFile = ({ marker, staff: actor }: Organization): Row => ({
   id: randomUUID(),
   kind: "bank_statement",
@@ -2090,6 +2381,7 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       initial_dispatch_request_id: rows.get("inbound body dispatch")?.id,
       resend_email_id: randomUUID(),
       body_retrieval_status: "failed",
+      body_retrieval_error: "inbound_receiving_key_gone",
       body_retrieval_attempts: 1,
     }),
   ],
@@ -2153,7 +2445,7 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     "live bank statement",
     "private.bank_statements",
     (organization) => ({
-      ...accountOf(organization),
+      ...accountOf(organization.rows),
       statement_id: randomUUID(),
       file_id: organization.rows.get("kept bank file")?.id,
       file_sha256: organization.rows.get("kept bank file")?.sha256,
@@ -2173,7 +2465,7 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     "live bank row",
     "private.bank_evidence_observations",
     (organization) => ({
-      ...accountOf(organization),
+      ...accountOf(organization.rows),
       statement_id: organization.rows.get("live bank statement")?.statement_id,
       source_lane: "statement_import",
       standing: "observed",
@@ -2285,6 +2577,36 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     }),
   ],
   [
+    "address source",
+    "public.site_releases",
+    (organization) =>
+      release(organization, `/archive-${randomUUID()}`, {
+        subject_kind: "standard",
+        reach: "listed",
+        body: { title: "Archive" },
+      }),
+  ],
+  [
+    "address target",
+    "public.site_releases",
+    (organization) =>
+      release(organization, `/guide-${randomUUID()}`, {
+        subject_kind: "standard",
+        reach: "listed",
+        body: { title: "Donor guide" },
+      }),
+  ],
+  [
+    "address source head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "address source"),
+  ],
+  [
+    "address target head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "address target"),
+  ],
+  [
     "home page",
     "public.site_releases",
     (organization) => release(organization, "/"),
@@ -2318,6 +2640,28 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       }),
   ],
   [
+    "trail parent page",
+    "public.site_releases",
+    (organization) =>
+      release(organization, `/trail-${organization.marker.toLowerCase()}`, {
+        subject_kind: "standard",
+        body: { title: `${organization.marker} section` },
+      }),
+  ],
+  [
+    "nested page",
+    "public.site_releases",
+    (organization) =>
+      release(
+        organization,
+        `/trail-${organization.marker.toLowerCase()}/child`,
+        {
+          subject_kind: "standard",
+          body: { title: `${organization.marker} child` },
+        },
+      ),
+  ],
+  [
     "home page head",
     "public.site_release_heads",
     (organization) => releaseHead(organization, "home page"),
@@ -2337,6 +2681,16 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     "public.site_release_heads",
     (organization) => releaseHead(organization, "closed fund page"),
   ],
+  [
+    "trail parent page head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "trail parent page"),
+  ],
+  [
+    "nested page head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "nested page"),
+  ],
 ];
 
 export function seededRow(organization: Organization, name: string): Row {
@@ -2344,7 +2698,7 @@ export function seededRow(organization: Organization, name: string): Row {
 
   if (row === undefined) {
     throw new Error(
-      `The sweep seeded no ${name} row for ${organization.marker}`,
+      `The sweep seeded no ${name} row for ${organization.marker}: ${organization.unfilled.join(" ## ")}`,
     );
   }
 
@@ -2400,6 +2754,122 @@ async function seedMembership(
   );
 }
 
+async function insertCopies(
+  db: pg.Client,
+  tables: TenantTables,
+  organization: Organization,
+  prefix: string,
+  copies: [string, () => Row][],
+) {
+  for (const [table, changes] of copies) {
+    const row = { ...seededRow(organization, table), ...changes() };
+
+    if (row.command_id !== undefined) {
+      row.command_id = randomUUID();
+    }
+
+    const inserted = await insertRow(
+      db,
+      tables,
+      organization,
+      table,
+      row,
+      `${prefix} ${table}`,
+    );
+
+    if (!inserted.ok) {
+      throw new Error(`${prefix} ${table}: ${refusal(inserted)}`);
+    }
+  }
+}
+
+async function insertCardFinding(
+  db: pg.Client,
+  tables: TenantTables,
+  organization: Organization,
+) {
+  const claim = { claim_id: randomUUID() };
+
+  const { legal_entity_id, version, currency, amount_minor } = seededRow(
+    organization,
+    "private.expense_claim_versions",
+  );
+
+  await insertCopies(db, tables, organization, "paid by card", [
+    ["private.expense_claims", () => ({ id: claim.claim_id })],
+    ["private.expense_claim_versions", () => claim],
+    ["private.expense_claim_items", () => claim],
+    ["private.expense_submissions", () => ({ ...claim, id: randomUUID() })],
+    [
+      "private.expense_decisions",
+      () => ({
+        ...claim,
+        id: randomUUID(),
+        disposition: "rejected",
+        note: "The organization paid this by card.",
+      }),
+    ],
+  ]);
+
+  return await insertRow(
+    db,
+    tables,
+    organization,
+    "private.expense_card_findings",
+    {
+      ...claim,
+      legal_entity_id,
+      version,
+      item: 1,
+      currency,
+      amount_minor,
+      evidence: "recorded_by_reviewer",
+    },
+  );
+}
+
+async function insertLaterPackage(
+  db: pg.Client,
+  tables: TenantTables,
+  organization: Organization,
+) {
+  const claim = { claim_id: randomUUID() };
+  const snapshot = randomUUID();
+  const owed = randomUUID();
+  const later = randomUUID();
+
+  const copies: [string, () => Row][] = [
+    ["private.expense_claims", () => ({ id: claim.claim_id })],
+    ["private.expense_claim_versions", () => claim],
+    ["private.expense_claim_items", () => claim],
+    ["private.expense_submissions", () => ({ ...claim, id: randomUUID() })],
+    ["private.expense_decisions", () => ({ ...claim, id: randomUUID() })],
+    ["private.approved_expense_snapshots", () => ({ ...claim, id: snapshot })],
+    [
+      "private.reimbursement_obligations",
+      () => ({ id: owed, approved_snapshot_id: snapshot }),
+    ],
+    [
+      "private.reimbursement_packages",
+      () => ({
+        ...packageOf(
+          organization.rows,
+          organization.rows.get("later private.reimbursement_obligations"),
+        ),
+        id: later,
+        number: 2,
+        recorded_at: minutesFromNow(1),
+      }),
+    ],
+    [
+      "private.reimbursement_package_items",
+      () => ({ package_id: later, obligation_id: owed }),
+    ],
+  ];
+
+  await insertCopies(db, tables, organization, "later", copies);
+}
+
 async function insertFundMapping(db: pg.Client, organization: Organization) {
   const { side, rows, marker } = organization;
 
@@ -2453,6 +2923,43 @@ async function insertFundMapping(db: pg.Client, organization: Organization) {
   const { version, assignment: assigned } = readRow(inserted.rows[0]);
   rows.set("private.accounting_mapping_versions", readRow(version));
   rows.set("private.accounting_mapping_assignments", readRow(assigned));
+}
+
+async function insertPassedBookCheck(
+  db: pg.Client,
+  organization: Organization,
+) {
+  const { side, rows, marker, staff: actor } = organization;
+
+  const content = JSON.stringify({
+    note: `${marker} check`,
+    findings: [],
+    settled_before: [],
+  });
+
+  const inserted = await db.query(
+    `INSERT INTO private.accounting_book_checks AS kept
+       (tenant_id, legal_entity_id, native_preparation, sequence, kind, database_identity,
+        reason, content, content_sha256, recorded_at, recorded_by, recorded_by_assignment_id,
+        command_id)
+     VALUES ($1, $2, 1, 1, 'passed', private.database_identity(), $3, $4, $5, now(), $6, $7, $8)
+     RETURNING to_jsonb(kept) AS row`,
+    [
+      side.tenant,
+      side.entity,
+      `${marker} looked at these months`,
+      content,
+      createHash("sha256").update(content).digest("hex"),
+      actor.user,
+      actor.assignment,
+      randomUUID(),
+    ],
+  );
+
+  rows.set(
+    "private.accounting_book_checks",
+    readRow(readRow(inserted.rows[0]).row),
+  );
 }
 
 async function postGift(
@@ -2839,6 +3346,9 @@ async function seedOrganization(
 
   await insertNamed(NAMED_ROWS);
   await insertFundMapping(db, organization);
+  await insertPassedBookCheck(db, organization);
+
+  await db.query(`SET CONSTRAINTS ${CLAIM_AMOUNTS_AGREE} DEFERRED`);
 
   let refusals = new Map<string, string>();
   let waiting = [...tables.keys()].filter((t) => !organization.rows.has(t));
@@ -2880,19 +3390,30 @@ async function seedOrganization(
         continue;
       }
 
+      if (
+        table === "private.expense_card_findings" &&
+        !organization.rows.has("private.expense_submissions")
+      ) {
+        refusals.set(table, "waits for a sent expense");
+        continue;
+      }
+
       if (table === REVERSAL_OUTCOMES) {
         await db.query(
           `ALTER TABLE ${table} DISABLE TRIGGER imports_migration_reversal_outcomes_guard`,
         );
       }
 
-      const inserted = await insertRow(
-        db,
-        tables,
-        organization,
-        table,
-        EXPLICIT.get(table)?.(organization),
-      );
+      const inserted =
+        table === "private.expense_card_findings"
+          ? await insertCardFinding(db, tables, organization)
+          : await insertRow(
+              db,
+              tables,
+              organization,
+              table,
+              EXPLICIT.get(table)?.(organization),
+            );
 
       if (table === REVERSAL_OUTCOMES) {
         await db.query(
@@ -2908,6 +3429,8 @@ async function seedOrganization(
     waiting = [...refusals.keys()];
   }
 
+  await insertLaterPackage(db, tables, organization);
+  await db.query(`SET CONSTRAINTS ${CLAIM_AMOUNTS_AGREE} IMMEDIATE`);
   await insertNamed(LATE_ROWS);
   const formerPath = `/${marker.toLowerCase()}-former`;
 
@@ -2919,6 +3442,30 @@ async function seedOrganization(
   );
 
   organization.rows.set("former address", { path: formerPath });
+  await db.query(
+    `INSERT INTO private.site_page_addresses (tenant_id, site_id, locale, path_key, path, page_id, reach)
+      SELECT tenant_id, site_id, locale, sha256(convert_to(path,'UTF8')), path, doc_id, reach
+        FROM public.site_releases WHERE id IN ($1, $2)`,
+    [
+      seededRow(organization, "address source").id,
+      seededRow(organization, "address target").id,
+    ],
+  );
+
+  const repairPath = `/repaired-${randomUUID()}`;
+
+  await db.query(
+    `INSERT INTO private.site_page_addresses (tenant_id, site_id, locale, path_key, path, page_id, reach, left_at, kind, revision)
+      SELECT tenant_id, site_id, locale, sha256(convert_to($1,'UTF8')), $1, doc_id, reach, published_at, 'repair', $3
+        FROM public.site_releases WHERE id = $2`,
+    [
+      repairPath,
+      seededRow(organization, "address source").id,
+      seededRow(organization, "private.site_address_receipts").request_key,
+    ],
+  );
+
+  organization.rows.set("repaired address", { path: repairPath });
   await uploadFile(db, organization, "bank file to import");
   await uploadFile(db, organization, "case file to add");
   await readImportFile(db, organization);
@@ -2939,6 +3486,23 @@ async function seedOrganization(
       WHERE a.tenant_id = $1 AND r.account_role <> a.account_role`,
     [side.tenant],
   );
+
+  const { rows: refunds } = await db.query(
+    `SELECT private.accounting_refund_fact_id(posted_gift_id, source_key, entry_kind) AS id
+       FROM public.posted_gift_entries
+      WHERE tenant_id = $1 AND entry_kind = 'refund_reversal'`,
+    [side.tenant],
+  );
+
+  organization.rows.set("recorded refund", readRow(refunds[0]));
+
+  const { rows: costs } = await db.query(
+    `SELECT private.accounting_cost_fact_id(settlement_account_id, component_id, revision) AS id
+       FROM private.settlement_components WHERE tenant_id = $1`,
+    [side.tenant],
+  );
+
+  organization.rows.set("cost of the processor", readRow(costs[0]));
   await db.query(
     "DELETE FROM private.crm_donor_giving_pending WHERE tenant_id = $1",
     [side.tenant],
@@ -2946,7 +3510,11 @@ async function seedOrganization(
   await db.query("SET LOCAL session_replication_role = origin");
   await db.query(
     `UPDATE auth.users AS u
-        SET email = $2 || '-' || u.email
+        SET email = COALESCE(
+          (SELECT d.login_address FROM private.donor_logins AS d
+            WHERE d.tenant_id = m.tenant_id AND d.user_id = u.id),
+          $2 || '-' || u.email
+        )
        FROM authz.memberships AS m
       WHERE m.tenant_id = $1 AND m.user_id = u.id`,
     [side.tenant, marker.toLowerCase()],

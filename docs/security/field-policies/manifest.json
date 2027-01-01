@@ -10761,6 +10761,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "branch_digest": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "site_releases": {
@@ -11011,6 +11021,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "moved_from_release_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "site_release_heads": {
@@ -11069,6 +11089,17 @@
         "type": "text",
         "nullable": false,
         "default": "'en'::text",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "menu_purpose": {
+        "type": "text",
+        "nullable": false,
+        "default": "'primary'::text",
         "category": "internal",
         "mission_control": "v--",
         "donor": "---",
@@ -23153,6 +23184,108 @@
         "public": "---",
         "export": "---"
       }
+    },
+    "tenant_fee_cover_config": {
+      "id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "method": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "enabled": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "rate_bps": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "mode": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "revision": {
+        "type": "bigint",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "created_by": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "created_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "updated_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
     }
   },
   "internal_unprojected_tables": {
@@ -23188,7 +23321,7 @@
     "donor_merge_candidates": "Staff review queue of possible duplicate donors with match signals. Staff-only read; naming one donor to another would disclose a person.",
     "donor_merge_redirects": "The duplicate search follows redirects to preserve rejections after a merge. Only the tenant guard can use the new read policy. Signed-in users have no grant.",
     "email_events": "Signed delivery events from the email provider; one definer function writes them, no signed-in grant.",
-    "email_inbound_messages": "Received support mail as parsed, with addresses, body and routing state. Staff-only read in the Support Hub.",
+    "email_inbound_messages": "Received support mail as parsed. Staff read which mail arrived and what became of each; its addresses, subject, headers and text have no signed-in grant and reach staff through the Support message.",
     "email_suppression_groups": "Suppression group names; the mail sender's consent check reads the ids of the organization's own groups on the server, no writer, no signed-in grant.",
     "email_suppressions": "Addresses mail must not be sent to; the mail sender's consent check reads them on the server, no signed-in grant.",
     "email_template_system_bindings": "Which template each system email uses. Read by organization administrators only.",

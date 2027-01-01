@@ -17,6 +17,7 @@ import {
   seedTodaysRecords,
 } from "../issue-1041/accounting-source-readiness-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
+import { LIVE_BALANCE_MIGRATION } from "../issue-1140/occurrences-harness";
 import {
   leftovers,
   removeTenantsAndLogins,
@@ -96,6 +97,10 @@ import {
   setTaxTimeZone,
   sha256,
 } from "./native-books-harness";
+import {
+  filesFrom as fieldFilesFrom,
+  newestFirst,
+} from "../issue-1133/field-files";
 import { filesFrom } from "./books-files";
 import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
@@ -155,10 +160,16 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
 
   beforeAll(() => db.connect());
 
+  const clearCommitted = async () => {
+    await removeTenantsAndLogins(db, committed);
+    assert.deepEqual(await leftovers(db, committed), {});
+    committed.tenants.length = 0;
+    committed.users.length = 0;
+  };
+
   afterAll(async () => {
     try {
-      await removeTenantsAndLogins(db, committed);
-      assert.deepEqual(await leftovers(db, committed), {});
+      await clearCommitted();
       assert.deepEqual((await foreignKeyOrphans(db)).orphans, []);
     } finally {
       await db.end();
@@ -166,6 +177,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
   });
 
   describe("what the database itself refuses, at commit, from its owner too", () => {
+    afterAll(clearCommitted);
+
     const planting = async (
       row: (books: Books) => Parameters<typeof plant>[2],
     ) => {
@@ -527,6 +540,29 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
+    it("refuses a line of the entry that comes back later", async () => {
+      await inBooks(db, async (books) => {
+        const { org, general } = books;
+        const lines = plantedSpending(books, general);
+        const { id } = await plant(db, org, { lines });
+        await role(db, null);
+        await db.query("COMMIT");
+        committed.tenants.push(org.tenant);
+        committed.users.push(org.finance.user);
+        await db.query("BEGIN");
+        await db.query(
+          `ALTER TABLE ${LINES} DISABLE TRIGGER accounting_entry_lines_no_mutate`,
+        );
+        await db.query(`DELETE FROM ${LINES} WHERE entry_id = $1`, [id]);
+        await expect(
+          plantLines(db, org.tenant, id, lines),
+        ).resolves.toMatchObject({
+          ok: false,
+          message: "accounting_entry_closed",
+        });
+      });
+    });
+
     it("refuses a line added later, beyond the text, or to no entry", async () => {
       await inBooks(db, async (books) => {
         const { org, general } = books;
@@ -571,7 +607,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
               truncate: `ALTER TABLE ${LINES} DISABLE TRIGGER accounting_entry_lines_no_truncate;
                TRUNCATE ${ENTRIES} CASCADE`,
             },
-            { table: LINES, truncate: `TRUNCATE ${LINES}` },
+            { table: LINES, truncate: `TRUNCATE ${LINES} CASCADE` },
           ]) {
             for (const sql of [
               `UPDATE ${table} SET tenant_id = tenant_id WHERE tenant_id = '${org.tenant}'`,
@@ -881,11 +917,12 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           refund: because("gift_account"),
           dispute: because("gift_account"),
           gift_in_kind_income: because("gift_account"),
-          other_income: "[]",
+          other_income: because("restriction_not_named"),
           release_from_restriction: because("restriction_release_account"),
           expense: "[]",
           processor_fee: because("processor_account"),
           dispute_fee: because("processor_account"),
+          fund_transfer: because("fund_transfer_account"),
         });
       });
     });
@@ -907,10 +944,19 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           refusals: [{ reason: "restriction_needed", line: 2 }],
         });
         await expect(
-          post(
+          previewed(
             db,
             org,
             receiving({ donor_restriction: "with_donor_restrictions" }),
+          ),
+        ).resolves.toMatchObject({
+          refusals: [{ reason: "restriction_not_named", line: 2 }],
+        });
+        await expect(
+          post(
+            db,
+            org,
+            receiving({ donor_restriction: "without_donor_restrictions" }),
           ),
         ).resolves.toMatchObject(APPLIED);
         await expect(
@@ -2254,7 +2300,10 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       const down = sqlOf(`rollback_${NATIVE_MIGRATION}`);
 
       const laterUndone = [
-        ...filesFrom(STEPS_MIGRATION).toReversed(),
+        ...newestFirst(
+          filesFrom(STEPS_MIGRATION),
+          fieldFilesFrom(LIVE_BALANCE_MIGRATION),
+        ),
         LOCKS_MIGRATION,
         DISPUTE_FUND_MIGRATION,
         MISSIONARY_MIGRATION,
@@ -2262,17 +2311,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         POSTING_MIGRATION,
       ].map((name) => sqlOf(`rollback_${name}`));
 
-      await inBooks(db, async (books) => {
+      await inTx(db, async () => {
         await db.query("SAVEPOINT empty");
+        const books = await entryBooks(db);
+
         await posted(db, books.org, entryOf(books));
         await expect(db.query(down)).rejects.toMatchObject({ code: "23514" });
         await db.query("ROLLBACK TO SAVEPOINT empty");
-        await db.query(
-          `ALTER TABLE ${LINES} DISABLE TRIGGER USER;
-           ALTER TABLE ${ENTRIES} DISABLE TRIGGER USER;
-           DELETE FROM ${LINES};
-           DELETE FROM ${ENTRIES};`,
-        );
         await db.query(laterUndone.join("\n"));
         await db.query(down);
 

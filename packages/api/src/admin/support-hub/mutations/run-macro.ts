@@ -97,9 +97,15 @@ export async function runSupportMacroOnServer(
             agents.find((agent) => agent.id === action.agentId)?.name ??
             "the selected agent";
 
+          const current = await supportHubAdapter.conversations.get(
+            input.conversationId,
+          );
+
           await supportHubAdapter.conversations.assign({
+            requestId: crypto.randomUUID(),
             conversationId: input.conversationId,
             assigneeAgentId: action.agentId,
+            expectedAssigneeAgentId: current?.assignee?.id ?? null,
           });
           message = `Assigned to ${agentName}.`;
           break;

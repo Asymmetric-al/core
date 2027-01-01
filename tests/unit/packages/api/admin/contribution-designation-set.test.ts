@@ -434,7 +434,7 @@ describe("admin/contribution-shared/designation-set", () => {
     });
   });
 
-  it("labels reserved fee-cover fund lines as Fee cover even when fund name is blank", () => {
+  it("labels reserved fee-cover fund lines as Processing Fee Fund even when fund name is blank", () => {
     const fundsWithFeeCover = new Map<string, DesignationFundInput>([
       ...funds,
       [
@@ -481,7 +481,7 @@ describe("admin/contribution-shared/designation-set", () => {
     });
     expect(set.lines[1]).toMatchObject({
       fundId: "fund-fee-cover",
-      fundName: "Fee cover",
+      fundName: "Processing Fee Fund",
       fundType: "general",
     });
     expect(set.reconcilesToGiftAmount).toBe(true);
@@ -491,7 +491,7 @@ describe("admin/contribution-shared/designation-set", () => {
   describe("a fee-cover line whose fund row the staff session cannot read (funds policy hides system_purpose funds)", () => {
     const feeCoverFund: DesignationFundInput = {
       id: "fund-fee-cover",
-      name: "Fee cover",
+      name: "Processing Fee Fund",
       missionary_id: null,
       goal_amount: null,
       start_date: null,
@@ -531,12 +531,12 @@ describe("admin/contribution-shared/designation-set", () => {
         missionaries,
       });
 
-    it("reads Fee cover, keeps its fund id and raises no unknown-fund issue when the allocation is fee cover and the fund row is missing", () => {
+    it("reads Processing Fee Fund, keeps its fund id and raises no unknown-fund issue when the allocation is fee cover and the fund row is missing", () => {
       const set = build(true, funds);
 
       expect(set.lines[1]).toMatchObject({
         fundId: "fund-fee-cover",
-        fundName: "Fee cover",
+        fundName: "Processing Fee Fund",
       });
       expect(set.issues).toEqual([]);
       expect(set.reconcilesToGiftAmount).toBe(true);
@@ -585,7 +585,7 @@ describe("admin/contribution-shared/designation-set", () => {
       expect(flagged).toEqual(legacy);
       expect(flagged.lines[1]).toMatchObject({
         fundId: "fund-fee-cover",
-        fundName: "Fee cover",
+        fundName: "Processing Fee Fund",
         fundType: "general",
       });
       expect(flagged.issues).toEqual([]);
@@ -662,7 +662,7 @@ describe("admin/contribution-shared/designation-set", () => {
     expect(
       deriveFundType({
         id: "sys-1",
-        name: "Fee cover",
+        name: "Processing Fee Fund",
         missionary_id: null,
         goal_amount: 0,
         start_date: null,

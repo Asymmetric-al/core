@@ -42,6 +42,9 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 const NOT_ALLOWED =
   "Your active assignment can’t do this. Ask an administrator of this organization.";
 
+const MATCHING =
+  "These terms now have a decision with the same answers, but we couldn’t tell whether it’s yours. Check it below.";
+
 interface Open {
   key: string;
   version: number;
@@ -174,6 +177,8 @@ function TermsContent({
 
     if (lost && fate === "overtaken") {
       said = TERMS_CHANGED;
+    } else if (lost && fate === "matching") {
+      said = MATCHING;
     } else if (isNotAllowed(decide.error)) {
       said = NOT_ALLOWED;
     }
@@ -181,7 +186,7 @@ function TermsContent({
     problem = (
       <Problem
         title={
-          lost && fate === "unknown"
+          lost && fate !== "overtaken"
             ? "Your decision isn’t confirmed"
             : "Your decision wasn’t saved"
         }
@@ -204,7 +209,9 @@ function TermsContent({
   const item = (set: DonorTermsSet) => {
     const key = keyOf(set);
     const titleId = `${id}-${key}`;
-    const isOpen = open?.key === key && fate !== "stored";
+    const isDeciding = open?.key === key;
+    const isAsking = isDeciding && decide.isPending && fate === "matching";
+    const isOpen = isDeciding && fate !== "stored" && fate !== "matching";
 
     const waitsForReload =
       unseen && tried !== undefined && keyOf(tried) === key;
@@ -223,6 +230,11 @@ function TermsContent({
           setOpen({ key, version: versionOf(set) });
         }}
       >
+        {isAsking ? (
+          <p role="status" className="text-muted-foreground">
+            Checking whether this decision is yours…
+          </p>
+        ) : null}
         {isOpen ? (
           <DonorTermsForm
             key={open.version}

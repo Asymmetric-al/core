@@ -6,14 +6,14 @@ import type {
   GuestIntakeDeps,
   GuestIntakeRpc,
 } from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const WORKER = "22222222-2222-4222-8222-222222222222";
 const INTAKE = "33333333-3333-4333-8333-333333333333";
 const OPERATION = "44444444-4444-4444-8444-444444444444";
 
-type RpcArgs = Parameters<GuestIntakeRpc>[1];
+type RpcArgs = JsonObject;
 
 type RpcAnswer = Awaited<ReturnType<GuestIntakeRpc>>;
 
@@ -290,6 +290,18 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     for (const bad of [
       body({ paymentMethod: "ach" }),
       body({ paymentMethod: "wallet" }),
+      ...[
+        "@donor-login.invalid ",
+        "＠ｄｏｎｏｒ－ｌｏｇｉｎ．ｉｎｖａｌｉｄ",
+      ].map((domain) =>
+        body({
+          contact: {
+            email: `${"e".repeat(32)}${domain}`,
+            firstName: "Gail",
+            lastName: "Guest",
+          },
+        }),
+      ),
       body({ lines: [] }),
       body({ lines: [{ fundId: FUND, amountCents: 10.5 }] }),
       body({

@@ -1,5 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
+import { ownCookieName, ownCookieRoute } from "@asym/auth/account-cookies";
+import type { CoreCookieName } from "@asym/auth/account-cookies";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -61,11 +63,13 @@ import {
 const CSRF_SECONDS = 30 * 60;
 const MAX_BODY_BYTES = 4096;
 
-function readCookie(request: Request, name: string): string | null {
+function readCookie(request: Request, name: CoreCookieName): string | null {
+  const kept = ownCookieName(request, name);
+
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const [key, ...rest] = part.trim().split("=");
 
-    if (key === name) {
+    if (key === kept) {
       const value = rest.join("=");
 
       return isLinkSecret(value) ? value : null;
@@ -135,12 +139,13 @@ async function answerWithoutName(route: Selector) {
   return doorwayUnavailable(paths(selector).recoveryPath);
 }
 
-export const GET = (request: Request, route: Selector) =>
+export const GET = ownCookieRoute((request, route: Selector) =>
   withDoorwayName(
     request,
     () => showDoorway(request, route),
     () => answerWithoutName(route),
-  );
+  ),
+);
 
 export async function HEAD(request: Request) {
   if (served(request) === null) {
@@ -502,17 +507,19 @@ async function answerPost(
   }
 }
 
-export const postToDoorway = (
-  request: Request,
-  route: Selector,
-  producerFor: typeof doorwayProducer,
-  onSignedOut: SignedOutAnswer = (response) => response,
-): Promise<Response> =>
-  withDoorwayName(
+export const postToDoorway = ownCookieRoute(
+  (
     request,
-    () => answerPost(request, route, producerFor, onSignedOut),
-    () => answerWithoutName(route),
-  );
+    route: Selector,
+    producerFor: typeof doorwayProducer,
+    onSignedOut: SignedOutAnswer = (response) => response,
+  ): Promise<Response> =>
+    withDoorwayName(
+      request,
+      () => answerPost(request, route, producerFor, onSignedOut),
+      () => answerWithoutName(route),
+    ),
+);
 
 export function doorwayPost(onSignedOut?: SignedOutAnswer) {
   return async (request: Request, route: Selector) =>

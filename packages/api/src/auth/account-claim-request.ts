@@ -1,9 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+import { loginMailbox } from "@asym/auth/login-mailbox";
+import type { MailAddress } from "@asym/auth/login-mailbox";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
 } from "@asym/auth/organization-name";
+import { providerDidNotAnswer } from "@asym/auth/provider-answer";
 import {
   accountTenantIdOf,
   readAccountTenantState,
@@ -30,8 +33,9 @@ import {
 } from "./link-seal";
 import { readNamedSender } from "./organization-name";
 import { noStoreJson, signInClientAddress } from "./sign-in-answers";
-import { endUnsentLink, mailNotSent } from "./unsent-link";
-import { readRegistrationSite } from "./website-hand-off";
+import { endUnsentLink, mailNotSent, reportLinkOutcome } from "./unsent-link";
+import type { LinkOutcome } from "./unsent-link";
+import { lookUpRegistrationSite } from "./website-hand-off";
 import type { MailOutcome } from "../email/gateway";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
 import type {
@@ -98,7 +102,7 @@ interface AskedClaim {
   mail: ClaimMail;
   session: RequestSessionClient;
   userId: string;
-  email: string;
+  email: MailAddress;
   tenantId: string;
   siteId: string;
   address: string;
@@ -110,7 +114,7 @@ async function openAndSend(
   asked: AskedClaim,
   organization: string,
   holdForSend: () => Promise<boolean>,
-): Promise<string> {
+): Promise<LinkOutcome> {
   const { error } = await asked.session
     .rpc("start_account_claim", { p_tenant_id: asked.tenantId })
     .setHeader(TENANT_HEADER, asked.tenantId);
@@ -191,7 +195,7 @@ async function openAndSend(
   }
 }
 
-async function issueClaim(asked: AskedClaim): Promise<string> {
+async function issueClaim(asked: AskedClaim): Promise<LinkOutcome> {
   const sender = await readNamedSender(asked.tenantId);
 
   if (!sender?.organization) {
@@ -245,11 +249,7 @@ async function issueClaim(asked: AskedClaim): Promise<string> {
 
 async function claimQuietly(asked: AskedClaim): Promise<void> {
   try {
-    const outcome = await issueClaim(asked);
-
-    if (outcome === "unavailable" || outcome === "send-failed") {
-      console.error(`[auth] ${KIND}_link_${outcome.replace("-", "_")}`);
-    }
+    reportLinkOutcome(KIND, await issueClaim(asked));
   } catch {
     console.error(`[auth] ${KIND}_link_unavailable`);
   }
@@ -257,14 +257,17 @@ async function claimQuietly(asked: AskedClaim): Promise<void> {
 
 async function signedInLogin(
   session: RequestSessionClient,
-): Promise<{ id: string; email: string } | null> {
+): Promise<{ id: string; email?: string } | null | "unavailable"> {
   try {
-    const { data } = await session.auth.getUser();
-    const email = data.user?.email?.trim();
+    const { data, error } = await session.auth.getUser();
 
-    return data.user && email ? { id: data.user.id, email } : null;
+    if (providerDidNotAnswer(error)) {
+      return "unavailable";
+    }
+
+    return data.user?.email?.trim() ? data.user : null;
   } catch {
-    return null;
+    return "unavailable";
   }
 }
 
@@ -289,13 +292,27 @@ export async function requestAccountClaim(
   const session = await createRequestSessionClient(request, null);
   const login = await signedInLogin(session);
 
+  if (login === "unavailable") {
+    return noStoreJson(CLAIM_UNAVAILABLE, 503);
+  }
+
   if (!login) {
     return noStoreJson(CLAIM_SIGN_IN, 401);
   }
 
-  const entry = await readRegistrationSite(request);
+  const email = await loginMailbox(session, login).catch(() => null);
 
-  if (!entry) {
+  if (!email) {
+    return noStoreJson(CLAIM_UNAVAILABLE, 503);
+  }
+
+  const entry = await lookUpRegistrationSite(request);
+
+  if (entry.kind === "unavailable") {
+    return noStoreJson(CLAIM_UNAVAILABLE, 503);
+  }
+
+  if (entry.kind === "none") {
     return noStoreJson(CLAIM_NO_SITE, 409);
   }
 
@@ -309,9 +326,9 @@ export async function requestAccountClaim(
     mail,
     session,
     userId: login.id,
-    email: login.email,
-    tenantId: entry.tenantId,
-    siteId: entry.siteId,
+    email: email.trim(),
+    tenantId: entry.site.tenantId,
+    siteId: entry.site.siteId,
     address,
     addressTenantId: accountTenantIdOf(readAccountTenantState(request.headers)),
     basePath: isServeUnderPathsEnabled() ? appBasePath() : "",
@@ -322,7 +339,12 @@ export async function requestAccountClaim(
   return noStoreJson(CLAIM_RECEIVED);
 }
 
-export type ClaimPageState = "signed_out" | "no_site" | "linked" | "claim";
+export type ClaimPageState =
+  | "signed_out"
+  | "no_site"
+  | "linked"
+  | "claim"
+  | "unavailable";
 
 export async function readClaimPageState(
   headers: Headers,
@@ -330,19 +352,27 @@ export async function readClaimPageState(
   const session = await createClient(null);
   const login = await signedInLogin(session);
 
+  if (login === "unavailable") {
+    return login;
+  }
+
   if (!login) {
     return "signed_out";
   }
 
-  const entry = await readRegistrationSite(
+  const entry = await lookUpRegistrationSite(
     new Request("http://localhost/auth/claim", { headers }),
   );
 
-  if (!entry) {
+  if (entry.kind === "unavailable") {
+    return entry.kind;
+  }
+
+  if (entry.kind === "none") {
     return "no_site";
   }
 
-  return (await historyIsConnected(entry.tenantId, session))
+  return (await historyIsConnected(entry.site.tenantId, session))
     ? "linked"
     : "claim";
 }

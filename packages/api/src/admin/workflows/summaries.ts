@@ -16,13 +16,16 @@ import {
   summaryRows,
   loadInboundEmailOutcomes,
   projectInboundRoutingFailure,
+  SUPPORT_MAIL_LET_IN,
 } from "../../workflows/summaries";
 
 import type { WorkflowRunSummary } from "../../workflows/summaries";
 import type {
   InboundProcessingIssue,
+  UnreadMailReason,
   WorkflowSummariesAnswer,
 } from "./summaries-answers";
+import { unreadMailReasons } from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const summaryRowSchema = z.object({
@@ -85,6 +88,85 @@ const FINISHED_RUN_MARKERS = [
     reason: "No result was recorded for this attachment retry.",
   },
   {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_in_setup",
+    state: "on_hold",
+    reason:
+      "Its address is still being set up. Support can take it in for up to 14 days from first receipt.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: SUPPORT_MAIL_LET_IN,
+    from: "action_required",
+    state: "on_hold",
+    reason:
+      "It names an address that an administrator sets up for Support. Once that address is live, an administrator can let this email in where the address is shown in the inbox settings.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_setup_ended",
+    state: "on_hold",
+    reason: "The setup of its address was canceled. Set it up again.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_address_unknown",
+    state: "on_hold",
+    reason: "No inbox has the exact address it came to.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_several_inboxes",
+    state: "on_hold",
+    reason: "Several inboxes claim the address it came to.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_address_unclear",
+    state: "on_hold",
+    reason: "It isn’t certain which address it came to.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_not_delivered",
+    state: "on_hold",
+    reason:
+      "Delivery stopped after five failed attempts. The message expires 14 days after first receipt. Ask the sender to write again.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_check",
+    state: "not_needed",
+    reason: "Test mail from an address setup. Nobody needs to answer it.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_confirmation",
+    state: "not_needed",
+    reason:
+      "Google asks to confirm a forwarding. The setup of the address shows its code.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_repeat",
+    state: "not_needed",
+    reason: "Support already has this email.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_expired_paused",
+    state: "expired",
+    reason:
+      "Your organization was paused when the message expired 14 days after first receipt. Its text was deleted.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_expired",
+    state: "expired",
+    reason:
+      "The message expired 14 days after first receipt. Support can no longer take it in.",
+  },
+  {
     workflowName: "contributions/receipt-resend.requested",
     code: "receipt_resend_unconfirmed",
     state: "unconfirmed",
@@ -101,15 +183,12 @@ const FINISHED_RUN_MARKERS = [
 ];
 
 function finishedRunMarker(summary: WorkflowRunSummary) {
-  if (summary.state === "processing") {
-    return FINISHED_RUN_MARKERS.find(
-      (marker) =>
-        marker.workflowName === summary.workflowName &&
-        marker.code === summary.lastErrorCode,
-    );
-  }
-
-  return null;
+  return FINISHED_RUN_MARKERS.find(
+    (marker) =>
+      summary.state === (marker.from ?? "processing") &&
+      marker.workflowName === summary.workflowName &&
+      marker.code === summary.lastErrorCode,
+  );
 }
 
 const workflowNotificationOverridesSchema = z.object({
@@ -149,6 +228,29 @@ const issuePageSchema = z.array(
   }),
 );
 
+async function readUnreadReasons(
+  client: RequestSessionClient,
+  tenantId: string,
+  inboundEmailIds: string[],
+) {
+  if (inboundEmailIds.length === 0) {
+    return new Map<string, UnreadMailReason>();
+  }
+
+  const result = await client.rpc("admin_unread_mail_reasons", {
+    p_tenant_id: tenantId,
+    p_inbound_email_ids: inboundEmailIds,
+  });
+
+  const rows = unreadMailReasons.parse(
+    summaryRows(result, "reasons for unread mail"),
+  );
+
+  return new Map(
+    rows.map(({ inbound_email_id: id, reason }) => [id, reason] as const),
+  );
+}
+
 async function loadInboundIssues(
   client: RequestSessionClient,
   tenantId: string,
@@ -172,12 +274,24 @@ async function loadInboundIssues(
       }
 
       after = row.inbound_email_id;
-      issues.push({
+    }
+
+    const reasons = await readUnreadReasons(
+      client,
+      tenantId,
+      page.flatMap((row) =>
+        row.retry_kind === "body" ? [row.inbound_email_id] : [],
+      ),
+    );
+
+    issues.push(
+      ...page.map((row) => ({
         inboundEmailRowId: row.inbound_email_id,
         failedDispatchRequestId: row.failed_dispatch_id,
         kind: row.retry_kind,
-      });
-    }
+        reason: reasons.get(row.inbound_email_id),
+      })),
+    );
 
     if (page.length < 100) {
       return issues;
@@ -259,7 +373,17 @@ async function readPage(
         retained.push(row);
       }
     } else {
-      retained.push(projectInboundRoutingFailure(row, inbound));
+      const run = projectInboundRoutingFailure(row, inbound);
+      const code = inbound.kept.get(run.subjectId);
+
+      retained.push(
+        code &&
+          run.state ===
+            (code === SUPPORT_MAIL_LET_IN ? "action_required" : "processing") &&
+          !finishedRunMarker(run)
+          ? { ...run, lastErrorCode: code }
+          : run,
+      );
     }
   }
 

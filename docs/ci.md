@@ -14,8 +14,8 @@ on every push to `production`, and on the GitHub merge queue's
 
 | Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                                               | Target time                                                                              |
 | ----------------- | -------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `affected-cms`, `test-unit` (6 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request, ~20 min when it changes Web Studio; ~13 min in the merge queue |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e + test-e2e-cms + test-e2e-data-tools` (7 shards); `instant-nav`; `tenant-address-production`                         | ~5–25 min                                                                                |
+| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `affected-cms`, `test-unit` (6 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request, ~12 min when it changes Web Studio; ~13 min in the merge queue |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e + test-e2e-cms` (4 shards) `+ test-e2e-data-tools` (7 shards); `instant-nav`; `tenant-address-production`            | ~5–25 min                                                                                |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
@@ -170,7 +170,7 @@ Current workflow semantics:
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
 - `api-contract.yml` runs on all PR bases with no path filter and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
-- `local-supabase.yml` runs on all PR bases with no path filter and on `merge_group`. `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` are required checks on `develop`. The first two run their own tests. `local-supabase-auth-mail-b` gates four parallel jobs, `local-supabase-auth-mail-b-1` through `local-supabase-auth-mail-b-4`. See [Local Supabase stack workflow](#local-supabase-stack-workflow-local-supabaseyml).
+- `local-supabase.yml` runs on all PR bases with no path filter and on `merge_group`. `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` are required checks on `develop`. The first two run their own tests. `local-supabase-auth-mail-b` gates the five mail jobs `local-supabase-auth-mail-b-1` through `local-supabase-auth-mail-b-5` and the giving journey `local-supabase-journey`. See [Local Supabase stack workflow](#local-supabase-stack-workflow-local-supabaseyml).
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
 - `e2e-smoke-gate` needs all eight database jobs, `smoke`, and `test-e2e-smoke` and passes
   only when all ten succeeded. `integration-gate` summarizes `migrate`,
@@ -263,6 +263,32 @@ The local preflight has two profiles in one script
 | `bun run ci:preflight`                      | full                            | The Samson workflow's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
 | `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                           |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                         |
+
+### Review the installed SQL after a migration replay
+
+A later migration can replace part of a function defined in an earlier one.
+To see the result, point `DATABASE_URL` at an empty local database prepared
+as for the migration job. Give each successful replay its own new directory
+outside the checkout. Its parent must already exist.
+
+```sh
+MIGRATION_ROUTINE_REPORT_DIR="$HOME/core-routines-before" node scripts/verify/supabase-migrations.mjs --hosted-defaults
+```
+
+Repeat on the candidate revision with another empty local database, the same
+PostgreSQL version and options, and `$HOME/core-routines-after`. Compare the
+two directories with `git diff --no-index -- "$HOME/core-routines-before" "$HOME/core-routines-after"`.
+An exit code of 1 means the files differ. Review changes in the definitions,
+owners and grants. Each filename includes a digest of the schema-qualified
+name and argument types, so overloads stay separate even when the database
+assigns different object IDs. The report covers functions and procedures in
+the schemas used by the release fingerprint and excludes extension members.
+It reads the catalog after the replay checks and before the demo seed and
+Payload migrations. Discard a report if the verifier exits unsuccessfully.
+
+Keep the files private. They contain the installed SQL for review only.
+Make changes through migrations. The report neither replaces the release
+fingerprint nor establishes which versions are in use on a hosted project.
 
 ### Measure the verification workflow
 
@@ -500,8 +526,15 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
   residual ESLint pass on the changed JavaScript and TypeScript files that
   still exist (the residual pass adds `--no-warn-ignored`, so a changed file
   its configuration ignores is not a warning);
-- the TanStack Query pass (`turbo run lint:query --affected`, with
-  `TURBO_SCM_BASE=origin/develop`, as typecheck) in the affected workspaces;
+- the TanStack Query pass (`turbo run lint:query --affected`) in the affected
+  workspaces. As for typecheck, `TURBO_SCM_BASE` is the one commit that
+  `git merge-base origin/develop HEAD` names; on GitHub, the pull request's own
+  base branch takes the place of `develop`. Turborepo refuses to work with the
+  branch name when a pull request below this one merged and left two merge
+  bases. A workspace that equals the named commit, with the workspaces it
+  depends on, can be left out. That commit can belong to the branch below, so
+  this does not prove that the workspace is sound. The merge queue typechecks
+  everything;
 - the UI bridge (`bun run lint:ui <workspaces>`) in each UI workspace whose
   code, stylesheets or `components.json` changed, and in all five when
   `packages/ui` changed.
@@ -859,14 +892,14 @@ workspace.
 
 ### `affected-cms`
 
-- _What it checks:_ The two Web Studio browser steps of [`test-e2e-cms`](#test-e2e-test-e2e-cms-and-test-e2e-data-tools-needs-test-e2e-smoke), with the same seeds, servers and variables: `Run Playwright CMS E2E` (`bun run test:e2e:cms --project=chromium`) and `Web Studio tenant (admin app)` (`bun run test:e2e:web-studio-tenant`, no retries). The second runs after a failure of the first, so one run reports both.
+- _What it checks:_ The two Web Studio browser steps of [`test-e2e-cms`](#test-e2e-test-e2e-cms-and-test-e2e-data-tools-needs-test-e2e-smoke), on the same four runners, with the same seeds, servers and variables: `Run Playwright CMS E2E` (`bun run test:e2e:cms --project=chromium`) and `Web Studio tenant (admin app)` (`bun run test:e2e:web-studio-tenant`, no retries). The second runs after a failure of the first, and no runner stops another, so one run reports every failure.
 - _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes a file in `CMS_BROWSER_INPUTS` (`scripts/verify/cms-browser-scope.mjs`): Web Studio and its Payload configuration, patches and migrations, the CMS code in `packages/`, the donor pages that show CMS content, the specs with their helpers and seeds, what starts the servers and the browser, and this job. `compilation-plan` decides, and asks for the job when it cannot read the change. The job is skipped everywhere else.
 - _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ The merge queue skips `test-e2e-cms`, so these specs ran only after a merge. Between 11 and 25 December 2026, 36 of about 43 red `CI Integration` runs on `develop` came from two pull requests that broke them, #3371 and #3731 (AL-3618). Both change files on the list.
-- _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. On `develop` the same two steps take 7 to 10 and 11 to 17 minutes. The limit is 45 minutes.
+- _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. In the 39 runs with 36 tests on 31 December 2026, here and in `test-e2e-cms`, the first step took 9 to 15 minutes and the second 10 to 17. Since then four runners share the tests. In the first run with them, on the same day, a runner took 8 to 11 minutes and no step more than 5. The limit is 45 minutes.
 - _What it does not cover:_ Code that Web Studio shares with the rest of Mission Control: `proxy.ts`, the tenant and session code in `packages/auth` and `packages/database`, `next.config.ts` and `bun.lock`. Listing the proxy, tenant and session files would run the job on 6 more of those 200 merges. The push to `develop` still runs both steps on every merge.
 - _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. When you add code outside the listed folders that only Web Studio or the CMS pages use, add it to the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e-cms`.
-- _On failure:_ Also when the job is cancelled or reaches its limit, it prints the end of both server logs and uploads `affected-cms-report` (the Playwright reports, `test-results/` and the logs), kept 7 days.
+- _On failure:_ Also when the job is cancelled or reaches its limit, it prints the end of both server logs and uploads `affected-cms-report-<shard>` (the Playwright reports, `test-results/` and the logs), kept 7 days.
 - _Debug locally:_ `bun run test:e2e:cms:local`, or the spec by path as in [Local checks before a handback](#local-checks-before-a-handback).
 
 ### `test-unit`
@@ -944,8 +977,9 @@ All eight jobs start independently. Each rejects forks, builds the same Postgres
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify --transaction-pooler` on a disposable database on the same server. The job installs PgBouncer from Ubuntu's archive, the script starts it in transaction mode for the pooling check, and with that flag a skipped check fails the run. The hosted pooler (Supavisor) is not exercised.
 - Six `migrate-program-*` jobs run the remaining real-database suites through `node scripts/github/run-realstack-shard.mjs <shard>/6`. The script discovers every `*.realstack*.test.ts` and `*.integration.acceptance.test.ts` file under `tests/unit/`, excludes suites already run explicitly by `migrate` and `migrate-release`, and gives each suite, the slowest first, to the shard that has the least to do so far. Each shard runs its suites one at a time with `--no-file-parallelism` (failing closed if any shard matches zero files). New real-database suites join a shard automatically without editing workflow globs or shard pin tables. Issue 2683 also restores the job's migrated and seeded database into a separate Postgres container.
-- `scripts/github/realstack-suite-seconds.json` holds the seconds of the suites that take 30 or more, as the average of three merge queue runs of 30 and 31 December 2026. Every other suite counts as 6 seconds. The file only decides how even the shards are: a missing, old or unused entry never leaves a suite out. When one shard regularly ends long after the others, read the new times from the job logs of a merge queue run (each suite has a line with its path and its time in milliseconds) and replace the entries.
-- With the same number of suites in every shard, the slowest one tested for 21, 26 and 33 minutes in those three runs, and `migrate` for 23, 29 and 27. Spreading the suites of each run, with those that left `migrate`, by the times of the other two gives the slowest shard 21 to 23 minutes and `migrate` 8 to 10.
+- `scripts/github/realstack-suite-seconds.json` holds the seconds of the suites that take 30 or more, as the average of two merge queue runs of 1 January 2027 (53155796812 and 53158197322). In the second one `migrate-program-3` was cut off at its time limit, so its suites have the time of the first run alone. Fifteen suites of the data imports have more cases now than in those runs. They have the time of a full run of 31 December 2026 with those cases (53030226748). Every other suite counts as 6 seconds. The file only decides how even the shards are: a missing, old or unused entry never leaves a suite out. When one shard regularly ends long after the others, read the new times from the job logs of a merge queue run (each suite has a line with its path and its time in milliseconds) and replace the entries. A change that adds a suite of 30 seconds or more adds its entry too.
+- With the weights of 31 December the slowest shard tested for 39 to 40 minutes in those two runs and the fastest for 23. Spreading the average times by the new weights gives 32 for the slowest and 30 for the fastest.
+- Each of the six jobs may take 60 minutes. The same suites can take far longer in one run than in the next: in run 53158197322 a job was cut off after 48 minutes of tests that had taken 34 one run earlier. Its log was lost, so the cause is not known. A cut-off job removes the pull request from the merge queue.
 
 ### `smoke` (needs: `migrate`)
 
@@ -972,11 +1006,11 @@ All eight jobs start independently. Each rejects forks, builds the same Postgres
 
 ### `test-e2e`, `test-e2e-cms` and `test-e2e-data-tools` (needs: `test-e2e-smoke`)
 
-The three jobs start together after browser smoke. Each of them, and each shard of `test-e2e-data-tools`, has a fresh Postgres service, SQL and Payload migrations, the demo seed, CMS fixtures, and its own servers: donor on port 3005 and admin on 3030, or admin alone in `test-e2e-data-tools`. All use the hermetic Supabase placeholder and the seeded demo organization. The donor server reads published pages through Supabase, never from the admin server, so no job here covers a live release; `bun run test:e2e:public-release` does, on a real local stack. Playwright reuses the running servers.
+The three jobs start together after browser smoke. Each of them, and each shard of `test-e2e-cms` and `test-e2e-data-tools`, has a fresh Postgres service, SQL and Payload migrations, the demo seed, CMS fixtures, and its own servers: donor on port 3005 and admin on 3030, or admin alone in `test-e2e-data-tools`. All use the hermetic Supabase placeholder and the seeded demo organization. The donor server reads published pages through Supabase, never from the admin server, so no job here covers a live release; `bun run test:e2e:public-release` does, on a real local stack. Playwright reuses the running servers.
 
 - `test-e2e` runs the demo auth preflight and `bun run test:e2e:production-gate` with a ten-minute limit. Usability, donation and Support Hub already run in Chromium in the prerequisite smoke job. The extended job covers layout, accessibility, shared controls, tenant addresses, request scope, the admin and missionary boneyards, and the missionary account frame. It uploads `playwright-report` and `test-e2e-dev-logs` on failure or cancellation.
-- `test-e2e-cms` runs `bun run test:e2e:cms --project=chromium` before `bun run test:e2e:web-studio-tenant`. The first step warms the Web Studio views. The second runs the tenant race cases with zero retries. The steps have fifteen and twenty minutes respectively. The first had ten until 30 December 2026, when a slow runner stopped it after 27 of its 32 tests. On failure or cancellation, `test-e2e-cms-report` contains the reports, test results and both server logs.
-- `test-e2e-data-tools` runs `bun run test:e2e:data-tools:admin`: the shell, the list of imports, a check of the shared wait for motion (`waitForMotionToEnd`), the journeys of a people import and the journeys that lead across several Data Tools pages. It uses seven runners. Playwright hands each its share of the single tests (`--fully-parallel` with `--shard`), and a runner takes them one after the other (`--workers=1`) on its own database and server, so every test has to pass as the first one on a fresh server. The step has twenty minutes and no retries. On 31 December 2026 the 153 tests took 44 minutes together, 37 of them for the 86 people imports; with six runners the slowest share took 15 minutes. Before a share can reach the limit, add a number to `matrix.shard`. On failure or cancellation, `test-e2e-data-tools-report-<shard>` contains that runner's test results and server log.
+- `test-e2e-cms` runs `bun run test:e2e:cms --project=chromium` before `bun run test:e2e:web-studio-tenant`. The first step warms the Web Studio views. The second runs the tenant race cases with zero retries. The job uses four runners, and each takes its share of both steps, split by single tests as in `test-e2e-data-tools`. The steps have fifteen and twenty minutes respectively. On one runner, the 36 tests of the first step took up to 14 minutes and 58 seconds on 31 December 2026, and the 33 of the second up to 16 minutes and 51 seconds. With four runners no step took more than 5 minutes in the first run. Before a share can reach a limit, add a number to `matrix.shard` here and in `affected-cms`. Playwright calls a share without tests passed, so the summary reporter (`scripts/ci/guarded-failure-summary.cjs`) fails it. Otherwise a pattern that matches nothing would turn every runner green. On failure or cancellation, `test-e2e-cms-report-<shard>` contains that runner's reports, test results and both server logs.
+- `test-e2e-data-tools` runs `bun run test:e2e:data-tools:admin`: the shell, the list of imports, a check of the shared wait for motion (`waitForMotionToEnd`), the journeys of a people import and the journeys that lead across several Data Tools pages. It uses seven runners. Playwright hands each its share of the single tests (`--fully-parallel` with `--shard`), and a runner takes them one after the other (`--workers=1`) on its own database and server, so every test has to pass as the first one on a fresh server. The step has twenty minutes and no retries. On 31 December 2026 the 145 tests took 46 minutes together, 37 of them for the 78 people imports; with four runners one share reached the limit after 35 of its 36 tests. Before a share can reach the limit, add a number to `matrix.shard`. On failure or cancellation, `test-e2e-data-tools-report-<shard>` contains that runner's test results and server log.
 - Each job has a 45-minute limit and seven-day artifact retention. None can cancel another on a test failure.
 
 - _Artifacts:_ Auth preflight, production gate, and CMS invocations use distinct
@@ -1055,7 +1089,8 @@ The three jobs start together after browser smoke. Each of them, and each shard 
   in `scripts/lib/database-locale.mjs`: the text order of the hosted databases,
   `jit` off as in both of them, and `fsync`, `synchronous_commit` and
   `full_page_writes` off, because the server is thrown away with its job. A crash
-  of the runner's machine would lose the data; a crash of Postgres alone does not.
+  of the runner's machine can lose or damage the data, and a crash of Postgres
+  alone can lose the last commits. Both fail the job.
   Never give the last three to a database somebody keeps.
 - The pull uses the workflow's own token: each service sets `credentials:` to
   `github.actor` and `github.token`, and each of the six workflows grants
@@ -1224,9 +1259,11 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 The workflow runs on every pull request, every merge group and manual dispatch, with no path filter (AL-2671), so its three required checks, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change (see [Branch protection](#branch-protection)). On a same-repository pull request they report `skipped` and run in the merge queue instead. A newer push to a pull request cancels its older run; a manual run or one in a merge group is never cancelled.
 
-Six jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Five jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` runs both `cms-local-happy-path.spec.ts` and `cms-scope.local.spec.ts` once in `auth-mail-admin` with `CMS_LOCAL_STRICT=1` and the disposable seed login. The latter uses the public-release donor server on that same stack. Before a browser opens, verification checks the services, sign-ins, migration ledgers and A1/A2/B1 fixtures. The runner fails if a required CMS case is missing, skipped or filtered out. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-4` share the remaining specs. Each failed job records its own artifacts.
+Eight jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Six jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` runs both `cms-local-happy-path.spec.ts` and `cms-scope.local.spec.ts` once in `auth-mail-admin` with `CMS_LOCAL_STRICT=1` and the disposable seed login. The latter uses the public-release donor server on that same stack. Before a browser opens, verification checks the services, sign-ins, migration ledgers and A1/A2/B1 fixtures. The runner fails if a required CMS case is missing, skipped or filtered out. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-5` share the remaining specs. Each failed job records its own artifacts.
 
-`local-supabase-auth-mail-b` runs no test. It is the required check for `-b-1` through `-b-4` (AL-3450). It fails unless all four succeeded. Its log lists every result and names the first failed, cancelled or skipped job on a `Root cause:` line. Use "Re-run failed jobs" to retry the failed mail job and then the gate.
+`local-supabase-auth-mail-b` runs no test. It is the required check for `-b-1` through `-b-5` and `local-supabase-journey` (AL-3450, AL-2682). It fails unless all six succeeded. Its log lists every result and names the first failed, cancelled or skipped job on a `Root cause:` line. Use "Re-run failed jobs" to retry the failed job and then the gate.
+
+The giving journey runs `node scripts/e2e/run-one-gift.mjs` on a separate disposable stack. It builds the three product apps and follows a gift from a published page through Finance, the donor portal and the missionary workspace. It checks the other organization, payment retries, mail worker recovery, a monthly renewal, a partial refund, loss of access and withdrawal of a page and its image. All eleven cases must pass once. See [the journey setup and limits](../tests/unit/acceptance/issue-2682/README.md).
 
 The mail specs are divided by measured minutes, not by count. Give a new spec to the mail job with the shortest recent runs. `tests/unit/workflows/local-supabase-every-failure.test.ts` fails unless each spec in the config belongs to exactly one mail job. The minutes behind the current division are in `openspec/changes/rebalance-ci-test-scope/design.md` §11.
 

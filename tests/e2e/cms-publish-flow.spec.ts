@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
@@ -11,6 +10,7 @@ import {
 import {
   deleteDocument,
   fixturePerson,
+  holdFooterPlace,
   NO_IDLE_CONNECTION,
   signInAs,
   signsInThroughStub,
@@ -18,17 +18,15 @@ import {
   switchOrganization,
   writeHeaders,
 } from "./helpers/web-studio";
+import { storedNavigation } from "./helpers/web-studio-records";
+
+import type { Client } from "pg";
 
 const createdNavigationSchema = z.object({
   doc: z.object({
     id: z.union([z.string(), z.number()]),
     updatedAt: z.string(),
   }),
-});
-
-const navigationDocSchema = z.object({
-  label: z.string(),
-  updatedAt: z.string(),
 });
 
 function requireDemoAdminTenantId(): string {
@@ -41,27 +39,11 @@ function requireDemoAdminTenantId(): string {
   return membership.tenantId;
 }
 
-async function deleteNavigationDirectly(id: string | number) {
-  const connectionString =
-    process.env.PAYLOAD_DATABASE_URI || process.env.DATABASE_URL;
-
-  if (!connectionString) {
-    return;
-  }
-
-  const client = new Client({ connectionString });
-  await client.connect();
-
-  try {
-    await client.query("delete from cms.navigation where id = $1", [
-      String(id),
-    ]);
-  } finally {
-    await client.end();
-  }
-}
-
-async function cleanupNavigation(page: Page, documentId: string | undefined) {
+async function cleanupNavigation(
+  page: Page,
+  db: Client | undefined,
+  documentId: string | undefined,
+) {
   if (documentId === undefined) {
     return;
   }
@@ -79,7 +61,7 @@ async function cleanupNavigation(page: Page, documentId: string | undefined) {
     return;
   }
 
-  await deleteNavigationDirectly(documentId);
+  await db?.query("delete from cms.navigation where id = $1", [documentId]);
 }
 
 test.describe("@cms CMS publish flow guards", () => {
@@ -108,6 +90,7 @@ test.describe("@cms CMS publish flow guards", () => {
   }) => {
     test.setTimeout(150_000);
     const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
+    let db: Client | undefined;
     let documentId: string | undefined;
 
     try {
@@ -119,6 +102,7 @@ test.describe("@cms CMS publish flow guards", () => {
         "/web-studio/collections/navigation",
       );
       await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);
+      db = await holdFooterPlace();
 
       const stamp = Date.now();
       const originalLabel = `Publish dialog guard ${stamp}`;
@@ -133,9 +117,16 @@ test.describe("@cms CMS publish flow guards", () => {
             ...NO_IDLE_CONNECTION,
           },
           data: {
+            purpose: "footer",
             label: originalLabel,
             site: siteId,
-            items: [{ label: "Home", href: "https://example.org/" }],
+            items: [
+              {
+                kind: "group",
+                label: "Explore",
+                links: [{ label: "Home", href: "https://example.org/" }],
+              },
+            ],
           },
         },
       );
@@ -261,6 +252,15 @@ test.describe("@cms CMS publish flow guards", () => {
       );
       const labelInput = page.getByRole("textbox", { name: /^Label/ }).first();
       await expect(labelInput).toHaveValue(originalLabel);
+      await expect(
+        page.getByText("Footer menu", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("textbox", { name: /^Label/ }).nth(1),
+      ).toHaveValue("Explore");
+      await expect(
+        page.getByRole("textbox", { name: /^Label/ }).nth(2),
+      ).toHaveValue("Home");
 
       const publishButton = page.getByRole("button", { name: /^Publish$/ });
       await expect(publishButton).toBeVisible();
@@ -279,16 +279,7 @@ test.describe("@cms CMS publish flow guards", () => {
       expect(publishCalls).toBe(1);
       expect(saveRequests).toEqual([]);
 
-      const afterPublishRes = await page.request.get(
-        `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
-        { headers: NO_IDLE_CONNECTION },
-      );
-
-      expect(afterPublishRes.ok()).toBe(true);
-
-      const afterPublishDoc = navigationDocSchema.parse(
-        await afterPublishRes.json(),
-      );
+      const afterPublishDoc = await storedNavigation(documentId);
 
       expect(afterPublishDoc.label).toBe(originalLabel);
       expect(afterPublishDoc.updatedAt).toBe(originalUpdatedAt);
@@ -327,7 +318,7 @@ test.describe("@cms CMS publish flow guards", () => {
       await withdrawButton.click();
 
       const withdrawDialog = page.getByRole("dialog", {
-        name: /Withdraw from site/i,
+        name: /Withdraw from the website/i,
       });
 
       await expect(withdrawDialog).toBeVisible();
@@ -378,21 +369,16 @@ test.describe("@cms CMS publish flow guards", () => {
       ).toBeVisible();
       await expect(labelInput).toHaveValue(unsavedLabel);
 
-      const afterWithdrawRes = await page.request.get(
-        `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
-        { headers: NO_IDLE_CONNECTION },
-      );
-
-      expect(afterWithdrawRes.ok()).toBe(true);
-
-      const afterWithdrawDoc = navigationDocSchema.parse(
-        await afterWithdrawRes.json(),
-      );
+      const afterWithdrawDoc = await storedNavigation(documentId);
 
       expect(afterWithdrawDoc.label).toBe(originalLabel);
       expect(afterWithdrawDoc.updatedAt).toBe(originalUpdatedAt);
     } finally {
-      await cleanupNavigation(page, documentId);
+      try {
+        await cleanupNavigation(page, db, documentId);
+      } finally {
+        await db?.end();
+      }
 
       await page.request
         .post(`${adminBaseURL}/api/auth/signout`, {

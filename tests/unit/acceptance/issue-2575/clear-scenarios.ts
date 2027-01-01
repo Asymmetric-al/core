@@ -57,10 +57,13 @@ const NOT_YOURS = "You can take this Clear back, but you can't confirm it.";
 
 const UNCHECKED = "We couldn't check if you may clear values.";
 
+const A_CHANGE: unknown = expect.any(Number);
+
 const OFFERED = {
   isOn: false,
   isConfirmed: false,
   values: null,
+  since: null,
   words: null,
   note: null,
   may: ["add"],
@@ -301,6 +304,7 @@ export function describeClear(
           isOn: true,
           isConfirmed: false,
           values: 2,
+          since: A_CHANGE,
           words: `${valuesCleared(2)}.`,
           note: NOT_YOURS,
           may: ["take_back"],
@@ -619,6 +623,7 @@ export function describeClear(
           isOn: true,
           isConfirmed: false,
           values: null,
+          since: null,
           words: null,
           note: "This Clear isn't used, because another column fills Employer.",
           may: ["take_back"],
@@ -840,6 +845,7 @@ export function describeClear(
           isOn: true,
           isConfirmed: true,
           values: 2,
+          since: A_CHANGE,
           words: `${valuesCleared(2)}.`,
           note: CONFIRMED,
           may: ["take_back"],
@@ -936,6 +942,7 @@ export function describeClear(
           isOn: true,
           isConfirmed: false,
           values: 2,
+          since: A_CHANGE,
           words: `${valuesCleared(2)}.`,
           note: CHANGED,
           may: ["confirm", "take_back"],
@@ -991,6 +998,8 @@ export function describeClear(
 
           await r.confirming(id, "employer", 1);
 
+          const confirmed = await r.clearOf(id, "employer");
+
           if (action === "use a match") {
             await r.decide(id, 3, "use_match");
           } else if (action === "leave out a row") {
@@ -1029,11 +1038,14 @@ export function describeClear(
           });
 
           await r.decide(id, 2, "leave_out", chosen);
-          await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
+          const changed = await r.clearOf(id, "employer");
+
+          expect(changed).toMatchObject({
             isConfirmed: false,
             values: 1,
             note: "Your match choices changed after this Clear was confirmed. Confirm it again.",
           });
+          expect(changed?.since).toBeGreaterThan(confirmed?.since ?? 0);
           await expect(r.view(id)).resolves.toMatchObject({
             confirm: undefined,
             cannotConfirm: NOT_CONFIRMED,
@@ -1060,11 +1072,14 @@ export function describeClear(
         ]);
 
         await r.adding(id, "employer");
+        const added = await r.clearOf(id, "employer");
+        expect(added?.since).toBeGreaterThan(0);
         await r.confirming(id, "employer", 1);
         await r.decide(id, 3, "use_match");
         await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
           isConfirmed: true,
           values: 1,
+          since: added?.since,
           note: CONFIRMED,
         });
         await r.run(id);
@@ -1356,6 +1371,7 @@ export function describeClear(
           isOn: true,
           isConfirmed: false,
           values: null,
+          since: null,
           words: null,
           note: null,
           may: [],

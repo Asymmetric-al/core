@@ -42,6 +42,11 @@ export const PUBLIC_BY_DESIGN = new Map<
       reason:
         "Returns only an admitted successor on the website serving this host",
     },
+    "public.read_public_page_trail": {
+      address: "p_host",
+      reason:
+        "Returns only live, listed, screened ancestor breadcrumbs on the website serving this host",
+    },
     "public.read_public_project_frame": {
       address: "p_host",
       reason: "Returns the project shown on a published project page",
@@ -469,6 +474,20 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     [
       "public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text)",
       "tenant_guard.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text)",
+    ],
+  ],
+  [
+    "Refused: the one-argument disconnect assumes no moved domains or outstanding lookups, and the caller has both",
+    [
+      "public.disconnect_tenant_email_settings(uuid)",
+      "tenant_guard.disconnect_tenant_email_settings(uuid)",
+    ],
+  ],
+  [
+    "Refused: the sent setup of a public address does not exist",
+    [
+      "public.request_reply_route_check(uuid, uuid, uuid, integer, uuid)",
+      "tenant_guard.request_reply_route_check(uuid, uuid, uuid, integer, uuid)",
     ],
   ],
   [

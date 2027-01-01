@@ -18,8 +18,12 @@ import {
   SUPPORT_TEAMS_FIXTURE,
   SUPPORT_HUB_DEMO_TENANT_ID,
 } from "./fixtures";
+import { assignmentChanged } from "../assignment";
 import { getSupportHubRequestTenantId } from "../request-context";
-import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
+import {
+  SUPPORT_CONVERSATION_WINDOW_LIMIT,
+  UNASSIGNED_CONVERSATION_PAGE_SIZE,
+} from "./types";
 
 import type {
   AddPrivateNoteInput,
@@ -40,6 +44,7 @@ import type {
   SetConversationStatusInput,
   SnoozeConversationInput,
   SupportConversationFilter,
+  SupportConversationPosition,
   SupportHubAdapter,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
@@ -288,7 +293,8 @@ function matchesConversationFilter(
     const haystack = [
       conversation.subject,
       conversation.externalContactName ?? "",
-      conversation.externalContactEmail,
+      conversation.externalContactEmail ?? "",
+      conversation.requestCallback ?? "",
     ].join(" ");
 
     if (!foldForSearch(haystack).includes(needle)) {
@@ -307,6 +313,23 @@ function matchesConversationFilter(
   }
 
   return true;
+}
+
+function isUnfinishedAndUnassigned({
+  assignee,
+  status,
+}: SupportConversation): boolean {
+  return assignee === null && status !== "resolved";
+}
+
+function newestFirst(
+  one: SupportConversationPosition,
+  other: SupportConversationPosition,
+): number {
+  return (
+    Date.parse(other.updatedAt) - Date.parse(one.updatedAt) ||
+    (one.id < other.id ? -1 : Number(one.id > other.id))
+  );
 }
 
 function findConversationOrThrow(id: string): SupportConversation {
@@ -338,9 +361,51 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         escalated: visible.filter(
           (conversation) => conversation.escalatedAt !== null,
         ).length,
-        unassigned: visible.filter(
-          (conversation) => conversation.assignee === null,
-        ).length,
+        unassigned: visible.filter(isUnfinishedAndUnassigned).length,
+      };
+    },
+    async listUnassigned({ inboxId, status, labelSlugs, term, after }) {
+      const matching = store.conversations
+        .filter(
+          (conversation) =>
+            isUnfinishedAndUnassigned(conversation) &&
+            matchesConversationFilter(conversation, {
+              inboxId,
+              status: status ?? "all",
+              q: term ?? "",
+            }) &&
+            (labelSlugs === null ||
+              conversation.labels.some(({ slug }) =>
+                labelSlugs.includes(slug),
+              )),
+        )
+        .sort(newestFirst);
+
+      const rest = after
+        ? matching.filter(
+            (conversation) => newestFirst(after, conversation) < 0,
+          )
+        : matching;
+
+      const conversations = rest.slice(0, UNASSIGNED_CONVERSATION_PAGE_SIZE);
+      const last = conversations.at(-1);
+
+      const having = (wanted: SupportConversation["status"]) =>
+        matching.filter((conversation) => conversation.status === wanted)
+          .length;
+
+      return {
+        conversations: clone(conversations),
+        total: matching.length,
+        byStatus: {
+          open: having("open"),
+          pending: having("pending"),
+          snoozed: having("snoozed"),
+        },
+        next:
+          last && rest.length > conversations.length
+            ? { updatedAt: last.updatedAt, id: last.id }
+            : null,
       };
     },
     async list(filter) {
@@ -381,6 +446,15 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async assign(input: AssignConversationInput) {
       assertWritableTenantScope();
       const conversation = findConversationOrThrow(input.conversationId);
+      const { assignee } = conversation;
+
+      if ((assignee?.id ?? null) === input.assigneeAgentId) {
+        return clone(conversation);
+      }
+
+      if ((assignee?.id ?? null) !== input.expectedAssigneeAgentId) {
+        throw assignmentChanged(assignee);
+      }
 
       const agent = input.assigneeAgentId
         ? (store.agents.find((row) => row.id === input.assigneeAgentId) ?? null)

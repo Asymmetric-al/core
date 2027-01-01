@@ -23,6 +23,8 @@ const ADMINISTRATOR_ONLY = {
     "PLAN:886 and ADR-0210 (2026-11-17): the contribution-settings bundle moves to the tenant administrator",
   "contributions.use_provider_actions":
     "ADR-0210 (2026-11-30) keeps provider actions with the tenant administrator",
+  "system_messages.reply.manage":
+    "PRD Phase 17, reply challenge: only a person with authority over the delivery settings of the whole organization proves an address for answers (AL-1806)",
 } as const;
 
 const HELD_BY_NO_ONE = {
@@ -37,7 +39,11 @@ const MEMBER_ROWS_HOLD_EXACTLY: Record<
   string[]
 > = {
   donor: [],
-  missionary: ["field_accounts.view_own", "partners.add"],
+  missionary: [
+    "expenses.submit_own",
+    "field_accounts.view_own",
+    "partners.add",
+  ],
 };
 
 const memberRows = () =>

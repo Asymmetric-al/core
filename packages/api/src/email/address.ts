@@ -1,4 +1,5 @@
 import type { Json } from "@asym/database/types";
+import { isDonorLoginAddress } from "@asym/env/donor-login-address";
 
 const LAST_BRACKET_GROUP = /<([^<>]*)>\s*$/;
 const NOT_IN_MAILBOX = /[\s\p{Cc}\p{Cf}。<>()[\]\\,;:"]/u;
@@ -11,7 +12,11 @@ function isStringValue(value: EmailAddressInput): value is string {
 }
 
 export function isBareMailbox(value: string): boolean {
-  if (NOT_IN_MAILBOX.test(value) || value.normalize("NFKC") !== value) {
+  if (
+    NOT_IN_MAILBOX.test(value) ||
+    value.normalize("NFKC") !== value ||
+    isDonorLoginAddress(value)
+  ) {
     return false;
   }
 

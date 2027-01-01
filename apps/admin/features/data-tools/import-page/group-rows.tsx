@@ -41,7 +41,6 @@ import type { CorrectionDraft } from "./correction-draft";
 import type { Decisions } from "./use-decisions";
 import { changeProblem } from "./use-import-change";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 const LONGEST_SEARCH = 200;
@@ -186,6 +185,7 @@ export function GroupRows({
   correction,
   refresh,
   isRefreshed,
+  isChanging,
   onRowAccess,
 }: {
   view: ImportAnswer;
@@ -199,9 +199,11 @@ export function GroupRows({
   refresh: () => Promise<void>;
 
   isRefreshed: boolean;
+  isChanging: boolean;
   onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const section = useRef<HTMLElement>(null);
+  const { show } = decisions;
 
   const { typed, search, setTyped } = useValueSearch(
     address.jump === undefined ? "" : `#${address.jump}`,
@@ -294,6 +296,23 @@ export function GroupRows({
         { reason, search },
       );
 
+  const listed = rows.map(({ row }) => row).join(",");
+  const inSight = pages.isFetching ? undefined : listed;
+  const hasReasons = source.isSuccess && !source.isFetching;
+
+  const offered = reasons.filter(
+    ({ code }) => reason === null || code === reason,
+  );
+
+  const openReasons = hasReasons
+    ? offered.map(({ code }) => code).join(",")
+    : (reason ?? undefined);
+
+  useLayoutEffect(
+    () => show({ group, reasons: openReasons, rows: inSight }),
+    [group, inSight, openReasons, show],
+  );
+
   const settled =
     pages.data !== undefined && !pages.isPlaceholderData && !withdrawn;
 
@@ -308,6 +327,8 @@ export function GroupRows({
     rows,
     correction,
     group,
+    heading,
+    isChanging,
     onRowAccess,
   });
 
@@ -327,18 +348,7 @@ export function GroupRows({
 
   const related = pages.data?.pages[0]?.related;
 
-  const wasSaved =
-    isUnknownOutcome(decisions.error) &&
-    last?.row !== undefined &&
-    settled &&
-    !pages.isFetching &&
-    !rows.some(({ row }) => row === last.row);
-
-  const isCollision =
-    last?.row !== undefined && decisions.contested.get(last.row)?.shared;
-
-  const problem =
-    last === undefined || wasSaved || isCollision ? null : decisions.error;
+  const problem = last === undefined ? null : decisions.error;
 
   const shown = settled ? rowsShown(rows.length, pages.hasNextPage) : undefined;
   const asked = `${JSON.stringify(filter)}/${pages.data?.pages.length ?? 0}`;
@@ -347,7 +357,6 @@ export function GroupRows({
   const { move } = decisions;
   const moved = useRef(move.turn);
   const focused = useRef<number>(null);
-  const listed = rows.map(({ row }) => row).join(",");
 
   useEffect(() => {
     const lost =
@@ -452,10 +461,8 @@ export function GroupRows({
       )}
       <ReasonActions
         group={group}
-        reasons={reasons.filter(
-          ({ code }) => reason === null || code === reason,
-        )}
-        current={counted && source.isSuccess && !source.isFetching}
+        reasons={offered}
+        current={counted && hasReasons}
         seenRevision={view.revision}
         decisions={decisions}
       />

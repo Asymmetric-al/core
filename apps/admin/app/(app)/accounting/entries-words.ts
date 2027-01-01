@@ -5,19 +5,21 @@ import {
 } from "@asym/api/admin/accounting/entries-answer";
 import type {
   ActivityLocation,
-  ActivityRegion,
   Correction,
   DonorRestriction,
   EntryKind,
   EntryOrigin,
   EntryPreview,
-  ExpenseFunction,
   FoundRefusal,
   ListedEntry,
   ShownLine,
 } from "@asym/api/admin/accounting/entries-answer";
+import type {
+  ActivityRegion,
+  ExpenseFunction,
+} from "@asym/api/admin/accounting/expense-answers";
 
-import { centsOf } from "./amounts";
+import { centsOf, inDollars } from "./amounts";
 
 export const KIND_WORDS: Record<ListedEntry["entryKind"], string> = {
   ordinary: "Ordinary",
@@ -41,9 +43,28 @@ export const KIND_OPTIONS: readonly { value: EntryKind; title: string }[] = [
 export const ORIGIN_OPTIONS: readonly { value: EntryOrigin; label: string }[] =
   [
     { value: "by_hand", label: "Made by hand" },
-    { value: "source_fact", label: "From gifts" },
+    { value: "source_fact", label: "From gifts, refunds, disputes and fees" },
     { value: "opening", label: "Opening balances" },
+    { value: "restriction_release", label: "Releases from restriction" },
+    { value: "fund_transfer", label: "Moves between funds" },
   ];
+
+export const SOURCE_WORDS: Record<
+  NonNullable<ListedEntry["source"]>["event"],
+  string
+> = {
+  gift_posted: "gift",
+  refund: "refund",
+  refund_returned: "failed refund",
+  dispute_opened: "new dispute",
+  dispute_won: "won dispute",
+  dispute_called_off: "called-off dispute",
+  dispute_lost: "lost dispute",
+  dispute_lost_more: "later part of a lost dispute",
+  dispute_won_after_loss: "won-back dispute",
+  processor_cost: "fee of the payment processor",
+  processor_cost_returned: "fee the payment processor gave back",
+};
 
 export const CORRECTION_WORDS: Record<Correction, string> = {
   reversal: "Reversal",
@@ -137,6 +158,8 @@ export interface DraftLine {
   accountId: string;
   fundId: string;
   donorRestriction: string;
+  restrictionKey: string;
+  onlyTakesOut: boolean;
   expenseFunction: string;
   activityRegion: string;
   debit: string;
@@ -145,13 +168,23 @@ export interface DraftLine {
 
 export const emptyLine = (
   given: Partial<
-    Pick<DraftLine, "fundId" | "expenseFunction" | "activityRegion">
+    Pick<
+      DraftLine,
+      | "accountId"
+      | "fundId"
+      | "expenseFunction"
+      | "activityRegion"
+      | "debit"
+      | "credit"
+    >
   > = {},
 ): DraftLine => ({
   key: crypto.randomUUID(),
   accountId: "",
   fundId: "",
   donorRestriction: "",
+  restrictionKey: "",
+  onlyTakesOut: false,
   expenseFunction: "",
   activityRegion: "",
   debit: "",
@@ -190,10 +223,13 @@ export const referenceProblem = (reference: string) =>
     : undefined;
 
 export function refusalWords(
-  { reason, line, fundId }: FoundRefusal,
+  { reason, line, fundId, amountCents }: FoundRefusal,
   { funds }: Pick<EntryPreview, "funds">,
 ) {
-  const words = ENTRY_REFUSED[reason];
+  const words =
+    amountCents === null
+      ? ENTRY_REFUSED[reason]
+      : `${ENTRY_REFUSED[reason]} At most ${inDollars(amountCents)} can be used.`;
 
   if (line !== null) {
     return `Line ${line}: ${words}`;

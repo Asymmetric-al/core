@@ -35,6 +35,22 @@ export const starterChart = (kinds: readonly AccountKind[]): ChartEntry[] =>
     name: starterName,
   }));
 
+export function completeChart(
+  saved: readonly ChartEntry[],
+  kinds: readonly AccountKind[],
+) {
+  const chart = [...saved];
+
+  for (const missing of starterChart(kinds)) {
+    if (!saved.some(({ accountRole }) => accountRole === missing.accountRole)) {
+      const taken = chart.some(({ number }) => number === missing.number);
+      chart.push({ ...missing, number: taken ? "" : missing.number });
+    }
+  }
+
+  return chart;
+}
+
 export const chartOfDraft = (draft: readonly DraftAccount[]): ChartEntry[] =>
   draft.map(({ accountRole, number, name }) => ({
     accountRole,

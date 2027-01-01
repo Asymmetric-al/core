@@ -2,6 +2,7 @@ import { appBasePath } from "@asym/database/app-base-path";
 import { z } from "zod";
 
 import { generateProviderToken, loginAwaitsConfirmation } from "./auth-links";
+import { landingToken } from "./landing-token";
 import {
   clearLanding,
   doorwayRedirect,
@@ -95,7 +96,7 @@ async function accept(
   );
 }
 
-const invitationLanding: PasswordLanding = {
+const invitationLanding: PasswordLanding<typeof KIND> = {
   kind: KIND,
   tokenKind: "signup",
   title: "Accept your invitation",
@@ -107,21 +108,10 @@ const invitationLanding: PasswordLanding = {
   async tokenOf(credential, visitor) {
     const invitation = readInvitation(credential);
 
-    if (!invitation) {
-      return null;
-    }
-
-    const token = await generateProviderToken(
-      "signup",
-      invitation.email,
-      visitor,
+    return landingToken(
+      invitation &&
+        (await generateProviderToken("signup", invitation.email, visitor)),
     );
-
-    if (token === "unavailable") {
-      return "unavailable";
-    }
-
-    return token?.tokenHash ?? null;
   },
   afterSave: async (context, client, _person, credential) =>
     credential === null
@@ -381,7 +371,7 @@ async function acceptExisting(
   return await goHome(context, route.recipientUserId);
 }
 
-export const invitationProducer: DoorwayProducer = {
+export const invitationProducer: DoorwayProducer<typeof KIND> = {
   kind: KIND,
   admit,
   stillFinishing: newPerson.stillFinishing,

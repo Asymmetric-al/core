@@ -48,7 +48,7 @@ export type World = {
 type Rule =
   | "a line is not a positive amount"
   | "the lines name two legal entities"
-  | "the fee cover is negative or above five percent of the donor's lines plus 100 cents"
+  | "the fee cover is negative or above six percent of the donor's lines plus 100 cents"
   | "the amount charged is outside the fee policy's bounds"
   | "no donor line"
   | "the lines do not sum to the amount charged"
@@ -129,7 +129,7 @@ export type ReviewSeen = {
   direct: WriteSeen & { deleteRefusal: string | null };
 };
 
-export const largestFee = (gift: number) => Math.floor(gift / 20) + 100;
+export const largestFee = (gift: number) => Math.floor((gift * 6) / 100) + 100;
 
 const quotedFee = (gift: number) =>
   quoteGiftProcessingFee({
@@ -156,7 +156,7 @@ export function planGift(c: GiftCase): Owed {
 
   if (c.fee < 0 || c.fee > largestFee(gift)) {
     broken.push(
-      "the fee cover is negative or above five percent of the donor's lines plus 100 cents",
+      "the fee cover is negative or above six percent of the donor's lines plus 100 cents",
     );
   }
 

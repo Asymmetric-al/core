@@ -83,12 +83,14 @@ export function startAccountingSetup(command: StartSetup) {
   );
 }
 
-export function isAlreadyStarted(error: Error | null) {
+export function isStale(error: Error | null) {
   return (
     error instanceof RefusedWriteError &&
     staleSchema.safeParse(error.payload).success
   );
 }
+
+export const isAlreadyStarted = isStale;
 
 export { isNoAccess } from "@/features/mission-control/route-answer";
 

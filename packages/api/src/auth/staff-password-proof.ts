@@ -1,4 +1,5 @@
 import { getAuthContext, requestScopeOf } from "@asym/auth/context";
+import { providerAddressOf } from "@asym/auth/login-mailbox";
 import { admitApiMutation } from "@asym/auth/mutation-admission";
 import { isCoreSessionHost, readStaffSession } from "@asym/auth/staff-session";
 import type { NextRequest } from "next/server";
@@ -33,7 +34,9 @@ export async function passwordPOST(request: NextRequest) {
   try {
     const auth = await getAuthContext(request, { roleClass: "staff" });
 
-    if (!auth.isAuthenticated || !auth.userId || !auth.email) {
+    const loginAddress = providerAddressOf({ email: auth.email ?? "" });
+
+    if (!auth.isAuthenticated || !auth.userId || !auth.email || !loginAddress) {
       return noStoreJson({ error: "Sign in again." }, 401);
     }
 
@@ -73,12 +76,12 @@ export async function passwordPOST(request: NextRequest) {
       return noStoreJson({ error: "Staff access required." }, 403);
     }
 
-    const result = await checkCurrentPassword(
-      request,
-      state.userId,
-      auth.email,
-      parsedBody.data.password,
-    );
+    const result = await checkCurrentPassword(request, {
+      subject: state.userId,
+      mailbox: auth.email,
+      current: parsedBody.data.password,
+      loginAddress,
+    });
 
     if (result) {
       return noStoreJson(

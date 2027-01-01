@@ -45,7 +45,14 @@ async function pageRequest(
 
   payload.collections = { pages: { config: { ...pages, lockDocuments } } };
 
-  return await createPayloadRequest({ payload, user });
+  const editor = {
+    tenantId: TENANT,
+    assignmentId: ASSIGNMENT,
+    staffRole: "development",
+    ...user,
+  };
+
+  return await createPayloadRequest({ payload, user: editor });
 }
 
 function pagesOf(req: PayloadRequest) {
@@ -94,7 +101,7 @@ async function makeReq({
       return {
         id: VERSION,
         parent: PAGE,
-        version: { id: PAGE },
+        version: { id: PAGE, tenant: TENANT },
         createdAt: "2026-11-25T00:00:00Z",
         updatedAt: "2026-11-25T00:00:00Z",
       };
@@ -421,6 +428,13 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
     assert.isDefined(beforeChange);
 
     const req = await pageRequest(actorUser);
+    req.transactionID = PAGE;
+    const execute = vi.fn().mockResolvedValue({ rows: [] });
+
+    Object.assign(req.payload, {
+      db: { sessions: { [PAGE]: { db: { execute } } } },
+    });
+
     vi.spyOn(req.payload, "find").mockResolvedValue({
       docs: [{ id: SITE, tenant: TENANT }],
       hasNextPage: false,

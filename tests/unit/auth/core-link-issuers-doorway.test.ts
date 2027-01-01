@@ -1,4 +1,5 @@
 import { stubIdentityRequests } from "./identity-transport";
+import { providerAddress } from "./provider-address";
 import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import { createAuthRequests } from "./next-auth-request";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
@@ -331,7 +332,7 @@ describe.each([
     h.refuse.mockResolvedValue(null);
     h.token.mockResolvedValue({
       userId: USER,
-      email: "person@example.test",
+      email: providerAddress("person@example.test"),
       tokenHash: HASH,
       verificationType: "recovery",
     });

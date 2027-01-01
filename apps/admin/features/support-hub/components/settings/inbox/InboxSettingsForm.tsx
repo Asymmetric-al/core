@@ -112,12 +112,13 @@ export function InboxSettingsForm() {
         >
           <div className="flex flex-col gap-1">
             <p className="text-sm text-foreground">
-              No support inbox exists for your organization yet.
+              {inboxes.length > 0
+                ? "No support inbox has an email address yet."
+                : "No support inbox exists for your organization yet."}
             </p>
             <p className="text-xs text-muted-foreground">
-              These settings appear once a support inbox has been set up.
-              Inboxes can’t be created here yet, so ask a support admin to set
-              one up.
+              These settings are for email. They appear once an administrator
+              has set up an address for an inbox.
             </p>
           </div>
         </SettingsListState>

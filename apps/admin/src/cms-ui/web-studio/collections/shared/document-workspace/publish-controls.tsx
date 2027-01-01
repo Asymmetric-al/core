@@ -1,6 +1,5 @@
 "use client";
 
-import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import {
   Alert,
   AlertDescription,
@@ -31,10 +30,12 @@ import {
 } from "@asym/ui/components/shadcn/select";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { Globe, Undo2 } from "lucide-react";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useId,
@@ -51,11 +52,25 @@ import {
   useSaveStatus,
 } from "../../../shell/web-studio-save-status";
 import { FORM_PUBLICATION_REFUSAL } from "../../../../../cms/form-placement";
+import { isValidPublicPageAddress } from "../../../../../cms/page-address";
 import { readInstant } from "../../../../../cms/stale-document";
 
+import type { Replacement } from "./address-target";
+import { WithdrawalChoice } from "./address-target";
+import {
+  BranchReviewPanel,
+  fetchPageBranchReview,
+} from "./BranchReviewSection";
+import { DocumentParentBlocker } from "./document-subtitle";
+
+import type {
+  BranchReviewData,
+  BranchReviewOutcome,
+} from "./BranchReviewSection";
 import type { createPublishNotice } from "./publish-notice";
 import {
   checkConfirmation,
+  checkMovedRelease,
   submitConfirmation,
   rememberQuestion,
   recoverQuestion,
@@ -82,7 +97,9 @@ export type DocumentPublishControlsProps = {
   headState: DocumentReleaseHeadPayload;
   headAvailable: boolean;
   publishNotice: ReturnType<typeof createPublishNotice>;
+  parentBlockingMessage?: string | null;
   onAccessDenied?: () => void;
+  onCheckAddress: () => Promise<{ isError: boolean }>;
   onChanged: () => void;
 };
 
@@ -107,13 +124,8 @@ export const EMPTY_GIVING_LIST_MESSAGE = describeEmptyGivingList("page");
 
 const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
 
-const PAGE_ADDRESS_RE = /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/i;
-
 function isReservedAddress(path: string): boolean {
-  return (
-    path !== "/" &&
-    (isReservedPublicPageSlug(path) || !PAGE_ADDRESS_RE.test(path))
-  );
+  return path !== "/" && !isValidPublicPageAddress(path);
 }
 
 const nameLinkedPages = (paths: readonly string[]) =>
@@ -127,10 +139,15 @@ function describeUnpublished(
 ): string {
   const names = nameLinkedPages(paths);
 
-  const [state, remedy] =
+  const [state, them, pages, links] =
     paths.length === 1
-      ? ["isn’t", "Publish that page or change the link."]
-      : ["aren’t", "Publish those pages or change the links."];
+      ? ["isn’t", "it", "that page", "the link"]
+      : ["aren’t", "them", "those pages", "the links"];
+
+  const advice =
+    document === "menu"
+      ? `Visitors can’t open ${them} from this menu. Change ${links} or publish ${pages}.`
+      : `Visitors will see “Page not found” there. Publish ${pages} or change ${links}.`;
 
   const corrected = paths.flatMap((path) =>
     path === path.toLowerCase() ? [] : [path.toLowerCase()],
@@ -141,7 +158,15 @@ function describeUnpublished(
       ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
       : "";
 
-  return `This ${document} links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}${spelling}`;
+  return `This ${document} links to ${names}, which ${state} published. ${advice}${spelling}`;
+}
+
+function describeReplacedMenuLinks(paths: readonly string[]): string {
+  const names = nameLinkedPages(paths);
+
+  return paths.length === 1
+    ? `The link to ${names} won’t show in this menu until that page is published again. Publish it or link to another page.`
+    : `The links to ${names} won’t show in this menu until those pages are published again. Publish them or link to other pages.`;
 }
 
 function describeReserved(paths: readonly string[], opening: string): string {
@@ -164,19 +189,21 @@ function HiddenPagesNotice({
     return null;
   }
 
-  const [state, remedy] =
+  const [state, them, pages, links] =
     hidden.length === 1
-      ? ["is", "Open that page in Web Studio to see why, or change the link."]
-      : [
-          "are",
-          "Open those pages in Web Studio to see why, or change the links.",
-        ];
+      ? ["is", "it", "that page", "the link"]
+      : ["are", "them", "those pages", "the links"];
+
+  const result =
+    document === "menu"
+      ? `they can’t open ${them} from this menu`
+      : "they will see “Page not found” there";
 
   return (
     <Alert variant="warning">
       <AlertDescription>
         <span className="wrap-anywhere">
-          {`This ${document} links to ${nameLinkedPages(hidden)}, which ${state} published but not showing to visitors, so they will see “Page not found” there. ${remedy}`}
+          {`This ${document} links to ${nameLinkedPages(hidden)}, which ${state} published but not showing to visitors, so ${result}. Open ${pages} in Web Studio to see why, or change ${links}.`}
         </span>
       </AlertDescription>
     </Alert>
@@ -306,14 +333,19 @@ function ScopedPublishControls({
   headState,
   headAvailable,
   publishNotice,
+  parentBlockingMessage,
   onAccessDenied,
+  onCheckAddress,
   onChanged,
 }: DocumentPublishControlsProps & { scope: string }) {
+  const contextParentBlocker = useContext(DocumentParentBlocker);
+
   const saveStatus = useSaveStatus(
     loadedSaveKey(docKind === "page" ? "pages" : "navigation", docId),
   );
 
   const [publishOpen, setPublishOpen] = useState(false);
+  const [replacement, setReplacement] = useState<Replacement>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
 
   const [reach, setReach] = useState<ReachChoice>(
@@ -344,9 +376,31 @@ function ScopedPublishControls({
   const [openedRelease, setOpenedRelease] = useState<string | null>(null);
   const [menuRelease, setMenuRelease] = useState<string | null>();
   const [menuLoading, setMenuLoading] = useState(false);
+
+  const [branchState, setBranchState] = useState<{
+    key: string;
+    review: BranchReviewData | null;
+    digest: string | null;
+    target: string;
+    offset: number;
+    error: string | null;
+  } | null>(null);
+
+  const [branchChange, setBranchChange] = useState<string | null>(null);
+  const [branchShowAll, setBranchShowAll] = useState(false);
+  const [branchSearch, setBranchSearch] = useState("");
+  const [branchOffset, setBranchOffset] = useState(0);
+  const [branchRefreshKey, setBranchRefreshKey] = useState(0);
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState<Question | null>(null);
   const [isAnswerLost, setAnswerLost] = useState(false);
+  const [waitMessage, setWaitMessage] = useState<string>();
+
+  const [checkedRelease, setCheckedRelease] = useState<{
+    id: string;
+    moved: boolean | null;
+  }>();
+
   const [blocked, setBlocked] = useState(false);
   const attempt = useRef<Confirmation | null>(null);
   const submitting = useRef(false);
@@ -354,6 +408,15 @@ function ScopedPublishControls({
   const menuRead = useRef<AbortController | null>(null);
   const announce = useStatusAnnouncer();
   const target = { apiRoute, siteId, docKind };
+
+  function restartBranchReview(message: string) {
+    setBranchChange(message);
+    setBranchState(null);
+    setBranchShowAll(false);
+    setBranchSearch("");
+    setBranchOffset(0);
+    setBranchRefreshKey((current) => current + 1);
+  }
 
   const finish = (
     result: ConfirmationOutcome,
@@ -367,6 +430,7 @@ function ScopedPublishControls({
     submitting.current = false;
 
     if (result.kind === "unknown") {
+      setWaitMessage(result.message);
       setUncertain(saved);
 
       return;
@@ -378,6 +442,7 @@ function ScopedPublishControls({
       rememberQuestion(scope, null);
     }
 
+    setWaitMessage(undefined);
     setUncertain(isStillOpen ? saved : null);
     attempt.current = null;
 
@@ -404,7 +469,25 @@ function ScopedPublishControls({
       return;
     }
 
-    if (denied || result.status === 404 || result.status === 409) {
+    if (
+      result.status === 409 &&
+      result.code === "branch_changed" &&
+      !saved.withdrawal
+    ) {
+      onChanged();
+      restartBranchReview(result.message);
+
+      return;
+    }
+
+    if (
+      saved.withdrawal &&
+      saved.replacementReleaseId &&
+      result.status === 409 &&
+      result.code === "destination_changed"
+    ) {
+      setReplacement(undefined);
+    } else if (denied || result.status === 404 || result.status === 409) {
       onChanged();
       setBlocked(true);
     }
@@ -449,6 +532,10 @@ function ScopedPublishControls({
     };
   }, [publishNotice, scope]);
 
+  const focusPublishError = useCallback((node: HTMLDivElement | null) => {
+    node?.focus();
+  }, []);
+
   const focusRetry = useCallback(
     (button: HTMLButtonElement | null) => {
       if (uncertain && !busy) {
@@ -471,6 +558,7 @@ function ScopedPublishControls({
     setBusy(true);
     setUncertain(null);
     setError(null);
+    setBranchChange(null);
     setWithdrawError(null);
     setNotice("");
     announce("");
@@ -539,20 +627,115 @@ function ScopedPublishControls({
 
   const isLive = headState.head?.status === "live";
   const liveReleaseId = isLive ? (headState.head?.releaseId ?? null) : null;
+  const hasPlannedAddress = Boolean(headState.plannedPath);
+
+  const addressBlocker =
+    docKind === "page" && !hasPlannedAddress
+      ? headState.addressBlockingMessage
+      : undefined;
+
+  const draftParentBlocker =
+    headState.head === null
+      ? (parentBlockingMessage ?? contextParentBlocker ?? null)
+      : null;
+
+  const parentBlocker =
+    docKind === "page" && !hasPlannedAddress && !addressBlocker
+      ? (headState.parentBlockingMessage ?? draftParentBlocker)
+      : null;
+
+  const addressUnavailable =
+    docKind === "page" &&
+    headState.head !== null &&
+    !hasPlannedAddress &&
+    !addressBlocker &&
+    parentBlocker === null;
+
+  const publishTitle = useRef<HTMLHeadingElement>(null);
+  const checkButton = useRef<HTMLButtonElement>(null);
+
+  const { failureView, ...addressCheck } = useLoadRetry({
+    error: addressUnavailable,
+    loading: false,
+    onRetry: onCheckAddress,
+    retryRef: checkButton,
+    landing: () => publishTitle.current,
+    resetKey: publishOpen,
+  });
+
+  const isAddressChangingLive =
+    docKind === "page" &&
+    isLive &&
+    hasPlannedAddress &&
+    (Boolean(headState.addressChanging) ||
+      headState.plannedPath !== headState.head?.path);
+
+  const isReturningWithdrawn =
+    docKind === "page" &&
+    headState.head?.status === "withdrawn" &&
+    hasPlannedAddress;
 
   const selectedReach = reach === "default" ? headState.orgDefaultReach : reach;
 
+  const reachChosen =
+    selectedReach === "listed" || selectedReach === "link_only";
+
   const oldLinksFollow =
     headState.oldLinksCanFollow &&
-    (headState.head?.reach === "link_only" || selectedReach !== "link_only");
+    (headState.head?.reach === "link_only" || selectedReach === "listed");
 
-  const liveReleaseMoved =
+  const releaseChanged =
     withdrawOpen &&
     confirmedReleaseId !== null &&
     liveReleaseId !== confirmedReleaseId;
 
+  const needsCheck =
+    releaseChanged && docKind === "page" && liveReleaseId !== null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const check = async () => {
+      if (!needsCheck || !confirmedReleaseId || !liveReleaseId) {
+        return;
+      }
+
+      const moved = await checkMovedRelease(
+        apiRoute,
+        siteId,
+        confirmedReleaseId,
+        controller.signal,
+      );
+
+      if (!controller.signal.aborted) {
+        setCheckedRelease({
+          id: liveReleaseId,
+          moved: moved === undefined ? null : moved === liveReleaseId,
+        });
+      }
+    };
+
+    runDetached(check());
+
+    return () => controller.abort();
+  }, [apiRoute, siteId, confirmedReleaseId, liveReleaseId, needsCheck]);
+
+  const changeMessage = liveReleaseId
+    ? "A newer version went live while this was open"
+    : "This release is no longer live";
+
+  const showReleaseChange =
+    releaseChanged &&
+    (!needsCheck ||
+      (checkedRelease?.id === liveReleaseId && !checkedRelease.moved));
+
   const withdrawDisabled =
-    busy || blocked || !headAvailable || !liveReleaseId || !confirmedReleaseId;
+    busy ||
+    blocked ||
+    !headAvailable ||
+    !liveReleaseId ||
+    !confirmedReleaseId ||
+    replacement === undefined;
 
   const latestSave =
     docKind === "page"
@@ -563,10 +746,146 @@ function ScopedPublishControls({
   const { formSection } = headState;
 
   const missingTarget =
+    Boolean(addressBlocker) ||
+    addressUnavailable ||
     formSection !== undefined ||
+    parentBlocker !== null ||
     (docKind === "page" && !latestVersionId) ||
     latestSave !== "same" ||
     (docKind === "navigation" && !navigationUpdatedAt);
+
+  const needsBranchReview =
+    publishOpen &&
+    !uncertain &&
+    formSection === undefined &&
+    !modified &&
+    !isSaveUnsettled(saveStatus) &&
+    latestSave === "same" &&
+    (isAddressChangingLive || isReturningWithdrawn);
+
+  const branchTarget = JSON.stringify([
+    apiRoute,
+    siteId,
+    docId,
+    headState.plannedPath,
+    latestVersionId,
+    headState.latestVersionUpdatedAt,
+  ]);
+
+  const branchQueryKey = needsBranchReview
+    ? JSON.stringify([
+        branchTarget,
+        branchSearch,
+        branchOffset,
+        branchRefreshKey,
+      ])
+    : null;
+
+  const acceptBranchAnswer = useEffectEvent(
+    (key: string, outcome: BranchReviewOutcome) => {
+      if (key !== branchQueryKey) {
+        return;
+      }
+
+      const digest = branchState?.digest;
+
+      if (outcome.ok && digest && digest !== outcome.review.digest) {
+        restartBranchReview(
+          "The website changed while you were looking. Check the list again.",
+        );
+
+        return;
+      }
+
+      setBranchState({
+        key,
+        target: branchTarget,
+        offset: branchOffset,
+        digest: outcome.ok ? outcome.review.digest : (digest ?? null),
+        review: outcome.ok ? outcome.review : null,
+        error: outcome.ok ? null : outcome.error,
+      });
+    },
+  );
+
+  useEffect(() => {
+    if (!branchQueryKey || busy) {
+      return () => undefined;
+    }
+
+    const controller = new AbortController();
+
+    async function load(key: string) {
+      const outcome = await fetchPageBranchReview({
+        apiRoute,
+        siteId,
+        docId,
+        search: branchSearch,
+        offset: branchOffset,
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(10_000),
+        ]),
+      });
+
+      if (!controller.signal.aborted) {
+        acceptBranchAnswer(key, outcome);
+      }
+    }
+
+    const timer = branchSearch
+      ? setTimeout(() => runDetached(load(branchQueryKey)), 300)
+      : undefined;
+
+    if (!branchSearch) {
+      runDetached(load(branchQueryKey));
+    }
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    apiRoute,
+    branchOffset,
+    branchQueryKey,
+    branchSearch,
+    busy,
+    docId,
+    siteId,
+  ]);
+
+  const branchCurrent =
+    branchQueryKey !== null && branchState?.key === branchQueryKey;
+
+  const branchLoading = needsBranchReview && !branchCurrent;
+
+  const branchReview =
+    needsBranchReview && branchState?.target === branchTarget
+      ? branchState.review
+      : null;
+
+  const branchError = branchCurrent ? branchState.error : null;
+
+  const branchBlocked =
+    needsBranchReview &&
+    (branchLoading ||
+      Boolean(branchError) ||
+      !branchReview ||
+      Boolean(branchReview.rootBlocker) ||
+      branchReview.blockerCount > 0 ||
+      branchReview.tooLarge);
+
+  let rootChanges = 0;
+
+  if (branchReview && isLive) {
+    rootChanges = Number(branchReview.path !== headState.head?.path);
+  } else if (branchReview && isReturningWithdrawn && branchReview.count > 0) {
+    rootChanges = 1;
+  }
+
+  const changedAddressCount =
+    needsBranchReview && branchReview ? rootChanges + branchReview.count : 0;
 
   const resetPublish = () => {
     setReach(headState.orgDefaultReach ? "default" : "");
@@ -574,10 +893,16 @@ function ScopedPublishControls({
     setPairedNavId("none");
     setMenuLoading(false);
     setMenuRelease(undefined);
+    setBranchState(null);
+    setBranchChange(null);
+    setBranchShowAll(false);
+    setBranchSearch("");
+    setBranchOffset(0);
     setError(null);
   };
 
   const resetWithdraw = () => {
+    setReplacement(null);
     setReason("");
     setWithdrawError(null);
     setReasonError(null);
@@ -595,7 +920,14 @@ function ScopedPublishControls({
       return;
     }
 
-    if (busy || blocked || hold !== null || menuUnavailable || missingTarget) {
+    if (
+      busy ||
+      blocked ||
+      branchBlocked ||
+      hold !== null ||
+      menuUnavailable ||
+      missingTarget
+    ) {
       return;
     }
 
@@ -653,6 +985,9 @@ function ScopedPublishControls({
       body: JSON.stringify({
         ...payload,
         requestKey,
+        ...(needsBranchReview && branchReview
+          ? { branchDigest: branchReview.digest }
+          : undefined),
         expected: {
           pageReleaseId: docKind === "page" ? openedRelease : null,
           navigationReleaseId:
@@ -686,6 +1021,7 @@ function ScopedPublishControls({
       saved: {
         requestKey: confirmedReleaseId,
         withdrawal: true,
+        replacementReleaseId: replacement?.releaseId,
         time: Date.now(),
       },
       page: false,
@@ -697,13 +1033,16 @@ function ScopedPublishControls({
         locale,
         reason: trimmed,
         expectedReleaseId: confirmedReleaseId,
+        replacementReleaseId: replacement?.releaseId,
       }),
     });
   };
 
-  const unknownMessage = uncertain?.withdrawal
-    ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
-    : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.";
+  const unknownMessage =
+    waitMessage ??
+    (uncertain?.withdrawal
+      ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
+      : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.");
 
   const progressNotice = progress ? (
     <span className="text-sm text-muted-foreground">{progress}</span>
@@ -738,9 +1077,17 @@ function ScopedPublishControls({
     );
   }
 
-  const publishLabel = uncertain ? "Try again" : "Publish now";
+  let publishLabel = "Publish now";
+
+  if (uncertain) {
+    publishLabel = "Try again";
+  } else if (changedAddressCount > 1) {
+    publishLabel = `Publish and change ${changedAddressCount} addresses`;
+  }
+
   const withdrawLabel = uncertain ? "Try again" : "Withdraw now";
   const linkingDocument = docKind === "page" ? "page" : "menu";
+  const visibleError = error ?? (needsBranchReview ? null : branchChange);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -799,14 +1146,16 @@ function ScopedPublishControls({
             className="flex flex-col gap-4"
           >
             <DialogHeader>
-              <DialogTitle>
+              <DialogTitle ref={publishTitle} tabIndex={-1}>
                 {docKind === "page" ? "Publish page" : "Publish navigation"}
               </DialogTitle>
               <DialogDescription>
                 {docKind === "page"
                   ? "Publish the latest saved version of this page."
                   : "Publish the latest saved version of this menu."}
-                {docKind === "page" && isLive && headState.addressChanging ? (
+                {isAddressChangingLive &&
+                reachChosen &&
+                headState.oldLinksCanFollow !== undefined ? (
                   <span aria-live="polite" className="block">
                     {oldLinksFollow
                       ? "Old links will keep working automatically."
@@ -815,6 +1164,70 @@ function ScopedPublishControls({
                 ) : null}
               </DialogDescription>
             </DialogHeader>
+            {needsBranchReview && branchChange ? (
+              <Alert>
+                <AlertTitle>Review the updated addresses</AlertTitle>
+                <AlertDescription>{branchChange}</AlertDescription>
+              </Alert>
+            ) : null}
+            {needsBranchReview ? (
+              <BranchReviewPanel
+                currentPath={isLive ? (headState.head?.path ?? null) : null}
+                loading={branchLoading}
+                error={branchError}
+                review={branchReview}
+                showAll={branchShowAll}
+                search={branchSearch}
+                offset={branchState?.offset ?? 0}
+                disabled={busy || Boolean(uncertain)}
+                onSearchChange={(next) => {
+                  setBranchSearch(next);
+                  setBranchRefreshKey((current) => current + 1);
+                  setBranchOffset(0);
+                }}
+                onOffsetChange={setBranchOffset}
+                onShowAll={() => {
+                  setBranchShowAll(true);
+                  setBranchOffset(0);
+                }}
+                onRetry={() => setBranchRefreshKey((current) => current + 1)}
+              />
+            ) : null}
+            {addressBlocker ? (
+              <Alert variant="destructive">
+                <AlertTitle>This page can’t be published yet</AlertTitle>
+                <AlertDescription>{addressBlocker}</AlertDescription>
+              </Alert>
+            ) : null}
+            {addressCheck.error ? (
+              <Alert variant="destructive" role="group" ref={failureView}>
+                <AlertDescription>
+                  <p key={addressCheck.failedRetries} role="alert">
+                    We couldn’t check this page’s web address.
+                  </p>
+                  <span className="sr-only" role="status">
+                    {addressCheck.retrying ? "Checking…" : null}
+                  </span>
+                  <Button
+                    ref={checkButton}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={addressCheck.retrying}
+                    focusableWhenDisabled
+                    onClick={addressCheck.retry}
+                  >
+                    {addressCheck.retrying ? "Checking…" : "Check again"}
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {parentBlocker ? (
+              <Alert variant="destructive">
+                <AlertTitle>Publish the parent page first</AlertTitle>
+                <AlertDescription>{parentBlocker}</AlertDescription>
+              </Alert>
+            ) : null}
             {formSection === undefined ? null : (
               <Alert>
                 <AlertTitle>Keep this page as a draft</AlertTitle>
@@ -974,12 +1387,24 @@ function ScopedPublishControls({
                 </AlertDescription>
               </Alert>
             ) : null}
-            {headState.missingPagePaths === undefined ? null : (
+            {headState.missingPagePaths === undefined ||
+            (parentBlocker !== null &&
+              headState.missingPagePaths === null) ? null : (
               <MissingPagesNotice
                 document={linkingDocument}
                 missing={headState.missingPagePaths}
               />
             )}
+            {headState.replacedMenuPaths &&
+            headState.replacedMenuPaths.length > 0 ? (
+              <Alert variant="warning">
+                <AlertDescription>
+                  <span className="wrap-anywhere">
+                    {describeReplacedMenuLinks(headState.replacedMenuPaths)}
+                  </span>
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <HiddenPagesNotice
               document={linkingDocument}
               hidden={headState.hiddenPagePaths ?? []}
@@ -1001,10 +1426,14 @@ function ScopedPublishControls({
               yourself.
             </p>
             {retryNotice}
-            {error ? (
-              <Alert variant="destructive">
+            {visibleError ? (
+              <Alert
+                variant="destructive"
+                tabIndex={-1}
+                ref={focusPublishError}
+              >
                 <AlertTitle>Publishing could not finish</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>{visibleError}</AlertDescription>
               </Alert>
             ) : null}
             <DialogFooter>
@@ -1023,6 +1452,7 @@ function ScopedPublishControls({
                   busy ||
                   (!uncertain &&
                     (blocked ||
+                      branchBlocked ||
                       hold !== null ||
                       menuUnavailable ||
                       missingTarget))
@@ -1051,6 +1481,7 @@ function ScopedPublishControls({
             }
 
             attempt.current = null;
+            setCheckedRelease(undefined);
             setConfirmedReleaseId(next ? liveReleaseId : null);
             setWithdrawOpen(next);
           }}
@@ -1063,7 +1494,7 @@ function ScopedPublishControls({
               </Button>
             }
           />
-          <DialogContent>
+          <DialogContent scrollable>
             <form
               noValidate
               onSubmit={(event) => {
@@ -1074,10 +1505,10 @@ function ScopedPublishControls({
               className="flex flex-col gap-4"
             >
               <DialogHeader>
-                <DialogTitle>Withdraw from site</DialogTitle>
+                <DialogTitle>Withdraw from the website</DialogTitle>
                 <DialogDescription>
-                  Remove the live release from the public site. Your draft stays
-                  in Web Studio.
+                  Remove the live release from the public website. Your draft
+                  stays in Web Studio.
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-2">
@@ -1103,6 +1534,26 @@ function ScopedPublishControls({
                   </p>
                 ) : null}
               </div>
+              {docKind === "page" ? (
+                <WithdrawalChoice
+                  available={Boolean(
+                    headState.canReplace &&
+                    headState.head?.visibility !== "not_shown",
+                  )}
+                  apiRoute={apiRoute}
+                  siteId={siteId}
+                  docId={docId}
+                  disabled={busy || Boolean(uncertain)}
+                  value={replacement}
+                  onChange={(next) => {
+                    setReplacement(next);
+
+                    if (!blocked) {
+                      setWithdrawError(null);
+                    }
+                  }}
+                />
+              ) : null}
               {headAvailable ? null : (
                 <Alert>
                   <AlertTitle>Publication state unconfirmed</AlertTitle>
@@ -1112,12 +1563,12 @@ function ScopedPublishControls({
                   </AlertDescription>
                 </Alert>
               )}
-              {headAvailable && liveReleaseMoved ? (
+              {headAvailable && showReleaseChange ? (
                 <Alert>
                   <AlertTitle>
-                    {liveReleaseId
-                      ? "A newer version went live while this was open"
-                      : "This release is no longer live"}
+                    {needsCheck && checkedRelease?.moved === null
+                      ? "The live release changed. Check the current version."
+                      : changeMessage}
                   </AlertTitle>
                   <AlertDescription>
                     Withdraw names the release you opened this on, so it will

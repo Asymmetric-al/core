@@ -265,6 +265,25 @@ describe("admin/contribution-shared/row-contract", () => {
     },
   );
 
+  it("refuses to call a $60 refund partial without the posted correction total", () => {
+    const read = (refunded: number) =>
+      buildSharedContributionRowFields({
+        donation: makeDonation({ amount: 0, refund_amount: refunded }),
+        donor: null,
+        profile: null,
+        fund: null,
+        missionary: null,
+        stagedGift: null,
+        refundBasis: { originalAmountCents: 10_000, correctionCents: null },
+        isPosted: true,
+      });
+
+    expect(read(0).refundState).toBe("none");
+    expect(() => read(6000)).toThrow(
+      "The corrected gift amount is unavailable.",
+    );
+  });
+
   it.each([
     [0, 8000, -2000, "refunded", "refunded"],
     [2000, 10_000, 2000, "partial_refund", "completed"],
@@ -365,8 +384,8 @@ describe("admin/contribution-shared/row-contract", () => {
 
     using numberFormat = vi.spyOn(Intl, "NumberFormat");
 
-    expect(formatSharedContributionAmount(123_456, "jPy")).toBe("¥1,235");
-    expect(formatSharedContributionAmount(-1, "kwd")).toBe("-KWD\u00A00.010");
+    expect(formatSharedContributionAmount(123_456, "jPy")).toBe("¥123,456");
+    expect(formatSharedContributionAmount(-1, "kwd")).toBe("-KWD\u00A00.001");
     expect(formatSharedContributionAmount(199, "")).toBe("$1.99");
     expect(formatSharedContributionAmount(-0, "uSd")).toBe("-$0.00");
     expect(numberFormat).not.toHaveBeenCalled();

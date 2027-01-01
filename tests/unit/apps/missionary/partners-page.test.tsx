@@ -47,7 +47,7 @@ function partner(id: string, name: string): Donor {
     initials: name.slice(0, 2).toUpperCase(),
     type: "Person",
     status: "Active",
-    total_given: 20_400,
+    total_given: null,
     last_gift_date: null,
     last_gift_amount: null,
     has_gift_history: false,
@@ -63,6 +63,9 @@ function partner(id: string, name: string): Donor {
     activities: [],
     recurring_donations: [],
     has_active_pledge: false,
+    is_anonymous: false,
+    own_partner: true,
+    can_edit: true,
   };
 }
 
@@ -226,20 +229,13 @@ describe("open partner's giving summary", () => {
 
   it("shows no unqualified amounts and gives the last gift's date", async () => {
     fixture.rows = [
-      { ...partner("r21-a", "Roster Partner A"), total_given: 75_500 },
+      partner("r21-a", "Roster Partner A"),
       {
         ...partner("r21-b", "Roster Partner B"),
-        total_given: 70_667,
-        last_gift_amount: 7550,
         last_gift_date: "2026-03-11T12:00:00Z",
         has_gift_history: true,
       },
-      // Added by hand: the Add partner dialog stores 0 and no date.
-      {
-        ...partner("r21-c", "Roster Partner C"),
-        last_gift_amount: 0,
-        last_gift_date: null,
-      },
+      partner("r21-c", "Roster Partner C"),
     ];
     giveTheTableRoom();
     await renderPartners(

@@ -1,5 +1,8 @@
 import { assert, describe, expect, it } from "vitest";
 
+import { getSearchWithListQuery } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/providers/ListQuery/getSearchWithListQuery.js";
+import { groupedListQuery } from "../../../../apps/admin/src/cms/web-studio-list-query";
+import { separateFilterGroups } from "../../../../apps/admin/src/cms/tenancy/filter-groups";
 import {
   canEditWhere,
   filterStateToWhere,
@@ -129,6 +132,37 @@ describe("payloadFilterFields", () => {
 
 describe("filterStateToWhere", () => {
   const definitions = payloadFilterFields(FIELDS);
+
+  const title = condition("title", "contains", "Kenya");
+  const slug = condition("slug", "equals", "home");
+
+  it.each([
+    state("and", [title]),
+    state("and", [title, slug]),
+    state("or", [title, slug]),
+    {
+      ...state("or", []),
+      groups: [
+        { id: "g1", logic: "and", conditions: [title, slug] },
+        { id: "g2", logic: "and", conditions: [condition("order", "gt", 2)] },
+      ],
+    },
+  ] satisfies AdvancedFilterState[])(
+    "keeps the panel’s filter and its address (%#)",
+    (filter) => {
+      const where = filterStateToWhere(filter, definitions);
+
+      const search = getSearchWithListQuery({
+        currentSearch: "",
+        query: { where },
+      });
+
+      expect(
+        groupedListQuery(Object.fromEntries(new URLSearchParams(search))),
+      ).toBeNull();
+      expect(separateFilterGroups(where)).toEqual(where);
+    },
+  );
 
   it("returns an empty query when nothing is filtered", () => {
     expect(filterStateToWhere(state("and", []), definitions)).toEqual({});

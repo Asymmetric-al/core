@@ -32,6 +32,7 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
     );
 
     expect(failures.map((failure) => [failure.line, failure.rule])).toEqual([
+      [1, "payload-local-api"],
       [1, "override-access-true"],
     ]);
   });
@@ -55,7 +56,7 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
     ).toEqual([]);
     expect(
       judge(
-        "apps/admin/src/cms/planted.ts",
+        "apps/admin/src/cms/ports/actor-port.ts",
         "// req.payload.db.create and overrideAccess: true\nconst text = 'overrideAccess: true';\npayload.find({ overrideAccess: false });\n",
       ),
     ).toEqual([]);
@@ -86,6 +87,7 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
     );
 
     expect(failures.map((failure) => failure.rule)).toEqual([
+      "payload-local-api",
       "override-access-true",
     ]);
   });
@@ -95,7 +97,7 @@ describe("F2: the gate refuses every way to pass the override that is not the li
   const rules = (file: string, source: string) =>
     judge(file, source).map((failure) => failure.rule);
 
-  const planted = "apps/admin/src/cms/planted.ts";
+  const planted = "apps/admin/src/cms/ports/actor-port.ts";
 
   it.each([
     ["a negation", "payload.find({ overrideAccess: !asActor });"],
@@ -233,7 +235,7 @@ describe("#2839 item 1 (WP6 rest, pull request 2): what the gate missed", () => 
     (method) => {
       expect(
         rules(
-          "apps/admin/src/cms/planted.ts",
+          "apps/admin/src/cms/ports/actor-port.ts",
           `payload.${method}({ collection: 'media', [key]: true });\n`,
         ),
       ).toEqual(["override-access-computed-key"]);
@@ -245,7 +247,7 @@ describe("#2839 item 1 (WP6 rest, pull request 2): what the gate missed", () => 
     (method) => {
       expect(
         rules(
-          "apps/admin/src/cms/planted.ts",
+          "apps/admin/src/cms/ports/actor-port.ts",
           `await payload.jobs.${method}({ queue: 'default', [key]: true });\n`,
         ),
       ).toEqual(["override-access-computed-key"]);
@@ -255,7 +257,7 @@ describe("#2839 item 1 (WP6 rest, pull request 2): what the gate missed", () => 
   it("refuses a computed key in payload.jobs.queue's options", () => {
     expect(
       rules(
-        "apps/admin/src/cms/planted.ts",
+        "apps/admin/src/cms/ports/actor-port.ts",
         "await payload.jobs.queue({ task: 'schedulePublish', [key]: true });\n",
       ),
     ).toEqual(["override-access-computed-key"]);
@@ -301,4 +303,38 @@ describe("#2839 item 1 (WP6 rest, pull request 2): what the gate missed", () => 
       expect(section).toContain(limit);
     }
   });
+});
+
+describe("Web Studio Local API", () => {
+  it.each([
+    "req.payload.find({ collection: 'pages', overrideAccess: false })",
+    "payload['findVersionByID'](options)",
+    "const store = req.payload; store.count(options)",
+    "const { update } = payload; update(options)",
+    "payload.jobs.queue(options)",
+  ])("requires the actor port even with access enabled for %s", (source) => {
+    expect(judge("apps/admin/src/cms/list.ts", source)).toContainEqual(
+      expect.objectContaining({ rule: "payload-local-api" }),
+    );
+    expect(judge("apps/admin/src/cms/ports/actor-port.ts", source)).toEqual([]);
+  });
+});
+
+describe("Web Studio service purposes", () => {
+  it.each([
+    'import {serviceFind} from "../ports/fixture-port"',
+    'export * from "@/src/cms/ports/fixture-port.ts"',
+    'const store = await import("../ports/"+"fixture-port")',
+    'const store = require("../ports/fixture-port")',
+    'import {serviceContext} from "../ports/service-context"',
+    'import {registerMediaRecord} from "../ports/service-port"',
+    'import * as all from "../ports/service-port"',
+  ])(
+    "keeps the sign-in strategy within its single registration for %s",
+    (source) => {
+      expect(
+        judge("apps/admin/src/cms/auth/supabase-strategy.ts", source),
+      ).toHaveLength(1);
+    },
+  );
 });

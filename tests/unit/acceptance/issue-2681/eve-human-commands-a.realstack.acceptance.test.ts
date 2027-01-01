@@ -56,14 +56,20 @@ const LATER_FINANCE_ALONE = new Set([
   "expenses.assign_reviewer",
   "expenses.cancel_program",
   "expenses.manage_program",
+  "expenses.reimburse",
   "expenses.review",
   "field_accounts.manage_people",
+  "field_accounts.manage_publication",
 ]);
 
-const LATER_MISSIONARY = new Set(["field_accounts.view_own"]);
+const LATER_MISSIONARY = new Set([
+  "expenses.submit_own",
+  "field_accounts.view_own",
+]);
 
 const LATER_ADMINISTRATION = new Set([
   "accounting.open_closed_periods",
+  "system_messages.reply.manage",
   "workspace_guide.manage",
   "workspace_resources.manage",
 ]);

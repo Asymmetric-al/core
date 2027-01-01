@@ -22,6 +22,10 @@ import {
   leftovers,
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
+import {
+  ADDRESS_SETUP_NEWEST_FIRST,
+  RECEIVING_NEWEST_FIRST,
+} from "../issue-2681/support-address-migrations";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   actAs,
@@ -50,7 +54,16 @@ const LATER_SUPPORT = [
 
 const CASE_FILES = "20270357366686_al2899_case_files.sql";
 
-const REPLIES = "20270357366781_al1743_support_reply.sql";
+const LATEST_SUPPORT = [
+  "20270357366781_al1743_support_reply.sql",
+  "20270357366795_al1668_support_cover.sql",
+  "20270357366796_al1835_recorded_requests.sql",
+  "20270357366798_al1668_unassigned_conversations.sql",
+  "20270357366811_al1668_cover_refuses_first.sql",
+  ...RECEIVING_NEWEST_FIRST.filter(
+    (file) => !ADDRESS_SETUP_NEWEST_FIRST.includes(file),
+  ).toReversed(),
+];
 
 const TABLES = [
   "sealed_care_cases",
@@ -1350,13 +1363,15 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
 
       try {
-        await db.query(
-          migrationBody(`supabase/migrations/rollback_${REPLIES}`),
-        );
+        await db.query(laterWorkflowReaders.back);
+
+        for (const file of LATEST_SUPPORT.toReversed()) {
+          await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
+        }
+
         await db.query(
           migrationBody(`supabase/migrations/rollback_${CASE_FILES}`),
         );
-        await db.query(laterWorkflowReaders.back);
 
         for (const file of LATER_SUPPORT.toReversed()) {
           await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
@@ -1383,9 +1398,13 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migrationBody(`supabase/migrations/${file}`));
         }
 
-        await db.query(laterWorkflowReaders.forward);
         await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
-        await db.query(migrationBody(`supabase/migrations/${REPLIES}`));
+
+        for (const file of LATEST_SUPPORT) {
+          await db.query(migrationBody(`supabase/migrations/${file}`));
+        }
+
+        await db.query(laterWorkflowReaders.forward);
         await startCaseWithCounselor();
       } finally {
         await db.query("rollback");

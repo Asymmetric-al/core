@@ -139,6 +139,7 @@ export type CmsLayoutBlocks = CmsLayoutBlock[];
 export type CmsRichTextValue = CmsRichTextDocument;
 
 export type PageCreateFields = {
+  parentPage?: string;
   site: string;
   family: CmsPageFamily;
   title: string;

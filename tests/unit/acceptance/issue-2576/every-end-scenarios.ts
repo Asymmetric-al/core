@@ -1508,8 +1508,9 @@ export function describeEveryEnd(
             "Cam,Diaz,x@example.org,3",
             "Dan,Egan,y@example.org,4",
             "Eve,Fox,y@example.org,5",
+            "Fay,Gray,b@example.org,6",
           ],
-          [2, 5],
+          [2, 3, 5],
         );
 
         expect(
@@ -1524,25 +1525,36 @@ export function describeEveryEnd(
           [4, false, 2],
           [5, true, 5],
           [6, false, 5],
+          [7, false, 3],
         ]);
         expect(
           rows.map(({ row, sharedAddress }) => [row, sharedAddress?.summary]),
         ).toEqual([
           [2, "Email was left out from row 2 to row 3."],
-          [3, undefined],
+          [3, "Email was left out from row 2 to row 3."],
           [
             4,
             "Comes in without the email address. It belongs to row 2, where Email was left out.",
           ],
           [5, "Keeps the email address shared with row 6."],
           [6, "Comes in without the email address. Row 5 keeps it."],
+          [
+            7,
+            "Comes in without the email address. It belongs to row 3, where Email was left out.",
+          ],
         ]);
         expect(
           added.map(({ row, notes }) => [row, notes]).toSpliced(0, 2),
         ).toEqual([
           [4, ["Added without the email address."]],
           [5, []],
-          [6, ["Added without the email address, which another person has."]],
+          [
+            6,
+            [
+              "Added without the email address, which another row in your file also has.",
+            ],
+          ],
+          [7, ["Added without the email address."]],
         ]);
       });
 

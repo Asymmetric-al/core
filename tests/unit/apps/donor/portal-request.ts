@@ -61,6 +61,7 @@ export function portalRequest() {
   interface PortalState {
     role: "donor" | "staff" | "two" | "none" | "out" | "suspended";
     entry: boolean;
+    down: "login" | "site" | null;
     destination: string | null;
     claimed: boolean;
     entryReturn: string;
@@ -78,6 +79,7 @@ export function portalRequest() {
   const state: PortalState = {
     role: "donor",
     entry: true,
+    down: null,
     destination: null,
     claimed: true,
     entryReturn: "",
@@ -100,6 +102,7 @@ export function portalRequest() {
   function begin() {
     state.role = "donor";
     state.entry = true;
+    state.down = null;
     state.destination = null;
     state.claimed = true;
     state.entryReturn = "";
@@ -207,6 +210,10 @@ export function portalRequest() {
               path === "POST /rest/v1/rpc/check_website_hand_off" &&
               state.entry
             ) {
+              if (state.down === "site") {
+                return Response.json({ message: "down" }, { status: 400 });
+              }
+
               const asked = z
                 .strictObject({
                   p_site_id: z.literal(SITE),
@@ -227,6 +234,10 @@ export function portalRequest() {
               request.headers.get("authorization") === `Bearer ${accessToken}`
             ) {
               if (path === "GET /auth/v1/user") {
+                if (state.down === "login") {
+                  return Response.json({ message: "down" }, { status: 503 });
+                }
+
                 return Response.json({
                   id: USER,
                   email: EMAIL,
@@ -388,7 +399,7 @@ export function portalRequest() {
       ...(state.entry
         ? [
             state.arrival ??
-              `asym-entry-site=v1.${SITE}.${Buffer.from(state.entryReturn).toString("base64url")}`,
+              `${state.account ? "entry-site" : "asym-entry-site"}=v1.${SITE}.${Buffer.from(state.entryReturn).toString("base64url")}`,
           ]
         : []),
       ...state.cookies,

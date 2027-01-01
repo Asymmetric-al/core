@@ -93,26 +93,47 @@ export const CHECKOUT_WORDS = {
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
   stillConfirming:
     "We're still confirming your payment. Please don't pay again. Check again in a few minutes, or check your card or bank statement.",
+  unmatchedPayment:
+    "We can't match your earlier payment to a gift on this page, so we can't tell you whether it was received. Please don't pay again until you've checked your card or bank statement, or asked the ministry you gave to.",
   monthly: "Give monthly",
   scheduleChanged:
     "The start date has changed. Review the new monthly gift dates, then choose Give to continue.",
   earlierSchedule:
     "Your earlier checkout used different dates. Review the original dates, then choose Give to continue.",
   purposeLabel: "What your gift is for",
+  termsRefused:
+    "The description of what this gift is for has changed, so this attempt took no payment.",
   termsChanged:
-    "The description of what this gift is for has changed, so this attempt took no payment. Read the new description, then choose Give to continue.",
+    "The description of what this gift is for has changed, so this attempt took no payment. Read the new description under “What your gift is for”, then choose Give to continue.",
   termsGone:
     "The description of what this gift is for has changed, so this attempt took no payment. This page can't show the new description. Choose Give to continue.",
-  earlierTerms:
-    "You started this gift earlier, when the description of what it is for was different, so this attempt took no payment. Read the earlier description, then choose Give to continue.",
-  earlierNoTerms:
-    "You started this gift earlier, when this page had no description of what it is for, so this attempt took no payment. Choose Give to continue without the description.",
+  feeChangedToo:
+    "The card processing fee has changed too. Look at the new total.",
+  feeGoneToo:
+    "This ministry also no longer asks donors to pay the card processing fee. Look at the new total.",
+  feeNotAdded:
+    "The card processing fee isn't added now. Look at the new total.",
+  feeChanged:
+    "The card processing fee has changed, so this attempt took no payment. Look at the new total, then choose Give to continue.",
+  feeGone:
+    "This ministry no longer asks donors to pay the card processing fee, so this attempt took no payment. Look at the new total, then choose Give to continue.",
+  earlierFee:
+    "You started this gift earlier, when the card processing fee was different, so this attempt took no payment. Look at the earlier total, then choose Give to continue.",
   monthlyUnavailable:
     "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:
     "Choose a missionary or project to give to, then come back to give.",
   toMissionary: "Your gift goes to a missionary of this ministry.",
   toFund: "Your gift goes to a fund of this ministry.",
+  giftToMissionary: "Gift to a missionary of this ministry",
+  giftToFund: "Gift to a fund of this ministry",
+  toNobody: "Your gift",
+  readingRecipient: "Checking who receives this gift now…",
+  recipientUnread:
+    "We couldn't check who receives this gift now. What you entered is still here.",
+  readRecipientAgain: "Try again",
+  coverFee: "Add the card processing fee",
+  coverFeeHint: "An estimate of what it costs to process your card payment.",
   repeatTitle: "About your earlier gift",
   repeatStopped: "This page didn't take another payment.",
 } as const;
@@ -273,6 +294,19 @@ export function recipientLine(
   return kind === "missionary"
     ? CHECKOUT_WORDS.toMissionary
     : CHECKOUT_WORDS.toFund;
+}
+
+export function giftLabel(
+  kind: "fund" | "missionary",
+  name: string | null,
+): string {
+  if (name) {
+    return `Gift to ${name}`;
+  }
+
+  return kind === "missionary"
+    ? CHECKOUT_WORDS.giftToMissionary
+    : CHECKOUT_WORDS.giftToFund;
 }
 
 export type CheckoutNotice = {
@@ -602,13 +636,54 @@ export function intakeRefusalWords(
   return CHECKOUT_WORDS.notStarted;
 }
 
+const PROVIDER_STATUSES = [
+  "requires_payment_method",
+  "requires_confirmation",
+  "requires_action",
+  "requires_capture",
+  "processing",
+  "succeeded",
+  "canceled",
+] as const;
+
+export type PaymentStatus = (typeof PROVIDER_STATUSES)[number] | "unknown";
+
+export const paymentStatusOf = (status: string): PaymentStatus =>
+  PROVIDER_STATUSES.find((known) => known === status) ?? "unknown";
+
+export function paymentPhase(
+  status: PaymentStatus,
+): "open" | "canceled" | "may_be_paid" {
+  switch (status) {
+    case "requires_payment_method":
+    case "requires_confirmation":
+    case "requires_action": {
+      return "open";
+    }
+
+    case "canceled": {
+      return "canceled";
+    }
+
+    case "requires_capture":
+    case "processing":
+    case "succeeded":
+    case "unknown": {
+      return "may_be_paid";
+    }
+
+    default: {
+      return status satisfies never;
+    }
+  }
+}
+
 export type HeldPayment = {
   id?: string;
-  status: string;
+  status: PaymentStatus;
+  amountCents?: number | null;
   last_payment_error?: { code?: string; type?: string } | null;
 };
-
-export const FINAL_STATES = new Set(["succeeded", "processing"]);
 
 const UNPAID_AND_UNAVAILABLE = new Map<string, string>([
   [CHECKOUT_WORDS.paymentCancelled, CHECKOUT_WORDS.paymentCancelledUnavailable],
@@ -640,8 +715,12 @@ export function confirmationWords(result: PaymentResult, replayed = false) {
 export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
   const { status } = payment;
 
-  if (FINAL_STATES.has(status)) {
+  if (status === "succeeded" || status === "processing") {
     return { tone: "info", text: CHECKOUT_WORDS.pending };
+  }
+
+  if (paymentPhase(status) === "may_be_paid") {
+    return { tone: "error", text: CHECKOUT_WORDS.stillConfirming };
   }
 
   if (status === "canceled") {

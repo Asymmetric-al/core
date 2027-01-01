@@ -1,5 +1,5 @@
 import { ownApiFetch } from "@asym/database/own-api";
-import type { StoredPayment } from "./checkout-gift-key";
+import type { MatchedPayment } from "./checkout-gift-key";
 import type { CheckoutTarget } from "./checkout-targets";
 import { isCheckoutJsonRecord } from "./checkout-words";
 import type { PaymentResult } from "./checkout-words";
@@ -8,14 +8,16 @@ export type PaymentCheck = {
   key: string;
   target: CheckoutTarget;
   monthly: boolean;
-} & ({ intakeId: string } | { paymentIntentId: string });
+} & (
+  | { intakeId: string; paymentIntentId?: never }
+  | { paymentIntentId: string; intakeId?: never }
+);
 
 export function paymentCheck(
-  stored: StoredPayment,
-  target: CheckoutTarget,
+  stored: MatchedPayment,
   paymentIntentId?: string,
 ): PaymentCheck | null {
-  const { key, intakeId, anchorDate } = stored;
+  const { key, target, intakeId, anchorDate } = stored;
   const attempt = { key, target, monthly: Boolean(anchorDate) };
 
   if (intakeId) {
@@ -34,9 +36,8 @@ async function readPayment(check: PaymentCheck, signal: AbortSignal) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       key: check.key,
-      ...("intakeId" in check
-        ? { intakeId: check.intakeId }
-        : { paymentIntentId: check.paymentIntentId }),
+      intakeId: check.intakeId,
+      paymentIntentId: check.paymentIntentId,
       monthly: check.monthly,
       target: check.target,
     }),

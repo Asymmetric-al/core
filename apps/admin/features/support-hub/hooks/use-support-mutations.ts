@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  recordedRequestAnswer,
   supportAutomationRulesAnswer,
   supportAutomationRuleWriteAnswer,
   supportBusinessHoursListAnswer,
@@ -9,6 +10,7 @@ import {
   supportCannedResponseWriteAnswer,
   supportConversationsAnswer,
   supportConversationWriteAnswer,
+  supportCoverAnswer,
   supportInboxSettingsListAnswer,
   supportInboxSettingsWriteAnswer,
   supportLabelsAnswer,
@@ -33,10 +35,18 @@ import {
   supportTeamWriteAnswer,
   supportTransferAnswer,
 } from "@asym/api/admin/support-hub/answers";
-import type { SupportReplyDesk } from "@asym/api/admin/support-hub/answers";
 import type {
+  SupportCover,
+  SupportReplyDesk,
+  SupportReplyDestination,
+} from "@asym/api/admin/support-hub/answers";
+import type {
+  createSupportInboxSchema,
+  recordSupportRequestSchema,
+  saveInboxCoverSchema,
   saveReplyDraftSchema,
   sendPreparedReplySchema,
+  setSupportAgentSchema,
 } from "@asym/api/admin/support-hub/schemas";
 import { readRefusalKind } from "@asym/database/load-failure";
 import {
@@ -53,7 +63,7 @@ import type {
 import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 
-import { useSupportAgents } from "./use-support-agents";
+import { useAssignableSupportAgents } from "./use-assignable-support-agents";
 import { useSupportCannedResponses } from "./use-support-canned-responses";
 import { markSupportConversationTransferred } from "./use-support-conversation";
 import { useSupportConversations } from "./use-support-conversations";
@@ -61,6 +71,7 @@ import { useForgetSupportConversation } from "./use-support-failure-recovery";
 import { useSupportMacros } from "./use-support-macros";
 import {
   confirmedSupportTransfer,
+  isSupportConflictError,
   isSupportNotFoundError,
   isSupportWriteHeld,
   supportApiGet,
@@ -523,8 +534,8 @@ function releaseHeld(things: string[]) {
   }
 }
 
-function useSupportWrite<Input, Output>(
-  target: (input: Input) => SupportTarget,
+function useSupportWrite<Subject, Input extends Subject, Output>(
+  target: (input: Subject) => SupportTarget,
   send: (input: Input) => Promise<Output>,
   onNotFound: (client: QueryClient, input: Input) => void = readSupportAgain,
   onSuccess: (
@@ -565,6 +576,10 @@ function useSupportWrite<Input, Output>(
         return;
       }
 
+      if (isSupportConflictError(error)) {
+        readSupportAgain(queryClient);
+      }
+
       if (!isUnknownOutcome(error)) {
         return;
       }
@@ -579,7 +594,7 @@ function useSupportWrite<Input, Output>(
 
   return {
     ...mutation,
-    heldFor: (input: Input) => holds.held(target(input).thing),
+    heldFor: (input: Subject) => holds.held(target(input).thing),
     readAgain: holds.readAgain,
   };
 }
@@ -693,7 +708,10 @@ function useConversationWrite<Input extends { conversationId: string }, Output>(
 
 export function useAssignSupportConversation() {
   return useConversationWrite((input: AssignConversationInput) =>
-    writeConversation(input.conversationId, "assign", "PATCH", input),
+    writeConversation(input.conversationId, "assign", "PATCH", {
+      ...input,
+      requestId: crypto.randomUUID(),
+    }),
   );
 }
 
@@ -845,6 +863,30 @@ function keepReplyDraft(
   );
 }
 
+type AnsweredMessages = Pick<
+  SupportReplyDestination,
+  "messageId" | "messagesSeen"
+>;
+
+function countOwnReply(
+  queryClient: QueryClient,
+  conversationId: string,
+  { messageId, messagesSeen }: AnsweredMessages,
+) {
+  queryClient.setQueryData<SupportReplyDesk>(
+    supportHubQueryKeys.replyDesk(conversationId),
+    (desk) =>
+      desk?.enabled &&
+      desk.target.messageId === messageId &&
+      desk.target.messagesSeen <= messagesSeen
+        ? {
+            ...desk,
+            target: { ...desk.target, messagesSeen: messagesSeen + 1 },
+          }
+        : desk,
+  );
+}
+
 export function useSaveSupportReplyDraft() {
   const queryClient = useQueryClient();
   const onNotFound = useMissingConversationHandler();
@@ -881,6 +923,7 @@ export function useSaveSupportReplyDraft() {
 
 export interface SendPreparedSupportReplyInput {
   conversationId: string;
+  answers: AnsweredMessages;
   request: z.input<typeof sendPreparedReplySchema>;
 }
 
@@ -891,7 +934,11 @@ export function useSendPreparedSupportReply() {
   return useSupportWrite(
     (input: SendPreparedSupportReplyInput) =>
       messagesTarget(input.conversationId),
-    async ({ conversationId, request }: SendPreparedSupportReplyInput) => {
+    async ({
+      answers,
+      conversationId,
+      request,
+    }: SendPreparedSupportReplyInput) => {
       const { message } = await supportApiWrite(
         conversationPath(conversationId, "email-reply"),
         "POST",
@@ -902,6 +949,7 @@ export function useSendPreparedSupportReply() {
       );
 
       keepReplyDraft(queryClient, conversationId, null);
+      countOwnReply(queryClient, conversationId, answers);
 
       return message;
     },
@@ -1025,19 +1073,34 @@ function insertCannedResponses(input: {
   }
 }
 
-export function useRunSupportMacro() {
+function useFindSupportConversation() {
+  const client = useQueryClient();
   const conversations = useSupportConversations();
+
+  return (conversationId: string): SupportConversation => {
+    const conversation =
+      conversations.data.find((row) => row.id === conversationId) ??
+      client.getQueryData<SupportConversation>(
+        supportHubQueryKeys.conversation(conversationId),
+      );
+
+    if (!conversation) {
+      throw new Error(`Unknown support conversation: ${conversationId}`);
+    }
+
+    return conversation;
+  };
+}
+
+export function useRunSupportMacro() {
+  const findConversation = useFindSupportConversation();
   const macros = useSupportMacros();
   const cannedResponses = useSupportCannedResponses();
 
   return useSupportWrite(
     (input: RunMacroInputWithSlot) => conversationTarget(input.conversationId),
     async (input: RunMacroInputWithSlot) => {
-      if (!conversations.data.some(({ id }) => id === input.conversationId)) {
-        throw new Error(
-          `Unknown support conversation: ${input.conversationId}`,
-        );
-      }
+      findConversation(input.conversationId);
 
       const macro = macros.data.find((row) => row.id === input.macroId);
 
@@ -1069,29 +1132,27 @@ export function useRunSupportMacro() {
 
 export function useApplyRoundRobinAssignment() {
   const conversations = useSupportConversations();
-  const agents = useSupportAgents();
+  const findConversation = useFindSupportConversation();
+  const agents = useAssignableSupportAgents();
 
   return useConversationWrite(
     async (input: ApplyRoundRobinAssignmentInput): Promise<string | null> => {
-      const conversation = conversations.data.find(
-        (row) => row.id === input.conversationId,
-      );
-
-      if (!conversation) {
-        throw new Error(
-          `Unknown support conversation: ${input.conversationId}`,
-        );
-      }
+      const conversation = findConversation(input.conversationId);
 
       const exclude = new Set(input.excludeAgentIds);
 
-      if (conversation.assignee?.id) {
-        exclude.add(conversation.assignee.id);
+      for (const holder of [
+        conversation.assignee?.id,
+        input.expectedAssigneeAgentId,
+      ]) {
+        if (holder) {
+          exclude.add(holder);
+        }
       }
 
       const next = selectNextRoundRobinAgent({
         conversations: conversations.data,
-        agents: agents.data,
+        agents,
         inboxId: conversation.inboxId,
         excludeAgentIds: [...exclude],
       });
@@ -1101,8 +1162,10 @@ export function useApplyRoundRobinAssignment() {
       }
 
       await writeConversation(conversation.id, "assign", "PATCH", {
+        requestId: crypto.randomUUID(),
         conversationId: conversation.id,
         assigneeAgentId: next.id,
+        expectedAssigneeAgentId: input.expectedAssigneeAgentId,
         reason: "round_robin",
       });
 
@@ -1132,6 +1195,116 @@ export function useSaveSupportInboxSettings() {
           ),
         )
       ).settings,
+  );
+}
+
+const coverRead: SupportRead = {
+  path: "/api/admin/support/inboxes/cover",
+  schema: supportCoverAnswer,
+  shownBy: [supportHubQueryKeys.inboxCover],
+};
+
+async function writeCover(
+  queryClient: QueryClient,
+  path: string,
+  body: RouteBody,
+  method: "PATCH" | "POST" = "PATCH",
+): Promise<SupportCover> {
+  const cover = await supportApiWrite(path, method, body, supportCoverAnswer);
+  queryClient.setQueryData(supportHubQueryKeys.inboxCover, cover);
+
+  return cover;
+}
+
+type SaveInboxCoverInput = Omit<
+  z.output<typeof saveInboxCoverSchema>,
+  "requestId"
+> & {
+  inboxId: string;
+};
+
+export function useSaveSupportInboxCover() {
+  const queryClient = useQueryClient();
+
+  return useSupportWrite(
+    ({ inboxId }: Pick<SaveInboxCoverInput, "inboxId">) => ({
+      thing: `inbox-cover:${inboxId}`,
+      read: coverRead,
+    }),
+    ({ inboxId, ...people }: SaveInboxCoverInput) =>
+      writeCover(queryClient, `/api/admin/support/inboxes/${inboxId}/cover`, {
+        ...people,
+        requestId: crypto.randomUUID(),
+      }),
+  );
+}
+
+type AddInboxInput = Omit<
+  z.output<typeof createSupportInboxSchema>,
+  "requestId"
+>;
+
+const NEW_INBOX = {};
+
+export function useAddSupportInbox() {
+  const queryClient = useQueryClient();
+
+  const add = useSupportWrite(
+    (_input: typeof NEW_INBOX) => ({ thing: "inbox:new", read: coverRead }),
+    (input: AddInboxInput) =>
+      writeCover(
+        queryClient,
+        "/api/admin/support/inboxes",
+        { ...input, requestId: crypto.randomUUID() },
+        "POST",
+      ),
+  );
+
+  return { ...add, isHeld: add.heldFor(NEW_INBOX) };
+}
+
+export function useRecordSupportRequest(onRecorded: () => void) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (input: z.output<typeof recordSupportRequestSchema>) =>
+      supportApiWrite(
+        "/api/admin/support/requests",
+        "POST",
+        input,
+        recordedRequestAnswer,
+      ),
+    onSuccess: async () => {
+      await invalidateSupportHubCaches(queryClient);
+      onRecorded();
+    },
+    onError: (error) => {
+      if (isSupportConflictError(error)) {
+        readSupportAgain(queryClient);
+      }
+    },
+  });
+}
+
+type SetSupportAgentInput = Omit<
+  z.output<typeof setSupportAgentSchema>,
+  "requestId"
+>;
+
+export function useSetSupportAgent() {
+  const queryClient = useQueryClient();
+
+  return useSupportWrite(
+    ({ userId }: Pick<SetSupportAgentInput, "userId">) => ({
+      thing: `support-agent:${userId}`,
+      read: coverRead,
+    }),
+    (input: SetSupportAgentInput) =>
+      writeCover(queryClient, "/api/admin/support/agents", {
+        ...input,
+        requestId: crypto.randomUUID(),
+      }),
   );
 }
 

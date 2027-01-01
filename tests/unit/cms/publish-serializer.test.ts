@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 
-import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import {
+  publicPageAncestorPaths,
+  sanitizePublicCmsHref,
+} from "@asym/lib/cms/public-page";
 import {
   CORE_SHARED_HOSTS,
   extractCoreAddressReferences,
@@ -123,6 +126,19 @@ describe("AL-2680 publish serializer", () => {
     );
 
     expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);
+  });
+
+  it("derives the ordered breadcrumb addresses from the live parent and keeps siblings out", () => {
+    const path = normalizeSitePagePath("home", "/about/admin");
+    expect(path).toBe("/about/admin/home");
+    expect(publicPageAncestorPaths(path)).toEqual(["/about", "/about/admin"]);
+    expect(publicPageAncestorPaths("/")).toEqual([]);
+    expect(publicPageAncestorPaths("/about")).toEqual([]);
+    expect(() => normalizeSitePagePath("page", "/index/section")).toThrow(
+      /reserved/,
+    );
+    expect(() => normalizeSitePagePath("page", "/give")).toThrow(/reserved/);
+    expect(() => normalizeSitePagePath("page", "/")).toThrow(/shorter address/);
   });
 
   it("normalizes bare home to / and single slugs to /<slug>, give, missionaries and donate included, refusing reserved and non-normalized slugs", () => {
@@ -450,10 +466,17 @@ describe("AL-2680 publish serializer", () => {
     );
 
     expect(nav.body).toEqual({
+      schemaVersion: 2,
+      purpose: "primary",
       label: "Main Menu",
       items: [
-        { label: "Home", href: "/", openInNewTab: false },
-        { label: "About", href: "/about-us", openInNewTab: false },
+        { label: "Home", href: "/", pageId: PAGE_HOME, openInNewTab: false },
+        {
+          label: "About",
+          href: "/about-us",
+          pageId: PAGE_ABOUT,
+          openInNewTab: false,
+        },
         {
           label: "Blog",
           href: "https://example.org/blog",
@@ -472,7 +495,7 @@ describe("AL-2680 publish serializer", () => {
         sitePagePaths,
       ),
     ).toThrow(
-      'Navigation item 1 ("Bad") needs a full web address starting with https://.',
+      'Link 1 ("Bad") > Web address: Enter a full web address starting with https://.',
     );
     expect(() =>
       serializeNavigationForPublish(
@@ -486,7 +509,7 @@ describe("AL-2680 publish serializer", () => {
         sitePagePaths,
       ),
     ).toThrow(
-      'Navigation item 2 ("Partner") needs a full web address starting with https://.',
+      'Link 2 ("Partner") > Web address: Enter a full web address starting with https://.',
     );
   });
 
@@ -1000,7 +1023,9 @@ describe("AL-2680 publish serializer", () => {
         ),
       );
       expect(() => menu(href), href).toThrow(
-        /Navigation item "Visit" links to .*, an address Web Studio cannot read/,
+        href.includes("user@")
+          ? /Link 1 .*Visit.*Web address: Remove the user name from this address/
+          : /Link 1 .*Visit.*Web address: Enter a full web address/,
       );
     }
 
@@ -1425,10 +1450,17 @@ describe("AL-3339 ISM-03c: Open in a new tab publishes true only for a web addre
     ]);
   });
 
-  it("publishes openInNewTab false for an internal page item even when the box is ticked", () => {
+  it("publishes openInNewTab false for an internal page even when the box is ticked", () => {
     expect(
       navItems([{ label: "About", page: PAGE_ABOUT, openInNewTab: true }]),
-    ).toEqual([{ label: "About", href: "/about-us", openInNewTab: false }]);
+    ).toEqual([
+      {
+        label: "About",
+        href: "/about-us",
+        pageId: PAGE_ABOUT,
+        openInNewTab: false,
+      },
+    ]);
   });
 
   it("publishes openInNewTab false for an external https item without the box ticked", () => {
@@ -1447,5 +1479,46 @@ describe("AL-3339 ISM-03c: Open in a new tab publishes true only for a web addre
         openInNewTab: false,
       },
     ]);
+  });
+
+  it("applies oldLinks replacements to card buttons and records the current path in referencedPagePaths", () => {
+    const serialized = serializePageForPublish(
+      {
+        title: "Home",
+        slug: "home",
+        family: "standard",
+        layout: [
+          {
+            blockType: "cards",
+            items: [
+              {
+                title: "Our team",
+                text: "Meet the people serving here.",
+                buttonLabel: "Meet them",
+                buttonHref: "/about/team",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        oldLinks: new Map([["/about/team", "/work/team"]]),
+        mediaAltById: new Map(),
+        sitePagePaths: new Map([[PAGE_ABOUT, "/work/team"]]),
+      },
+    );
+
+    expect(serialized.body.blocks).toEqual([
+      expect.objectContaining({
+        blockType: "cards",
+        items: [
+          expect.objectContaining({
+            title: "Our team",
+            buttonHref: "/work/team",
+          }),
+        ],
+      }),
+    ]);
+    expect(serialized.referencedPagePaths).toEqual(["/work/team"]);
   });
 });

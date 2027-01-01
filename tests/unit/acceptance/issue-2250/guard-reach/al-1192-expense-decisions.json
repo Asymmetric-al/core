@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-1192: decide_expense_claim records what the reviewer decided about a sent expense, what was approved and what is owed for it. It asks one postgres-owned invoker, private.expense_claimant_can_answer, whether the claimant can still open and change the expense, before it lets the reviewer ask for information. It reads only what the guard may already read, under the guard's own row security, and writes nothing."
+  ],
+  "entries": ["private.expense_claimant_can_answer(uuid,uuid,bigint) EXECUTE"]
+}

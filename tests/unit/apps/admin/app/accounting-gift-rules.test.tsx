@@ -2,225 +2,44 @@
 import {
   act,
   cleanup,
-  configure,
   fireEvent,
-  render,
   waitFor,
   within,
 } from "@testing-library/react";
-import { createHash } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { GiftRules } from "../../../../../apps/admin/app/(app)/accounting/gift-rules";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-import {
-  POLICY_EVENTS,
-  POLICY_NOT_COVERED,
-  policyChoicesSchema,
-} from "../../../../../packages/api/src/admin/accounting/answer";
 import type { PolicyChoices } from "../../../../../packages/api/src/admin/accounting/answer";
-import type { NativeChoices } from "../../../../../packages/api/src/admin/accounting/native-choices";
+import {
+  ACCEPTANCE,
+  ENTITY,
+  OTHER_QUESTIONS,
+  SEPARATE,
+  START,
+  WITHIN,
+  NATIVE,
+  accept,
+  withNative,
+  choose,
+  confirmButton,
+  createGiftRulesHarness,
+} from "./accounting-gift-rules-harness";
+import type { GiftRulesHarness, Stored } from "./accounting-gift-rules-harness";
 
-configure({ asyncUtilTimeout: 10_000 });
-
-const ENTITY = "aaaaaaaa-0000-4000-8000-00000000000a";
-
-const WITHIN = "within_contribution_income";
-
-const SEPARATE = "separate_reduction_line";
-
-const START: PolicyChoices = { refunds: WITHIN, lostDisputes: WITHIN };
-
-const ACCEPTANCE = "We confirm these rules for our gifts.";
-
-const OTHER_QUESTIONS = "The questions have changed.";
-
-const digestOf = (choices: PolicyChoices) =>
-  createHash("sha256")
-    .update(JSON.stringify([choices, server.words]))
-    .digest("hex");
-
-const rules = (choices: PolicyChoices, rulesVersion = server.newest) => ({
-  rulesVersion,
-  choices,
-  events: POLICY_EVENTS.map((event) => ({
-    event,
-    entry: { debit: "processor_clearing", credit: "contribution_income" },
-  })),
-  notCovered: POLICY_NOT_COVERED,
-  acceptance: server.words,
-  contentSha256: digestOf(choices),
-});
-
-interface Stored {
-  rulesVersion?: number;
-  choices: PolicyChoices;
-  reason: string | null;
-}
-
-interface Server {
-  start: PolicyChoices;
-  words: string;
-  newest: number;
-  versions: Stored[];
-  readable: boolean;
-  blocked: boolean;
-  write: () => Response | null;
-}
-
-const server: Server = {
-  start: START,
-  words: ACCEPTANCE,
-  newest: 2,
-  versions: [],
-  readable: true,
-  blocked: false,
-  write: () => null,
-};
-
-const commandSchema = z.strictObject({
-  legalEntityId: z.string(),
-  choices: policyChoicesSchema,
-  expectedVersion: z.number(),
-  contentSha256: z.string(),
-  accepted: z.literal(true),
-  reason: z.string().nullable(),
-  commandId: z.uuid(),
-});
-
-const sent: z.infer<typeof commandSchema>[] = [];
-
-function answer(search: URLSearchParams) {
-  const nativeBooks: unknown = JSON.parse(search.get("nativeBooks") ?? "null");
-  const given = Object.fromEntries(search);
-
-  if (server.blocked && search.size > 0) {
-    return Response.json({
-      state: "blocked",
-      reason: "multi_entity_not_ready",
-    });
-  }
-
-  const asked = policyChoicesSchema.safeParse(
-    nativeBooks === null ? given : { ...given, nativeBooks },
-  );
-
-  if (
-    search.size > 0 &&
-    (nativeBooks === null) !== (server.start.nativeBooks === undefined)
-  ) {
-    return Response.json(
-      { code: "choice_missing", error: OTHER_QUESTIONS },
-      { status: 422 },
-    );
-  }
-
-  const current = server.versions.at(-1);
-
-  return Response.json({
-    state: "found",
-    setup: {
-      legalEntityId: ENTITY,
-      version: server.versions.length,
-      proposed: rules(
-        asked.success
-          ? asked.data
-          : {
-              ...server.start,
-              ...current?.choices,
-              nativeBooks:
-                server.start.nativeBooks &&
-                (current?.choices.nativeBooks ?? server.start.nativeBooks),
-            },
-      ),
-      versions: server.versions
-        .map(({ choices, reason, rulesVersion }, index) => ({
-          ...rules(choices, rulesVersion),
-          version: index + 1,
-          reason,
-          effectiveFrom: `2026-12-2${index}T10:00:00Z`,
-          confirmedByName: "Ada Finance",
-        }))
-        .toReversed(),
-    },
-  });
-}
-
-function store(body: z.infer<typeof commandSchema>) {
-  server.versions.push({ choices: body.choices, reason: body.reason });
-
-  return Response.json({
-    outcome: "applied",
-    legalEntityId: ENTITY,
-    version: server.versions.length,
-    effectiveFrom: "2026-12-23T10:00:00Z",
-  });
-}
-
-let client: QueryClient;
+let harness: GiftRulesHarness;
+let server: GiftRulesHarness["server"];
+let sent: GiftRulesHarness["sent"];
+let client: GiftRulesHarness["client"];
+let digestOf: GiftRulesHarness["digestOf"];
+let show: GiftRulesHarness["show"];
 
 beforeEach(() => {
-  server.start = START;
-  server.words = ACCEPTANCE;
-  server.newest = 2;
-  server.versions = [];
-  server.readable = true;
-  server.blocked = false;
-  server.write = () => null;
-  sent.length = 0;
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    const address = new URL(url, "https://admin.example.test");
-
-    if (address.pathname !== "/api/admin/accounting/policy") {
-      throw new Error(`Unexpected request ${url}`);
-    }
-
-    if (init?.method === "POST") {
-      const body = commandSchema.parse(JSON.parse(z.string().parse(init.body)));
-
-      sent.push(body);
-
-      return Promise.resolve(server.write() ?? store(body));
-    }
-
-    return Promise.resolve(
-      server.readable
-        ? answer(address.searchParams)
-        : Response.json({ error: "No" }, { status: 503 }),
-    );
-  });
+  harness = createGiftRulesHarness();
+  ({ server, sent, client, digestOf, show } = harness);
 });
 
 afterEach(() => {
-  cleanup();
-  client.clear();
-  vi.unstubAllGlobals();
+  harness.end();
 });
-
-const show = (canConfirm = true) =>
-  render(
-    <QueryClientProvider client={client}>
-      <GiftRules canConfirm={canConfirm} />
-    </QueryClientProvider>,
-  );
-
-type View = ReturnType<typeof show>;
-
-const confirmButton = (view: View) =>
-  view.findByRole("button", { name: "Confirm rules" });
-
-const choose = (view: View, group: RegExp, answerName: string) => {
-  fireEvent.click(
-    within(view.getByRole("radiogroup", { name: group })).getByRole("radio", {
-      name: answerName,
-    }),
-  );
-};
 
 describe("AL-1052: the rules for gifts on the Accounting page", () => {
   it("shows the suggested rules in plain words, with both starting answers chosen and nothing accepted", async () => {
@@ -614,38 +433,9 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     await confirmButton(view);
   });
 
-  const NATIVE: NativeChoices = {
-    opening_restriction_evidence: "not_decided",
-    processor_fee_fund: "not_decided",
-    shared_cash: "by_fund_balance",
-    loans_between_funds: "each_authorized",
-    donor_preference: "accepted_terms_decide",
-    earlier_expense: "not_decided",
-    gifts_held_as_agent: "not_decided",
-    support_deficits_and_refunds: "not_decided",
-    promise_discount_rate: "not_decided",
-    wire_fee: "not_decided",
-    partial_return: "not_decided",
-    control_over_foreign_grants: "not_decided",
-    operations_in_usd: "not_decided",
-    field_and_partner_advances: "not_decided",
-    foreign_items: "held_until_known_in_usd",
-    foreign_activity_location: "not_decided",
-    cash_definition: "accepted",
-    liquidity_order: "not_decided",
-    part_year_statements: "not_decided",
-    year_end_exception: "none",
-    uncorrected_differences_referral: "not_decided",
-  };
-
-  const withNative = { ...START, nativeBooks: NATIVE };
-
   const DATES_IN_ASYM = /under “When something changes later”/u;
 
   const DATES_UNDECIDED = /date for refunds and disputes isn’t decided/u;
-
-  const accept = async (view: View) =>
-    fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
 
   it("sends people with books in Asym to the rules for dates, and tells the others the date isn't decided", async () => {
     const view = show();
@@ -660,11 +450,46 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const native = show();
     await confirmButton(native);
     expect(native.getByText(DATES_IN_ASYM).textContent).toContain(
-      "The dates for refunds, lost disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym doesn’t record any of them in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
+      "The dates for refunds, disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym records refunds under “Refunds and disputes”. Disputes wait there until you confirm the newest rules. It doesn’t record corrected gifts and late gifts in your books yet.",
     );
     expect(
       native.queryByText(/date for refunds and disputes isn’t decided/u),
     ).toBeNull();
+  });
+
+  it("says that disputes go into the books since the sixth rules, and how", async () => {
+    server.start = withNative;
+    server.versions = [{ choices: withNative, reason: null, rulesVersion: 4 }];
+    server.newest = 6;
+    const view = show();
+
+    const notice = (await view.findByText("There are newer rules")).closest(
+      '[role="note"]',
+    );
+
+    expect(notice?.textContent).toMatch(/Disputes now go into your books/u);
+    expect(notice?.textContent).not.toMatch(
+      /What your payment processor charges/u,
+    );
+    expect(view.queryByText("Open disputes", { selector: "dt" })).toBeNull();
+    expect(view.getByText(DATES_IN_ASYM).textContent).toContain(
+      "Disputes wait there until you confirm the newest rules.",
+    );
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    await view.findByRole("checkbox", { name: ACCEPTANCE });
+    expect(
+      view.getByText("Open disputes", { selector: "dt" }).nextElementSibling
+        ?.textContent,
+    ).toMatch(/owed by your payment processor, and income stays as it was/u);
+    expect(
+      view.getByText(/Asym records refunds and lost disputes this way\./u),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(/What your payment processor charges is a cost/u),
+    ).toBeNull();
+    expect(view.getByText(DATES_IN_ASYM).textContent).toContain(
+      "Asym records refunds and disputes under “Refunds and disputes”. It doesn’t record corrected gifts and late gifts in your books yet.",
+    );
   });
 
   it.each([
@@ -869,7 +694,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const view = show();
     await confirmButton(view);
     choose(view, /yearly rate discounts/u, "A yearly rate");
-    expect(view.getByText(/Fill in the missing amounts/u)).toBeTruthy();
+    expect(view.getByText(/Fill in what’s missing/u)).toBeTruthy();
     fireEvent.click(await confirmButton(view));
     fireEvent.click(
       view.getByRole("link", { name: /Discount rate for promises: Enter/u }),
@@ -883,7 +708,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const view = show();
     await confirmButton(view);
     choose(view, /yearly rate discounts/u, "A yearly rate");
-    expect(view.getByText(/Fill in the missing amounts/u)).toBeTruthy();
+    expect(view.getByText(/Fill in what’s missing/u)).toBeTruthy();
     const box = () => view.getByRole("checkbox", { name: ACCEPTANCE });
     expect(box().getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(box());

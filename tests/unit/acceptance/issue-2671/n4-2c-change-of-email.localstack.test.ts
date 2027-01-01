@@ -241,6 +241,17 @@ describe.skipIf(!READY)(
       });
     }
 
+    async function isIn(who: Browser) {
+      h.jar = who.jar;
+
+      return await authRequest(h, async () => {
+        const client = await serverClient(null);
+        const { data } = await client.auth.getUser();
+
+        return data.user !== null;
+      });
+    }
+
     async function signsIn(email: string, password: string) {
       const client = createSupabase<Database>(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -505,7 +516,7 @@ describe.skipIf(!READY)(
       ).toBe(false);
     });
 
-    it("changes the address only after both links of one request, either side first, at the provider; a provider failure in between leaves the request recorded and pressing again finishes it; earlier links end; no session is added; the old address is told (D3 rules 1 to 3)", async () => {
+    it("changes the address only after both links of one request, either side first, at the provider; a provider failure in between leaves the request recorded and pressing again finishes it; earlier links and other sessions end; no session is added; the old address is told (D3 rules 1 to 3)", async () => {
       const person = await staffWithPassword();
       const who = browser();
       await signIn(who, person.email, person.password);
@@ -513,6 +524,8 @@ describe.skipIf(!READY)(
       const before = await sessions(person.user);
       const { current, fresh } = await requestChange(who, person, newEmail);
       await expect(sessions(person.user)).resolves.toBe(before);
+      const otherDevice = browser();
+      await signIn(otherDevice, person.email, person.password);
 
       const stranger = browser();
       const signedOut = await press(stranger, fresh);
@@ -524,6 +537,7 @@ describe.skipIf(!READY)(
       expect(first.status).toBe(200);
       await expect(first.text()).resolves.toContain("One more step");
       await expect(emailOf(person.user)).resolves.toBe(person.email);
+      await expect(isIn(otherDevice)).resolves.toBe(true);
 
       const earlier = await f.issue(
         { user: person.user, email: person.email },
@@ -572,6 +586,8 @@ describe.skipIf(!READY)(
         sessions(person.user),
         "the change adds no live session of the login (PR 1's rule)",
       ).resolves.toBe(before);
+      await expect(isIn(otherDevice)).resolves.toBe(false);
+      await expect(isIn(who)).resolves.toBe(true);
       await expect(requestStatus(fresh)).resolves.toBe("applied");
       await expect(emailOf(person.user)).resolves.toBe(newEmail);
       await expect(login(newEmail)).resolves.toMatchObject({ confirmed: true });

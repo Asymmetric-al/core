@@ -1,12 +1,14 @@
 import {
   TERMS_REASON_LIMIT,
   TERMS_REFUSED,
+  endsOnADay,
 } from "@asym/api/admin/accounting/terms-answer";
 import type {
   DonorTerms,
   DonorTermsSet,
   TermsChoices,
   TermsDecision,
+  TermsEnd,
   WaitingGifts,
 } from "@asym/api/admin/accounting/terms-answer";
 import { formatCents } from "@asym/missionary/components/money-units";
@@ -14,9 +16,14 @@ import { formatCents } from "@asym/missionary/components/money-units";
 import type { DecideTerms } from "./donor-terms-api";
 import { counted, waitingInWords } from "./fund-mapping-words";
 
-export type Question = keyof TermsChoices;
+export type Question = Exclude<keyof TermsChoices, "endsBy" | "endsOn">;
 
-export type Draft = Partial<TermsChoices>;
+export type EndAnswer = TermsEnd | "undecided";
+
+export type Draft = Partial<Pick<TermsChoices, Question>> & {
+  end?: EndAnswer;
+  lastDay?: string;
+};
 
 export const QUESTIONS = [
   "donorRestriction",
@@ -65,7 +72,38 @@ export const ANSWER_WORDS = {
   [Name in Question]: Record<TermsChoices[Name], string>;
 };
 
-export function answerInWords(choices: TermsChoices, question: Question) {
+export const END_WORDS: Record<EndAnswer, string> = {
+  purpose: "When you spend it for what the donor asked",
+  date: "When a certain day has passed",
+  purpose_and_date:
+    "When you spend it for what the donor asked and a certain day has passed",
+  placed_in_service:
+    "When the building or equipment it pays for is placed in service",
+  never: "Never: you keep it for good, and may use only what it earns",
+  undecided: "We don’t know yet",
+};
+
+export const asksHowItEnds = ({ donorRestriction }: Draft) =>
+  donorRestriction === "with_donor_restrictions";
+
+export const asksLastDay = (draft: Draft) =>
+  asksHowItEnds(draft) &&
+  draft.end !== undefined &&
+  draft.end !== "undecided" &&
+  endsOnADay(draft.end);
+
+export const endOf = (draft: Draft) => ({
+  endsBy:
+    asksHowItEnds(draft) && draft.end !== undefined && draft.end !== "undecided"
+      ? draft.end
+      : null,
+  endsOn: asksLastDay(draft) ? (draft.lastDay ?? null) : null,
+});
+
+export function answerInWords(
+  choices: Pick<TermsChoices, Question>,
+  question: Question,
+) {
   switch (question) {
     case "donorRestriction": {
       return ANSWER_WORDS.donorRestriction[choices.donorRestriction];
@@ -118,7 +156,7 @@ export const withoutWords = ({
 
 export const helpInWords = (question: Question, set: DonorTermsSet) =>
   question === "donorRestriction" && withoutWords(set)
-    ? "Checkout showed these donors no words, so go by what your organization told its donors. The money is restricted only if that limits what it’s for, or when you can use it. Choosing a missionary is a wish, and a wish isn’t a restriction."
+    ? "Asym has no record of any words shown to these donors, so go by what your organization told its donors. The money is restricted only if that limits what it’s for, or when you can use it. Choosing a missionary is a wish, and a wish isn’t a restriction."
     : QUESTION_WORDS[question].help;
 
 export function coverageInWords(set: DonorTermsSet, fund: string) {
@@ -126,8 +164,8 @@ export function coverageInWords(set: DonorTermsSet, fund: string) {
 
   if (withoutWords(set)) {
     return [
-      `It covers gifts toward any missionary whose gifts go into ${fund}, for as long as checkout shows no words with them: the ones that are waiting, and new ones. ${other}`,
-      `It doesn’t cover gifts to ${fund} itself, or later gifts once checkout shows words with them.`,
+      `It covers gifts toward any missionary whose gifts go into ${fund}, for as long as no words are recorded with them: the ones that are waiting, and new ones. ${other}`,
+      `It doesn’t cover gifts to ${fund} itself, or later gifts once words are recorded with them.`,
     ];
   }
 
@@ -175,8 +213,12 @@ export function shownInWords({
 export const versionOf = ({ decisions }: DonorTermsSet) =>
   decisions[0]?.version ?? 0;
 
-export const canBeDecided = ({ fundState, wordsState }: DonorTermsSet) =>
-  fundState !== "missionary" && wordsState !== "removed";
+export const canBeDecided = ({
+  fundState,
+  wordsState,
+  wordsKeptBack,
+}: DonorTermsSet) =>
+  fundState !== "missionary" && (wordsState !== "removed" || wordsKeptBack);
 
 const giftsIn = (waiting: readonly WaitingGifts[]) =>
   waiting.reduce((total, { gifts }) => total + gifts, 0);
@@ -222,15 +264,23 @@ export function reasonProblem(reason: string) {
 }
 
 export const sameAnswers = (
-  decision: TermsChoices | undefined,
-  { donorRestriction, supportCondition, heldAs }: Draft,
+  decision: TermsDecision | undefined,
+  {
+    donorRestriction,
+    supportCondition,
+    heldAs,
+    endsBy,
+    endsOn,
+  }: Partial<TermsChoices>,
 ) =>
   decision !== undefined &&
   decision.donorRestriction === donorRestriction &&
   decision.supportCondition === supportCondition &&
-  decision.heldAs === heldAs;
+  decision.heldAs === heldAs &&
+  (decision.endsBy ?? null) === endsBy &&
+  (decision.endsOn ?? null) === endsOn;
 
-export type Fate = "stored" | "overtaken" | "unknown";
+export type Fate = "stored" | "matching" | "overtaken" | "unknown";
 
 export function fateOf(command: DecideTerms, terms: DonorTerms): Fate {
   const set = terms.sets.find((one) => keyOf(one) === keyOf(command));
@@ -243,7 +293,13 @@ export function fateOf(command: DecideTerms, terms: DonorTerms): Fate {
     return "unknown";
   }
 
-  return sameAnswers(next, command) && next.reason === command.reason
-    ? "stored"
-    : "overtaken";
+  if (!sameAnswers(next, command)) {
+    return "overtaken";
+  }
+
+  if (next.reasonKeptBack) {
+    return "matching";
+  }
+
+  return next.reason === command.reason ? "stored" : "overtaken";
 }

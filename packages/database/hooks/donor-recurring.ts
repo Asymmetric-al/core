@@ -347,7 +347,7 @@ export function useMonthlyChange(
     },
     onError: async (error, input) => {
       if (
-        ["skip", "pause", "resume"].includes(input.action) &&
+        ["amount", "skip", "pause", "resume"].includes(input.action) &&
         "status" in error &&
         error.status === 409
       ) {

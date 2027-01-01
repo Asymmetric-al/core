@@ -13,6 +13,10 @@ BEGIN
     RAISE EXCEPTION 'al2899: roll back 20270357366781 first' USING ERRCODE = '55000';
   END IF;
 
+  IF pg_catalog.to_regprocedure('private.support_route_address_is_free()') IS NOT NULL THEN
+    RAISE EXCEPTION 'al2899: roll back 20270357366820 first' USING ERRCODE = '55000';
+  END IF;
+
   IF pg_catalog.row_security_active('public.email_inbound_messages'::regclass)
      OR EXISTS (SELECT 1 FROM public.email_inbound_messages WHERE withdrawn_at IS NOT NULL) THEN
     RAISE EXCEPTION 'Withdrawn mail cannot be returned to ordinary routing'

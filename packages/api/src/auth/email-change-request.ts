@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { getAuthContext } from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
+import { loginMailbox, providerAddressOf } from "@asym/auth/login-mailbox";
+import type { MailAddress } from "@asym/auth/login-mailbox";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -39,7 +41,8 @@ import {
   readPassword,
   signInClientAddress,
 } from "./sign-in-answers";
-import { endUnsentLink, mailNotSent } from "./unsent-link";
+import { endUnsentLink, mailNotSent, reportLinkOutcome } from "./unsent-link";
+import type { LinkOutcome } from "./unsent-link";
 import { typedMailbox } from "../email/address";
 import type { MailOutcome } from "../email/gateway";
 import { deliverAuthMail, refuseAuthMail } from "../identity/auth-mail-store";
@@ -158,8 +161,8 @@ interface AddressChangeIssue {
   surface: ProtectedSurface;
   basePath: string;
   userId: string;
-  currentEmail: string;
-  newEmail: string;
+  currentEmail: MailAddress;
+  newEmail: MailAddress;
   address: string;
   addressTenantId: string | null;
   organization: string;
@@ -185,7 +188,7 @@ function sealedLink(issue: AddressChangeIssue, kind: AddressChangeKind) {
   };
 }
 
-async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
+async function issueAndSend(issue: AddressChangeIssue): Promise<LinkOutcome> {
   if (
     !(await takeLinkIssuance(
       ...issuanceLimitKeys(
@@ -331,11 +334,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
 async function issueQuietly(issue: AddressChangeIssue): Promise<void> {
   try {
-    const outcome = await issueAndSend(issue);
-
-    if (outcome === "send-failed") {
-      console.error("[auth] address_change_link_send_failed");
-    }
+    reportLinkOutcome("address_change", await issueAndSend(issue));
   } catch {
     console.error("[auth] address_change_link_unavailable");
   }
@@ -395,6 +394,7 @@ export async function requestEmailChange(
   }
 
   let person: { id: string; email?: string } | null;
+  let mailbox: string | null;
 
   try {
     const supabase = await createClient(null);
@@ -405,15 +405,18 @@ export async function requestEmailChange(
     }
 
     person = data.user;
+    mailbox = person ? await loginMailbox(supabase, person) : null;
   } catch {
     return refuse(ANSWERS.unavailable);
   }
 
-  if (!person?.email) {
+  const loginAddress = person ? providerAddressOf(person) : null;
+
+  if (!person || !mailbox || !loginAddress) {
     return refuse(ANSWERS.signedOut);
   }
 
-  const currentEmail = person.email.toLowerCase();
+  const currentEmail = mailbox.toLowerCase();
 
   let assignment: { assignmentId: string; tenantId: string } | null;
 
@@ -482,12 +485,12 @@ export async function requestEmailChange(
     return refuse(ANSWERS.unavailable);
   }
 
-  const refusal = await identity.checkCurrentPassword(
-    request,
-    person.id,
-    person.email,
-    change.current,
-  );
+  const refusal = await identity.checkCurrentPassword(request, {
+    subject: person.id,
+    mailbox,
+    current: change.current,
+    loginAddress,
+  });
 
   if (refusal) {
     return refuse(PASSWORD_ANSWERS.get(refusal.code) ?? refusal);

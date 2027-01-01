@@ -52,6 +52,7 @@ const codeAnswer = z.looseObject({ code: z.string().optional() });
 const approveAnswer = z.looseObject({
   result: z
     .looseObject({
+      reference: z.object({ kind: z.string(), id: z.string() }).optional(),
       auditEventId: z.string().optional(),
       idempotentReplay: z.boolean().optional(),
     })
@@ -525,6 +526,10 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       p_expected_updated_at: STAGED_UPDATED_AT,
       p_idempotency_key: IDEMPOTENCY_KEY,
       p_reason: "Checked allocations",
+    });
+    expect(body.result?.reference).toEqual({
+      kind: "posted_gift",
+      id: "posted-1",
     });
     expect(body.result?.auditEventId).toBe("posted-1");
     expect(body.result?.idempotentReplay).toBe(false);

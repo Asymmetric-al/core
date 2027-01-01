@@ -36,6 +36,9 @@ export const supportHubQueryKeys = {
   conversations: ["admin", "support", "conversations"] as const,
   conversation: (id: string) =>
     ["admin", "support", "conversations", id] as const,
+  unassignedAll: ["admin", "support", "unassigned"] as const,
+  unassigned: (search: string) =>
+    ["admin", "support", "unassigned", search] as const,
   messagesAll: ["admin", "support", "messages"] as const,
   messages: (conversationId: string) =>
     ["admin", "support", "messages", conversationId] as const,
@@ -46,7 +49,18 @@ export const supportHubQueryKeys = {
   cannedResponses: ["admin", "support", "canned-responses"] as const,
   savedViews: ["admin", "support", "saved-views"] as const,
   inboxes: ["admin", "support", "inboxes"] as const,
+  inboxCover: ["admin", "support", "inbox-cover"] as const,
   inboxSettings: ["admin", "support", "inbox-settings"] as const,
+  addressSetups: ["admin", "support", "address-setups"] as const,
+  addressSetup: (id: string) =>
+    ["admin", "support", "address-setups", id] as const,
+  addressReview: (id: string) =>
+    ["admin", "support", "address-setups", id, "review"] as const,
+  addressConfirmation: (id: string) =>
+    ["admin", "support", "address-setups", id, "confirmation"] as const,
+  replyDestinations: (setupId: string) =>
+    ["admin", "support", "address-setups", setupId, "destinations"] as const,
+  heldMail: ["admin", "support", "held-mail"] as const,
   agents: ["admin", "support", "agents"] as const,
   teams: ["admin", "support", "teams"] as const,
   businessHours: ["admin", "support", "business-hours"] as const,

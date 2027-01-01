@@ -402,6 +402,7 @@ test("the donor account addresses run with their zone, beside no spec that needs
   ).toEqual([
     "tests/e2e/auth-donor-account-addresses.spec.ts",
     "tests/e2e/auth-donor-email-sign-in.spec.ts",
+    "tests/e2e/auth-separate-donor-logins.spec.ts",
   ]);
 });
 

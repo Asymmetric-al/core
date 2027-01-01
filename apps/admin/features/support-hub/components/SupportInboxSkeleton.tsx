@@ -2,6 +2,19 @@
 
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
+export function SupportLanesSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @5xl:grid-cols-4">
+      {Array.from({ length: 4 }).map((_, columnIndex) => (
+        <Skeleton
+          key={`support-column-${columnIndex}`}
+          className="h-64 rounded-2xl"
+        />
+      ))}
+    </div>
+  );
+}
+
 /**
  * Skeleton mirror of the inbox layout: stats strip, tab strip, toolbar,
  * and the body grid. Rendered by `apps/admin/app/(app)/support/loading.tsx`.
@@ -32,14 +45,7 @@ export function SupportInboxSkeleton() {
       <div className="flex flex-col gap-4 lg:flex-row">
         <div className="flex flex-1 flex-col gap-3">
           <Skeleton className="h-10 w-full rounded-xl" />
-          <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @5xl:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, columnIndex) => (
-              <Skeleton
-                key={`support-column-${columnIndex}`}
-                className="h-64 rounded-2xl"
-              />
-            ))}
-          </div>
+          <SupportLanesSkeleton />
         </div>
       </div>
     </div>
