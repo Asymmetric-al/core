@@ -376,6 +376,21 @@ $after$;
 END;
 $patch$;
 
+-- A link typed to an earlier address also leads to its page while that page is Home.
+DO $patch$
+DECLARE
+  target CONSTANT regprocedure := 'public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure;
+  definition text := pg_catalog.pg_get_functiondef(target);
+  before_text text := $before$ AND h.doc_id=a.page_id AND h.status='live' AND h.path<>'/'$before$;
+  after_text text := $after$ AND h.doc_id=a.page_id AND h.status='live'$after$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(definition, before_text), 1) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of % near %', target, before_text;
+  END IF;
+  EXECUTE pg_catalog.replace(definition, before_text, after_text);
+END;
+$patch$;
+
 CREATE FUNCTION public.web_studio_menu_placements(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid)
 RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''

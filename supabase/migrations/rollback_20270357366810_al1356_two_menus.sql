@@ -264,6 +264,20 @@ $after$;
 END;
 $patch$;
 
+DO $patch$
+DECLARE
+  target CONSTANT regprocedure := 'public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure;
+  definition text := pg_catalog.pg_get_functiondef(target);
+  before_text text := $before$ AND h.doc_id=a.page_id AND h.status='live'$before$;
+  after_text text := $after$ AND h.doc_id=a.page_id AND h.status='live' AND h.path<>'/'$after$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(definition, before_text), 1) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of % near %', target, before_text;
+  END IF;
+  EXECUTE pg_catalog.replace(definition, before_text, after_text);
+END;
+$patch$;
+
 DROP FUNCTION private.public_menu_body(public.site_releases, jsonb);
 DROP FUNCTION private.public_menu_link(public.site_releases, jsonb);
 DROP FUNCTION private.menu_link_page(public.site_releases, jsonb);

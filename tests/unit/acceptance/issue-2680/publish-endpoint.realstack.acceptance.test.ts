@@ -1019,7 +1019,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       }
     });
 
-    it("AL-1356: a typed link in a menu published with a page that becomes Home follows that page once another one is Home", async () => {
+    it("AL-1356: typed links to a page that becomes Home follow that page, in a menu and in another page's text", async () => {
       const siteId = randomUUID();
       const host = `${siteId}.example.org`;
 
@@ -1094,6 +1094,58 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       expect(alone.status, await alone.clone().text()).toBe(200);
       await expect(shown()).resolves.toEqual([
         { href: `https://${host}/?from=menu` },
+      ]);
+
+      const { webStudioHeadsEndpoint } =
+        await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+      const checked = await webStudioHeadsEndpoint.handler(
+        await publishRequest(
+          new Request(
+            `https://admin.example.org/web-studio/api/web-studio/heads?docKind=navigation&docId=${menu.id}&siteId=${siteId}`,
+            { headers: { cookie: "sb-test-user=pub-a" } },
+          ),
+        ),
+      );
+
+      await expect(checked.json()).resolves.toMatchObject({
+        missingPagePaths: [],
+      });
+
+      const visit = await s.page(A, siteId, {
+        title: "Visit",
+        layout: [
+          {
+            blockType: "call-to-action",
+            headline: "Camp",
+            buttonLabel: "Dates",
+            buttonHref: "/camp?day=one#dates",
+          },
+        ],
+      });
+
+      await publishAt(visit, "visit");
+
+      const { rows: stored } = await s.admin.query(
+        `select r.body #> '{items,0}' as link, r.body #>> '{blocks,0,buttonHref}' as button
+           from public.site_release_heads as h
+           join public.site_releases as r on r.id = h.release_id
+          where h.site_id = $1 and h.doc_id = any($2::uuid[])
+          order by h.doc_kind`,
+        [siteId, [menu.id, visit.id]],
+      );
+
+      expect(stored).toEqual([
+        {
+          link: {
+            label: "Camp",
+            href: `https://${host}/?from=menu`,
+            openInNewTab: false,
+            pageId: camp.id,
+          },
+          button: null,
+        },
+        { link: null, button: "/?day=one#dates" },
       ]);
 
       await publishAt(camp, "summer");
