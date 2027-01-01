@@ -13,7 +13,10 @@ import type {
   DatabaseCheck,
 } from "../../../scripts/ops/operational-alerts/database.mts";
 import { dropSupersededMail } from "../../../scripts/ops/operational-alerts/deliver.mts";
-import { readState } from "../../../scripts/ops/operational-alerts/state.mts";
+import {
+  addressDigest,
+  readState,
+} from "../../../scripts/ops/operational-alerts/state.mts";
 import type { State } from "../../../scripts/ops/operational-alerts/state.mts";
 import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import {
@@ -743,6 +746,7 @@ describe("AL-2683: operations alerts", () => {
   it.each([
     ["bounced", "delivered", 1],
     ["delivered", "bounced", 1],
+    ["delivered", "delivered", 2],
     ["bounced", "bounced", 0],
   ])(
     "awaits the late openings of two incidents: %s, then %s",
@@ -752,6 +756,8 @@ describe("AL-2683: operations alerts", () => {
       expect(two).not.toBe(one);
       capture.takeMails();
       capture.answers.delivery.set(one, first);
+      later(MINUTE);
+      await check();
       later(MINUTE);
       await check();
       capture.answers.delivery.set(two, second);
@@ -766,9 +772,64 @@ describe("AL-2683: operations alerts", () => {
     },
   );
 
+  it("still sends a recovery when an accepted opening stays unconfirmed for three days", async () => {
+    await openWithLateOpening();
+    capture.takeMails();
+    later(73 * HOUR);
+    await recordJobs();
+    await check();
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    await check();
+    later(5 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toEqual([]);
+  });
+
+  it("keeps an already-owed recovery when a reopened incident's late opening bounces", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    later(5 * MINUTE);
+    found.jobs_failed = { count: 2, organizations: 1, since: START };
+    await check();
+    capture.answers.delivery.set(
+      latestTo(RESPONSIBLE, "WORSE: Background work").id,
+      "bounced",
+    );
+    found = {};
+    later(5 * MINUTE);
+    await check();
+    later(5 * MINUTE);
+    await check();
+
+    const beforeReopen = await readState(
+      path.join(folder, "state"),
+      "rehearsal",
+    );
+
+    expect(beforeReopen.recoveries.jobs_failed?.responsible).toEqual({
+      address: addressDigest(RESPONSIBLE),
+      queuedAt: null,
+    });
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    capture.takeMails();
+    const secondOpening = await openWithLateOpening();
+    capture.takeMails();
+    capture.answers.delivery.set(secondOpening, "bounced");
+    later(MINUTE);
+    await check();
+    later(MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toEqual([]);
+  });
+
   it.each([
     ["delivered", "delivered", 1],
     ["delivered", "bounced", 0],
+    ["bounced", "delivered", 2],
     ["bounced", "bounced", 1],
   ])(
     "keeps a late opening beside an earlier recovery: recovery %s, opening %s",
@@ -782,6 +843,22 @@ describe("AL-2683: operations alerts", () => {
       capture.answers.delivery.set(recovery, earlier);
       later(MINUTE);
       await check();
+
+      const reconfirmed =
+        earlier === "bounced"
+          ? await (async () => {
+              later(MINUTE);
+              const result = await run("confirm");
+              await check();
+              later(MINUTE);
+              await check();
+
+              return result;
+            })()
+          : 0;
+
+      expect(reconfirmed).toBe(0);
+
       capture.answers.delivery.set(late, opening);
 
       for (let runs = 0; runs < 3; runs += 1) {
@@ -793,6 +870,49 @@ describe("AL-2683: operations alerts", () => {
       expect(recoveriesTo(BACKUP)).toEqual([]);
     },
   );
+
+  it("preserves a newer pending opening when an older uncertain opening expires", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    const older = latestTo(RESPONSIBLE, "NEW: Background work").id;
+    capture.answers.delivery.set(older, "sent");
+    later(24 * HOUR);
+    await recordJobs();
+    found.jobs_failed = { count: 2, organizations: 1, since: START };
+    await check();
+    const newer = latestTo(RESPONSIBLE, "WORSE: Background work").id;
+    capture.answers.delivery.set(newer, "sent");
+    later(5 * MINUTE);
+    found.jobs_failed = { count: 4, organizations: 1, since: START };
+    await check();
+    capture.answers.delivery.set(
+      latestTo(RESPONSIBLE, "WORSE: Background work").id,
+      "bounced",
+    );
+    found = {};
+    later(5 * MINUTE);
+    await check();
+    later(5 * MINUTE);
+    await check();
+    capture.takeMails();
+    later(50 * HOUR);
+    await recordJobs();
+    await check();
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    await check();
+    later(5 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    capture.answers.delivery.set(newer, "delivered");
+
+    for (let runs = 0; runs < 3; runs += 1) {
+      later(MINUTE);
+      await check();
+    }
+
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(2);
+  });
 
   const refund = { count: 1, organizations: 1, since: START };
 
@@ -844,6 +964,50 @@ describe("AL-2683: operations alerts", () => {
     for (const key of capture.attempts.slice(before)) {
       expect(keys).not.toContain(key);
     }
+  });
+
+  it.each(["refuse", "timeout", "conflict"] as const)(
+    "treats %s send responses as ambiguous and still owes recovery",
+    async (send) => {
+      await queueMixedDigest(send);
+      capture.takeMails();
+      capture.answers.send = "accept";
+      await reopenJobsAndClearRefund();
+
+      for (const person of [RESPONSIBLE, BACKUP]) {
+        expect(refundTexts(person, "RECOVERED")).toHaveLength(1);
+        expect(recoveriesTo(person)).toEqual([]);
+      }
+    },
+  );
+
+  it("still owes recovery when an awaited opening with a lost answer expires after three days", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    capture.answers.send = "accept and hang up";
+    await expect(check()).resolves.toBe(2);
+    capture.answers.send = "accept";
+    later(5 * MINUTE);
+    found.jobs_failed = { count: 2, organizations: 1, since: START };
+    await check();
+    capture.answers.delivery.set(
+      latestTo(RESPONSIBLE, "WORSE: Background work").id,
+      "bounced",
+    );
+    found = {};
+    later(5 * MINUTE);
+    await check();
+    later(5 * MINUTE);
+    await check();
+    capture.takeMails();
+    later(73 * HOUR);
+    await recordJobs();
+    await check();
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    await check();
+    later(5 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
   });
 
   it("owes no recovery of an opening whose digest was rejected", async () => {

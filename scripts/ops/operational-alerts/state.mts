@@ -50,7 +50,31 @@ const recovery = z.strictObject({
   address: digest,
   queuedAt: time.nullable(),
   awaiting: z.array(z.uuid()).optional(),
+  due: z.boolean().optional(),
 });
+
+export type Recovery = z.infer<typeof recovery>;
+
+export const recoveryDue = (entry: Recovery) =>
+  entry.due ?? (!entry.awaiting || entry.queuedAt !== null);
+
+export function makeRecovery(
+  address: string,
+  queuedAt: string | null,
+  options?: { awaiting?: string[]; due?: boolean },
+): Recovery {
+  const entry: Recovery = { address, queuedAt };
+
+  if (options?.awaiting && options.awaiting.length > 0) {
+    entry.awaiting = options.awaiting;
+
+    if (options.due && queuedAt === null) {
+      entry.due = true;
+    }
+  }
+
+  return entry;
+}
 
 const stateSchema = z.strictObject({
   version: z.literal(1),

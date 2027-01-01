@@ -144,7 +144,8 @@ queued mail with current findings. If a problem returns, it holds the recovery.
 What happens to the rest of that message depends on the previous send.
 
 - If the message never went out or the provider rejected it, the monitor
-  rebuilds the notices still needed. That attempt creates no recovery duty.
+  rebuilds the notices still needed. Dropping that unsent message creates no
+  recovery duty.
 - If the answer was lost or unclear, the monitor never resends an obsolete
   message. It sends a fresh alert for open problems and still sends a recovery
   for an opening that might have arrived. A contact may see a duplicate or a

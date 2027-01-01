@@ -1,5 +1,6 @@
 import { CATALOG, CLEAR, CODES, ROLES, RUNBOOK, failing } from "./catalog.mts";
 import type { Code, Finding, Findings, Role } from "./catalog.mts";
+import { makeRecovery, recoveryDue } from "./state.mts";
 import type { Incident, State } from "./state.mts";
 
 const HOUR = 3_600_000;
@@ -176,17 +177,20 @@ export function decide(
 
     for (const role of ROLES) {
       const address = addresses[role];
-
-      if (
-        incident?.told[role]?.address === address ||
-        incident?.reached?.[role] === address
-      ) {
-        owed[role] = { address, queuedAt: null };
-      }
-
       const known = owed[role]?.address === address ? owed[role] : undefined;
 
-      if (incident && (!known || known.awaiting || known.queuedAt !== null)) {
+      const reached =
+        incident?.told[role]?.address === address ||
+        incident?.reached?.[role] === address;
+
+      if (reached) {
+        owed[role] = makeRecovery(address, null, {
+          awaiting: known?.awaiting,
+          due: true,
+        });
+      }
+
+      if (incident && !reached) {
         const awaiting = state.messages
           .filter(
             (message) =>
@@ -198,11 +202,14 @@ export function decide(
           .map((message) => message.id);
 
         if (awaiting.length > 0) {
-          owed[role] = {
-            address,
-            queuedAt: known?.queuedAt ?? null,
-            awaiting: [...new Set([...(known?.awaiting ?? []), ...awaiting])],
-          };
+          const merged = [
+            ...new Set([...(known?.awaiting ?? []), ...awaiting]),
+          ];
+
+          owed[role] = makeRecovery(address, known?.queuedAt ?? null, {
+            awaiting: merged,
+            due: known ? recoveryDue(known) : false,
+          });
         }
       }
 
@@ -210,12 +217,14 @@ export function decide(
 
       if (
         recovery?.address === address &&
-        (!recovery.awaiting || recovery.queuedAt !== null) &&
+        recoveryDue(recovery) &&
         reachable.includes(role) &&
         !isWaiting(state, role, code, recovery.queuedAt)
       ) {
         notices[role].push({ change, code });
-        owed[role] = { address, queuedAt: now.toISOString() };
+        owed[role] = makeRecovery(address, now.toISOString(), {
+          awaiting: recovery.awaiting,
+        });
       }
     }
 

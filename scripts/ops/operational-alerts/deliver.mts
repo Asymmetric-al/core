@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Findings, Role } from "./catalog.mts";
 import type { Channel } from "./channel.mts";
 import type { Addresses } from "./decide.mts";
+import { makeRecovery, recoveryDue } from "./state.mts";
 import type { Message, State } from "./state.mts";
 
 const GIVE_UP_AFTER = 3 * 24 * 3_600_000;
@@ -57,17 +58,23 @@ function settleLateOpening(
     if (outcome === "delivered") {
       state.recoveries[code] = {
         ...others,
-        [role]: { address, queuedAt: null },
+        [role]: makeRecovery(address, null, { awaiting, due: true }),
       };
     } else if (awaiting.length > 0) {
-      recovery.awaiting = awaiting;
-    } else if (recovery.queuedAt === null) {
-      state.recoveries[code] = others;
-    } else {
       state.recoveries[code] = {
         ...others,
-        [role]: { address, queuedAt: recovery.queuedAt },
+        [role]: makeRecovery(address, recovery.queuedAt, {
+          awaiting,
+          due: recovery.due,
+        }),
       };
+    } else if (recoveryDue(recovery)) {
+      state.recoveries[code] = {
+        ...others,
+        [role]: makeRecovery(address, recovery.queuedAt),
+      };
+    } else {
+      state.recoveries[code] = others;
     }
   }
 }
@@ -186,16 +193,16 @@ export async function readDeliveries(
       continue;
     }
 
+    const uncertain =
+      answer === "pending" &&
+      (message.providerId !== null || mayHaveArrived(message));
+
     settle(state, message, outcome);
-    settleLateOpening(
-      state,
-      message,
-      mayHaveArrived(message) ? "delivered" : outcome,
-    );
+    settleLateOpening(state, message, uncertain ? "delivered" : outcome);
     outcomes.set(message.id, outcome);
 
     if (outcome === "failed") {
-      if (mayHaveArrived(message)) {
+      if (uncertain) {
         recordReached(state, message);
       }
 

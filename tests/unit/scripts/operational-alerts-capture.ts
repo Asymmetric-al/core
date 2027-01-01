@@ -33,6 +33,8 @@ export async function startCapture() {
     send: "accept" as
       | "accept"
       | "refuse"
+      | "timeout"
+      | "conflict"
       | "reject"
       | "accept and hang up"
       | "accept and stall"
@@ -57,6 +59,18 @@ export async function startCapture() {
 
         if (answers.send === "refuse") {
           reply(503, JSON.stringify({ message: "secret provider detail" }));
+
+          return;
+        }
+
+        if (answers.send === "timeout") {
+          reply(408, JSON.stringify({ message: "request_timeout" }));
+
+          return;
+        }
+
+        if (answers.send === "conflict") {
+          reply(409, JSON.stringify({ message: "idempotency_conflict" }));
 
           return;
         }
