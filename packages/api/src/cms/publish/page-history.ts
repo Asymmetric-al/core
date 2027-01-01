@@ -14,16 +14,30 @@ async function readCompletePages<T>(
     data: T[] | null;
     error: { message: string } | null;
   }>,
+  limit?: number,
 ) {
-  return await readAllPages(async (from, to) => {
-    const result = await page(from, to);
+  let overflow = false;
+
+  const rows = await readAllPages(async (from, to) => {
+    const result = await page(
+      from,
+      limit === undefined ? to : Math.min(to, limit),
+    );
 
     if (!result.data) {
       throw new Error("Incomplete page history");
     }
 
+    if (limit !== undefined && from + result.data.length > limit) {
+      overflow = true;
+
+      return { data: [], error: null };
+    }
+
     return result;
   });
+
+  return overflow ? null : rows;
 }
 
 const releaseRows = z.array(
@@ -38,10 +52,32 @@ const releaseRows = z.array(
 async function readReleases(
   client: PublishReadClient,
   scope: Scope | { tenantId: string; siteId: string; menuId: string },
+  keys?: readonly string[] | null,
 ) {
   const { tenantId, siteId } = scope;
   const kind = "menuId" in scope ? "navigation" : "page";
   const idOfDocument = "menuId" in scope ? scope.menuId : scope.pageId;
+
+  const protectionLimit = budgetLimit("history.protectedVersions");
+
+  const limit =
+    keys === undefined
+      ? protectionLimit
+      : Math.min(budgetLimit("history.releaseRows"), protectionLimit);
+
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    return null;
+  }
+
+  const scopedReleases = () =>
+    client
+      .from("site_releases")
+      .select("id, doc_version_id, doc_updated_at, published_at")
+      .eq("tenant_id", tenantId)
+      .eq("site_id", siteId)
+      .eq("doc_kind", kind)
+      .eq("doc_id", idOfDocument)
+      .eq("locale", "en");
 
   const [head, releases] = await Promise.all([
     client
@@ -54,18 +90,20 @@ async function readReleases(
       .eq("locale", "en")
       .eq("status", "live")
       .maybeSingle(),
-    readCompletePages((from, to) =>
-      client
-        .from("site_releases")
-        .select("id, doc_version_id, doc_updated_at, published_at")
-        .eq("tenant_id", tenantId)
-        .eq("site_id", siteId)
-        .eq("doc_kind", kind)
-        .eq("doc_id", idOfDocument)
-        .eq("locale", "en")
-        .order("id")
-        .range(from, to),
-    ),
+    keys?.length === 0
+      ? []
+      : readCompletePages((from, to) => {
+          const query = scopedReleases();
+
+          if (keys) {
+            query.in(
+              kind === "page" ? "doc_version_id" : "doc_updated_at",
+              keys,
+            );
+          }
+
+          return query.order("id").range(from, to);
+        }, limit),
   ]);
 
   const parsed = releaseRows.safeParse(releases);
@@ -75,10 +113,33 @@ async function readReleases(
     !Number.isSafeInteger(months) ||
     months < 1 ||
     head.error ||
-    !parsed.success ||
-    (head.data && !parsed.data.some((row) => row.id === head.data?.release_id))
+    !parsed.success
   ) {
     return null;
+  }
+
+  const liveId = head.data?.release_id;
+  let liveOutsideWindow: number | null = null;
+
+  if (liveId && !parsed.data.some((row) => row.id === liveId)) {
+    if (!keys) {
+      return null;
+    }
+
+    const source = await scopedReleases().eq("id", liveId).maybeSingle();
+    const row = releaseRows.element.safeParse(source.data);
+
+    if (
+      source.error ||
+      !row.success ||
+      (kind === "page" ? !row.data.doc_version_id : !row.data.doc_updated_at)
+    ) {
+      return null;
+    }
+
+    liveOutsideWindow = Date.parse(
+      row.data.doc_updated_at ?? row.data.published_at,
+    );
   }
 
   const publishedThrough = new Map<string, number>();
@@ -128,22 +189,24 @@ async function readReleases(
     labelsFor,
     protectedVersions,
     publishedThrough,
-    liveSavedAt: live?.savedAt ?? null,
+    liveSavedAt: live?.savedAt ?? liveOutsideWindow,
   };
 }
 
 export async function readPageReleases(
   client: PublishReadClient,
   scope: Scope,
+  versions?: readonly string[] | null,
 ) {
-  return await readReleases(client, scope);
+  return await readReleases(client, scope, versions);
 }
 
 export async function readMenuReleases(
   client: PublishReadClient,
   scope: { tenantId: string; siteId: string; menuId: string },
+  saves?: readonly string[],
 ) {
-  return await readReleases(client, scope);
+  return await readReleases(client, scope, saves);
 }
 
 const staffRows = z.array(

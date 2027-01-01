@@ -618,6 +618,12 @@ function History({
     (page) => page.publicationKnown,
   );
 
+  const publicationNotice = publicationKnown ? null : (
+    <p className="text-sm text-muted-foreground">
+      Publication details are unavailable right now.
+    </p>
+  );
+
   const entries = query.data.pages.flatMap((page) => page.entries);
   const chosen = entries.find((item) => item.id === version);
   const url = `${documentUrl(id)}/versions`;
@@ -648,6 +654,7 @@ function History({
         {menu ? null : (
           <h1 className="text-2xl font-semibold">Compare versions</h1>
         )}
+        {publicationNotice}
         <SavedEntry item={chosen} />
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <ComparisonGuide text={text} />
@@ -683,11 +690,7 @@ function History({
   return (
     <>
       {menu ? null : <h1 className="text-2xl font-semibold">Page history</h1>}
-      {publicationKnown ? null : (
-        <p className="text-sm text-muted-foreground">
-          Publication details are unavailable right now.
-        </p>
-      )}
+      {publicationNotice}
       {menu &&
       publicationKnown &&
       query.data.pages.at(-1)?.liveBeforeHistory &&

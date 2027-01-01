@@ -2319,7 +2319,7 @@ test.each(["menu", "page"])(
         entries: older ? [last] : [entry(VERSION, "Spring")],
         current: { updatedAt: OPENED },
         selected: version ? { title: "Winter", label: "Winter" } : null,
-        publicationKnown: true,
+        publicationKnown: !version,
       });
     };
 
@@ -2349,7 +2349,13 @@ test.each(["menu", "page"])(
     );
     await pass(150);
     await follow(/^Compare Winter/);
+    expect(
+      screen.getByText(/Publication details are unavailable/),
+    ).toBeTruthy();
     await follow(/^All versions/);
+    expect(
+      screen.queryByText(/Publication details are unavailable/),
+    ).toBeNull();
     expect(network.historyRequests).toHaveLength(3);
     expect(
       screen.getByRole(menu ? "button" : "link", { name: /^Compare Winter/ }),

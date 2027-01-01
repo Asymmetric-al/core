@@ -86,6 +86,7 @@ test("registers both history windows and the protection limit from the profile",
     () => import("../../../apps/admin/src/cms/ports/service-commands"),
   );
 
+  expect(commands.readPageHistoryKeys.input).toContain("13 entries");
   expect(commands.readMenuHistory.input).toContain("13 entries");
   expect(commands.readPageHistory.input).toContain("13 entries");
   expect(commands.readPageHistory.input).toContain("27 publication times");

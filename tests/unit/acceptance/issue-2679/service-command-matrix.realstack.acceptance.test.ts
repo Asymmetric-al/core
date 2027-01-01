@@ -740,6 +740,12 @@ async function history() {
   expect(before).toHaveLength(351);
   const first = await s.service.readPageHistory(s.payload, scope);
   expect(first).toHaveLength(20);
+  await expect(
+    s.service.readPageHistoryKeys(s.payload, other),
+  ).resolves.toEqual([]);
+  await expect(
+    s.service.readPageHistoryKeys(s.payload, scope),
+  ).resolves.toEqual(first?.map((row) => row.id));
   const end = first?.at(-1);
 
   if (!end) {
@@ -752,6 +758,14 @@ async function history() {
 
   expect(next).toHaveLength(20);
   expect(next?.[0]?.id).toBe(end.previous);
+  await expect(
+    s.service.readPageHistoryKeys(s.payload, scope, {
+      before: [end.updated_at.toISOString(), end.id],
+    }),
+  ).resolves.toEqual(next?.map((row) => row.id));
+  await expect(
+    s.service.readPageHistoryKeys(s.payload, scope, { version: end.id }),
+  ).resolves.toEqual([end.id]);
   expect(
     new Set([...(first ?? []), ...(next ?? [])].map((row) => row.id)).size,
   ).toBe(40);
@@ -1070,7 +1084,12 @@ const matrix: Proof[] = [
   },
   {
     name: "Each cleanup pass respects current protection and the deletion ceiling",
-    reads: ["pageNeedsPruning", "readPageHistory", "readMenuHistory"],
+    reads: [
+      "pageNeedsPruning",
+      "readPageHistoryKeys",
+      "readPageHistory",
+      "readMenuHistory",
+    ],
     writes: ["prunePageVersions", "pruneMenuVersions"],
     exercise: history,
     evidence: [

@@ -192,6 +192,56 @@ const historyRows = z.array(
   }),
 );
 
+const pageRange = `where v.parent_id=$1 and v.version_tenant=$2 and v.version_site_id=$3
+        and ($5::uuid is null or (v.updated_at,v.id) <= (
+          select updated_at,id from cms._pages_v
+          where id=$5 and parent_id=$1 and version_tenant=$2 and version_site_id=$3
+        ))
+        and ($6::timestamptz is null or (v.updated_at,v.id)<($6,$7::uuid))`;
+
+function historyCursor(selection?: HistorySelection) {
+  return [
+    selection?.version ?? null,
+    selection?.before?.[0] ?? null,
+    selection?.before?.[1] ?? null,
+  ];
+}
+
+export async function pageHistoryKeys(
+  pool: PgQueryPool,
+  scope: PageScope,
+  selection?: HistorySelection,
+) {
+  const size = historyLimit(selection?.version);
+  const limit = selection?.version ? 2 : size + 2;
+
+  const { rows } = await pool.query(
+    `select v.id,v.autosave from cms._pages_v v
+      ${pageRange}
+      order by v.updated_at desc,v.id desc limit $4::int`,
+    [...scopeArgs(scope), limit, ...historyCursor(selection)],
+  );
+
+  const keys: string[] = [];
+  let ordinary = 0;
+
+  for (const row of z
+    .array(z.object({ id: z.guid(), autosave: z.boolean().nullable() }))
+    .parse(rows)) {
+    if (!row.autosave) {
+      if (ordinary === size || (selection?.version && keys.length > 0)) {
+        return keys;
+      }
+
+      ordinary++;
+    }
+
+    keys.push(row.id);
+  }
+
+  return rows.length === limit ? null : keys;
+}
+
 export async function pageHistoryRows(
   pool: PgQueryPool,
   scope: PageScope,
@@ -201,12 +251,7 @@ export async function pageHistoryRows(
   const { rows } = await pool.query(
     `with times as materialized (
       select v.id, v.updated_at from cms._pages_v v
-      where v.parent_id=$1 and v.version_tenant=$2 and v.version_site_id=$3
-        and ($5::uuid is null or (v.updated_at,v.id) <= (
-          select updated_at,id from cms._pages_v
-          where id=$5 and parent_id=$1 and version_tenant=$2 and version_site_id=$3
-        ))
-        and ($6::timestamptz is null or (v.updated_at,v.id)<($6,$7::uuid))
+      ${pageRange}
         and (v.autosave is not true
           or (extract(epoch from coalesce(v.version_updated_at,v.updated_at))*1000)::bigint <= ($4::jsonb ->> v.id::text)::bigint
           or (select true from cms.page_checkpoints c where c.version_id=v.id
@@ -251,9 +296,7 @@ export async function pageHistoryRows(
     [
       ...scopeArgs(scope),
       JSON.stringify(Object.fromEntries(publishedThrough)),
-      selection?.version ?? null,
-      selection?.before?.[0] ?? null,
-      selection?.before?.[1] ?? null,
+      ...historyCursor(selection),
       historyLimit(selection?.version),
     ],
   );

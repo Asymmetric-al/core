@@ -593,7 +593,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
   );
 
   it("bounds the rows visited for the first, next and selected history reads", async () => {
-    const { menuHistoryRows, pageHistoryRows } =
+    const { menuHistoryRows, pageHistoryKeys, pageHistoryRows } =
       await import("../../../../apps/admin/src/cms/ports/page-history-port");
 
     const page = await s.page(tenant, site);
@@ -623,7 +623,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     await s.admin.query(
       "analyze cms._pages_v, cms.page_checkpoints, cms.menu_checkpoints",
     );
-    const counts: number[] = [];
+    const visit = { rows: 0 };
 
     const measured: PgQueryPool = {
       async query(sql, params) {
@@ -638,26 +638,36 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
           throw new TypeError("Expected a PostgreSQL plan");
         }
 
-        counts.push(planRows(readColumn(plans[0], "Plan")));
+        visit.rows += planRows(readColumn(plans[0], "Plan"));
 
         return s.admin.query(sql, [...params]);
       },
     };
 
     for (const kind of ["page", "menu"]) {
-      const read = (selection?: HistorySelection) =>
-        kind === "page"
-          ? pageHistoryRows(
-              measured,
-              { tenantId: tenant, siteId: site, pageId: page.id },
-              new Map(),
-              selection,
-            )
-          : menuHistoryRows(
-              measured,
-              { tenantId: tenant, siteId: menuSite, menuId: menu.id },
-              selection,
-            );
+      const counts: number[] = [];
+
+      const read = async (selection?: HistorySelection) => {
+        visit.rows = 0;
+        const scope = { tenantId: tenant, siteId: site, pageId: page.id };
+
+        if (kind === "page") {
+          await pageHistoryKeys(measured, scope, selection);
+        }
+
+        const rows =
+          kind === "page"
+            ? await pageHistoryRows(measured, scope, new Map(), selection)
+            : await menuHistoryRows(
+                measured,
+                { tenantId: tenant, siteId: menuSite, menuId: menu.id },
+                selection,
+              );
+
+        counts.push(visit.rows);
+
+        return rows;
+      };
 
       const first = await read();
       expect(first).toHaveLength(20);
@@ -676,7 +686,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       expect(chosen[0]?.id).toBe(end.id);
       expect(chosen[0]?.previous).toBe(end.previous);
 
-      const [initial, older, single] = counts.splice(0);
+      const [initial, older, single] = counts;
       expect.soft(initial, `${kind} first`).toBeGreaterThan(0);
       expect.soft(initial, `${kind} first`).toBeLessThanOrEqual(200);
       expect.soft(older, `${kind} next`).toBeLessThanOrEqual(200);

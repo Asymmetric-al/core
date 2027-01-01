@@ -564,6 +564,19 @@ export const SERVICE_COMMANDS = {
     expiry: request,
     callers: ["tenancy/menu-history"],
   }),
+  readPageHistoryKeys: command({
+    purpose:
+      "Find publication sources for the history window before deciding which autosaves are visible",
+    collection: "pages",
+    scope: "Organization and site of the readable page",
+    effect: "read",
+    input: `One page ID and either one version ID or up to ${SERVICE_LIMITS.historyPageSize} entries, optionally before a saved time and version ID. Allow one rolling autosave and one predecessor.`,
+    expectedState: "The editor can read this page on this website.",
+    repeat: "Read only",
+    retry: retryRead,
+    expiry: request,
+    callers: ["page-history-endpoint"],
+  }),
   readPageHistory: command({
     purpose: "List the saved versions of a page",
     collection: "pages, page_checkpoints",

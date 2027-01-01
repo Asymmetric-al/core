@@ -40,6 +40,7 @@ import {
   pruneMenuHistory,
   saveMenuSnapshot,
   needsPruning,
+  pageHistoryKeys,
   pageHistoryRows,
   protectDraft,
   prunePageHistory,
@@ -1899,6 +1900,16 @@ export async function pruneMenuVersions(
   if (pool) {
     await pruneMenuHistory(pool, scope, protectedSaves);
   }
+}
+
+export async function readPageHistoryKeys(
+  payload: PublishPayloadStore,
+  scope: PageScope,
+  selection?: HistorySelection,
+) {
+  const pool = readPayloadPgPool(payload);
+
+  return pool ? await pageHistoryKeys(pool, scope, selection) : null;
 }
 
 export async function readPageHistory(

@@ -532,6 +532,13 @@ const budgets = {
     owner: "apps/admin/src/cms/ports/page-history-port.ts",
     basis: inherited("AL-1349"),
   },
+  "history.releaseRows": {
+    lane: "staff",
+    unit: "release rows per history window",
+    limit: 1000,
+    owner: "packages/api/src/cms/publish/page-history.ts",
+    basis: inherited("AL-1346"),
+  },
   "history.protectedVersions": {
     lane: "staff",
     unit: "publication or protection entries per document",

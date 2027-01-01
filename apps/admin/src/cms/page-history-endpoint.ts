@@ -13,7 +13,11 @@ import {
   requireEditingActor,
 } from "./ports/actor-port";
 import { historyNameInSentence } from "./page-history-name";
-import { readPageHistory, readMenuHistory } from "./ports/service-port";
+import {
+  readPageHistory,
+  readPageHistoryKeys,
+  readMenuHistory,
+} from "./ports/service-port";
 import { openCoreSession } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
@@ -99,8 +103,14 @@ export const pageHistoryEndpoint: Endpoint = {
     const scope = { tenantId: actor.tenantId, siteId, pageId };
     const session = await openCoreSession(req);
 
-    const [releases, staff] = await Promise.all([
-      session && readPageReleases(session.client, scope).catch(() => null),
+    const selection = { version, before: input.data.before };
+
+    const keys =
+      session && (await readPageHistoryKeys(req.payload, scope, selection));
+
+    const [details, staff] = await Promise.all([
+      session &&
+        readPageReleases(session.client, scope, keys).catch(() => null),
       session &&
         readHistoryStaff(session.client, scope.tenantId).catch(() => null),
     ]);
@@ -108,13 +118,16 @@ export const pageHistoryEndpoint: Endpoint = {
     const rows = await readPageHistory(
       req.payload,
       scope,
-      releases?.publishedThrough,
-      { version, before: input.data.before },
+      details?.publishedThrough,
+      selection,
     );
 
     if (!rows) {
       throw new NotFound(req.t);
     }
+
+    const releases =
+      keys && rows.some((row) => !keys.includes(row.id)) ? null : details;
 
     const name = (id: string) => {
       if (id === actor.userId) {
@@ -208,12 +221,11 @@ export const menuHistoryEndpoint: Endpoint = {
     const scope = { tenantId: actor.tenantId, siteId, menuId };
     const session = await openCoreSession(req);
 
-    const [rows, releases, staff] = await Promise.all([
+    const [rows, staff] = await Promise.all([
       readMenuHistory(req.payload, scope, {
         version,
         before: input.data.before,
       }),
-      session && readMenuReleases(session.client, scope).catch(() => null),
       session &&
         readHistoryStaff(session.client, scope.tenantId).catch(() => null),
     ]);
@@ -223,6 +235,14 @@ export const menuHistoryEndpoint: Endpoint = {
     if (!rows || (version && !selected)) {
       throw new NotFound(req.t);
     }
+
+    const releases =
+      session &&
+      (await readMenuReleases(
+        session.client,
+        scope,
+        rows.map((row) => row.saved.toISOString()),
+      ).catch(() => null));
 
     const name = (id: string) => {
       if (id === actor.userId) {
