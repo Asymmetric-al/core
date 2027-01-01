@@ -206,7 +206,7 @@ export const HOLDS: Record<SupportCycleHold["code"], HoldWords> = {
       "This cycle and the accounts these gifts affect. A gift or a later change to it is missing from the balance.",
     matters:
       "Review what the starting position already counted before recording a correction.",
-    next: "Open each gift and check its date and any later changes against the starting position. For a practice start, review Earlier gifts in Set up Field Accounts. If you can’t find the gifts there, contact support.",
+    next: "Open each gift and check its date and any later changes against the starting position. Contact support if you can’t account for the difference.",
     owner: "Your finance team",
   },
   gift_waiting: {

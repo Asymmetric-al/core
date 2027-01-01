@@ -963,7 +963,7 @@ describe("an earlier problem", () => {
     [
       "it is older than the start",
       { codes: ["gift_before_start"], repairedBy: "asym" },
-      "Asym put this gift on the list for review. For a practice start, review Earlier gifts in Set up Field Accounts. If you can’t find it there, contact support.",
+      "Asym put this gift on the list for review. Contact support if you need help finding it.",
     ],
   ])(
     "is read on request, and says how it ended when %s",
