@@ -455,6 +455,7 @@ export function settleEarlierSave(key: string): void {
       failures: 0,
       hasUnconfirmedSave: false,
       isOutcomeUnknown: false,
+      outcome: { kind: "none" },
     });
   }
 }

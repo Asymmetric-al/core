@@ -686,38 +686,53 @@ describe("FR-88: when a retry is sent", () => {
     },
   );
 
-  it("checks an unanswered menu save after access returns before sending newer words", async () => {
-    await openStudioEditor({ collection: "navigation" });
-    network.answers.push(disconnected, failed(403));
-    type("label", "One");
-    const save = screen.getByRole("button", { name: "Save" });
-    const heard = observeAnnouncements();
-    fireEvent.click(save);
-    await pass(1500);
-    fireEvent.click(save);
-    await pass(1500);
-    heard.disconnect();
-    expect(state().badge).toBe("Save unconfirmed");
-    expect(heard.messages.at(-1)).toContain(
-      "We couldn’t confirm the save. You don't have access",
-    );
-    expect(heard.messages.join(" ")).not.toMatch(/not saved/i);
-    type("label", "Two");
-    fireEvent.click(save);
-    await pass(1500);
-    expect(network.saves.map(({ body }) => body.label)).toEqual([
-      "One",
-      "One",
-      "One",
-      "Two",
-    ]);
-    expect(network.saves[2]?.headers.get(KEY)).toBe(
-      network.saves[0]?.headers.get(KEY),
-    );
-    expect(network.saves[3]?.headers.get(KEY)).not.toBe(
-      network.saves[0]?.headers.get(KEY),
-    );
-  });
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+  ] as const)(
+    "clears the old refusal as soon as the earlier %s save is accepted",
+    async (collection, name, button) => {
+      await openStudioEditor({ collection });
+      network.answers.push(disconnected, failed(403));
+      type(name, "One");
+      const save = screen.getByRole("button", { name: button });
+      const heard = observeAnnouncements();
+      fireEvent.click(save);
+      await pass(1500);
+      fireEvent.click(save);
+      await pass(1500);
+
+      expect(state().badge).toBe("Save unconfirmed");
+      expect(heard.messages.at(-1)).toContain(
+        "We couldn’t confirm the save. You don't have access",
+      );
+      expect(heard.messages.join(" ")).not.toMatch(/not saved/i);
+      const next = held();
+      network.answers.push(saved, next.answer);
+      const before = heard.messages.length;
+      type(name, "Two");
+      fireEvent.click(save);
+      await pass(1500);
+      expect(state().badge).toBe("Saving");
+      expect(state().autosave.join(" ")).not.toContain("access");
+      next.release(saved);
+      await pass(1500);
+      heard.disconnect();
+      expect(heard.messages.slice(before)).toEqual(["Your changes are saved."]);
+      expect(network.saves.map(({ body }) => body[name])).toEqual([
+        "One",
+        "One",
+        "One",
+        "Two",
+      ]);
+      expect(network.saves[2]?.headers.get(KEY)).toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(network.saves[3]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+    },
+  );
 
   it.each([
     ["a 400 that names a field", invalid],
