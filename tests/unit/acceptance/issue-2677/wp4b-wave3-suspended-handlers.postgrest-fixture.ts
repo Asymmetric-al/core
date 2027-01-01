@@ -342,6 +342,7 @@ export function suspendedHandlersFixture() {
     }
 
     for (const sql of [
+      "DELETE FROM private.staff_session_proofs WHERE tenant_id = ANY($1::uuid[])",
       "DELETE FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
       "DELETE FROM public.tenants WHERE id = ANY($1::uuid[])",
     ]) {
