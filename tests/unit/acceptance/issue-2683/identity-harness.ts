@@ -160,6 +160,9 @@ export async function sharesMailbox(
 export async function setting(db: pg.Client) {
   const { A, B } = await seedTwoTenants(db);
   await authServerColumns(db);
+  await db.query(
+    "GRANT EXECUTE ON FUNCTION public.erase_person(uuid,uuid,uuid,text), tenant_guard.erase_person(uuid,uuid,uuid,text) TO authenticated",
+  );
 
   return {
     A,

@@ -135,10 +135,14 @@ BEGIN
   SELECT * INTO v_code FROM private.closure_codes AS c
    WHERE c.user_id = p_user_id AND c.ended_at IS NULL FOR UPDATE;
   v_now := pg_catalog.clock_timestamp();
-  IF NOT FOUND OR v_code.proved_at IS NOT NULL OR v_code.created_at <= v_now - interval '10 minutes'
+  IF NOT FOUND OR v_code.created_at <= v_now - interval '10 minutes'
      OR v_code.session_id IS DISTINCT FROM p_session_id
      OR NOT private.login_session_is_live(p_user_id, p_session_id) THEN
     RETURN false;
+  END IF;
+  -- A lost response can be acknowledged without renewing or issuing proof.
+  IF v_code.proved_at IS NOT NULL THEN
+    RETURN v_code.code_digest IS NOT DISTINCT FROM p_code_digest;
   END IF;
   IF v_code.code_digest IS DISTINCT FROM p_code_digest THEN
     UPDATE private.closure_codes AS c

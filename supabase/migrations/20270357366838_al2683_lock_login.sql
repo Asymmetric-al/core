@@ -113,6 +113,8 @@ BEGIN
   IF (pg_catalog.char_length(v_reason) BETWEEN 1 AND 500) IS NOT TRUE THEN
     RAISE EXCEPTION 'platform: a reason of 1 to 500 characters is required' USING ERRCODE = '22023';
   END IF;
+  -- No two operators may remove one another's access in the same instant.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('platform.lock_login', 0));
   PERFORM 1 FROM authz.platform_operators AS o WHERE o.user_id = v_operator FOR SHARE;
   PERFORM platform.require_operator();
   IF p_user_id = v_operator THEN
