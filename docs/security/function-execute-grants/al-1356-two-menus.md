@@ -12,6 +12,6 @@
 | `public.web_studio_menu_placements(uuid, uuid, uuid)`                                                                                                                        | DEFINER  | `postgres` (owner), `authenticated`                         |
 | `public.web_studio_release_standing(uuid, uuid[])`                                                                                                                           | DEFINER  | `postgres` (owner), `authenticated`                         |
 
-Migration `20270357366805_al1356_two_menus.sql` preserves existing signatures and grants. Only the site reader's owner needs the three new helpers that find the page behind a link, filter links and remove page IDs. The standing check uses the public request decision for the active addresses of each website. Rollback removes these helpers after restoring the original functions.
+Migration `20270357366810_al1356_two_menus.sql` preserves existing signatures and grants. Only the site reader's owner needs the three new helpers that find the page behind a link, filter links and remove page IDs. The standing check uses the public request decision for the active addresses of each website. Rollback removes these helpers after restoring the original functions.
 
 The placement read requires Web Studio editing rights in the current organization. It returns only the IDs of menus that include the page on the selected website and that visitors can see. It returns no release bodies.

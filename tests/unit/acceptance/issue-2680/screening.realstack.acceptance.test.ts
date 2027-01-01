@@ -1721,7 +1721,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const startMenuRollback = async (site: string) => {
       const undo = readFileSync(
-        "supabase/migrations/rollback_20270357366805_al1356_two_menus.sql",
+        "supabase/migrations/rollback_20270357366810_al1356_two_menus.sql",
         "utf-8",
       );
 
