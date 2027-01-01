@@ -212,8 +212,8 @@ export function ColumnModes({
             id={`${id}-${each.column}`}
             column={each}
             mode={modeShown(each)}
-            clearLost={clears.lost(each.column)}
-            clearWaits={clears.wait(each.column)}
+            clearLost={clears.unsaved(each)}
+            clearWaits={clears.waits}
             onChoose={
               isOpen
                 ? (mode) => {
@@ -224,7 +224,7 @@ export function ColumnModes({
             onClear={
               isOpen
                 ? (press) => {
-                    clears.press({ ...press, column: each.column });
+                    clears.press(each, press);
                   }
                 : undefined
             }

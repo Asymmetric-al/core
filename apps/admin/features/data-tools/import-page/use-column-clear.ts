@@ -1,3 +1,4 @@
+import type { ClearAction } from "@asym/api/admin/imports-migration/column-labels";
 import type {
   ImportAnswer,
   SavedAnswer,
@@ -7,262 +8,139 @@ import {
   CLEAR_WORDS,
   MODE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
-import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
-import { useQueryClient } from "@tanstack/react-query";
-import type { Mutation, QueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { askBeforeUnload } from "./choice-saves";
 import type { ClearPress } from "./column-clear";
+import type { ModeColumn } from "./column-modes";
 import { clearColumn, importScope } from "./import-api";
 import type { ImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
 
-interface ClearWish extends ClearPress {
+interface UnsavedClear {
   readonly column: number;
-}
-
-interface LostWish {
-  readonly wish: ClearWish;
+  readonly label: string;
+  readonly fileId: string | undefined;
+  readonly action: ClearAction;
+  readonly same: string;
   readonly words: string;
 }
 
-type Send = (asked: ImportChange) => Promise<SavedAnswer>;
+const NONE: readonly UnsavedClear[] = [];
 
-const clearIn = (view: ImportAnswer, column: number) =>
-  view.columnModes?.find((each) => each.column === column)?.clear;
+const isAtStake = ({ clear }: ModeColumn, action: ClearAction): boolean =>
+  clear?.may.includes(action) === true ||
+  (action === "take_back" && clear?.isOn === true);
 
-const isOffered = (view: ImportAnswer, { column, action }: ClearWish) =>
-  clearIn(view, column)?.may.includes(action) === true;
-
-const isAtStake = (view: ImportAnswer, wish: ClearWish) =>
-  isOffered(view, wish) ||
-  (wish.action === "take_back" && clearIn(view, wish.column)?.isOn === true);
-
-const isAsSeen = (view: ImportAnswer, { column, seen }: ClearWish) =>
-  seen === undefined || clearIn(view, column)?.since === seen.since;
-
-const whyLost = (view: ImportAnswer, wish: ClearWish) => {
-  if (!isOffered(view, wish)) {
-    return CLEAR_NOTES.notSaved;
-  }
-
-  return clearIn(view, wish.column)?.values === wish.seen?.values
-    ? CLEAR_NOTES.matchesChanged
-    : CLEAR_NOTES.changed;
-};
-
-async function areChangesSaved(
-  client: QueryClient,
-  importId: string,
-): Promise<boolean> {
-  const changes = client.getMutationCache();
-  const seen = new Set<Mutation>();
-
-  const isIdle = () => {
-    const underWay = changes.findAll({
-      mutationKey: importScope(importId),
-      status: "pending",
-    });
-
-    for (const change of underWay) {
-      seen.add(change);
-    }
-
-    return underWay.length === 0;
-  };
-
-  if (!isIdle()) {
-    await new Promise<void>((resolve) => {
-      const stop = changes.subscribe(() => {
-        if (isIdle()) {
-          stop();
-          resolve();
-        }
-      });
-    });
-  }
-
-  return [...seen].every(({ state }) => state.status === "success");
+export interface ColumnClears {
+  readonly waits: boolean;
+  readonly unsaved: (column: ModeColumn) => string | undefined;
+  readonly press: (column: ModeColumn, press: ClearPress) => void;
 }
 
-export function useClearQueue({
-  importId,
-  shown,
-  read,
+export function useColumnClears({
+  view,
+  waits,
+  last,
+  isPending,
+  send,
 }: {
-  importId: string;
-  shown: () => ImportAnswer | undefined;
-  read: () => Promise<ImportAnswer | undefined>;
-}) {
+  view: ImportAnswer;
+  waits: boolean;
+  last: string | undefined;
+  isPending: boolean;
+  send: (asked: ImportChange, onSaved: () => void) => Promise<SavedAnswer>;
+}): ColumnClears {
   const client = useQueryClient();
   const announce = useStatusAnnouncer();
-  const queue = useRef<readonly ClearWish[]>([]);
-  const running = useRef<Promise<void>>(null);
-  const isLeft = useRef(false);
-  const [waiting, setWaiting] = useState<readonly ClearWish[]>([]);
-  const [lost, setLost] = useState<ReadonlyMap<number, LostWish>>(new Map());
-  const isWaiting = waiting.length > 0;
+  const queryKey = [...importScope(view.id), "clears-not-saved"];
+  const fileId = view.prepared?.file?.id;
+  const isSaving = isPending && last?.startsWith("clear/") === true;
 
-  useEffect(() => (isWaiting ? askBeforeUnload() : undefined), [isWaiting]);
-  useEffect(() => registerUnsavedWork(() => queue.current.length > 0), []);
+  const { data: unsaved = NONE } = useQuery<readonly UnsavedClear[]>({
+    queryKey,
+    queryFn: skipToken,
+  });
 
-  useLayoutEffect(() => {
-    isLeft.current = false;
+  useEffect(() => (isSaving ? askBeforeUnload() : undefined), [isSaving]);
 
-    return () => {
-      isLeft.current = true;
-
-      if (running.current !== null) {
-        runDetached(running.current.finally(askBeforeUnload()));
-      }
-    };
-  }, []);
-
-  const keep = (wishes: readonly ClearWish[]) => {
-    queue.current = wishes;
-    setWaiting(wishes);
-  };
-
-  const takeOut = (wish: ClearWish) => {
-    keep(queue.current.filter((each) => each !== wish));
-  };
-
-  const lose = (wish: ClearWish, words: string = CLEAR_NOTES.notSaved) => {
-    setLost((before) => new Map(before).set(wish.column, { wish, words }));
-  };
-
-  const loseAll = () => {
-    for (const wish of queue.current) {
-      lose(wish);
-    }
-
-    keep([]);
-  };
-
-  const newest = async (savedIn: number) => {
-    const known = shown();
-
-    if (
-      known !== undefined &&
-      savedIn > 0 &&
-      known.revision >= savedIn &&
-      client.isMutating({ mutationKey: importScope(importId) }) === 0
-    ) {
-      return known;
-    }
-
-    const view = (await areChangesSaved(client, importId))
-      ? await read()
-      : undefined;
-
-    return view !== undefined && view.revision >= savedIn ? view : undefined;
-  };
-
-  const saveInTurn = async (
-    from: ImportAnswer | undefined,
-    savedIn: number,
-    send: Send,
-  ): Promise<void> => {
-    const [wish] = queue.current;
-
-    if (wish === undefined) {
-      return;
-    }
-
-    const view = from ?? (await newest(savedIn));
-    const plan = view?.plan ?? undefined;
-
-    if (view === undefined || plan === undefined) {
-      loseAll();
-
-      return;
-    }
-
-    if (!isOffered(view, wish) || !isAsSeen(view, wish)) {
-      takeOut(wish);
-      lose(wish, whyLost(view, wish));
-      await saveInTurn(view, savedIn, send);
-
-      return;
-    }
-
-    const { column, action, seen } = wish;
-
-    try {
-      const { revision } = await send({
-        same: `clear/${view.revision}/${column}/${action}`,
-        isForColumn: true,
-        carryOut: async (operationId) => {
-          const saved = await clearColumn(
-            {
-              importId,
-              operationId: operationId(0),
-              expectedRevision: view.revision,
-            },
-            {
-              planRevision: plan.revision,
-              column,
-              action,
-              values: seen?.values ?? undefined,
-            },
-          );
-
-          if (!isLeft.current) {
-            announce("");
-            announce(
-              action === "confirm" ? CLEAR_WORDS.saved : MODE_WORDS.saved,
-            );
-          }
-
-          return saved;
-        },
-      });
-
-      takeOut(wish);
-      await saveInTurn(undefined, revision, send);
-    } catch {
-      takeOut(wish);
-      loseAll();
-    }
+  const note = (column: number, ...now: readonly UnsavedClear[]) => {
+    client.setQueryData<readonly UnsavedClear[]>(queryKey, (before = NONE) => [
+      ...before.filter((each) => each.column !== column),
+      ...now,
+    ]);
   };
 
   return {
-    isWaiting,
-    waits: (column: number) => waiting.some((wish) => wish.column === column),
-    lost: (view: ImportAnswer, column: number) => {
-      const last = lost.get(column);
+    waits,
+    unsaved: (shown) => {
+      const own = unsaved.find(
+        (each) =>
+          each.column === shown.column &&
+          each.label === shown.label &&
+          each.fileId === fileId,
+      );
 
-      return last !== undefined && isAtStake(view, last.wish)
-        ? last.words
+      return own !== undefined &&
+        own.same !== last &&
+        isAtStake(shown, own.action)
+        ? own.words
         : undefined;
     },
-    refuse: (wish: ClearWish) => {
-      lose(wish);
-    },
-    press: (wish: ClearWish, view: ImportAnswer | undefined, send: Send) => {
-      setLost(
-        (before) =>
-          new Map([...before].filter(([column]) => column !== wish.column)),
-      );
-      keep([...queue.current, wish]);
+    press: ({ column, label, clear }, { action, seen }) => {
+      const same = `clear/${view.revision}/${column}/${action}`;
+      const asked = { column, label, fileId, action, same };
 
-      if (running.current === null) {
-        running.current = saveInTurn(view, 0, send).finally(() => {
-          running.current = null;
+      if (seen !== undefined && seen.since !== clear?.since) {
+        note(column, {
+          ...asked,
+          words:
+            seen.values === clear?.values
+              ? CLEAR_NOTES.matchesChanged
+              : CLEAR_NOTES.changed,
         });
-        runDetached(running.current);
+
+        return;
       }
+
+      const save = async () => {
+        try {
+          await send(
+            {
+              same,
+              isForColumn: true,
+              carryOut: async (operationId) =>
+                await clearColumn(
+                  {
+                    importId: view.id,
+                    operationId: operationId(0),
+                    expectedRevision: view.revision,
+                  },
+                  {
+                    planRevision: view.plan?.revision ?? 0,
+                    column,
+                    action,
+                    values: seen?.values ?? undefined,
+                  },
+                ),
+            },
+            () => {
+              announce("");
+              announce(
+                action === "confirm" ? CLEAR_WORDS.saved : MODE_WORDS.saved,
+              );
+            },
+          );
+        } catch {
+          note(column, { ...asked, words: CLEAR_NOTES.notSaved });
+        }
+      };
+
+      note(column);
+      runDetached(save());
     },
   };
-}
-
-export type ClearQueue = ReturnType<typeof useClearQueue>;
-
-export interface ColumnClears {
-  readonly wait: (column: number) => boolean;
-  readonly lost: (column: number) => string | undefined;
-  readonly press: (wish: ClearWish) => void;
 }
