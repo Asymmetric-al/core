@@ -166,7 +166,10 @@ export function createVisits({ home, hostOf, mailRoute, mailTo }: Setting) {
       `/auth/link/${selector}`,
       {
         body: new URLSearchParams({
-          csrf: place.browser.get("asym_doorway_csrf") ?? "",
+          csrf:
+            place.browser.get("doorway-csrf") ??
+            place.browser.get("asym_doorway_csrf") ??
+            "",
           ...fields,
         }).toString(),
         type: "application/x-www-form-urlencoded",

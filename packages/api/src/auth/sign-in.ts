@@ -1,3 +1,4 @@
+import { ownCookieRoute } from "@asym/auth/account-cookies";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import {
   accountTenantIdOf,
@@ -122,7 +123,7 @@ async function signInAtOrganization(
   }
 
   const { data, error } = await provider.auth.signInWithPassword({
-    email: loginAddressAt(tenantId, email),
+    email: await loginAddressAt(tenantId, email),
     password,
   });
 
@@ -218,7 +219,7 @@ async function answerPassword(
   return signedIn;
 }
 
-export async function POST(request: Request): Promise<NextResponse> {
+async function signIn(request: Request): Promise<NextResponse> {
   const startedAt = Date.now();
   const refusal = refuseUnlessCoreName(request);
 
@@ -250,3 +251,5 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   return answer;
 }
+
+export const POST = ownCookieRoute(signIn);

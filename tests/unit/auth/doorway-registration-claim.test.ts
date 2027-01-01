@@ -18,7 +18,15 @@ import {
   landingCleared,
   saves,
 } from "./doorway-registration-fixtures";
-import { assert, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   newLandingId,
   sealWithLanding,
@@ -292,6 +300,99 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     expect(saves(calls)).toEqual([]);
     expect(h.confirm).not.toHaveBeenCalled();
     expect(authCookies()).not.toEqual([]);
+  });
+
+  describe("for a separate donor login (AL-2671)", () => {
+    const MAILBOX = "owner@example.test";
+    const LOGIN = `${"7".repeat(32)}@donor-login.invalid`;
+
+    beforeEach(() => {
+      USER.email = LOGIN;
+      h.mailbox = MAILBOX;
+      h.claim.mockImplementation(answers());
+    });
+
+    afterEach(() => {
+      USER.email = MAILBOX;
+      h.mailbox = null;
+    });
+
+    it.each(["the first try", "a retry on a page an earlier try has opened"])(
+      "clears the mailbox's tries and signs in at the login's address, on %s",
+      async (which) => {
+        const calls = provider();
+        const landing = newLandingId();
+        h.waiting = which === "the first try";
+        h.login.password = STRONG;
+        h.open.mockResolvedValue(h.waiting ? sealedOpening(landing) : opened());
+        expect((await act(landing, STRONG)).status).toBe(303);
+        expect(h.clear).toHaveBeenCalledExactlyOnceWith(MAILBOX);
+
+        const signedIn = calls.filter(({ url }) => url.includes("/token?"));
+        expect(signedIn).not.toEqual([]);
+
+        for (const { body } of signedIn) {
+          expect(body).toContain(LOGIN);
+        }
+      },
+    );
+
+    it("checks both retries against only this organization’s login after the claim and landing confirmation fail", async () => {
+      const calls = provider();
+      vi.spyOn(console, "error").mockReturnValue(undefined);
+      h.claim.mockImplementation(DOWN);
+      h.confirm.mockRejectedValueOnce(new Error("down"));
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const stopped = await act(landing, STRONG);
+      expect(stopped.status).toBe(503);
+      const stash = h.stash.mock.calls[0];
+      assert.isDefined(stash);
+      h.open.mockResolvedValue({
+        status: "session",
+        recipientUserId: USER.id,
+        sealed: stash[3],
+      });
+      h.claim.mockImplementation(answers());
+
+      const wrong = await act(
+        landing,
+        await offeredForm(stopped, landing, WEAK),
+      );
+
+      expect(wrong.status).toBe(422);
+      expect(h.consume).not.toHaveBeenCalled();
+      expect(h.claim).toHaveBeenCalledOnce();
+      expect(authCookies()).toEqual([]);
+      const fields = await offeredForm(wrong, landing, STRONG);
+      expect((await act(landing, fields)).status).toBe(303);
+      expect(saves(calls)).toEqual([STRONG]);
+      expect(h.consume).toHaveBeenCalledOnce();
+      expect(h.redeem).toHaveBeenCalledOnce();
+      expect(h.clear).toHaveBeenCalledExactlyOnceWith(MAILBOX);
+
+      const entries = calls.filter(({ url }) =>
+        url.includes("grant_type=password"),
+      );
+
+      expect(entries).toHaveLength(3);
+
+      for (const { body } of entries) {
+        expect(body).toContain(LOGIN);
+        expect(body).not.toContain(MAILBOX);
+      }
+    });
+
+    it("keeps the page for a retry while the mailbox cannot be read, and saves nothing", async () => {
+      h.mailbox = null;
+      const calls = provider();
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const response = await act(landing, STRONG);
+      expect(response.status).toBe(503);
+      expect(landingCleared(response)).toBe(false);
+      expect(saves(calls)).toEqual([]);
+    });
   });
 
   it("returns to the waiting gift from the retry that finishes the account", async () => {

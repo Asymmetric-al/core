@@ -15,7 +15,12 @@ import type {
   DoorwayProducer,
   DoorwayView,
 } from "./doorway-page";
-import { defaultHome, landingKey, signInLink } from "./doorway-password";
+import {
+  defaultHome,
+  endOtherSessions,
+  landingKey,
+  signInLink,
+} from "./doorway-password";
 import { readNamedSender } from "./organization-name";
 import { signedInPerson } from "./signed-in-person";
 import type { SignedInPerson } from "./signed-in-person";
@@ -76,7 +81,7 @@ const unchangedView = (surface: string): DoorwayView => ({
 
 const changedView = (newEmail: string, surface: string): DoorwayView => ({
   title: "Your sign-in e-mail is changed",
-  message: `From now on, sign in with ${newEmail}.`,
+  message: `From now on, sign in with ${newEmail}. Your other devices were signed out.`,
   link: { href: defaultHome(surface), label: "Continue" },
 });
 
@@ -94,12 +99,41 @@ async function ensureEarlierLinksEnded(userId: string): Promise<boolean> {
   return false;
 }
 
+async function applyDonorAddressChange(
+  key: LandingKey,
+  kind: AddressChangeKind,
+  userId: string,
+  requestId: string,
+): Promise<"applied" | "declined" | "unavailable"> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    try {
+      const finished = await finishAddressChange(
+        key,
+        kind,
+        userId,
+        requestId,
+        true,
+      );
+
+      return finished === "applied" ? "applied" : "declined";
+    } catch {
+      continue;
+    }
+  }
+
+  return "unavailable";
+}
+
 async function applyLoginAddressChange(
   key: LandingKey,
   kind: AddressChangeKind,
   person: SignedInPerson,
   ready: Ready,
 ): Promise<"applied" | "declined" | "unavailable" | "unfinished"> {
+  if (person.separateLogin) {
+    return await applyDonorAddressChange(key, kind, person.id, ready.requestId);
+  }
+
   const set = await setLoginAddress(person.id, ready.newEmail);
 
   if (set === "unavailable") {
@@ -218,6 +252,15 @@ export function addressChangeProducer(
     return null;
   }
 
+  const unfinished = (context: DoorwayContext) =>
+    doorwayResponse(
+      landing(
+        context,
+        "We couldn’t finish the change. Press Confirm to try again.",
+      ),
+      { status: 503 },
+    );
+
   async function act(context: DoorwayContext, form: URLSearchParams) {
     if (form.get("step") !== "confirm") {
       return doorwayRefused(context);
@@ -248,6 +291,10 @@ export function addressChangeProducer(
       return done(context, unchangedView(context.surface));
     }
 
+    if (!(await endOtherSessions(person.supabase, kind))) {
+      return unfinished(context);
+    }
+
     const outcome = await applyLoginAddressChange(key, kind, person, recorded);
 
     if (outcome === "declined") {
@@ -270,13 +317,7 @@ export function addressChangeProducer(
       return done(context, changedView(recorded.newEmail, context.surface));
     }
 
-    return doorwayResponse(
-      landing(
-        context,
-        "We couldn’t finish the change. Press Confirm to try again.",
-      ),
-      { status: 503 },
-    );
+    return unfinished(context);
   }
 
   return { kind, admit, landing, act };

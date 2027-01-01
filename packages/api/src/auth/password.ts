@@ -1,3 +1,4 @@
+import { loginMailbox, providerAddressOf } from "@asym/auth/login-mailbox";
 import {
   keySetWatch,
   readRecoveryWindow,
@@ -275,9 +276,17 @@ export async function endSession(
 
 export async function checkCurrentPassword(
   request: Request,
-  subject: string,
-  email: string,
-  current: string,
+  {
+    subject,
+    mailbox,
+    current,
+    loginAddress,
+  }: {
+    subject: string;
+    mailbox: string;
+    current: string;
+    loginAddress: string;
+  },
 ): Promise<Refusal | null> {
   const address = signInClientAddress(request);
 
@@ -287,7 +296,7 @@ export async function checkCurrentPassword(
 
   const key = passwordLimitKey(
     accountTenantIdOf(readAccountTenantState(request.headers)),
-    email,
+    mailbox,
     address,
   );
 
@@ -319,7 +328,7 @@ export async function checkCurrentPassword(
 
   try {
     checked = await verifier.auth.signInWithPassword({
-      email,
+      email: loginAddress,
       password: current,
     });
   } catch {
@@ -392,7 +401,7 @@ async function endRecoverySession(
 
 async function replaceRecoverySession(
   supabase: SessionWriter,
-  email: string | undefined,
+  loginAddress: string | null,
   password: string,
   recoveryToken: string | null,
   visitor: string | null,
@@ -401,7 +410,7 @@ async function replaceRecoverySession(
     fetch: visitorForwardingFetch(visitor),
   });
 
-  if (!fresh || !email) {
+  if (!fresh || !loginAddress) {
     console.error("[auth] recovery_session_not_replaced");
     await endRecoverySession(supabase, recoveryToken);
 
@@ -411,7 +420,11 @@ async function replaceRecoverySession(
   let session;
 
   try {
-    const signedIn = await fresh.auth.signInWithPassword({ email, password });
+    const signedIn = await fresh.auth.signInWithPassword({
+      email: loginAddress,
+      password,
+    });
+
     session = signedIn.data.session;
 
     if (signedIn.error || !session) {
@@ -467,14 +480,14 @@ async function recordPasswordChange(userId: string): Promise<boolean> {
 
 async function clearAfterRecovery(
   addressTenantId: string | null,
-  email: string | undefined,
+  mailbox: string | null,
 ): Promise<void> {
-  if (!email) {
+  if (!mailbox) {
     return;
   }
 
   try {
-    await clearSignInAccount(mailboxKey(addressTenantId, email));
+    await clearSignInAccount(mailboxKey(addressTenantId, mailbox));
   } catch {
     console.error("[auth] sign_in_clear_failed");
   }
@@ -497,6 +510,7 @@ export async function POST(request: Request) {
   const keySet = keySetWatch(witness.fetch);
   let supabase;
   let person;
+  let mailbox: string | null;
 
   try {
     supabase = await createClient(null, { fetch: keySet.fetch });
@@ -509,6 +523,7 @@ export async function POST(request: Request) {
     }
 
     person = data.user;
+    mailbox = person ? await loginMailbox(supabase, person) : null;
   } catch {
     return refuse(REFUSALS.unavailable);
   }
@@ -516,6 +531,8 @@ export async function POST(request: Request) {
   if (!person) {
     return refuse(REFUSALS.signedOut);
   }
+
+  const loginAddress = providerAddressOf(person);
 
   const addressTenantId = accountTenantIdOf(
     readAccountTenantState(request.headers),
@@ -550,16 +567,16 @@ export async function POST(request: Request) {
       return refuse(REFUSALS.currentRequired);
     }
   } else {
-    if (!person.email) {
+    if (!mailbox || !loginAddress) {
       return refuse(REFUSALS.signedOut);
     }
 
-    const checkRefusal = await checkCurrentPassword(
-      request,
-      person.id,
-      person.email,
-      change.current,
-    );
+    const checkRefusal = await checkCurrentPassword(request, {
+      subject: person.id,
+      mailbox,
+      current: change.current,
+      loginAddress,
+    });
 
     if (checkRefusal) {
       return refuse(checkRefusal);
@@ -592,12 +609,12 @@ export async function POST(request: Request) {
   const recorded = await recordPasswordChange(person.id);
 
   if (change.current === null) {
-    await clearAfterRecovery(addressTenantId, person.email);
+    await clearAfterRecovery(addressTenantId, mailbox);
 
     await (recorded
       ? replaceRecoverySession(
           supabase,
-          person.email,
+          loginAddress,
           change.next,
           recoveryToken,
           visitorAddress(request),

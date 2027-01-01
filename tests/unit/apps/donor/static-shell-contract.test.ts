@@ -167,6 +167,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
   it.each([
     "(dashboard)/donor-dashboard/portal-page.tsx",
     "(auth)/forgot-password/page.tsx",
+    "(auth)/forgot-password/address/page.tsx",
     "no-access/page.tsx",
   ])("streams the request for host-specific metadata in %s", (route) => {
     const source = read(`apps/donor/app/${route}`);

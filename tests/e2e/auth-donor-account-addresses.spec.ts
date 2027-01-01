@@ -734,8 +734,8 @@ test("the shared address mails a person the address of each account, and tells n
     expect(JSON.stringify(mine)).not.toContain(other.label);
   }
 
-  const missing = await page.goto(`${first.origin}/forgot-password/address`);
-  expect(missing?.status()).toBe(404);
+  await page.goto(`${first.origin}/forgot-password/address`);
+  await expect(page).toHaveURL(`${first.origin}/login`);
 });
 
 test("a recovery link opens on the address where it was asked for, and one mailed before on the shared address", async ({

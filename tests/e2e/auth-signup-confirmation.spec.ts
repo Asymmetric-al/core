@@ -384,7 +384,9 @@ test("a signed-in donor changes the sign-in e-mail on Core's donor name: the set
       page.getByRole("heading", { name: "Your sign-in e-mail is changed" }),
     ).toBeVisible();
     await expect(
-      page.getByText(`From now on, sign in with ${newEmail}.`),
+      page.getByText(
+        `From now on, sign in with ${newEmail}. Your other devices were signed out.`,
+      ),
     ).toBeVisible();
 
     const retry = await page.reload();

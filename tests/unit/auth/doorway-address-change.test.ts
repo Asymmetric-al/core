@@ -41,6 +41,7 @@ let signedInPerson: { id: string; email: string } | null = null;
 
 const h = vi.hoisted(() => ({
   sessionDown: false,
+  endOthers: vi.fn<(scope: string | null) => number>(),
   press: vi.fn<typeof pressProtectedLink>(),
   read: vi.fn(),
   record: vi.fn(),
@@ -237,6 +238,22 @@ beforeEach(() => {
 
       if (
         request.method === "POST" &&
+        request.url.startsWith(
+          "https://address.example.test/auth/v1/logout?",
+        ) &&
+        request.headers.get("authorization") === `Bearer ${token}`
+      ) {
+        const status = h.endOthers(
+          new URL(request.url).searchParams.get("scope"),
+        );
+
+        return status === 204
+          ? new Response(null, { status })
+          : Response.json({ message: "down" }, { status });
+      }
+
+      if (
+        request.method === "POST" &&
         request.url ===
           "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
         request.headers.get("apikey") === "fixture-sender-key"
@@ -267,6 +284,14 @@ beforeEach(() => {
         request.url.startsWith("https://sender.example.test/rest/v1/tenants?")
       ) {
         return ownName();
+      }
+
+      if (
+        request.url ===
+          "https://address.example.test/rest/v1/rpc/own_login_mailbox" &&
+        request.headers.get("authorization") === `Bearer ${token}`
+      ) {
+        return Response.json(OLD);
       }
 
       if (
@@ -301,6 +326,7 @@ beforeEach(() => {
   h.sessionDown = false;
 
   for (const fn of [
+    h.endOthers,
     h.press,
     h.read,
     h.record,
@@ -320,6 +346,7 @@ beforeEach(() => {
     host: HOST,
     surface: "staff",
   });
+  h.endOthers.mockReturnValue(204);
   h.finish.mockResolvedValue("applied");
   h.advance.mockResolvedValue(undefined);
   h.setAddress.mockResolvedValue("changed");
@@ -770,3 +797,148 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     expect(down.status).toBe(503);
   });
 });
+
+describe("the address of a donor with a separate login changes at the account, not at the provider (AL-2671)", () => {
+  const ready = {
+    status: "ready",
+    requestId: REQUEST,
+    newEmail: NEW,
+    oldEmail: OLD,
+  };
+
+  beforeEach(() => {
+    signedInPerson = {
+      id: USER,
+      email: `${"9".repeat(32)}@donor-login.invalid`,
+    };
+    h.record.mockResolvedValue(ready);
+  });
+
+  it("finishes the request once, names the new address and tells the old one", async () => {
+    const { confirm } = landed("address_change_new");
+    const response = await confirm();
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toContain(NEW);
+    expect(landingCleared(response)).toBe(true);
+    expect(h.finish).toHaveBeenCalledOnce();
+    expect(h.finish.mock.calls[0]?.slice(2)).toEqual([USER, REQUEST, true]);
+    await runAfter();
+    expect(h.deliver.mock.calls.map(([asked]) => asked.recipient)).toEqual([
+      { kind: "login", id: USER, email: OLD },
+    ]);
+    expect(h.setAddress).not.toHaveBeenCalled();
+  });
+
+  it.each(["declined", "refused"])(
+    "says the address stayed as it was when the records answer %s, and tells nobody of a change",
+    async (answer) => {
+      h.finish.mockResolvedValue(answer);
+      const { confirm } = landed("address_change_new");
+      const response = await confirm();
+      const html = await response.text();
+      expect(html).toContain("wasn’t changed");
+      expect(html).not.toContain(NEW);
+      expect(landingCleared(response)).toBe(true);
+      await runAfter();
+      expect(h.deliver).not.toHaveBeenCalled();
+      expect(h.setAddress).not.toHaveBeenCalled();
+    },
+  );
+
+  it("asks again when an answer is lost, and still tells the old address of the change", async () => {
+    h.finish.mockRejectedValueOnce(new ExpectedOutageError("lost"));
+    const { confirm } = landed("address_change_new");
+    const response = await confirm();
+    await expect(response.text()).resolves.toContain(NEW);
+    await runAfter();
+    expect(h.deliver).toHaveBeenCalledOnce();
+    expect(h.setAddress).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 and keeps the landing while the records are down, and tells nobody of a change", async () => {
+    h.finish.mockRejectedValue(new ExpectedOutageError("down"));
+    const { confirm } = landed("address_change_new");
+    const response = await confirm();
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    await runAfter();
+    expect(h.deliver).not.toHaveBeenCalled();
+    expect(h.setAddress).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  ["a separate login", `${"9".repeat(32)}@donor-login.invalid`],
+  ["a shared login", OLD],
+])(
+  "a finished change of the sign-in address ends the other sessions of %s (AL-2671)",
+  (_kind, email) => {
+    const ready = {
+      status: "ready",
+      requestId: REQUEST,
+      newEmail: NEW,
+      oldEmail: OLD,
+    };
+
+    beforeEach(() => {
+      signedInPerson = { id: USER, email };
+      h.record.mockResolvedValue(ready);
+    });
+
+    it("ends them once, before anything changes, and keeps the session that finishes", async () => {
+      const { confirm } = landed("address_change_new");
+      const response = await confirm();
+      expect(response.status).toBe(200);
+      await expect(response.text()).resolves.toContain(
+        `From now on, sign in with ${NEW}. Your other devices were signed out.`,
+      );
+      expect(h.endOthers.mock.calls).toEqual([["others"]]);
+
+      const [ended] = h.endOthers.mock.invocationCallOrder;
+      assert.isDefined(ended);
+
+      for (const changing of [h.setAddress, h.finish]) {
+        for (const order of changing.mock.invocationCallOrder) {
+          expect(ended).toBeLessThan(order);
+        }
+      }
+
+      expect(
+        response.headers
+          .getSetCookie()
+          .filter((cookie) => cookie.includes("auth-token")),
+      ).toEqual([]);
+    });
+
+    it("changes nothing while they cannot be ended, and the next Confirm does both", async () => {
+      h.endOthers.mockReturnValue(503);
+      const { confirm } = landed("address_change_new");
+      const failed = await confirm();
+      expect(failed.status).toBe(503);
+      await expect(failed.text()).resolves.toContain(
+        "We couldn’t finish the change. Press Confirm to try again.",
+      );
+      expect(landingCleared(failed)).toBe(false);
+      await runAfter();
+      expect(h.setAddress).not.toHaveBeenCalled();
+      expect(h.finish).not.toHaveBeenCalled();
+      expect(h.deliver).not.toHaveBeenCalled();
+
+      h.endOthers.mockClear();
+      h.endOthers.mockReturnValue(204);
+      const again = await confirm();
+      expect(again.status).toBe(200);
+      expect(h.endOthers).toHaveBeenCalledOnce();
+      expect(h.finish).toHaveBeenCalledOnce();
+    });
+
+    it.each(["waiting", "declined", "refused"])(
+      "ends nobody's session when the records answer %s",
+      async (status) => {
+        h.record.mockResolvedValue({ status });
+        await landed("address_change_new").confirm();
+        expect(h.endOthers).not.toHaveBeenCalled();
+      },
+    );
+  },
+);

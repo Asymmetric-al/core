@@ -5,6 +5,11 @@
 -- answer those by email later, and it goes by the address when somebody answers our reply. If that
 -- conversation has moved to another inbox, the answer then starts a new one.
 --
+-- Undo 20270357366802 and 20270357366801 (AL-2671) first where they are applied. 20270357366801
+-- changes private.support_reply_author and private.hold_support_reply_author in place: without that
+-- order its own down file fails, and running 20270357366781 again brings them back without the
+-- change. If donor accounts have been moved, repair forward instead.
+--
 -- It refuses (55000) while a reply is still waiting or being sent: without its source the mail
 -- gateway could neither send nor withhold it. Let those replies end, or run the mail sweep after
 -- their 23 hours. It then drops the commands, the helpers, the triggers, the index, the two

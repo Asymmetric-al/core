@@ -197,3 +197,57 @@ describe("the release builder on an older psql (review N6)", () => {
     expect(loopback.mock.calls.map((c) => c[1][0])).not.toContain("--version");
   });
 });
+
+describe("what the release job says when psql fails (AL-2671)", () => {
+  const failure = (stderr: string) => {
+    try {
+      runPsql({
+        databaseUrl: "postgres://localhost/unit",
+        sql: "select 1",
+        label: "write",
+        run: spawnFixture(() => ({ status: 3, stdout: "", stderr })),
+      });
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+
+    return "no failure";
+  };
+
+  it.each([
+    [
+      "names the error above a longer context, and hides what it hid before",
+      [
+        "psql:<stdin>:4: NOTICE:  starting",
+        "psql:<stdin>:18: ERROR:  canceling statement due to lock timeout at postgres://unit:pw@db/unit",
+        "CONTEXT:  while locking tuple (0,1)",
+        'SQL statement "SELECT 1',
+        '  FOR UPDATE"',
+        "PL/pgSQL function inline_code_block line 5 at PERFORM",
+      ],
+      'write: psql exited 3. psql:<stdin>:18: ERROR:  canceling statement due to lock timeout at [redacted-connection] SQL statement "SELECT 1   FOR UPDATE" PL/pgSQL function inline_code_block line 5 at PERFORM',
+    ],
+    [
+      "says a short answer once",
+      ["psql:<stdin>:2: ERROR:  no such table", "LINE 1: SELECT"],
+      "write: psql exited 3. psql:<stdin>:2: ERROR:  no such table LINE 1: SELECT",
+    ],
+    [
+      "names a refused connection",
+      ["psql: error: FATAL:  too many connections", "one", "two", "three"],
+      "write: psql exited 3. psql: error: FATAL:  too many connections one two three",
+    ],
+    [
+      "names a server that went down",
+      ["psql:<stdin>:1: PANIC:  out of disk", "one", "two", "three"],
+      "write: psql exited 3. psql:<stdin>:1: PANIC:  out of disk one two three",
+    ],
+    [
+      "keeps the last three lines of an answer without a marked error",
+      ["one", "two", "three", "four"],
+      "write: psql exited 3. two three four",
+    ],
+  ])("%s", (_label, lines, message) => {
+    expect(failure(`${lines.join("\n")}\n`)).toBe(message);
+  });
+});

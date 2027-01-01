@@ -88,6 +88,10 @@ const NOT_QUEUED = {
     "a trigger that only gives an entity",
   "private.grant_linked_donor_membership(uuid,uuid,uuid)":
     "only adds a donor's membership",
+  "private.lock_donor_move(uuid,uuid,boolean)":
+    "locks every membership of one login, staff rows included, in id order to recheck a donor move; waits up to its lock limit",
+  "private.transfer_donor_rights(uuid,uuid,uuid,boolean,text,text)":
+    "moves only the donor membership between logins in one organization",
   "tenant_guard.redeem_account_claim(uuid,text)":
     "locks the caller's own memberships and changes only the donor's",
 };

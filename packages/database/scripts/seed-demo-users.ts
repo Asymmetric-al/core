@@ -188,6 +188,70 @@ async function upsertProfile(
   }
 }
 
+export async function seedOwnDonorLogin(
+  adminClient: SupabaseClient<Database>,
+  input: { tenantId: string; email: string; password: string },
+): Promise<string | null> {
+  if (!process.env.DONOR_ACCOUNT_ZONE?.trim()) {
+    return null;
+  }
+
+  const site = await adminClient.rpc("organization_account_site", {
+    p_tenant_id: input.tenantId,
+  });
+
+  if (site.error) {
+    throw new Error(
+      `Failed to read the organization's Site: ${site.error.message}`,
+    );
+  }
+
+  if (!site.data) {
+    return null;
+  }
+
+  const { data, error } = await adminClient.rpc("reserve_donor_login", {
+    p_mailbox: input.email,
+    p_site_id: site.data,
+    p_link_selector: null,
+  });
+
+  if (error) {
+    throw new Error(
+      `Failed to reserve a login for ${input.email}: ${error.message}`,
+    );
+  }
+
+  const [login] = data;
+
+  if (!login || login.login_address === input.email) {
+    return null;
+  }
+
+  const { auth } = adminClient;
+
+  const written = login.user_id
+    ? await auth.admin.updateUserById(login.user_id, {
+        password: input.password,
+        email_confirm: true,
+        user_metadata: { role: "donor" },
+      })
+    : await auth.admin.createUser({
+        email: login.login_address,
+        password: input.password,
+        email_confirm: true,
+        user_metadata: { role: "donor" },
+      });
+
+  if (written.error) {
+    throw new Error(
+      `Failed to write the organization's login for ${input.email}: ${written.error.message}`,
+    );
+  }
+
+  return written.data.user.id;
+}
+
 async function run() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -219,6 +283,28 @@ async function run() {
   const tenantId = await resolveTenantId(adminClient);
   const usersByEmail = await listUsersByEmail(adminClient);
   const summary: SeedSummaryRow[] = [];
+
+  const seedAccount = async (role: DemoRole, email: string, userId: string) => {
+    await upsertProfile(adminClient, { userId, email, role, tenantId });
+
+    const ownLogin =
+      role === "donor"
+        ? await seedOwnDonorLogin(adminClient, {
+            tenantId,
+            email,
+            password: demoPassword,
+          })
+        : null;
+
+    if (ownLogin) {
+      await upsertProfile(adminClient, {
+        userId: ownLogin,
+        email,
+        role,
+        tenantId,
+      });
+    }
+  };
 
   for (const role of DEMO_ROLES) {
     const envName = DEMO_EMAIL_ENV[role];
@@ -252,12 +338,7 @@ async function run() {
         throw new Error(`Failed to update user ${email}: ${error.message}`);
       }
 
-      await upsertProfile(adminClient, {
-        userId: existingUserId,
-        email,
-        role,
-        tenantId,
-      });
+      await seedAccount(role, email, existingUserId);
       summary.push({ role, email, status: "updated" });
       continue;
     }
@@ -280,12 +361,7 @@ async function run() {
     }
 
     usersByEmail.set(email, data.user.id);
-    await upsertProfile(adminClient, {
-      userId: data.user.id,
-      email,
-      role,
-      tenantId,
-    });
+    await seedAccount(role, email, data.user.id);
     summary.push({ role, email, status: "created" });
   }
 

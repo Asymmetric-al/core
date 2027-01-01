@@ -4,7 +4,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 
 import {
   deleteUser,
-  findUserIdByEmail,
+  findUserIdsByEmail,
   readAuthMailEnv,
   removeGiverDonor,
   seedGiverDonor,
@@ -114,9 +114,7 @@ test.afterAll(async () => {
   }
 
   for (const email of mailboxes) {
-    const userId = await findUserIdByEmail(env, email);
-
-    if (userId) {
+    for (const userId of await findUserIdsByEmail(env, email)) {
       await deleteUser(env, userId);
     }
   }
