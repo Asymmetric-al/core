@@ -538,7 +538,7 @@ ${lockCheck}exit 0`,
     },
   );
 
-  it("bounds transient fetch retries and validates the installed contents of the staged archive", () => {
+  it("outlasts a short outage within a time limit and validates the installed contents of the staged archive", () => {
     const { root, command, run } = fixture();
     const stage = path.join(root, "build/Release");
     mkdirSync(stage, { recursive: true });
@@ -554,12 +554,9 @@ cp fixture.tgz "$2"`,
     command("sha256sum", "cat >/dev/null");
     command("node", "exit 0");
     expect(run("canvas-prebuild.sh", ["stage"]).status).toBe(0);
-    expect(readFileSync(path.join(root, "curl.args"), "utf-8")).toMatch(
-      /--retry [12] /,
-    );
-    expect(readFileSync(path.join(root, "curl.args"), "utf-8")).toMatch(
-      /--retry-max-time [1-9]\d* /,
-    );
+    const curlArguments = readFileSync(path.join(root, "curl.args"), "utf-8");
+    expect(curlArguments).toMatch(/--retry 5 --retry-all-errors /);
+    expect(curlArguments).toMatch(/--retry-max-time 100 /);
     const installed = path.join(root, "node_modules/canvas");
     mkdirSync(installed, { recursive: true });
     execFileSync("tar", [

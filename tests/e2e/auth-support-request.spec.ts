@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { z } from "zod";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
@@ -17,6 +17,7 @@ import {
   known,
   openAs,
 } from "./helpers/support-desk";
+import { test } from "./helpers/window-test";
 
 const env = readAuthMailEnv();
 const tag = randomUUID().slice(0, 6);

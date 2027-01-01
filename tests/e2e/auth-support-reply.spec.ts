@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Browser, Page, Request } from "@playwright/test";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
@@ -16,6 +16,7 @@ import type { Person } from "./helpers/request-scope-reads";
 import { requireValue } from "./helpers/require-value";
 import { supportMail } from "./helpers/support-mail";
 import type { PersonsMail, SupportMail } from "./helpers/support-mail";
+import { test } from "./helpers/window-test";
 import { expectAccessible } from "./support-handover";
 
 const env = readAuthMailEnv();
