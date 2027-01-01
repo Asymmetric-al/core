@@ -55,6 +55,36 @@ afterEach(() => {
 });
 
 describe("where a page lies", () => {
+  it("clears every tick when Back returns from All content to a folder", async () => {
+    const { address, back } = openLibrary(campaignLibrary(), {
+      address: `?folder=${CAMPAIGN}`,
+    });
+
+    await waitFor(() => folderButton("Campaign"));
+    const folderAddress = address();
+    fireEvent.click(folderButton("All content"));
+    await screen.findByRole("checkbox", { name: "Select Loose page" });
+
+    for (const title of ["Appeal letter", "Loose page"]) {
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: `Select ${title}` }),
+      );
+    }
+
+    expect(
+      screen.getByRole("group", { name: "2 pages selected" }),
+    ).toBeTruthy();
+    back();
+    expect(address()).toBe(folderAddress);
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select Appeal letter",
+        checked: false,
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("group", { name: /pages? selected/ })).toBeNull();
+  });
+
   it.each([
     ["a folder", CAMPAIGN, ""],
     ["Unfiled", null, ""],

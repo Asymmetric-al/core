@@ -287,7 +287,7 @@ export function openLibrary(
     refresh: () => arrive(() => show(window.location.search)),
     push: (href: string) =>
       arrive(() => {
-        visited.push(searchOf(href));
+        visited.splice(-1, 1, window.location.search, searchOf(href));
         show(searchOf(href));
       }),
     replace: (href: string) =>
