@@ -41,7 +41,8 @@ async function transaction(
   person: Person,
   check: (req: Request) => Promise<void>,
 ) {
-  const req = await s.reqFor(person);
+  const actor = { ...person, siteId: person.selectedWebsite };
+  const req = await s.reqFor(actor);
   await initTransaction(req);
 
   try {
@@ -344,6 +345,19 @@ async function queries() {
       s.service.lockFolderTree(request, { tenant, site }),
     ).resolves.toBeUndefined();
   });
+
+  const second = await s.site(tenant);
+
+  await transaction(
+    { ...editor, selectedWebsite: second.id },
+    async (request) => {
+      const saved = await s.service.lockNewestSave(request, "pages", id);
+      const page = await s.service.lockNewestPageSave(request, id);
+
+      expect([saved, page]).toEqual([null, null]);
+    },
+  );
+
   await transaction(outsider, async (request) => {
     await expect(
       s.service.lockMenuCreation(request, elsewhere, away, "primary"),
