@@ -107,6 +107,8 @@ function mockForeverTruncatedDomainListing(
   });
 }
 
+const GENERATED = `${"a".repeat(32)}@donor-login.invalid`;
+
 describe("@asym/email resend service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -784,6 +786,50 @@ describe("@asym/email resend service", () => {
     expect(groups(requestBody.from)).toEqual(["<from@example.com>"]);
     expect(groups(requestBody.reply_to)).toEqual(["<reply@example.com>"]);
   });
+
+  it.each([
+    ["the recipient", { to: { email: GENERATED } }],
+    [
+      "one of several recipients",
+      {
+        to: [{ email: "recipient@example.com" }, { email: GENERATED }],
+      },
+    ],
+    [
+      "a recipient in capitals, with spaces",
+      { to: { email: ` ${GENERATED.toUpperCase()} ` } },
+    ],
+    [
+      "a recipient in full-width letters",
+      {
+        to: {
+          email: `${"a".repeat(32)}＠ｄｏｎｏｒ－ｌｏｇｉｎ．ｉｎｖａｌｉｄ`,
+        },
+      },
+    ],
+    ["the reply address", { replyTo: { email: GENERATED } }],
+  ])(
+    "never sends to the generated address of a donor login (%s), and names no address (AL-2671)",
+    async (_name, change) => {
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(Response.json({ id: "msg_123" }));
+
+      const result = await sendEmail("re_test_key", {
+        to: { email: "recipient@example.com" },
+        from: { email: "from@example.com" },
+        subject: "Hello",
+        html: "<p>Hello</p>",
+        idempotencyKey: "tenant-1/generated",
+        ...change,
+      });
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(result.refusedLocally).toBe(true);
+      expect(result.errors?.[0]?.code).toBe("validation_error");
+      expect(JSON.stringify(result)).not.toMatch(/donor-login/i);
+    },
+  );
 
   it("rejects display names that contain control characters before calling Resend", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");

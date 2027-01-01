@@ -51,7 +51,7 @@ A **tenant-safe identity foundation centered on account claiming**, built from t
 
 4. **Safe deduplication & non-destructive merge.** Staff can merge duplicate donors from a **self-healing dedupe queue** or directly from CRM search. Merges are **non-destructive** (reversible, replayable), let the admin compose a field-by-field **golden record**, repair only source-approved mutable CRM/Party references while preserving frozen financial and document history, and never auto-run.
 
-5. **Strict tenant isolation ("Path 2").** Complete data isolation: separate donor records, memberships, and claims per tenant; **no cross-tenant linking, merge, single-view, or dedupe**; a shared login credential authorizes nothing on its own. Every identity surface is **per-tenant branded** so each ministry feels wholly separate.
+5. **Strict tenant isolation ("Path 2").** Complete data isolation: separate donor records, memberships, and claims per tenant; **no cross-tenant linking, merge, single-view, or dedupe**; a shared login credential authorizes nothing on its own. Every identity surface is **per-tenant branded** so each ministry feels wholly separate. Amended 28 December 2026: a donor account has its own login at each organization; see [ADR-0214](../../adr/0214-path2-tenant-isolation-with-shared-native-credential.md).
 
 6. **Minimal staff visibility.** A read-only view of a person's linked records and a claim/merge review queue in Mission Control — enough for staff to understand the connections, not a full identity-management product.
 
@@ -117,7 +117,7 @@ The foundation separates native authentication, exact claim/possession proof, cu
 34. As a **tenant admin**, I want every identity surface — auth emails, login, claim, portal — to carry our branding, so that our donors experience our ministry, not a platform.
 35. As a **tenant admin**, I want a read-only view of a person's linked login/donor/provider records and any claim/merge in review, so that staff can understand the connections.
 36. As the **organization**, I want every claim, binding, invitation, attribution, and merge audited, so that access-granting actions are traceable.
-37. As the **organization**, I want a supporter who supports two of our ministries to be represented cleanly (one login, two isolated records), so that we never have to choose between good UX and isolation.
+37. As the **organization**, I want a supporter who supports two of our ministries to be represented cleanly (two separate logins, two isolated records), so that isolation holds from sign-in onward. _(Amended 28 December 2026 by owner decision: "totally different logins". Before: "one login, two isolated records".)_
 
 ### Developer / system (guardrails)
 
@@ -162,7 +162,7 @@ The foundation separates native authentication, exact claim/possession proof, cu
   does not reveal another Tenant's existence. Link/code and native OAuth
   callbacks retain their distinct qualified protocols (IC03); emailed scanner
   GET/HEAD requests establish no session or claim.
-- **A7 — Tenancy: Path 2 (complete data isolation).** Single Supabase project; the shared credential authorizes nothing. Separate donor record, membership, and claim per tenant; **no cross-tenant linking, merge, single-view, or dedupe**; every access carries `tenant_id`. Physical per-tenant auth (separate projects) is reserved for future compliance.
+- **A7 — Tenancy: Path 2 (complete data isolation).** Single Supabase project; the shared credential authorizes nothing. Separate donor record, membership, and claim per tenant; **no cross-tenant linking, merge, single-view, or dedupe**; every access carries `tenant_id`. Physical per-tenant auth (separate projects) is reserved for future compliance. Amended 28 December 2026: a donor account has its own login at each organization; see [ADR-0214](../../adr/0214-path2-tenant-isolation-with-shared-native-credential.md).
 - **A8 — Experiential separation is mandatory.** Every identity surface is per-tenant branded. For auth email, Phase 4/Supabase Auth is only the producer and purpose authority: its **Send Email Hook emits a typed auth-purpose request → Phase 17 resolves immutable prepared content and the bounded sender profile → Phase 6 creates the sole communication event, schedules/dispatches, and records provider outcome/history → Resend transports the message**. Phase 4 never renders or sends directly. Login/claim UI stays on the tenant's own domain with `base-maia`/zinc tokens; **no cross-tenant surface** appears in the donor portal. This is an acceptance criterion _and_ a test (unbranded chrome = failing build).
   **Phase 24 D57 amendment (2026-08-30):** “the tenant's own domain” means
   exactly one current verified Tenant Donor Portal Host per Tenant and
@@ -288,7 +288,7 @@ Each is a deep module — a simple, testable interface hiding real complexity �
 ### F. ADRs (to author with the docs ticket)
 
 1. **Profiles-as-anchor + reserved typed person spine** (defer the populated spine; reserve the inert typed anchor rather than a polymorphic identity-links table).
-2. **Path-2 tenant isolation** — data-layer isolation with a shared credential that authorizes nothing, chosen over physical per-tenant auth, given Supabase's single-project global-unique email.
+2. **Path-2 tenant isolation** — data-layer isolation with a shared credential that authorizes nothing, chosen over physical per-tenant auth, given Supabase's single-project global-unique email. Amended 28 December 2026: a donor account has its own login at each organization; see [ADR-0214](../../adr/0214-path2-tenant-isolation-with-shared-native-credential.md).
 3. **Guest attribution never grants identity or access.** Enumeration-safe attribution, fresh exact claim proof, stable historical binding and current authorization are independent; native email-matching attachment must satisfy the unresolved A10/G01 gate rather than relying on a provider verified-email guarantee.
 4. **Non-destructive, replayable merge** (tombstone + `merge_operations`) chosen over the industry-standard irreversible merge.
 

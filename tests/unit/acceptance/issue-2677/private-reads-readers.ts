@@ -654,6 +654,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the published pages a worker restriction took down, by document",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
+  tenant_member_directory:
+    "member names, email addresses and roles for the organization's staff",
   web_studio_organization_giving_fund:
     "whether visitors can give to the organization itself",
   web_studio_page_links:

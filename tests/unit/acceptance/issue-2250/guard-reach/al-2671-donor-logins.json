@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "Each donor account may have a login of its own (AL-2671): the address-to-login lookup of one organization, and the check that a login does not belong to another organization, are postgres-owned definers over private.donor_logins, so the guard itself holds no grant on that table or on auth.users",
+    "tenant_guard.reserve_donor_login (AL-2671) enters the organization of the Site or sign-in link it was given, reads that row again under its own policies, and has the login or a new address written by private.reserve_donor_login, a postgres-owned definer that refuses an organization the transaction did not enter"
+  ],
+  "entries": [
+    "private.login_belongs(uuid,uuid) EXECUTE",
+    "private.login_by_email(uuid,text) EXECUTE",
+    "private.login_on_surface(uuid,text,text) EXECUTE",
+    "private.reserve_donor_login(uuid,text) EXECUTE"
+  ]
+}

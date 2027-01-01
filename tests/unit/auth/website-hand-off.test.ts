@@ -147,7 +147,7 @@ function entryCookie(response: Response): string | null {
     return null;
   }
 
-  return header.startsWith(`${handOff.ENTRY_SITE_COOKIE}=`) ? header : null;
+  return /^(?:asym-)?entry-site=/.test(header) ? header : null;
 }
 
 function cookiePair(response: Response): string {
@@ -992,6 +992,7 @@ describe("the hand-off to the organization's own donor address", () => {
     expect(state.labelsAsked).toEqual([]);
 
     const arrived = at(TENANT_A, "/auth/claim", cookiePair(response));
+    expect(cookiePair(response)).toMatch(/^entry-site=/);
     await expect(handOff.readEntrySite(arrived)).resolves.toEqual({
       siteId: SITE_A,
       tenantId: TENANT_A,

@@ -146,6 +146,8 @@ export async function enter(page: Page, origin: string, person: Credentials) {
 }
 
 export const isSignedInAt = async (context: BrowserContext, origin: string) =>
-  (await context.cookies(origin)).some(({ name }) =>
-    /^(?:__Host-)?sb-.+-auth-token(?:\.\d+)?$/.test(name),
+  (await context.cookies(origin)).some(
+    ({ name, domain }) =>
+      domain === new URL(origin).hostname &&
+      /^(?:__Host-)?sb-.+-auth-token(?:\.\d+)?$/.test(name),
   );

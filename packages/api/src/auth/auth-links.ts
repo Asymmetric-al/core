@@ -224,6 +224,49 @@ const addressTaken = (answer: { status: number; json: JsonValue }): boolean =>
       refusalCodeSchema.safeParse(answer.json).data?.error_code ===
         "email_exists";
 
+function moveRefused(answer: { status: number; json: JsonValue }) {
+  return (
+    answer.status === 500 &&
+    (refusalCodeSchema.safeParse(answer.json).data?.error_code ===
+      "unexpected_failure" ||
+      ["55P03", "P0001", "P0002", "42501"].includes(
+        databaseCodeSchema.safeParse(answer.json).data?.code ?? "",
+      ))
+  );
+}
+
+export async function createReservedLogin(
+  userId: string,
+  email: string,
+): Promise<LoginAddressChange> {
+  if (!LOGIN_ID.test(userId)) {
+    return "refused";
+  }
+
+  const answer = await callProvider(
+    "/admin/users",
+    { id: userId, email, email_confirm: true },
+    null,
+  );
+
+  if (!answer) {
+    return "unavailable";
+  }
+
+  if (refusedByProvider(answer.status) || moveRefused(answer)) {
+    return "refused";
+  }
+
+  const login = changedLoginSchema.safeParse(answer.json);
+
+  return answer.status === 200 &&
+    login.success &&
+    login.data.id === userId &&
+    login.data.email === email
+    ? "changed"
+    : "unavailable";
+}
+
 export type LoginAddressChange =
   | "changed"
   | "taken"
@@ -233,6 +276,7 @@ export type LoginAddressChange =
 export async function setLoginAddress(
   userId: string,
   email: string,
+  forMove = false,
 ): Promise<LoginAddressChange> {
   if (!LOGIN_ID.test(userId)) {
     return "refused";
@@ -253,7 +297,7 @@ export async function setLoginAddress(
     return "taken";
   }
 
-  if (refusedByProvider(answer.status)) {
+  if (refusedByProvider(answer.status) || (forMove && moveRefused(answer))) {
     return "refused";
   }
 

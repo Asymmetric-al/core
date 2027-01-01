@@ -1,4 +1,4 @@
-import { browserSessionCookiePolicy } from "./session-cookie";
+import { browserSessionCookiePolicy, isOwnAddressMark } from "./session-cookie";
 import { readSessionEnd } from "./session-end";
 import type { SessionEnd } from "./session-end";
 
@@ -13,18 +13,21 @@ function browserCookies(): { name: string; value: string }[] {
   });
 }
 
+export const isOwnAddressDocument = (): boolean =>
+  typeof document !== "undefined" && browserCookies().some(isOwnAddressMark);
+
 export function readBrowserSessionSignal(): string | null | undefined {
   if (typeof document === "undefined") {
     return undefined;
   }
 
-  const policy = browserSessionCookiePolicy();
+  const cookies = browserCookies();
+  const policy = browserSessionCookiePolicy(cookies);
 
   if (!policy) {
     return undefined;
   }
 
-  const cookies = browserCookies();
   const signal = cookies.find(({ name }) => name === policy.signalName)?.value;
 
   return signal && signal !== readSessionEnd(policy, cookies)?.signal
@@ -37,7 +40,8 @@ export function readBrowserSessionEnd(): SessionEnd | null {
     return null;
   }
 
-  const policy = browserSessionCookiePolicy();
+  const cookies = browserCookies();
+  const policy = browserSessionCookiePolicy(cookies);
 
-  return policy && readSessionEnd(policy, browserCookies());
+  return policy && readSessionEnd(policy, cookies);
 }

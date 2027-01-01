@@ -1361,12 +1361,16 @@ SELECT m.profile_id FROM m;`;
           "uses",
         ]);
 
-        const { text, uses } = z
-          .object({ text: z.string(), uses: z.array(z.string()) })
+        const { kind, text, uses } = z
+          .object({
+            kind: z.string(),
+            text: z.string(),
+            uses: z.array(z.string()),
+          })
           .parse(reference);
 
         expect(text.length).toBeGreaterThan(10);
-        expect(uses.length).toBeGreaterThan(0);
+        expect(uses.length > 0).toBe(kind !== "sql-column");
       }
     }
   });

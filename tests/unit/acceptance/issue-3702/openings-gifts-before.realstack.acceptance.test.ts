@@ -12,10 +12,10 @@ import {
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
+import { month, opensIn } from "./accounting-periods-harness";
 import { addFund } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { OPENING } from "./native-books-answers";
-import { EARLY, GIFT_DATE, LATER } from "./openings-disputes-harness";
+import { EARLY, GIFT_DATE } from "./openings-disputes-harness";
 import {
   changeOfGift,
   giftMovedTo,
@@ -25,6 +25,12 @@ import {
   rowsIn,
   saved,
 } from "./openings-harness";
+
+const OPENS = opensIn(month(-6, "UTC"));
+
+const OPENING = OPENS.opening_date;
+
+const AFTER_OPENING = `${OPENING.slice(0, 8)}20T12:00:00Z`;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -94,7 +100,13 @@ describe.skipIf(!ADMIN_URL)(
       const gone = await gift(600);
       await changeOfGift(db, gone, "correction_delta", -600, early);
       const changedSince = await gift(250);
-      await changeOfGift(db, changedSince, "correction_delta", -100, LATER);
+      await changeOfGift(
+        db,
+        changedSince,
+        "correction_delta",
+        -100,
+        AFTER_OPENING,
+      );
       await giftMovedTo(db, org.finance, await gift(400), second);
 
       const old = await gift(600, { fund: second, amount: 400 });
@@ -123,7 +135,12 @@ describe.skipIf(!ADMIN_URL)(
     it("counts each gift once in a Fund, with what was left of it when that day began", async () => {
       await inTx(db, async () => {
         const { org, expected } = await manyKindsOfGifts();
-        const shown = await packageAt(db, org, await saved(db, org, []));
+
+        const shown = await packageAt(
+          db,
+          org,
+          await saved(db, org, [], { answers: OPENS }),
+        );
 
         expect(
           rowsIn(shown.gifts_before)

@@ -293,9 +293,13 @@ built from a variable, each on the `profile_backfill` branch of
     A reference pins its `uses` too, so one more operation fails while the
     same chain moved or re-wrapped stays allowed. Retiring the GraphQL
     handler removed both of its chains, and retiring the demo-user cleanup
-    (AL-2671, FR-32) removed the three chains of `cleanup-demo-users.ts`. The
-    seven remaining pins are seven writes in `supabase/seed.sql`. Within
-    those seven pins, each of the two profiles upserts reads
+    (AL-2671, FR-32) removed the three chains of `cleanup-demo-users.ts`. Seven
+    pins are writes in `supabase/seed.sql`. Two are in
+    `scripts/db/move-donor-accounts.mjs` (AL-2671, FR-87), which keeps
+    `donors.profile_id` on the login that holds a moved account while the column
+    exists: one write, and the comparison in its `WHERE`. That comparison is a
+    `sql-column` finding, which names one column on one line and has no `uses`.
+    Within the seven seed pins, each of the two profiles upserts reads
     `EXCLUDED.role` and `EXCLUDED.tenant_id` into the corresponding fields.
     The pin records these four uses separately from the column names.
     Other kinds report each read where it stands, so a new read is a new

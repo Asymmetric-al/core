@@ -179,10 +179,10 @@ async function openSession(
   return session;
 }
 
-type Mailbox = { tenantId: string; email: string };
+type ProvenLink = { signInLink: string; email: string };
 
 async function openUnconfirmed(
-  { tenantId, email }: Mailbox,
+  link: ProvenLink,
   userId: string,
   visitor: string | null,
 ): Promise<StartedSession | "busy" | "unavailable"> {
@@ -199,7 +199,7 @@ async function openUnconfirmed(
       return "unavailable";
     }
 
-    const token = await donorLogin(tenantId, email, visitor);
+    const token = await donorLogin(link, link.email, visitor);
 
     if (
       token === "refused" ||
@@ -229,11 +229,11 @@ async function openUnconfirmed(
 }
 
 async function startSession(
-  mailbox: Mailbox,
+  link: ProvenLink,
   visitor: string | null,
 ): Promise<StartedSession | "busy" | "unavailable"> {
   try {
-    const token = await donorLogin(mailbox.tenantId, mailbox.email, visitor);
+    const token = await donorLogin(link, link.email, visitor);
 
     if (token === "refused" || token === "unavailable") {
       return "unavailable";
@@ -246,7 +246,7 @@ async function startSession(
     }
 
     return awaits
-      ? await openUnconfirmed(mailbox, token.userId, visitor)
+      ? await openUnconfirmed(link, token.userId, visitor)
       : await openSession(token, visitor);
   } catch {
     return "unavailable";
@@ -311,7 +311,7 @@ export async function finishSignIn(
   });
 
   const session = await startSession(
-    { tenantId: landing.tenantId, email },
+    { signInLink: landing.selector, email },
     visitor,
   );
 

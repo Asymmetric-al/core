@@ -2855,7 +2855,16 @@ database, so links they mail open on the production names.
 its own address, the same value as `DONOR_ACCOUNT_ZONE` on the donor project. The
 step writes it to `account_zone` of the `donor_account` row, reads it back and
 checks it like a host. Without the key the step writes no zone, and donor links
-open on the `donor_account` host. The value is a DNS name of at most 189
+open on the `donor_account` host. While a donor login exists
+(`private.donor_logins` with a `user_id`), the step refuses to take the zone
+away, because those donors could not sign in; it says how many accounts that
+are and writes nothing ([environments, 5.11](environments.md#511-auth-server-settings-and-donor-logins)). It
+counts them inside the write itself, so a login that is being created at that
+moment counts as well: the step waits up to five seconds for it. If
+that is not enough it writes nothing and stops with "Could not write the Core
+surface hosts" and "canceling statement due to lock timeout": start a fresh
+dispatch. Addresses that are only
+reserved do not count; once the zone is gone no login is created for them. The value is a DNS name of at most 189
 characters that ends in `.asymmetric.al` or `.asymmetrical.org`, because the
 donor app serves no other zone. It may be the `donor_account` host itself; it
 may not be another host, or a parent of one. Add it only after the

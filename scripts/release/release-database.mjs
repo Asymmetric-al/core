@@ -425,6 +425,23 @@ const CORE_SURFACE_HOSTS_ROWS_SQL = `SELECT json_build_object(
   )
 )::text FROM private.core_surface_hosts;`;
 
+const KEEP_ZONE_OF_DONOR_LOGINS_SQL = `DO $zone$
+DECLARE
+  v_bound bigint := 0;
+BEGIN
+  PERFORM 1 FROM private.core_surface_hosts
+    WHERE surface = 'donor_account' FOR UPDATE;
+  IF to_regclass('private.donor_logins') IS NOT NULL THEN
+    SELECT count(*) INTO v_bound
+      FROM private.donor_logins WHERE user_id IS NOT NULL;
+  END IF;
+  IF v_bound > 0 THEN
+    RAISE EXCEPTION 'donor_logins_bound %', v_bound;
+  END IF;
+END $zone$;`;
+
+const DONOR_LOGINS_BOUND = /donor_logins_bound (\d+)/;
+
 const CORE_SURFACE_HOSTS_STEP =
   'docs/ops/release-job.md, "The Core surface hosts"';
 
@@ -704,6 +721,17 @@ export function checkCoreSurfaceHosts({
   return rows;
 }
 
+function stopForDonorLogins({ bound, zone, environment }) {
+  const accounts =
+    bound === 1
+      ? "1 donor account has a login of its own, and its donor"
+      : `${bound} donor accounts have a login of their own, and their donors`;
+
+  stop(
+    `This release would take the donor account zone ${zone} away, but ${accounts} could not sign in without it. Nothing was written to private.core_surface_hosts. Name ${ACCOUNT_ZONE_KEY} for ${environment} in ${CORE_SURFACE_HOSTS_FILE} again, and keep DONOR_ACCOUNT_ZONE on the donor app (docs/ops/environments.md, 5.11). ${CORE_SURFACE_HOSTS_NEXT}`,
+  );
+}
+
 export function writeCoreSurfaceHosts({
   settings,
   hosts,
@@ -743,6 +771,8 @@ export function writeCoreSurfaceHosts({
     before.find((row) => row?.surface === "donor_account")?.account_zone ??
     null;
 
+  const takesZoneAway = oldZone !== null && accountZone === null;
+
   const moves = hosts.flatMap(({ surface, host }) => {
     const old = current.get(surface);
 
@@ -780,7 +810,7 @@ export function writeCoreSurfaceHosts({
       variables,
       sql: `${hosts.map(({ surface }) => `\\getenv ${surface} RELEASE_CORE_HOST_${surface.toUpperCase()}`).join("\n")}${accountZone === null ? "" : "\n\\getenv account_zone RELEASE_CORE_ACCOUNT_ZONE"}
 BEGIN;
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '5s';${takesZoneAway ? `\n${KEEP_ZONE_OF_DONOR_LOGINS_SQL}` : ""}
 INSERT INTO private.core_surface_hosts AS h (surface, host, account_zone)
 VALUES ${hosts.map(({ surface }) => `('${surface}', :'${surface}', ${surface === "donor_account" && accountZone !== null ? ":'account_zone'" : "NULL"})`).join(", ")}
 ON CONFLICT (surface) DO UPDATE SET host = excluded.host, account_zone = excluded.account_zone
@@ -788,8 +818,19 @@ ON CONFLICT (surface) DO UPDATE SET host = excluded.host, account_zone = exclude
 COMMIT;`,
     });
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const bound = DONOR_LOGINS_BOUND.exec(message)?.[1];
+
+    if (bound !== undefined) {
+      stopForDonorLogins({
+        bound: Number(bound),
+        zone: oldZone,
+        environment: settings.environment,
+      });
+    }
+
     stop(
-      `Could not write the Core surface hosts: ${error instanceof Error ? error.message : String(error)} ${moves.length === 0 ? "" : `Whether the write committed is not known here. ${readTheMapping}`}${CORE_SURFACE_HOSTS_NEXT}`,
+      `Could not write the Core surface hosts: ${message} ${moves.length === 0 ? "" : `Whether the write committed is not known here. ${readTheMapping}`}${CORE_SURFACE_HOSTS_NEXT}`,
     );
   }
 

@@ -2,6 +2,7 @@ import {
   getE2EAuthCookieNameForRequest,
   isE2EAuthBypassEnabled,
 } from "@asym/auth";
+import { ownCookieRoute } from "@asym/auth/account-cookies";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { requestOrigin } from "@asym/auth/request-headers";
 import { clearedWebStudioCookie } from "@asym/auth/web-studio";
@@ -377,7 +378,7 @@ export async function endBrowserSession(
 /**
  * Signs the user out server-side so Supabase auth cookies are cleared.
  */
-export async function POST(request: Request) {
+async function signOut(request: Request) {
   const refusal = refuseUnlessCoreName(request);
 
   if (refusal) {
@@ -411,3 +412,5 @@ export async function POST(request: Request) {
 
   return ended;
 }
+
+export const POST = ownCookieRoute(signOut);

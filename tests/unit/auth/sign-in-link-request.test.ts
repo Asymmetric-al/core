@@ -378,7 +378,14 @@ describe("asking for a sign-in mail on an organization's address (AL-2671 FR-59,
   });
 
   it("asks for a usable address, and sets nothing without one", async () => {
-    for (const email of ["", " ", "a".repeat(321), 7]) {
+    for (const email of [
+      "",
+      " ",
+      "a".repeat(321),
+      7,
+      ` ${"b".repeat(32)}@Donor-Login.invalid `,
+      `${"b".repeat(32)}＠ｄｏｎｏｒ－ｌｏｇｉｎ．ｉｎｖａｌｉｄ`,
+    ]) {
       const answer = await ask({ email });
       expect(answer.status).toBe(400);
       await expect(answer.json()).resolves.toMatchObject({

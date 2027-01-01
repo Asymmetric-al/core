@@ -18,6 +18,7 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { Member } from "../issue-2557/real-world";
+import { donorMoves } from "../issue-2674/harness";
 import { readStagedGift } from "../issue-2681/postgres-result";
 import {
   existingDonor,
@@ -1255,6 +1256,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       };
 
+      await db.query(donorMoves.back);
       const beforeAllRollbacks = await catalog();
 
       for (const file of SEARCH_STACK) {
