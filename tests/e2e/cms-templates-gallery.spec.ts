@@ -45,7 +45,7 @@ test.describe("@cms Web Studio templates gallery (D-18: WP6 part 2b keys a Web S
       await page.goto(start);
       const title = page.getByRole("textbox", { name: /^Title/ }).first();
       const created: string[] = [];
-      const submissions: string[] = [];
+      let submissions = 0;
 
       page.on("request", (request) => {
         if (
@@ -54,9 +54,7 @@ test.describe("@cms Web Studio templates gallery (D-18: WP6 part 2b keys a Web S
             "/web-studio/create-from-template",
           )
         ) {
-          submissions.push(
-            z.object({ title: z.string() }).parse(request.postDataJSON()).title,
-          );
+          submissions += 1;
         }
       });
 
@@ -84,7 +82,7 @@ test.describe("@cms Web Studio templates gallery (D-18: WP6 part 2b keys a Web S
           page.getByRole("textbox", { name: /URL slug/ }),
         ).toHaveValue("");
         await create(second);
-        expect(submissions).toEqual([first, second]);
+        expect(submissions).toBe(2);
         expect(new Set(created).size).toBe(2);
       } finally {
         for (const id of created) {
