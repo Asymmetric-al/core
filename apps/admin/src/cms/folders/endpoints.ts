@@ -40,6 +40,29 @@ function json(body: JsonBodyObject, status = 200) {
   return Response.json(body, { status, headers: NO_STORE });
 }
 
+const commandBody = z.looseObject({ siteId: z.string() });
+
+function parseCommand(body: z.infer<typeof commandBody>) {
+  const parsed = folderCommandSchema.safeParse(body);
+
+  if (parsed.success) {
+    return parsed.data;
+  }
+
+  const [issue] = parsed.error.issues;
+
+  if (
+    !Object.hasOwn(body, "expectedGeneration") &&
+    parsed.error.issues.length === 1 &&
+    issue?.path.length === 1 &&
+    issue.path[0] === "expectedGeneration"
+  ) {
+    return { action: "reload" as const, siteId: body.siteId.toLowerCase() };
+  }
+
+  throw parsed.error;
+}
+
 const folderPorts = {
   read: readFoldersState,
   execute: executeFolderCommand,
@@ -97,7 +120,9 @@ export function createFoldersEndpoints(ports: typeof folderPorts) {
       let command;
 
       try {
-        command = await parsePayloadJsonBody(req, folderCommandSchema);
+        const body = await parsePayloadJsonBody(req, commandBody);
+
+        command = parseCommand(body);
       } catch (error) {
         if (error instanceof ApiHttpError && error.status === 415) {
           return json({ errors: [{ message: error.message }] }, 415);
@@ -111,6 +136,17 @@ export function createFoldersEndpoints(ports: typeof folderPorts) {
 
       if (outsideWebsite(actor, command.siteId)) {
         return webStudioRefusalResponse("site_mismatch");
+      }
+
+      if (command.action === "reload") {
+        return json(
+          {
+            code: "stale_state",
+            error: "Web Studio was updated. Reload this page and try again.",
+            reload: true,
+          },
+          409,
+        );
       }
 
       const result = await ports.execute(req, command);

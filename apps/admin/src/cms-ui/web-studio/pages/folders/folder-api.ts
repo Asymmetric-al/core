@@ -63,6 +63,7 @@ export type RemovePreviewResponse = z.infer<typeof removePreviewResponseSchema>;
 
 const commandErrorBodySchema = z.object({
   code: z.string().optional(),
+  reload: z.boolean().optional(),
   error: z.string().optional(),
   collisions: z.array(removeCollisionSchema).optional(),
   itemCount: z.number().optional(),
@@ -80,6 +81,7 @@ export type FolderCommandFailure = {
   retryable: boolean;
   permissionLost: boolean;
   stale: boolean;
+  reload?: boolean;
 };
 
 export type FolderTreeNode = LibraryFolder & {
@@ -371,14 +373,18 @@ function refusedAs(
   const answer = commandErrorBodySchema.safeParse(body).data;
   const code = answer?.code ?? fallback.code;
 
+  const reload =
+    status === 409 && code === "stale_state" && answer?.reload === true;
+
   return failed({
     status,
     code,
     error: answer?.error ?? fallback.error,
     collisions: answer?.collisions ?? [],
+    reload,
     stale:
       status === 404 ||
-      code === "stale_state" ||
+      (code === "stale_state" && !reload) ||
       code === "consequence_changed",
   });
 }

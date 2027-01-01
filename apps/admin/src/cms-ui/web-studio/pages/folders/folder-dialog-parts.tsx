@@ -73,6 +73,16 @@ export function FolderCommandMessages({
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>{failure.error}</span>
+              {failure.reload ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => window.location.reload()}
+                >
+                  Reload page
+                </Button>
+              ) : null}
               {failure.stale ? (
                 <Button
                   type="button"

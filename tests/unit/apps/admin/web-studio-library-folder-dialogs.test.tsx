@@ -117,6 +117,43 @@ const refusedThenRefreshed = async (submit: string) => {
   );
 };
 
+describe("A folder command from an older page", () => {
+  it.each([
+    { entry: "Rename", submit: "Save name" },
+    { entry: "Remove folder", submit: "Remove folder" },
+  ])(
+    "offers a page reload for $entry when Web Studio was updated",
+    async ({ entry, submit }) => {
+      const server = campaignLibrary();
+      openLibrary(server);
+
+      const dialog = await openDialog("Folder actions for Campaign", entry);
+      const error = "Web Studio was updated. Reload this page and try again.";
+
+      if (entry === "Rename") {
+        typeName("Autumn");
+      } else {
+        await dialog.findByText(/^1 item will become Unfiled/);
+      }
+
+      server.control.intercept = () => {
+        server.control.intercept = null;
+
+        return Response.json(
+          { code: "stale_state", error, reload: true },
+          { status: 409 },
+        );
+      };
+
+      press(submit);
+      await dialog.findByText(error);
+      await dialog.findByRole("button", { name: "Reload page" });
+      expect(dialog.queryByRole("button", { name: "Refresh" })).toBeNull();
+      expect(folderOn(server, CAMPAIGN).name).toBe("Campaign");
+    },
+  );
+});
+
 describe("Refresh after somebody else's change", () => {
   it("tells the new name of a folder, and the next try to rename works", async () => {
     const server = campaignLibrary();

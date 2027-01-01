@@ -90,7 +90,7 @@ beforeEach(() => {
 
 type Website = { siteId?: string | null };
 
-type FolderRequest = Record<string, string | null>;
+type FolderRequest = Record<string, string | number | null>;
 
 async function requestFor(
   website: Website,
@@ -210,6 +210,72 @@ describe("changing the folders", () => {
     name: "Campaigns",
     parentId: null,
   };
+
+  const oldRename = {
+    action: "rename",
+    siteId: second,
+    folderId,
+    requestKey: randomUUID(),
+    expectedRevision: 1,
+    name: "New name",
+  };
+
+  async function refusedCommand(body: FolderRequest) {
+    const execute = vi.fn<typeof executeFolderCommand>();
+
+    const { webStudioFoldersCommandEndpoint: endpoint } =
+      createFoldersEndpoints({ read: readFoldersState, execute });
+
+    const reply = await endpoint.handler(
+      await requestFor({ siteId: second }, "/api/web-studio/folders", body),
+    );
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+
+    return reply;
+  }
+
+  it("asks a page opened before generations to reload without renaming the folder", async () => {
+    const reply = await refusedCommand(oldRename);
+
+    expect(reply.status).toBe(409);
+    await expect(reply.json()).resolves.toEqual({
+      code: "stale_state",
+      error: "Web Studio was updated. Reload this page and try again.",
+      reload: true,
+    });
+  });
+
+  const invalidChanges: FolderRequest[] = [
+    { action: "unknown" },
+    { expectedRevision: 0 },
+    { name: null },
+    { extra: "field" },
+    { expectedGeneration: null },
+    { expectedGeneration: "invalid" },
+  ];
+
+  it.each(invalidChanges)(
+    "rejects other invalid folder commands without offering a reload (%j)",
+    async (changes) => {
+      const reply = await refusedCommand({ ...oldRename, ...changes });
+
+      expect(reply.status).toBe(400);
+      await expect(reply.json()).resolves.toEqual({
+        code: "invalid_request",
+        error: "Invalid folder request.",
+      });
+    },
+  );
+
+  it("keeps a website mismatch separate from a missing generation", async () => {
+    const reply = await refusedCommand({ ...oldRename, siteId: first });
+
+    expect(reply.headers.get("x-asym-web-studio-refusal")).toBe(
+      "site_mismatch",
+    );
+  });
 
   it.each([second, null])(
     "refuses a command for another website before any read or write",

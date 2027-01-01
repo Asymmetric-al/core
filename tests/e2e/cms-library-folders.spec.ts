@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect } from "@playwright/test";
+import { z } from "zod";
 
 import {
   chooseFromMenu,
@@ -377,6 +378,46 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(resultLine(page)).toHaveText(
       `Removed folder “${child.name}”.`,
     );
+  });
+
+  test("reloads an older page without applying its folder change", async ({
+    page,
+    library,
+  }) => {
+    const folder = await library.addFolder(`Before update ${library.tag}`);
+    await library.open();
+
+    const column = folderColumn(page);
+    await chooseFromMenu(page, actionsFor(column, folder.name), "Rename");
+
+    const dialog = page.getByRole("dialog", { name: "Rename folder" });
+    await dialog
+      .getByRole("textbox", { name: "Name" })
+      .fill(`After update ${library.tag}`);
+
+    await page.route("**/web-studio/folders", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+
+        return;
+      }
+
+      const command = z
+        .record(z.string(), z.unknown())
+        .parse(route.request().postDataJSON());
+
+      Reflect.deleteProperty(command, "expectedGeneration");
+      await route.continue({ postData: JSON.stringify(command) });
+    });
+    await dialog.getByRole("button", { name: "Save name" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Web Studio was updated. Reload this page and try again.",
+    );
+    await dialog.getByRole("button", { name: "Reload page" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      column.getByRole("button", { name: folder.name, exact: true }),
+    ).toBeVisible();
   });
 
   test("works on after somebody else renamed or removed a folder", async ({
