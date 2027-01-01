@@ -1,5 +1,9 @@
 import { actorDelete } from "../ports/actor-port";
-import { liftSubfolders, moveFolderPages } from "../ports/service-port";
+import {
+  liftSubfolders,
+  moveFolderPages,
+  releaseFolderName,
+} from "../ports/service-port";
 import {
   FOLDER_NOT_FOUND,
   refuseCommand,
@@ -110,6 +114,12 @@ async function emptyFolder(
   requireChangedRows(
     await moveFolderPages(req, contents),
     plan.itemCount,
+    refuseChangedContents(plan),
+  );
+
+  requireChangedRows(
+    await releaseFolderName(req, contents),
+    1,
     refuseChangedContents(plan),
   );
 
