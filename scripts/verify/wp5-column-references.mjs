@@ -124,6 +124,13 @@ const UESCAPE_WORD = /\s*uescape\b/iy;
 const UESCAPE = /'((?:[^']|'')*)'/iy;
 const CHAIN_REST = /[\w$.]*/y;
 const CHAIN_LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
+
+const CONSTANT_HEAD =
+  /\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(?=["'`{[])/g;
+
+const TEMPLATE_NAME = /\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g;
+const LITERAL_BODY = /^(["'`])([\s\S]*?)\1/;
+const SAFE_NAME = /^[A-Za-z_$][\w$]*$/;
 const CHAIN_METHOD = /^\s*\??\.\s*([A-Za-z_$][\w$]*)/;
 const IDENT = "[a-z_][a-z0-9_]*";
 
@@ -996,7 +1003,91 @@ function chainCalls(chain) {
   return calls;
 }
 
-function chainUses(chain, table) {
+function fileConstants(text) {
+  const constants = new Map();
+
+  for (const match of text.matchAll(CONSTANT_HEAD)) {
+    const value = chainFrom(text, match.index + match[0].length).trim();
+
+    constants.set(match[1], [...(constants.get(match[1]) ?? []), value]);
+  }
+
+  return constants;
+}
+
+function constantValues(text, constants, seen = []) {
+  if (SAFE_NAME.test(text)) {
+    return seen.includes(text)
+      ? []
+      : (constants.get(text) ?? []).flatMap((value) =>
+          constantValues(value, constants, [...seen, text]),
+        );
+  }
+
+  if (!text.startsWith("`")) {
+    return [text];
+  }
+
+  return [
+    text.replaceAll(TEMPLATE_NAME, (part, name) => {
+      const values = constantValues(name, constants, seen);
+
+      return values.length > 0
+        ? values.map((value) => LITERAL_BODY.exec(value)?.[2] ?? "").join(" ")
+        : part;
+    }),
+  ];
+}
+
+function firstArgument(call) {
+  const open = call.indexOf("(");
+
+  return open === -1 ? "" : chainFrom(call, open + 1).trim();
+}
+
+function splitTopLevel(text) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const skipped = LEXEME_FIRST.test(text[i])
+      ? (sqlLexemeAt(text, i)?.end ?? i)
+      : i;
+
+    if (skipped > i) {
+      i = skipped - 1;
+      continue;
+    }
+
+    if (text[i] === "(" || text[i] === "[") {
+      depth += 1;
+    }
+
+    if (text[i] === ")" || text[i] === "]") {
+      depth -= 1;
+    }
+
+    if (text[i] === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+
+  parts.push(text.slice(start));
+
+  return parts;
+}
+
+function shorthandKeys(argument) {
+  const row = /^\[?\s*\{([\s\S]*)\}/.exec(argument)?.[1];
+
+  return row === undefined
+    ? []
+    : splitTopLevel(row).map((entry) => entry.trim());
+}
+
+function chainUses(chain, table, constants) {
   const names = LEGACY_COLUMNS[table].join("|");
   const column = new RegExp(`\\b(${names})\\b`, "g");
   const keyed = new RegExp(`[{,]\\s*["']?(${names})["']?\\s*:`, "g");
@@ -1004,19 +1095,30 @@ function chainUses(chain, table) {
 
   for (const call of chainCalls(chain)) {
     const method = CHAIN_METHOD.exec(call)?.[1] ?? "";
+    const passed = constantValues(firstArgument(call), constants);
     const found = new Set();
 
-    for (const literal of call.match(CHAIN_LITERAL) ?? []) {
-      const inspected =
-        method === "select" ? stripSelectEmbeds(literal.slice(1, -1)) : literal;
+    for (const text of [call, ...passed]) {
+      for (const literal of text.match(CHAIN_LITERAL) ?? []) {
+        const inspected =
+          method === "select"
+            ? stripSelectEmbeds(literal.slice(1, -1))
+            : literal;
 
-      for (const match of inspected.matchAll(column)) {
+        for (const match of inspected.matchAll(column)) {
+          found.add(match[1]);
+        }
+      }
+
+      for (const match of text.matchAll(keyed)) {
         found.add(match[1]);
       }
     }
 
-    for (const match of call.matchAll(keyed)) {
-      found.add(match[1]);
+    for (const key of passed.flatMap(shorthandKeys)) {
+      if (LEGACY_COLUMNS[table].includes(key)) {
+        found.add(key);
+      }
     }
 
     for (const name of found) {
@@ -1025,10 +1127,6 @@ function chainUses(chain, table) {
   }
 
   return uses;
-}
-
-function legacyInChain(chain, table) {
-  return chainUses(chain, table).length > 0;
 }
 
 function jsLiterals(code) {
@@ -1147,18 +1245,19 @@ function helperRoots(text) {
 
 function chainFindings(text) {
   const findings = [];
+  let constants;
+
+  const inspect = (index, start, table) => {
+    constants ??= fileConstants(text);
+    const uses = chainUses(chainFrom(text, start), table, constants);
+
+    if (uses.length > 0) {
+      findings.push({ index, kind: "chain", table, uses });
+    }
+  };
 
   for (const match of text.matchAll(FROM_TABLE)) {
-    const chain = chainFrom(text, match.index + match[0].length);
-
-    if (legacyInChain(chain, match[1])) {
-      findings.push({
-        index: match.index,
-        kind: "chain",
-        table: match[1],
-        uses: chainUses(chain, match[1]),
-      });
-    }
+    inspect(match.index, match.index + match[0].length, match[1]);
   }
 
   for (const root of helperRoots(text)) {
@@ -1168,16 +1267,7 @@ function chainFindings(text) {
     );
 
     for (const match of text.matchAll(call)) {
-      const chain = chainFrom(text, match.index + match[0].length);
-
-      if (legacyInChain(chain, root.table)) {
-        findings.push({
-          index: match.index,
-          kind: "chain",
-          table: root.table,
-          uses: chainUses(chain, root.table),
-        });
-      }
+      inspect(match.index, match.index + match[0].length, root.table);
     }
   }
 
@@ -1220,40 +1310,6 @@ function retiredUse(table) {
     `(?<![\\w$"])(${LEGACY_COLUMNS[table].join("|")})(?![\\w$"])`,
     "gi",
   );
-}
-
-function splitTopLevel(text) {
-  const parts = [];
-  let depth = 0;
-  let start = 0;
-
-  for (let i = 0; i < text.length; i += 1) {
-    const skipped = LEXEME_FIRST.test(text[i])
-      ? (sqlLexemeAt(text, i)?.end ?? i)
-      : i;
-
-    if (skipped > i) {
-      i = skipped - 1;
-      continue;
-    }
-
-    if (text[i] === "(" || text[i] === "[") {
-      depth += 1;
-    }
-
-    if (text[i] === ")" || text[i] === "]") {
-      depth -= 1;
-    }
-
-    if (text[i] === "," && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-
-  parts.push(text.slice(start));
-
-  return parts;
 }
 
 function setTargets(text, start, end) {

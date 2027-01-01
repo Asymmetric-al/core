@@ -52,6 +52,65 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     ).toEqual(["chain"]);
   });
 
+  it.each([
+    [
+      "a select list held in a constant",
+      `const COLUMNS = "id, role";\nawait client.from("profiles").select(COLUMNS);`,
+      ["select:role"],
+    ],
+    [
+      "a typed or asserted constant",
+      `const COLUMNS: string = "id, profile_id" as const;\nawait client.from("donors").select(COLUMNS);`,
+      ["select:profile_id"],
+    ],
+    [
+      "a constant inside a template",
+      `const COLUMNS = \`id, profile_id\`;\nawait client.from("missionaries").select(\`\${COLUMNS}, bio\`);`,
+      ["select:profile_id"],
+    ],
+    [
+      "a constant built from another constant",
+      `const BASE = "id, role";\nconst COLUMNS = \`\${BASE}, phone\`;\nawait client.from("profiles").select(COLUMNS);`,
+      ["select:role"],
+    ],
+    [
+      "a filter column held in a constant",
+      `const COLUMN = "tenant_id";\nawait client.from("profiles").select("id").eq(COLUMN, t);`,
+      ["eq:tenant_id"],
+    ],
+    [
+      "a written row held in a constant",
+      `const row = { id, tenant_id: t };\nawait client.from("profiles").upsert(row);`,
+      ["upsert:tenant_id"],
+    ],
+    [
+      "a shorthand key of a written row",
+      `await client.from("profiles").update({ phone, role });`,
+      ["update:role"],
+    ],
+  ])("finds a retired column through %s", (_form, text, uses) => {
+    expect(scanText("packages/api/src/a.ts", text)).toMatchObject([
+      { kind: "chain", uses },
+    ]);
+  });
+
+  it("leaves a constant alone when the chain does not pass it, when it embeds another table's column, or when it names a value", () => {
+    expect(
+      kinds(
+        "packages/api/src/a.ts",
+        [
+          `const OTHER = "id, role";`,
+          `const COLUMNS = "id, phone, membership:memberships(role)";`,
+          `const role = "staff";`,
+          `await client.from("memberships").select(OTHER);`,
+          `await client.from("profiles").select(COLUMNS).eq("id", role);`,
+          `await client.from("profiles").update({ phone: role });`,
+          `await client.from("profiles").update(next(role, tenant_id));`,
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
   it("keeps the nested FROM and quoted source aligned after non-BMP characters", () => {
     const query = (table: string) =>
       `WITH m AS (SELECT 1 AS "🚀🚀🚀🚀🚀", d.* FROM (SELECT * FROM public."${table}") d)

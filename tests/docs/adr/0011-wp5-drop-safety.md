@@ -421,6 +421,22 @@ built from a variable, each on the `profile_backfill` branch of
 
     On `ae540ae844`, all three review routines together survived the full rehearsal (11 passed, one migrate-job guard skipped). The escaped command had zero findings and a constant site, the seven-argument call returned `[8]`, and the derived read had zero findings with or without catalog columns. The same derived read also had zero findings on `6eeb54cac`.
 
+19. **A chain is read through the constants it passes (AL-2678, 2 January 2027).** Product code
+    holds its column lists in constants (`PROFILE_SELECT`, `DONOR_FLAGS`), and
+    the chain check read only the literals inside the chain, so
+    `.select(COLUMNS)` with `const COLUMNS = "id, role"` on `profiles` passed.
+    The first argument of each call now resolves through the file's own
+    `const` declarations: a bare name, a name inside a template, and a
+    constant built from another. This covers select lists, filter columns and
+    written rows. A shorthand key (`{ role }`) in a row literal is a write too.
+    Only the first argument resolves, since the later ones are values. Two
+    constants of one name in a file are both read, which errs toward a finding.
+    The repository had no such read when the check learned to see them. The
+    hand-written `Profile`, `Donor` and `Missionary` types and the browser row
+    schemas lost the four columns in the same change, and
+    `packages/database/tests/retired-columns.types.ts` keeps the types without
+    them.
+
 ## What the gate proves, and what it cannot
 
 On the catalog it runs against, the gate proves that:
@@ -459,6 +475,13 @@ It cannot prove that:
 - an `INSERT` or `UPDATE` trigger is safe beyond the scan and paths the rehearsal takes. A branch on a fixture value that never occurs produces no runtime result; only its static evidence is checked;
 - application code is safe outside `apps/`, `packages/`, `scripts/` and
   `supabase/`, or where it assembles SQL from values. An external reporting script is absent from the repository findings.
+- a Supabase chain is free of a retired column when the column arrives by
+  another route: an imported constant, a function's result or parameter, a
+  table name held in a variable, a builder continued in a later statement
+  (`query = query.eq("tenant_id", t)`), `select("*")` or a hand-written REST
+  address. Removing the four columns from `supabase.generated.ts` and running
+  the type check finds those on a typed client; the contract release does that
+  when it regenerates the file.
 
 Where it does no flow analysis it errs toward a finding: a record variable
 filled from a retired table and later from a table that keeps the column,
