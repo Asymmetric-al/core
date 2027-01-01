@@ -433,6 +433,20 @@ async function expectPageRestsAtSupportPlace(page: Page) {
   await expect.poll(pixelsToGo).toBe(0);
 }
 
+async function whileGivingListIsOnItsWay(work: () => Promise<void>) {
+  const activeDb = requireDb();
+  await activeDb.query("BEGIN");
+
+  try {
+    await activeDb.query(
+      "LOCK TABLE public.payment_account_bindings IN ACCESS EXCLUSIVE MODE",
+    );
+    await work();
+  } finally {
+    await activeDb.query("ROLLBACK");
+  }
+}
+
 async function whileNoFundTakesAGift(work: () => Promise<void>) {
   const activeDb = requireDb();
   const activeWorld = requireWorld();
@@ -466,6 +480,42 @@ const missionariesAnswer = (page: Page) =>
       response.request().method() === "HEAD" &&
       response.url() === at("/missionaries"),
   );
+
+test("AL-1356: a visitor sent to Support our ministry rests there, though its list is drawn just after the rest of the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = page.getByRole("heading", { name: "Home", level: 1 });
+
+  for (const visit of ["first", "second", "third", "fourth"]) {
+    await page.goto("about:blank");
+    await whileGivingListIsOnItsWay(async () => {
+      await page.goto(at("/#support-our-ministry"), { waitUntil: "commit" });
+      await title.waitFor();
+    });
+    await expect(
+      supportPlace(page).getByRole("link", {
+        name: `Give to ${FRAME_WORDS.orgFund}`,
+      }),
+      visit,
+    ).toBeVisible();
+    await expectPageRestsAtSupportPlace(page);
+  }
+});
+
+test("AL-1356: a visitor who opens the home page sees no empty room where its giving list is still missing", async ({
+  page,
+}) => {
+  await whileGivingListIsOnItsWay(async () => {
+    await page.goto(at("/"), { waitUntil: "commit" });
+    await page.getByRole("heading", { name: "Home", level: 1 }).waitFor();
+    await expect(page.locator("#main-content #support-our-ministry")).toHaveCSS(
+      "height",
+      "0px",
+    );
+  });
+  await expect(supportPlace(page)).toBeVisible();
+});
 
 test("AL-2671: while no fund of the organization takes a gift, Give leads to a sentence that says so, and on to the missionaries only while that page is listed", async ({
   page,

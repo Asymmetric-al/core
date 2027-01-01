@@ -21,7 +21,10 @@ import { Suspense } from "react";
 import { ProjectFrame, WorkerFrame } from "./release-frames";
 import { RELEASE_ARTICLE_ID } from "./release-landmarks";
 import { releaseSurface } from "./release-surface";
-import { SupportOurMinistry } from "./support-our-ministry";
+import {
+  SupportOurMinistry,
+  SupportOurMinistryLoading,
+} from "./support-our-ministry";
 import { servedSite, SiteChromeSync } from "../../site-chrome";
 
 import type { PublicReleasePage } from "@asym/api/cms/public";
@@ -266,7 +269,7 @@ export default async function PublicReleasePageView({ params }: PageProps) {
       </article>
       {path === "/" ? (
         <div id={SUPPORT_ANCHOR} className="group scroll-mt-20">
-          <Suspense fallback={null}>
+          <Suspense fallback={<SupportOurMinistryLoading />}>
             <SupportOurMinistry host={host} />
           </Suspense>
         </div>
