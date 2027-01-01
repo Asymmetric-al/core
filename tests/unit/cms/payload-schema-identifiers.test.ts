@@ -97,7 +97,13 @@ describe("Payload PostgreSQL schema", () => {
     const postgresSnapshot = z.looseObject({
       dialect: z.literal("postgresql"),
       version: z.string(),
-      tables: z.record(z.string(), z.unknown()),
+      tables: z.record(
+        z.string(),
+        z.looseObject({
+          name: z.string(),
+          columns: z.record(z.string(), z.looseObject({ name: z.string() })),
+        }),
+      ),
     });
 
     const declared = postgresSnapshot.parse(
@@ -108,6 +114,20 @@ describe("Payload PostgreSQL schema", () => {
       JSON.parse(readFileSync(path.join(directory, latest), "utf-8")),
     );
 
+    const identifiers = (schema: typeof snapshot) =>
+      Object.fromEntries(
+        Object.entries(schema.tables).map(([key, table]) => [
+          key,
+          {
+            name: table.name,
+            columns: Object.values(table.columns)
+              .map(({ name }) => name)
+              .sort(),
+          },
+        ]),
+      );
+
+    expect(identifiers(snapshot)).toEqual(identifiers(declared));
     const up = await generateMigration(snapshot, declared);
     const down = await generateMigration(declared, snapshot);
     expect({ up, down }).toEqual({ up: [], down: [] });
