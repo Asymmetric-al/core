@@ -1,4 +1,4 @@
--- Rollback of 20270357366869_al1416_capacity_profile.sql.
+-- Rollback of 20270357366903_al1416_capacity_profile.sql.
 -- Refuses once a release has recorded its profile version. The version is written once,
 -- and nothing else says which limits were in force. Keep the column then and repair
 -- forward. docs/guides/operations/website-capacity.md has the steps.

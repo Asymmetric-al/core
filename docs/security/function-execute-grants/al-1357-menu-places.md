@@ -5,7 +5,7 @@
 | `public.web_studio_menu_placements_v2(uuid, uuid, uuid)`    | DEFINER  | `postgres` (owner), `authenticated` |
 | `public.web_studio_links_to_page(uuid, uuid, uuid, text[])` | DEFINER  | `postgres` (owner), `authenticated` |
 
-Migration `20270357366866_al1357_menu_places.sql` adds both functions. They require Web Studio editing rights in the current organization and a website of that organization.
+Migration `20270357366900_al1357_menu_places.sql` adds both functions. They require Web Studio editing rights in the current organization and a website of that organization.
 
 `web_studio_menu_placements_v2` returns the ID, purpose and body of each live menu that leads visitors to the selected page, with links to that page marked and page IDs removed. A typed top-level link to a closed fund can still carry its label with an empty address. The reader in `packages/api/src/cms/publish/reads.ts` applies the public website’s display rules and drops that link before reporting the page’s places.
 
