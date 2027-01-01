@@ -39,6 +39,13 @@ const CONNECTION =
 const PAUSED =
   "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
 
+const MENU_CONNECTION =
+  "We couldn’t confirm the save. Check your connection and save the menu again.";
+
+const SAVED = "Your changes are saved.";
+const LINKED = "22222222-2222-4222-8222-222222222222";
+const STARTED = "22222222-2222-4222-8222-222222222223";
+
 let network: ReturnType<typeof connectStudio>;
 
 const stale = failed(409, {
@@ -301,7 +308,138 @@ describe("FR-88: a save whose answer was lost", () => {
   });
 });
 
+type Editor = Pick<typeof screen, "getByRole">;
+
+async function openLinked(editor: Editor, name: string) {
+  fireEvent.click(editor.getByRole("button", { name }));
+  await pass(500);
+
+  return within(screen.getByRole("dialog"));
+}
+
+async function openIn(
+  place: "a drawer" | "the main editor",
+  collection: "navigation" | "pages",
+) {
+  if (place === "the main editor") {
+    await openStudioEditor({ collection });
+
+    return screen;
+  }
+
+  await openStudioEditor({
+    summaryField: (
+      <PageLink id={LINKED} name="Open it" collection={collection} />
+    ),
+  });
+
+  const drawer = await openLinked(screen, "Open it");
+
+  expect(
+    document
+      .querySelector("[data-web-studio-native-document]")
+      ?.closest('[aria-hidden="true"]'),
+  ).not.toBeNull();
+
+  return drawer;
+}
+
+const titleIn = (editor: Editor) =>
+  editor.getByRole("textbox", { name: /^Title/ });
+
+const retitle = (editor: Editor, value: string) =>
+  fireEvent.change(titleIn(editor), { target: { value } });
+
+async function saveDraftIn(editor: Editor) {
+  fireEvent.click(editor.getByRole("button", { name: "Save Draft" }));
+  await pass(1500);
+}
+
+describe.each(["the main editor", "a drawer"] as const)(
+  "FR-88: what a screen reader hears in %s",
+  (place) => {
+    it.each([
+      ["pages", /^Title/, "Save Draft", CONNECTION],
+      ["navigation", /^Label/, "Save", MENU_CONNECTION],
+    ] as const)(
+      "speaks each failed Save of %s once, then the one that worked",
+      async (collection, name, action, failure) => {
+        const editor = await openIn(place, collection);
+        const save = editor.getByRole("button", { name: action });
+        const heard = observeAnnouncements();
+        fireEvent.change(editor.getByRole("textbox", { name }), {
+          target: { value: "Edited" },
+        });
+        network.answers.push(disconnected, disconnected, saved);
+
+        for (const expected of [
+          [failure],
+          [failure, failure],
+          [failure, failure, SAVED],
+        ]) {
+          fireEvent.click(save);
+          await pass(1500);
+          expect(heard.messages).toEqual(expected);
+        }
+
+        heard.disconnect();
+        expect(network.saves).toHaveLength(3);
+        expect(toasts()).toEqual([]);
+      },
+    );
+
+    it("speaks a failed autosave once, and once more when a retry works", async () => {
+      const editor = await openIn(place, "pages");
+      const heard = observeAnnouncements();
+      network.answers.push(failed(503), failed(503));
+      retitle(editor, "Edited");
+      await pass(9000);
+      expect(network.saves).toHaveLength(2);
+      expect(heard.messages).toEqual([FAILING]);
+      await pass(10_000);
+      heard.disconnect();
+      expect(network.saves).toHaveLength(3);
+      expect(heard.messages).toEqual([FAILING, SAVED]);
+    });
+  },
+);
+
 describe("FR-88: what a screen reader hears", () => {
+  it("is told by the editor in front, into a second drawer and back to the page", async () => {
+    await openStudioEditor({
+      id: STARTED,
+      summaryField: <PageLink id={LINKED} name="Open it" />,
+    });
+
+    const first = await openLinked(screen, "Open it");
+    const second = await openLinked(first, "Back to the first page");
+    const heard = observeAnnouncements();
+    const told: string[] = [];
+
+    const saveTwice = async (editor: Editor) => {
+      network.answers.push(disconnected, saved);
+      retitle(editor, "Edited");
+      await saveDraftIn(editor);
+      await saveDraftIn(editor);
+      told.push(CONNECTION, SAVED);
+      expect(heard.messages).toEqual(told);
+    };
+
+    const closeFront = async (editor: Editor) => {
+      fireEvent.keyDown(titleIn(editor), { key: "Escape", keyCode: 27 });
+      await pass(1500);
+    };
+
+    await saveTwice(second);
+    await closeFront(second);
+    await saveTwice(first);
+    await closeFront(first);
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    await saveTwice(screen);
+    heard.disconnect();
+    expect(statusRegion()?.parentElement).toBe(document.body);
+  });
+
   it("asks for a correction instead of blaming the connection for a rejected menu field", async () => {
     await openStudioEditor({ collection: "navigation" });
     type("label", "Bad menu");
