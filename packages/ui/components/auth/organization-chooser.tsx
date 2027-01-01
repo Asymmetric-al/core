@@ -98,7 +98,7 @@ function OptionName({
   );
 }
 
-function ChooserFrame({
+export function ChooserFrame({
   title,
   description,
   children,

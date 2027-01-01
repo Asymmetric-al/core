@@ -1,5 +1,7 @@
 import { newPublicForm } from "@asym/lib/cms/public-form";
+import { isJsonBodyRecord } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+import { claimSql } from "../issue-2676/site-fixture";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
@@ -24,7 +26,6 @@ import {
 import type { CmsStack } from "../issue-2679/cms-harness";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
-import { claimSql } from "../issue-2676/site-fixture";
 import {
   readColumn,
   readOptionalColumn,
@@ -293,6 +294,9 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           .query("delete from authz.memberships where tenant_id = $1", [A])
           .catch(() => undefined);
         await s.admin
+          .query("delete from public.site_domains where tenant_id = $1", [A])
+          .catch(() => undefined);
+        await s.admin
           .query("delete from public.sites where tenant_id = $1", [A])
           .catch(() => undefined);
         await s.admin
@@ -319,7 +323,8 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         const { webStudioPagePublicationEndpoint, webStudioPublishEndpoint } =
           await import("../../../../apps/admin/src/cms/publish-endpoints");
 
-        const page = await s.page(A, SITE_A);
+        const slug = `page-${randomUUID().slice(0, 8)}`;
+        const page = await s.page(A, SITE_A, { slug });
 
         const autosave = (title: string) =>
           s.payload.update({
@@ -379,6 +384,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await expect(readList()).resolves.toEqual({
           states: { [page.id]: initial },
           visibility: { [page.id]: "not_shown" },
+          paths: { [page.id]: `/${slug}` },
         });
 
         await autosave("Later draft");
@@ -386,6 +392,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await expect(readList()).resolves.toEqual({
           states: { [page.id]: edited },
           visibility: { [page.id]: "not_shown" },
+          paths: { [page.id]: `/${slug}` },
         });
       },
     );
@@ -1179,6 +1186,616 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       );
 
       expect(redirect.rows).toEqual([{ path: "/summer" }]);
+    });
+
+    describe("AL-1355: links to a repaired or replaced address", () => {
+      const ask = async (
+        selectedWebsite: string,
+        method: "GET" | "POST",
+        command: string,
+        body?: JsonBodyObject,
+        status = 200,
+      ) => {
+        const answer = await s.restAs(
+          publisherA,
+          method,
+          `/web-studio/api/web-studio/${command}`,
+          body,
+          { selectedWebsite, extraCookie: "sb-test-user=pub-a" },
+        );
+
+        expect(answer.status, JSON.stringify(answer.json)).toBe(status);
+
+        return readRow(answer.json);
+      };
+
+      const openWebsite = async () => {
+        const siteId = randomUUID();
+        const host = `${siteId}.example.org`;
+
+        await s.admin.query(
+          "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Address Site', false, 'active')",
+          [siteId, A],
+        );
+        await s.admin.query(claimSql({ host, tenant: A, site: siteId }));
+        await s.site(A, siteId);
+
+        const liveRelease = async (docId: string) => {
+          const { rows } = await s.admin.query<{ release_id: string | null }>(
+            "select release_id from public.site_release_heads where site_id=$1 and doc_id=$2",
+            [siteId, docId],
+          );
+
+          return rows[0]?.release_id ?? null;
+        };
+
+        const savedDraft = async (docId: string) => {
+          const { rows } = await s.admin.query<{ id: string; saved: Date }>(
+            "select id,version_updated_at as saved from cms._pages_v where parent_id=$1 and latest",
+            [docId],
+          );
+
+          const { id, saved } = readRequiredRow(rows[0]);
+
+          return {
+            docId,
+            versionId: id,
+            versionUpdatedAt: saved.toISOString(),
+          };
+        };
+
+        const publish = async (
+          page: { id: string } | null,
+          {
+            menu,
+            branchDigest,
+            reach = "listed",
+            status,
+          }: {
+            menu?: Awaited<ReturnType<CmsStack["navigation"]>>;
+            branchDigest?: string;
+            reach?: "listed" | "link_only";
+            status?: number;
+          } = {},
+        ) =>
+          await ask(
+            siteId,
+            "POST",
+            "publish",
+            {
+              siteId,
+              requestKey: randomUUID(),
+              expected: {
+                pageReleaseId: page && (await liveRelease(page.id)),
+                navigationReleaseId: menu ? await liveRelease(menu.id) : null,
+              },
+              page: page && (await savedDraft(page.id)),
+              navigation: menu && {
+                docId: menu.id,
+                updatedAt: readText(menu.updatedAt),
+              },
+              branchDigest,
+              reach,
+            },
+            status,
+          );
+
+        const publishPage = async (
+          title: string,
+          data: JsonBodyObject = {},
+        ) => {
+          const page = await s.page(A, siteId, {
+            title,
+            slug: title.toLowerCase(),
+            ...data,
+          });
+
+          await publish(page);
+
+          return page;
+        };
+
+        const asVisitor = async (sql: string, values: string[]) => {
+          await s.admin.query("begin");
+
+          try {
+            await s.admin.query("set local role anon");
+
+            return readRows((await s.admin.query(sql, values)).rows);
+          } finally {
+            await s.admin.query("rollback");
+          }
+        };
+
+        return {
+          siteId,
+          host,
+          publish,
+          publishPage,
+          withdrawTo: async (page: { id: string }, target?: { id: string }) =>
+            await ask(siteId, "POST", "withdraw", {
+              siteId,
+              docKind: "page",
+              docId: page.id,
+              reason: "Season ended",
+              expectedReleaseId: await liveRelease(page.id),
+              replacementReleaseId: target && (await liveRelease(target.id)),
+            }),
+          repair: async (
+            path: string,
+            target: { id: string },
+            revision: string | null = null,
+          ) =>
+            await ask(siteId, "POST", "repair-address", {
+              siteId,
+              path,
+              targetReleaseId: await liveRelease(target.id),
+              revision,
+              requestKey: randomUUID(),
+            }),
+          moveTo: async (page: { id: string }, slug: string) =>
+            await s.service.serviceUpdate(s.payload, {
+              collection: "pages",
+              draft: true,
+              id: page.id,
+              data: { slug },
+            }),
+          checkDraft: async (
+            doc: { id: string },
+            docKind: "page" | "navigation" = "page",
+          ) =>
+            await ask(
+              siteId,
+              "GET",
+              `heads?docKind=${docKind}&docId=${doc.id}&siteId=${siteId}`,
+            ),
+          stored: async (releaseId: unknown) => {
+            const { rows } = await s.admin.query(
+              "select body, referenced_page_paths as paths from public.site_releases where id=$1",
+              [releaseId],
+            );
+
+            return {
+              body: readRow(readColumn(rows[0], "body")),
+              paths: readColumn(rows[0], "paths"),
+            };
+          },
+          visitorMenu: async () =>
+            readColumn(
+              (
+                await asVisitor(
+                  "select navigation from public.read_public_site($1)",
+                  [host],
+                )
+              )[0],
+              "navigation",
+            ),
+          follow: async (hrefs: string[]) => {
+            const landings: string[] = [];
+
+            for (const href of hrefs) {
+              const link = new URL(href, `https://${host}`);
+              expect(link.host).toBe(host);
+
+              const pages = await asVisitor(
+                `select opened.path, shown.body->>'title' as title
+                   from (select $2::text as path
+                         union all
+                         select path from public.read_public_old_address($1,$2)) as opened
+                  cross join lateral public.admit_public_request_v2($1,opened.path) as admitted
+                  cross join lateral public.read_public_release($1,opened.path,admitted.release_id) as shown`,
+                [host, link.pathname],
+              );
+
+              landings.push(
+                pages
+                  .map(
+                    (page) =>
+                      `${readText(page.title)} at ${readText(page.path)}${link.search}${link.hash}`,
+                  )
+                  .join(" and "),
+              );
+            }
+
+            return landings;
+          },
+        };
+      };
+
+      const linksIn = async (body: unknown) => {
+        const { readLinkAddresses } =
+          await import("../../../../apps/admin/src/cms/publish-serializer");
+
+        return isJsonBodyRecord(body) ? readLinkAddresses(body) : [];
+      };
+
+      const button = (headline: string, buttonHref: string) => ({
+        blockType: "call-to-action",
+        headline,
+        buttonLabel: "Open",
+        buttonHref,
+      });
+
+      it("a page that returns after its replacement keeps its own links and its paired menu, also from the address before its parent moved", async () => {
+        const site = await openWebsite();
+        await site.publishPage("Home");
+        const news = await site.publishPage("News");
+        const parent = await site.publishPage("North");
+        const camp = await site.publishPage("Camp", { parentPage: parent.id });
+
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          draft: true,
+          id: parent.id,
+          data: { slug: "south" },
+        });
+
+        const review = await ask(
+          site.siteId,
+          "GET",
+          `page-branch?siteId=${site.siteId}&docId=${parent.id}`,
+        );
+
+        await site.publish(parent, { branchDigest: readText(review.digest) });
+
+        const menu = await s.navigation(A, site.siteId, [
+          {
+            label: "Camp",
+            href: `https://${site.host}/south/camp?from=menu#dates`,
+          },
+          {
+            label: "Camp map",
+            href: `https://${site.host}/north/camp?from=old#map`,
+          },
+        ]);
+
+        await site.withdrawTo(camp, news);
+        await expect(
+          site.follow(["/south/camp", "/north/camp"]),
+        ).resolves.toEqual(["News at /news", "News at /news"]);
+
+        const alone = await site.publish(null, { menu });
+
+        expect(
+          (await site.stored(alone.navigationReleaseId)).body,
+        ).toMatchObject({
+          items: [
+            { href: `https://${site.host}/south/camp?from=menu#dates` },
+            { href: `https://${site.host}/north/camp?from=old#map` },
+          ],
+        });
+        await expect(linksIn(await site.visitorMenu())).resolves.toEqual([]);
+
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          draft: true,
+          id: camp.id,
+          data: {
+            layout: [
+              button("Dates", "/south/camp?day=one#dates"),
+              button("Map", "/north/camp?day=two#map"),
+            ],
+          },
+        });
+
+        const draft = await site.checkDraft(camp);
+        expect(draft.plannedPath).toBe("/south/camp");
+        expect.soft(draft.missingPagePaths).toEqual([]);
+
+        const returned = await site.publish(camp, { menu });
+        expect(returned.path).toBe("/south/camp");
+        const page = await site.stored(returned.pageReleaseId);
+        const navigation = await site.stored(returned.navigationReleaseId);
+        const pageLinks = await linksIn(page.body);
+        const menuLinks = readRows([navigation.body.items].flat());
+
+        expect({
+          pageLinks,
+          menuLinks: menuLinks.map(({ href, pageId }) => ({ href, pageId })),
+          fromPage: await site.follow(pageLinks),
+          fromMenu: await site.follow(await linksIn(await site.visitorMenu())),
+        }).toEqual({
+          pageLinks: ["/south/camp?day=one#dates", "/south/camp?day=two#map"],
+          menuLinks: [
+            {
+              href: `https://${site.host}/south/camp?from=menu#dates`,
+              pageId: camp.id,
+            },
+            {
+              href: `https://${site.host}/south/camp?from=old#map`,
+              pageId: camp.id,
+            },
+          ],
+          fromPage: [
+            "Camp at /south/camp?day=one#dates",
+            "Camp at /south/camp?day=two#map",
+          ],
+          fromMenu: [
+            "Camp at /south/camp?from=menu#dates",
+            "Camp at /south/camp?from=old#map",
+          ],
+        });
+      }, 60_000);
+
+      it.each([
+        { moves: "twice", slugs: ["summer", "winter"] },
+        { moves: "away from Home", slugs: ["home", "summer"] },
+      ])(
+        "a page that moves $moves takes links to its former address along and leaves a repaired address as typed",
+        async ({ slugs }) => {
+          const site = await openWebsite();
+
+          const camp = await site.publishPage("Camp", {
+            layout: [
+              button("Dates", "/camp?day=one#dates"),
+              button("Map", "/cmap?day=two#map"),
+            ],
+          });
+
+          await site.repair("/cmap", camp);
+
+          const steps = [];
+
+          for (const slug of slugs) {
+            await site.moveTo(camp, slug);
+            const { missingPagePaths } = await site.checkDraft(camp);
+            const moved = await site.publish(camp);
+            const release = await site.stored(moved.pageReleaseId);
+            const links = await linksIn(release.body);
+
+            steps.push({
+              links,
+              opens: await site.follow(links),
+              warnsAbout: missingPagePaths,
+            });
+          }
+
+          expect(steps).toEqual(
+            slugs.map((slug) =>
+              slug === "home"
+                ? {
+                    links: ["/?day=one#dates", "/cmap?day=two#map"],
+                    opens: ["Camp at /?day=one#dates", ""],
+                    warnsAbout: ["/cmap"],
+                  }
+                : {
+                    links: [`/${slug}?day=one#dates`, "/cmap?day=two#map"],
+                    opens: [
+                      `Camp at /${slug}?day=one#dates`,
+                      `Camp at /${slug}?day=two#map`,
+                    ],
+                    warnsAbout: [],
+                  },
+            ),
+          );
+        },
+        60_000,
+      );
+
+      it("Cards on another page open a repaired address and a replaced page like any other button, in the draft check and once published", async () => {
+        const site = await openWebsite();
+        const guide = await site.publishPage("Guide");
+        const camp = await site.publishPage("Camp");
+        await site.repair("/fixed", guide);
+        await site.withdrawTo(camp, guide);
+        await expect(site.follow(["/fixed", "/camp"])).resolves.toEqual([
+          "Guide at /guide",
+          "Guide at /guide",
+        ]);
+
+        const page = await s.page(A, site.siteId, {
+          title: "Visit",
+          slug: "visit",
+          layout: [
+            {
+              blockType: "cards",
+              items: [
+                {
+                  title: "Reading",
+                  text: "Help at the library",
+                  buttonLabel: "Read",
+                  buttonHref: "/fixed?view=full#dates",
+                },
+                {
+                  title: "Camp",
+                  text: "A week outside",
+                  buttonLabel: "Join",
+                  buttonHref: "/camp?day=one#map",
+                },
+              ],
+            },
+            button("Reading", "/fixed?from=button#top"),
+          ],
+        });
+
+        const draft = await site.checkDraft(page);
+        const published = await site.publish(page);
+        const release = await site.stored(published.pageReleaseId);
+        const links = await linksIn(release.body);
+
+        expect({
+          missing: draft.missingPagePaths,
+          links,
+          referenced: release.paths,
+          opens: await site.follow(links),
+        }).toEqual({
+          missing: [],
+          links: [
+            "/fixed?view=full#dates",
+            "/camp?day=one#map",
+            "/fixed?from=button#top",
+          ],
+          referenced: ["/camp", "/fixed"],
+          opens: [
+            "Guide at /guide?view=full#dates",
+            "Guide at /guide?day=one#map",
+            "Guide at /guide?from=button#top",
+          ],
+        });
+      }, 60_000);
+
+      it("a card and a menu published while a page was replaced open that page again once it is back", async () => {
+        const site = await openWebsite();
+        await site.publishPage("Home");
+        const guide = await site.publishPage("Guide");
+        const camp = await site.publishPage("Camp");
+        await site.withdrawTo(camp, guide);
+
+        const page = await s.page(A, site.siteId, {
+          title: "Visit",
+          slug: "visit",
+          layout: [button("Camp", "/camp?day=one#map")],
+        });
+
+        const visit = await site.publish(page);
+
+        const menu = await s.navigation(A, site.siteId, [
+          { label: "Camp", href: `https://${site.host}/camp` },
+          { label: "Guide", href: `https://${site.host}/guide` },
+        ]);
+
+        await expect(
+          site.checkDraft(menu, "navigation"),
+        ).resolves.toMatchObject({
+          missingPagePaths: [],
+          replacedMenuPaths: ["/camp"],
+        });
+        await expect(site.checkDraft(page)).resolves.toMatchObject({
+          missingPagePaths: [],
+          replacedMenuPaths: [],
+        });
+        await site.publish(null, { menu });
+        const { body } = await site.stored(visit.pageReleaseId);
+
+        const opened = async () => ({
+          card: await site.follow(await linksIn(body)),
+          menu: await site.follow(await linksIn(await site.visitorMenu())),
+        });
+
+        await expect(opened()).resolves.toEqual({
+          card: ["Guide at /guide?day=one#map"],
+          menu: ["Guide at /guide"],
+        });
+
+        await site.publish(camp);
+        await expect(
+          site.checkDraft(menu, "navigation"),
+        ).resolves.toMatchObject({
+          missingPagePaths: [],
+          replacedMenuPaths: [],
+        });
+        await expect(opened()).resolves.toEqual({
+          card: ["Camp at /camp?day=one#map"],
+          menu: ["Camp at /camp", "Guide at /guide"],
+        });
+      }, 60_000);
+
+      it("a menu keeps a repaired address as typed and follows it to the page behind it, also once that is another page", async () => {
+        const site = await openWebsite();
+        await site.publishPage("Home");
+        const guide = await site.publishPage("Guide");
+        const camp = await site.publishPage("Camp");
+        const { revision } = await site.repair("/cmap", camp);
+        const map = `https://${site.host}/cmap?from=menu#map`;
+
+        const menu = await s.navigation(A, site.siteId, [
+          { label: "Map", href: map },
+          { label: "Guide", href: `https://${site.host}/guide` },
+        ]);
+
+        const seen = async () => ({
+          opens: await site.follow(await linksIn(await site.visitorMenu())),
+          warnsAbout: (await site.checkDraft(menu, "navigation"))
+            .missingPagePaths,
+        });
+
+        const published = await site.publish(null, { menu });
+        const { body } = await site.stored(published.navigationReleaseId);
+
+        expect(readRows([body.items].flat())[0]).toEqual({
+          label: "Map",
+          href: map,
+          openInNewTab: false,
+        });
+        await expect(seen()).resolves.toEqual({
+          opens: ["Camp at /camp?from=menu#map", "Guide at /guide"],
+          warnsAbout: [],
+        });
+
+        await site.publish(camp, { menu, reach: "link_only" });
+        await expect(seen()).resolves.toEqual({
+          opens: ["Guide at /guide"],
+          warnsAbout: ["/cmap"],
+        });
+
+        await site.repair("/cmap", guide, readText(revision));
+        await expect(seen()).resolves.toEqual({
+          opens: ["Guide at /guide?from=menu#map", "Guide at /guide"],
+          warnsAbout: [],
+        });
+      }, 60_000);
+
+      it("a page that returns together with a menu stays behind its repaired and former addresses there, also as the new Home page", async () => {
+        const site = await openWebsite();
+        const home = await site.publishPage("Home");
+        const camp = await site.publishPage("Camp");
+        await site.repair("/cmap", camp);
+
+        const menu = await s.navigation(A, site.siteId, [
+          { label: "Map", href: `https://${site.host}/cmap?from=menu#map` },
+          { label: "Camp", href: `https://${site.host}/camp?from=menu` },
+        ]);
+
+        const opened = async () =>
+          await site.follow(await linksIn(await site.visitorMenu()));
+
+        await site.withdrawTo(camp);
+        await site.publish(null, { menu });
+        await expect(opened()).resolves.toEqual([]);
+
+        const refused = await site.publish(camp, {
+          menu,
+          reach: "link_only",
+          status: 400,
+        });
+
+        expect(refused.error).toBe(
+          "The page at /camp is Shared by link. Remove its link from the menu or publish the page as Listed.",
+        );
+
+        await site.publish(camp, { menu });
+        await expect(opened()).resolves.toEqual([
+          "Camp at /camp?from=menu#map",
+          "Camp at /camp?from=menu",
+        ]);
+        await site.withdrawTo(camp);
+        await expect(opened()).resolves.toEqual([]);
+
+        await site.moveTo(home, "welcome");
+        await site.publish(home);
+        await site.moveTo(camp, "home");
+
+        for (const page of [camp, null]) {
+          await site.publish(page, { menu });
+          await expect(opened()).resolves.toEqual([
+            "Camp at /?from=menu#map",
+            "Camp at /?from=menu",
+          ]);
+        }
+
+        await expect(
+          site.checkDraft(menu, "navigation"),
+        ).resolves.toMatchObject({ missingPagePaths: [] });
+
+        await site.moveTo(camp, "summer");
+        await site.publish(camp);
+        await site.moveTo(home, "home");
+        await site.publish(home);
+        await expect(opened()).resolves.toEqual([
+          "Camp at /summer?from=menu#map",
+          "Camp at /summer?from=menu",
+        ]);
+      }, 60_000);
     });
 
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {

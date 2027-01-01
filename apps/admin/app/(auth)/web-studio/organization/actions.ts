@@ -91,15 +91,32 @@ export async function chooseWebStudioOrganization(
   );
 }
 
-export async function chooseWebStudioOrganizationToLoad(
-  _state: OrganizationChoiceLoad,
-  formData: FormData,
-): Promise<OrganizationChoiceLoad> {
-  const next = await setChosenOrganization(formData);
-
+async function loadChoice(next: string): Promise<OrganizationChoiceLoad> {
   if ((await headers()).has("next-action")) {
     return { load: withAppBasePath(next) };
   }
 
   return await redirectFromActionInTenant(next);
+}
+
+export async function chooseWebStudioOrganizationToLoad(
+  _state: OrganizationChoiceLoad,
+  formData: FormData,
+): Promise<OrganizationChoiceLoad> {
+  return await loadChoice(await setChosenOrganization(formData));
+}
+
+export async function chooseWebStudioWebsite(
+  _state: OrganizationChoiceLoad,
+  formData: FormData,
+): Promise<OrganizationChoiceLoad> {
+  const { setChosenWebsite } = await import("./website-choice");
+
+  return await loadChoice(await setChosenWebsite(formData));
+}
+
+export async function openLinkedWebsite(formData: FormData): Promise<never> {
+  const { setChosenWebsite } = await import("./website-choice");
+
+  return await redirectFromActionInTenant(await setChosenWebsite(formData));
 }

@@ -67,17 +67,32 @@ html:has([data-slot="donor-portal"]) {
       }
     }
 
-    > div[hidden] > #release-section {
+    > div[hidden] > #release-trail {
+      width: 100%;
+      max-width: 64rem;
+      margin: 1.5rem auto 0;
+      padding-inline: 1rem;
+    }
+
+    > div[hidden] > article {
       order: 1;
     }
 
-    > div[hidden] > #release-giving {
+    &:has(> div[hidden] > #release-trail) > div[hidden] > article {
+      padding-block-start: 0;
+    }
+
+    > div[hidden] > #release-section {
       order: 2;
+    }
+
+    > div[hidden] > #release-giving {
+      order: 3;
     }
 
     > div[hidden] > footer,
     > .app-root > footer {
-      order: 3;
+      order: 4;
     }
   }
 
@@ -86,6 +101,7 @@ html:has([data-slot="donor-portal"]) {
       > div[hidden]:has(
         > :is(
           [data-site-header],
+          #release-trail,
           article,
           #release-section,
           #release-giving,

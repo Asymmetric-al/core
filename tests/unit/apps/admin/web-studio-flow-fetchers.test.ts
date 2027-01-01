@@ -155,7 +155,7 @@ test("fetchStudioSites attaches HTTP status on a 500 response", async () => {
   await expect(
     fetchStudioSites({ apiURL: "/api/cms", fetcher }),
   ).rejects.toMatchObject({
-    message: "Sites didn't load. Try again.",
+    message: "Websites didn't load. Try again.",
     status: 500,
   });
 });
@@ -167,7 +167,7 @@ test("fetchStudioSites attaches HTTP status on a 403 refusal", async () => {
   await expect(
     fetchStudioSites({ apiURL: "/api/cms", fetcher }),
   ).rejects.toMatchObject({
-    message: "Sites didn't load. Try again.",
+    message: "Websites didn't load. Try again.",
     status: 403,
   });
 });
@@ -181,7 +181,7 @@ test("fetchStudioSites attaches a TypeError cause on a network failure", async (
     fetchStudioSites({ apiURL: "/api/cms", fetcher }),
   );
 
-  expect(error.message).toBe("Sites didn't load. Try again.");
+  expect(error.message).toBe("Websites didn't load. Try again.");
   expect(error.cause).toBeInstanceOf(TypeError);
 });
 
@@ -192,7 +192,7 @@ test("fetchStudioSites attaches a ZodError cause when the schema does not match"
     fetchStudioSites({ apiURL: "/api/cms", fetcher }),
   );
 
-  expect(error.message).toBe("Sites didn't load. Try again.");
+  expect(error.message).toBe("Websites didn't load. Try again.");
   expect(error.cause).toBeDefined();
 });
 

@@ -22,7 +22,8 @@ export const WEB_STUDIO_TENANT_COOKIE = "asym_web_studio_tenant";
 
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
-const VERSION = "v1";
+const ORGANIZATION_VERSION = "v1";
+const WEBSITE_VERSION = "v2";
 
 const KEY_INFO = "asym:web-studio-tenant-cookie:v1";
 
@@ -32,6 +33,7 @@ const CANONICAL_UUID =
 export interface WebStudioSelection {
   readonly tenantId: string;
   readonly assignmentId: string;
+  readonly siteId?: string;
 }
 
 export type WebStudioCookieState =
@@ -185,6 +187,13 @@ export function webStudioChooserAddress(
   return `${WEB_STUDIO_CHOOSER_PATH}?${params.toString()}`;
 }
 
+export function webStudioWebsiteChooserAddress(
+  pathname: string,
+  refused = false,
+) {
+  return `${webStudioChooserAddress(pathname, { refused })}&website=1`;
+}
+
 function utf8(value: string): Uint8Array<ArrayBuffer> {
   return new Uint8Array(new TextEncoder().encode(value));
 }
@@ -254,7 +263,11 @@ async function cookieKey(secret: string): Promise<CryptoKey> {
 }
 
 function payloadOf(selection: WebStudioSelection): string {
-  return `${VERSION}.${selection.tenantId}.${selection.assignmentId}`;
+  const membership = `${selection.tenantId}.${selection.assignmentId}`;
+
+  return selection.siteId === undefined
+    ? `${ORGANIZATION_VERSION}.${membership}`
+    : `${WEBSITE_VERSION}.${membership}.${selection.siteId}`;
 }
 
 export async function signWebStudioSelection(
@@ -263,10 +276,11 @@ export async function signWebStudioSelection(
 ): Promise<string> {
   if (
     !CANONICAL_UUID.test(selection.tenantId) ||
-    !CANONICAL_UUID.test(selection.assignmentId)
+    !CANONICAL_UUID.test(selection.assignmentId) ||
+    (selection.siteId !== undefined && !CANONICAL_UUID.test(selection.siteId))
   ) {
     throw new Error(
-      "The Web Studio cookie names a tenant and a membership row by canonical id only.",
+      "The Web Studio cookie names an organization, membership and optional website by canonical id only.",
     );
   }
 
@@ -291,14 +305,18 @@ export async function readWebStudioCookie(
 
   const parts = value.split(".");
 
-  if (parts.length !== 4) {
-    return { kind: "unusable" };
-  }
-
-  const [version, tenantId, assignmentId, signature] = parts;
+  const [version, tenantId, assignmentId] = parts;
+  const siteId = version === WEBSITE_VERSION ? parts[3] : undefined;
+  const signature = parts.at(-1);
 
   if (
-    version !== VERSION ||
+    !(
+      (version === ORGANIZATION_VERSION && parts.length === 4) ||
+      (version === WEBSITE_VERSION &&
+        parts.length === 5 &&
+        siteId !== undefined &&
+        CANONICAL_UUID.test(siteId))
+    ) ||
     tenantId === undefined ||
     !CANONICAL_UUID.test(tenantId) ||
     assignmentId === undefined ||
@@ -314,7 +332,10 @@ export async function readWebStudioCookie(
     return { kind: "unusable" };
   }
 
-  const selection = { tenantId, assignmentId };
+  const selection: WebStudioSelection =
+    siteId === undefined
+      ? { tenantId, assignmentId }
+      : { tenantId, assignmentId, siteId };
 
   const valid = await crypto.subtle.verify(
     "HMAC",

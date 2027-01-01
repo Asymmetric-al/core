@@ -95,6 +95,7 @@ function fakes(signedIn = true) {
     }));
 
   const strategy = createSupabaseAuthStrategy({
+    readWebsites: async () => [],
     createSupabaseClient: vi.fn(() => client),
   });
 

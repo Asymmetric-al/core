@@ -1,68 +1,83 @@
-import { readSiteLiveHost } from "@asym/api/cms/publish/reads";
+import { readActiveStudioWebsites } from "@asym/api/cms/studio-sites";
 
 import { isString } from "../../lib/value-guards";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
+import { readStudioWebsites } from "./studio-websites";
 import { openCoreSession } from "./tenancy/core-session";
 
-import type { ActorDocument } from "./ports/actor-port";
-import type { CoreSession } from "./tenancy/core-session";
-import type { Endpoint } from "payload";
+import type { StudioWebsite } from "./studio-websites";
+import type { Endpoint, PayloadRequest } from "payload";
 
 const sitesPorts = { open: openCoreSession, find: actorFind };
 
-function createdAtOf(site: ActorDocument): string {
-  return isString(site.createdAt) ? site.createdAt : "";
+const verifiedWebsites = new WeakMap<
+  PayloadRequest,
+  { user: PayloadRequest["user"]; sites: StudioWebsite[] }
+>();
+
+export function rememberVerifiedWebsite(
+  req: PayloadRequest,
+  user: PayloadRequest["user"],
+  website: StudioWebsite | null,
+) {
+  verifiedWebsites.set(req, { user, sites: website ? [website] : [] });
 }
 
-function byAge(left: ActorDocument, right: ActorDocument): number {
-  return (
-    createdAtOf(left).localeCompare(createdAtOf(right)) ||
-    left.id.localeCompare(right.id)
-  );
-}
+export function readWebsitesForEditor(
+  req: PayloadRequest,
+  { open, find } = sitesPorts,
+) {
+  const actor = requireEditingActor(req);
 
-async function liveHostOf(
-  session: CoreSession | null,
-  siteId: string,
-): Promise<string | null> {
-  if (!session) {
-    return null;
-  }
+  return readStudioWebsites({
+    active: async () => {
+      const session = await open(req);
 
-  const read = await readSiteLiveHost(session.client, {
-    tenantId: session.tenantId,
-    siteId,
+      if (!session || session.tenantId !== actor.tenantId) {
+        return null;
+      }
+
+      return await readActiveStudioWebsites(session.client, actor.tenantId);
+    },
+    presentations: async () => {
+      const rows = await find(req, { collection: "site-presentations" });
+
+      return rows.map(({ id, createdAt }) => ({
+        id,
+        createdAt: isString(createdAt) ? createdAt : "",
+      }));
+    },
   });
-
-  return read.ok ? read.host : null;
 }
 
-export function createSitesEndpoint({
-  open,
-  find,
-}: typeof sitesPorts): Endpoint {
+export function createSitesEndpoint(ports: typeof sitesPorts): Endpoint {
   return {
     method: "get",
     path: "/web-studio/sites",
     handler: async (req): Promise<Response> => {
-      requireEditingActor(req);
+      const actor = requireEditingActor(req);
+      const verified = verifiedWebsites.get(req);
 
-      const [session, found] = await Promise.all([
-        open(req),
-        find(req, { collection: "site-presentations" }),
-      ]);
+      const websites =
+        verified && verified.user === req.user
+          ? verified.sites
+          : await readWebsitesForEditor(req, ports);
 
-      const sites = await Promise.all(
-        [...found].sort(byAge).map(async ({ id }, index) => ({
-          id,
-          label: (await liveHostOf(session, id)) ?? `Site ${index + 1}`,
-        })),
-      );
+      const sites =
+        actor.siteId === undefined
+          ? websites
+          : websites?.filter((site) => site.id === actor.siteId);
 
-      return Response.json(
-        { sites },
-        { headers: { "Cache-Control": "private, no-store" } },
-      );
+      const headers = { "Cache-Control": "private, no-store" };
+
+      if (!sites) {
+        return Response.json(
+          { error: "Web Studio couldn't check your websites. Try again." },
+          { status: 503, headers },
+        );
+      }
+
+      return Response.json({ sites }, { headers });
     },
   };
 }

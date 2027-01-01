@@ -10,6 +10,8 @@ export * from "./release";
 
 export * from "./site";
 
+export * from "./trail";
+
 export {
   readWebsiteSiteId,
   websiteAccountHref,

@@ -50,6 +50,35 @@ describe("Page sections", () => {
     expect(() => publish(section)).toThrow(`Section 1 > ${reason}`);
   });
 
+  it("records the current path for repaired and replaced card links and keeps their query and fragment", () => {
+    const section = {
+      blockType: "cards",
+      items: [
+        { ...card, buttonLabel: "Read", buttonHref: "/fixed?view=full#dates" },
+        { ...card, buttonLabel: "Visit", buttonHref: "/camp#news" },
+        { ...card, buttonLabel: "Give", buttonHref: href },
+        card,
+      ],
+    };
+
+    const result = serializePageForPublish(page(section), {
+      mediaAltById: new Map(),
+      sitePagePaths: new Map(),
+      oldLinks: new Map([
+        ["/fixed?view=full#dates", "/guide?view=full#dates"],
+        ["/camp#news", "/guide#news"],
+      ]),
+    });
+
+    expect(readLinkAddresses(result.body)).toEqual([
+      "/guide?view=full#dates",
+      "/guide#news",
+      href,
+    ]);
+    expect(result.referencedPagePaths).toEqual(["/guide"]);
+    expect(result.referencedFundIds).toEqual([fund]);
+  });
+
   it("uses the same card links in draft checks, preview and the screened release without private identities", () => {
     const section = {
       blockType: "cards",

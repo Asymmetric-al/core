@@ -155,15 +155,24 @@ function fakes({
     ...data,
   }));
 
+  const readWebsites = vi
+    .fn<() => Promise<{ id: string; label: string }[] | null>>()
+    .mockResolvedValue([]);
+
   const strategy = createSupabaseAuthStrategy({
+    readWebsites,
     createSupabaseClient: vi.fn(() => client),
   });
 
-  return { strategy, payload, reads, getUser };
+  return { strategy, payload, reads, getUser, readWebsites };
 }
 
-async function webStudioCookie(tenantId: string, assignmentId: string) {
-  return `${WEB_STUDIO_TENANT_COOKIE}=${await signWebStudioSelection({ tenantId, assignmentId }, SECRET)}`;
+async function webStudioCookie(
+  tenantId: string,
+  assignmentId: string,
+  siteId?: string,
+) {
+  return `${WEB_STUDIO_TENANT_COOKIE}=${await signWebStudioSelection({ tenantId, assignmentId, ...(siteId === undefined ? undefined : { siteId }) }, SECRET)}`;
 }
 
 async function req(payload: BasePayload, method: string) {
@@ -556,16 +565,33 @@ describe("the organization a Web Studio request acts in", () => {
     expect(chosen.user).toMatchObject({ tenantId: TB });
 
     getUser.mockRejectedValueOnce(new Error("offline"));
-    const request = await req(payload, "GET");
+    const unansweredRequest = await req(payload, "GET");
 
     const unanswered = await strategy.authenticate({
       headers,
       payload,
-      req: request,
+      req: unansweredRequest,
     });
 
     expect(unanswered.user).toBeNull();
-    await expectTryAgain(request);
+    await expectTryAgain(unansweredRequest);
+
+    const request = await req(payload, "PATCH");
+
+    const stale = await strategy.authenticate({
+      headers: new Headers({
+        cookie: `${e2e}; ${await webStudioCookie(TB, membership.id, TA)}`,
+        host,
+        "x-asym-tenant": TB,
+        "x-asym-assignment": membership.id,
+        "x-asym-web-studio-site": TB,
+      }),
+      payload,
+      req: request,
+    });
+
+    expect(stale.user).toBeNull();
+    expect(readWebStudioRefusal(request)).toBe("site_mismatch");
   });
 });
 
@@ -578,6 +604,188 @@ describe("a REST call from a Web Studio document", () => {
 
     return { ...harness, a, b, cookie };
   }
+
+  async function writeFromWebsite(
+    claim?: string,
+    available: string[] | null = [TA],
+    selected: string | null = TA,
+  ) {
+    const { strategy, payload, b, readWebsites } = await setup();
+    readWebsites.mockResolvedValue(
+      available?.map((id) => ({ id, label: "Site 1" })) ?? null,
+    );
+
+    const request = await req(payload, "POST");
+
+    const { user } = await strategy.authenticate({
+      headers: new Headers({
+        cookie: `sb=1; ${await webStudioCookie(TB, b.id, selected ?? undefined)}`,
+        "x-asym-tenant": TB,
+        "x-asym-assignment": b.id,
+        ...(claim === undefined
+          ? undefined
+          : { "x-asym-web-studio-site": claim }),
+      }),
+      payload,
+      req: request,
+    });
+
+    return { user, refusal: readWebStudioRefusal(request) };
+  }
+
+  it.each([undefined, TB])(
+    "refuses website claim %s when the signed choice differs",
+    async (claim) => {
+      await expect(writeFromWebsite(claim)).resolves.toEqual({
+        user: null,
+        refusal: "site_mismatch",
+      });
+    },
+  );
+
+  it("allows the empty workspace after the last chosen website is withdrawn", async () => {
+    await expect(writeFromWebsite(undefined, [])).resolves.toMatchObject({
+      user: { tenantId: TB, siteId: null },
+      refusal: null,
+    });
+  });
+
+  it("refuses a website removed since the page opened, even when cookie and claim agree", async () => {
+    for (const remaining of [[TB], []]) {
+      await expect(writeFromWebsite(TA, remaining)).resolves.toEqual({
+        user: null,
+        refusal: "site_mismatch",
+      });
+    }
+  });
+
+  it("grants nothing on a failed website read without asking the editor to change organizations", async () => {
+    await expect(writeFromWebsite(TA, null)).resolves.toEqual({
+      user: null,
+      refusal: null,
+    });
+  });
+
+  it("permits only the sole website for a cookie without a website and checks its claim", async () => {
+    await expect(writeFromWebsite(TA, [TA], null)).resolves.toMatchObject({
+      user: { siteId: TA },
+    });
+    await expect(writeFromWebsite(undefined, [TA], null)).resolves.toEqual({
+      user: null,
+      refusal: "site_mismatch",
+    });
+    await expect(writeFromWebsite(undefined, [TA, TB], null)).resolves.toEqual({
+      user: null,
+      refusal: "site_mismatch",
+    });
+  });
+
+  it("returns only this request's selected website to the picker without a second directory read", async () => {
+    const { webStudioSitesEndpoint } =
+      await import("../../../apps/admin/src/cms/sites-endpoint");
+
+    const { strategy, payload, b, readWebsites } = await setup();
+    readWebsites.mockResolvedValue([
+      { id: TA, label: "First" },
+      { id: TB, label: "Second" },
+    ]);
+
+    const request = await req(payload, "GET");
+
+    const { user } = await strategy.authenticate({
+      headers: new Headers({
+        cookie: `sb=1; ${await webStudioCookie(TB, b.id, TB)}`,
+      }),
+      payload,
+      req: request,
+    });
+
+    assert.isDefined(user);
+    assert.isNotNull(user);
+    request.user = user;
+
+    const response = await webStudioSitesEndpoint.handler(request);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      sites: [{ id: TB, label: "Second" }],
+    });
+    expect(readWebsites).toHaveBeenCalledOnce();
+  });
+
+  it("returns a retryable error without a reload prompt when the directory is unavailable", async () => {
+    const { strategy, payload, b, cookie, readWebsites } = await setup();
+    readWebsites.mockResolvedValue(null);
+
+    const request = await req(payload, "POST");
+
+    const { user } = await strategy.authenticate({
+      headers: new Headers({
+        cookie,
+        "x-asym-tenant": TB,
+        "x-asym-assignment": b.id,
+      }),
+      payload,
+      req: request,
+    });
+
+    expect(user).toBeNull();
+
+    const response = await webStudioRefusalAfterError({
+      error: Object.assign(new Error("not allowed"), { name: "Forbidden" }),
+      req: request,
+      context: request.context,
+    });
+
+    expect(response).toMatchObject({ status: 503 });
+    expect(request.responseHeaders?.has("x-asym-web-studio-refusal")).not.toBe(
+      true,
+    );
+  });
+
+  it("answers /me with 503 when the website directory is unavailable", async () => {
+    const key = "studio-me-websites";
+    const config = (await import("../../../apps/admin/payload.config")).default;
+
+    const rest = await getPayload({
+      config,
+      key,
+      disableDBConnect: true,
+      disableOnInit: true,
+    });
+
+    const { strategy, cookie, readWebsites } = await setup();
+    readWebsites.mockResolvedValue(null);
+    rest.authStrategies = [strategy];
+
+    try {
+      const response = await handleEndpoints({
+        config,
+        payloadInstanceCacheKey: key,
+        request: new Request(
+          "https://admin.test/web-studio/api/principal-links/me",
+          {
+            headers: { cookie },
+          },
+        ),
+      });
+
+      expect(response.status).toBe(503);
+      expect(response.headers.has("x-asym-web-studio-refusal")).toBe(false);
+      await expect(response.json()).resolves.toMatchObject({
+        message: "Web Studio couldn't check your websites. Try again.",
+      });
+    } finally {
+      await rest.destroy();
+    }
+  });
+
+  it("keeps the signed website with the authenticated actor", async () => {
+    await expect(writeFromWebsite(TA)).resolves.toMatchObject({
+      user: { tenantId: TB, siteId: TA },
+      refusal: null,
+    });
+  });
 
   it("may write when the document was rendered for the cookie's tenant and row", async () => {
     const { strategy, payload, b, cookie } = await setup();
