@@ -5,14 +5,7 @@ import {
 } from "@asym/ui/components/public/navbar";
 import { Suspense } from "react";
 
-import {
-  publicLayoutMetadata,
-  SiteFooterBrand,
-  SiteFooterCredit,
-  SiteFooterMenu,
-  SiteHeader,
-} from "./site-chrome";
-import { FooterPortalSection } from "./website-portal-link";
+import { publicLayoutMetadata, SiteFooter, SiteHeader } from "./site-chrome";
 
 import type { Metadata } from "next";
 
@@ -33,28 +26,9 @@ export default function PublicLayout({
       <main id="main-content" tabIndex={-1} className="outline-none">
         {children}
       </main>
-      <Footer
-        menu={
-          <Suspense fallback={null}>
-            <SiteFooterMenu />
-          </Suspense>
-        }
-        brand={
-          <Suspense fallback={null}>
-            <SiteFooterBrand />
-          </Suspense>
-        }
-        giving={
-          <Suspense fallback={null}>
-            <FooterPortalSection />
-          </Suspense>
-        }
-        credit={
-          <Suspense fallback={null}>
-            <SiteFooterCredit />
-          </Suspense>
-        }
-      />
+      <Suspense fallback={<Footer credit={null} />}>
+        <SiteFooter />
+      </Suspense>
     </SiteChromeProvider>
   );
 }

@@ -51,7 +51,7 @@ export function FooterHeading({ children }: { children: ReactNode }) {
 
 export function FooterLinkSection({ title, links }: FooterSection) {
   return (
-    <div data-footer-part="links" className="min-w-0 lg:basis-1/5">
+    <div className="min-w-0 lg:basis-1/5">
       <FooterHeading>{title}</FooterHeading>
       <ul className="text-sm font-medium text-invert-foreground/85">
         {links.map((link) => (
@@ -94,7 +94,7 @@ export function FooterBrand({
   shortName?: string;
 }) {
   return (
-    <div data-footer-part="brand" className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <div
         aria-hidden="true"
         className="size-8 shrink-0 bg-invert-foreground text-invert rounded-lg flex items-center justify-center font-semibold text-sm"
@@ -111,7 +111,6 @@ export function FooterBrand({
 export function FooterCredit() {
   return (
     <a
-      data-footer-part="credit"
       href="https://asymmetric.al/"
       target="_blank"
       rel="noopener noreferrer"
@@ -128,10 +127,7 @@ const DEFAULT_CREDIT = <FooterCredit />;
 
 export function CoreFooterIntroduction() {
   return (
-    <p
-      data-footer-part="introduction"
-      className="text-invert-foreground/75 text-sm leading-relaxed max-w-xs"
-    >
+    <p className="text-invert-foreground/75 text-sm leading-relaxed max-w-xs">
       Explore missionary profiles, follow ministry updates and manage your
       giving.
     </p>

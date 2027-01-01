@@ -22,7 +22,7 @@ vi.mock("next/headers", () => ({
 
 const unexpected: string[] = [];
 
-const { FooterPortalSection, NotFoundPortalLink } =
+const { footerPortalSection, NotFoundPortalLink } =
   await import("../../../../apps/donor/app/(public)/website-portal-link");
 
 const activeWebsite = {
@@ -98,7 +98,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
   });
 
   describe.each([
-    ["the footer's Donor Portal", FooterPortalSection, "Donor Portal"],
+    ["the footer's Donor Portal", footerPortalSection, "Donor Portal"],
     [
       "the not-found page's portal link",
       NotFoundPortalLink,

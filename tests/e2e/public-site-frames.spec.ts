@@ -177,9 +177,13 @@ test.describe("without scripts", () => {
       activeWorld.paths.project,
     ]) {
       expect((await page.goto(at(path)))?.status(), path).toBe(200);
-      const region = page.locator("section[data-release-section]");
+      const region = page.locator("section#release-section");
       await expect(region).toBeVisible();
-      await expect(region.getByRole("heading", { level: 2 })).toBeVisible();
+      const heading = region.getByRole("heading", { level: 2 });
+      await expect(heading).toBeVisible();
+      await expect(page.getByRole("main")).toMatchAriaSnapshot(
+        `- region ${JSON.stringify(await heading.textContent())}`,
+      );
       const give = region.getByRole("link", { name: /Give/ }).first();
       await expect(give).toBeVisible();
       await expect(give).toHaveAttribute("href", GIVE_ADDRESS);

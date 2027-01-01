@@ -2523,34 +2523,40 @@ test.describe("without scripts", () => {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(at("/"));
         const main = page.getByRole("navigation", { name: "Main navigation" });
+        const bottom = page.getByRole("contentinfo");
 
-        const footer = page.getByRole("navigation", {
+        const footer = bottom.getByRole("navigation", {
           name: "Footer navigation",
         });
 
         const title = page.getByRole("heading", { name: WORDS.homeHeadline });
+        const brand = bottom.getByText(SITE_NAME, { exact: true });
         await expect(main).toBeVisible();
         await expect(title).toBeVisible();
+        await expect(page.getByRole("main")).toMatchAriaSnapshot(`
+          - article:
+            - heading "${WORDS.homeHeadline}"
+        `);
         await expect(page.getByText(SITE_NAME, { exact: true })).toHaveCount(2);
-        await expect(
-          page.getByText(SITE_NAME, { exact: true }).last(),
-        ).toBeVisible();
+        await expect(brand).toBeVisible();
         await expect(footer).toBeVisible();
+        await expect(
+          bottom.getByRole("link", { name: "Privacy Policy" }),
+        ).toBeVisible();
 
         const top = (loc: Locator) =>
           loc.evaluate((el) => el.getBoundingClientRect().top);
 
         expect(await top(main)).toBeLessThan(await top(title));
-        const brand = page.getByText(SITE_NAME, { exact: true }).last();
 
-        const givingHeading = page.getByRole("heading", {
+        const givingHeading = bottom.getByRole("heading", {
           name: "Giving",
           exact: true,
         });
 
         expect(await top(title)).toBeLessThan(await top(brand));
         expect(await top(brand)).toBeLessThan(await top(footer));
-        expect(await top(footer)).toBeLessThan(await top(givingHeading));
+        expect(await top(footer)).toBeLessThanOrEqual(await top(givingHeading));
         const summary = main.getByText("About", { exact: true });
         await tabUntilFocused(page, summary, 5);
         await expect(summary).toBeFocused();
