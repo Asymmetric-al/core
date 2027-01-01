@@ -131,7 +131,7 @@ async function emptyFolder(
   requireChangedRows(
     await releaseFolderName(req, contents),
     1,
-    refuseChangedContents(plan),
+    refuseChangedContents(plan, generation),
   );
 
   requireChangedRows(
