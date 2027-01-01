@@ -7,6 +7,8 @@ const TRANSACTIONAL_FILES = [
   "20270357366790_al1139_reader_proof.sql",
   "20270357366791_al1139_support_updates.sql",
   "20270357366792_al1161_publication_off.sql",
+  "20270357366801_al2671_donor_account_move.sql",
+  "20270357366802_al2671_validate_donor_moves.sql",
   "20270357366807_al3702_late_refund_excess.sql",
   "20270357366825_al1806_reply_mailboxes.sql",
   "20270357366827_al1806_reply_route_checks.sql",
@@ -19,6 +21,14 @@ const TRANSACTIONAL_FILES = [
   "20270357366842_al1051_change_of_books.sql",
   "20270357366843_al3702_processor_fees.sql",
   "20270357366844_al3702_disputes.sql",
+  "20270357366850_al1184_expense_claims.sql",
+  "20270357366851_al1192_expense_decisions.sql",
+  "20270357366852_al1185_expense_corrections.sql",
+  "20270357366853_al1141_own_expense_command_scope.sql",
+  "20270357366854_al1212_claim_payment.sql",
+  "20270357366855_al1141_expense_staff_command_scope.sql",
+  "20270357366856_al1141_people_receipts_in_the_command_log.sql",
+  "20270357366857_al1195_expense_card_findings.sql",
   "20270357366858_al1806_mail_ends.sql",
 ] as const;
 
@@ -29,6 +39,13 @@ export type FieldFile = (typeof TRANSACTIONAL_FILES)[number];
 
 export const filesFrom = (first: FieldFile): readonly string[] =>
   TRANSACTIONAL_FILES.slice(TRANSACTIONAL_FILES.indexOf(first));
+
+export const DONOR_MOVE_DEPENDENTS = [
+  ...TRANSACTIONAL_FILES.filter((file) =>
+    file.includes("_al1806_support_address_"),
+  ),
+  ...filesFrom("20270357366850_al1184_expense_claims.sql"),
+];
 
 export const undoing = (files: readonly string[]) =>
   files.toReversed().map((name) => `rollback_${name}`);

@@ -22,7 +22,10 @@ import {
   leftovers,
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
-import { RECEIVING_NEWEST_FIRST } from "../issue-2681/support-address-migrations";
+import {
+  ADDRESS_SETUP_NEWEST_FIRST,
+  RECEIVING_NEWEST_FIRST,
+} from "../issue-2681/support-address-migrations";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   actAs,
@@ -57,6 +60,9 @@ const LATEST_SUPPORT = [
   "20270357366796_al1835_recorded_requests.sql",
   "20270357366798_al1668_unassigned_conversations.sql",
   "20270357366811_al1668_cover_refuses_first.sql",
+  ...RECEIVING_NEWEST_FIRST.filter(
+    (file) => !ADDRESS_SETUP_NEWEST_FIRST.includes(file),
+  ).toReversed(),
 ];
 
 const TABLES = [
@@ -1357,10 +1363,6 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
 
       try {
-        for (const file of RECEIVING_NEWEST_FIRST) {
-          await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
-        }
-
         await db.query(laterWorkflowReaders.back);
 
         for (const file of LATEST_SUPPORT.toReversed()) {
@@ -1403,11 +1405,6 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query(laterWorkflowReaders.forward);
-
-        for (const file of RECEIVING_NEWEST_FIRST.toReversed()) {
-          await db.query(migrationBody(`supabase/migrations/${file}`));
-        }
-
         await startCaseWithCounselor();
       } finally {
         await db.query("rollback");
