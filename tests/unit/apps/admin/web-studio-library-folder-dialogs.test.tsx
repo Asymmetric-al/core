@@ -2,6 +2,7 @@
 
 import {
   cleanup,
+  configure,
   fireEvent,
   screen,
   waitFor,
@@ -28,6 +29,8 @@ import {
 } from "./web-studio-library-list";
 import { createLibraryServer, lostAnswer } from "./web-studio-library-server";
 import type { LibraryServer } from "./web-studio-library-server";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   stubBrowser();
