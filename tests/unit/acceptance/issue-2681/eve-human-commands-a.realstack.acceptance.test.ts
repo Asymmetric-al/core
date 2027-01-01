@@ -60,10 +60,12 @@ const LATER_FINANCE_ALONE = new Set([
   "expenses.reimburse",
   "expenses.review",
   "field_accounts.close_cycles",
+  "field_accounts.correct_opening",
   "field_accounts.manage_people",
   "field_accounts.manage_publication",
   "field_accounts.prepare_opening",
   "field_accounts.repair_integrity",
+  "field_accounts.start",
   "field_accounts.view_integrity",
 ]);
 

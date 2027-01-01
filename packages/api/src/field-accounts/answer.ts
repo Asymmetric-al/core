@@ -1,10 +1,26 @@
 import { z } from "zod";
 
-const fieldAccountsDoorwaySchema = z.object({
-  status: z.literal("not_started"),
-  legalEntity: z.object({ id: z.string(), name: z.string() }),
-  observedAt: z.string(),
-});
+export const doorwayStatusSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("not_started") }),
+  z.object({
+    status: z.literal("practice_started"),
+    practice: z
+      .array(
+        z.object({
+          currency: z.string().regex(/^[a-z]{3}$/u),
+          throughDate: z.iso.date(),
+        }),
+      )
+      .min(1),
+  }),
+]);
+
+const fieldAccountsDoorwaySchema = z
+  .object({
+    legalEntity: z.object({ id: z.string(), name: z.string() }),
+    observedAt: z.string(),
+  })
+  .and(doorwayStatusSchema);
 
 export type FieldAccountsDoorway = z.infer<typeof fieldAccountsDoorwaySchema>;
 

@@ -589,6 +589,8 @@ jobs:
           tests/e2e/auth-bank-evidence.spec.ts
           tests/e2e/auth-field-account-checks.spec.ts
           tests/e2e/auth-field-accounts-set-up.spec.ts
+          tests/e2e/auth-field-accounts-start.spec.ts
+          tests/e2e/auth-field-accounts-corrections.spec.ts
           tests/e2e/auth-field-accounts-doorway.spec.ts
           tests/e2e/auth-field-accounts-expenses.spec.ts
           tests/e2e/auth-field-accounts-publication.spec.ts

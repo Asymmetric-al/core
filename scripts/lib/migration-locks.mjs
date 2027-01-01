@@ -99,6 +99,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per gift since the first day of an opening that is compared, kept until the next comparison starts",
   "private.field_account_opening_shadow_lines":
     "one or more rows per gift since the first day of an opening that is compared, kept until the next comparison starts",
+  "private.field_account_opening_successors":
+    "one permanent version per correction of a gift from before the start, including later reversals of that gift",
   "public.contribution_dating_facts":
     "one row per posted gift and per date correction, kept with the ledger",
   "public.gift_receipt_facts":

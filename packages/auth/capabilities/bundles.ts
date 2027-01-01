@@ -76,6 +76,8 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "field_accounts.view_integrity",
     "field_accounts.repair_integrity",
     "field_accounts.prepare_opening",
+    "field_accounts.start",
+    "field_accounts.correct_opening",
     "expenses.manage_program",
     "expenses.activate_program",
     "expenses.assign_reviewer",

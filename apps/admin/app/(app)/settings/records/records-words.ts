@@ -53,6 +53,10 @@ const KINDS = new Map([
     "support_rule",
     { all: "Currencies and assessments", one: "Currency or assessment" },
   ],
+  [
+    "opening_correction",
+    { all: "Opening corrections", one: "Opening correction" },
+  ],
   ["opening_manifest", { all: "Openings", one: "Opening" }],
   [
     "support_cadence",
@@ -94,6 +98,14 @@ const KINDS = new Map([
   [
     "opening_shadow",
     { all: "Comparisons with Giving", one: "Comparison with Giving" },
+  ],
+  [
+    "field_account_start",
+    { all: "Field Account starts", one: "Field Account start" },
+  ],
+  [
+    "readiness_review",
+    { all: "First start reviews", one: "First start review" },
   ],
   ["records_decision", { all: "Records decisions", one: "Records decision" }],
   ["records_hold", { all: "Legal holds", one: "Legal hold" }],
@@ -668,6 +680,7 @@ const NUMBERED = new Map([
   ["reimbursement_package", "package"],
   ["support_cycle", "support cycle"],
   ["opening_shadow", "comparison"],
+  ["readiness_review", "review"],
 ]);
 
 function whoseRecord({ labels, supportAssignments, withheld }: FieldRecord) {

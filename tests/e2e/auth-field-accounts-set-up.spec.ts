@@ -23,6 +23,7 @@ const runTag = randomUUID().slice(0, 6);
 const screenshots = process.env.E2E_FIELD_ACCOUNTS_SCREENSHOT_DIR;
 const API = "/api/admin/field-accounts";
 const OPENING = `${API}/opening`;
+const READINESS = `${API}/readiness`;
 const COMPARISON = `${API}/opening-shadow`;
 const FIELD_ACCOUNTS = `/${DEMO}/field-accounts`;
 const SET_UP = `${FIELD_ACCOUNTS}/set-up`;
@@ -102,16 +103,15 @@ async function removeKept(
   table: string,
   column: string,
   ids: readonly string[],
+  guard = `${table}_no_mutate`,
 ) {
-  await db.query(
-    `alter table ${schema}.${table} disable trigger ${table}_no_mutate`,
-  );
+  await db.query(`alter table ${schema}.${table} disable trigger ${guard}`);
   await db.query(
     `delete from ${schema}.${table} where ${column} = any($1::uuid[])`,
     [ids],
   );
   await db.query(
-    `alter table ${schema}.${table} enable always trigger ${table}_no_mutate`,
+    `alter table ${schema}.${table} enable always trigger ${guard}`,
   );
 }
 
@@ -141,6 +141,15 @@ async function removeFieldAccounts() {
         DEMO,
       ]);
     }
+
+    await removeKept(
+      db,
+      "private",
+      "field_account_readiness_manifests",
+      "tenant_id",
+      [DEMO],
+      "field_account_readiness_no_mutate",
+    );
 
     for (const table of KEPT_TABLES) {
       await removeKept(db, "private", table, "tenant_id", [DEMO]);
@@ -277,8 +286,10 @@ const linkFund = async (
     sources: [{ kind: "fund", id, version: 0 }],
   });
 
-const sectionOf = (page: Page, name: "Your setup" | "Try and compare") =>
-  page.getByRole("main").getByRole("region", { name, exact: true });
+const sectionOf = (
+  page: Page,
+  name: "Your setup" | "Checks" | "Try and compare" | "Review and start",
+) => page.getByRole("main").getByRole("region", { name, exact: true });
 
 const noteIn = (section: Locator, name: string) =>
   section.getByRole("note", { name, exact: true });
@@ -428,6 +439,7 @@ test.describe("AL-1218 and AL-1219: finance sets up Field Accounts and compares 
       OPENING,
       `${OPENING}/review`,
       `${OPENING}/withdraw`,
+      READINESS,
       COMPARISON,
       `${COMPARISON}/continue`,
     ]);
@@ -522,7 +534,7 @@ test.describe("AL-1218 and AL-1219: finance sets up Field Accounts and compares 
       review.getByRole("button", { name: "Prepare the opening" }),
     );
     await expect(setup.getByRole("status")).toHaveText(
-      "The opening is prepared. Nothing has started.",
+      "The opening is prepared. Preparing it doesn’t start the accounts.",
     );
 
     await compare(page, "Compare now", "The figures match.");
@@ -559,9 +571,21 @@ test.describe("AL-1218 and AL-1219: finance sets up Field Accounts and compares 
     ).toContainText("$5.00, 1 line");
     await press(page, comparison.locator("summary"));
     await expect(comparison.getByText("Result fingerprint")).toBeVisible();
+    const startReview = sectionOf(page, "Review and start");
+    await expect(sectionOf(page, "Checks")).toContainText("Qualified review");
+    await expect(startReview).toContainText("Practice data");
+    await press(
+      page,
+      startReview.getByRole("button", { name: "Save this review" }),
+    );
+    await expect(startReview).toContainText("Review saved");
+    await expect(
+      startReview.getByRole("button", { name: /start/iu }),
+    ).toHaveCount(0);
     await showsWell(page, "figures-match");
 
     await page.reload();
+    await expect(startReview).toContainText("Review saved");
     await expect(noteIn(comparison, "The figures match")).toBeVisible();
     await expectTotals(comparison, ["$190.00", "$120.00", "$70.00", "$0.00"]);
     await page.goto(FIELD_ACCOUNTS);
@@ -732,6 +756,9 @@ test.describe("AL-1218 and AL-1219: finance sets up Field Accounts and compares 
       ),
     ).toBeVisible();
     await expect(section.getByRole("button")).toHaveCount(0);
+    await expect(sectionOf(page, "Review and start")).toContainText(
+      "Review out of date",
+    );
     await expectFitsAndAccessible(page);
   });
 
@@ -769,6 +796,7 @@ test.describe("AL-1218 and AL-1219: finance sets up Field Accounts and compares 
     for (const route of [
       OPENING,
       `${OPENING}/review?${scope}&throughDate=2024-01-01`,
+      `${READINESS}?${scope}`,
       `${COMPARISON}?${scope}`,
     ]) {
       const answer = await page.request.get(route, { headers });
@@ -778,6 +806,7 @@ test.describe("AL-1218 and AL-1219: finance sets up Field Accounts and compares 
     for (const route of [
       OPENING,
       `${OPENING}/withdraw`,
+      READINESS,
       COMPARISON,
       `${COMPARISON}/continue`,
     ]) {

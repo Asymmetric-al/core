@@ -176,6 +176,20 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "field_accounts",
     source: "code",
   },
+  "field_accounts.start": {
+    label: "Start Field Accounts",
+    description:
+      "Start a legal entity’s Field Accounts once for one currency after the final review. Only rehearsals with sample data are available.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.correct_opening": {
+    label: "Correct the opening of Field Accounts",
+    description:
+      "Review earlier gifts and record corrections for a legal entity after Field Accounts start.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "field_accounts.view_own": {
     label: "View your own support account",
     description:

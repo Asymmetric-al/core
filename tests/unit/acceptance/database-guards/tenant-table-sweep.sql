@@ -133,6 +133,13 @@ BEGIN
         CASE WHEN target = 'public.staged_gift_holds' THEN '' ELSE ', resolution = ''adopted''' END;
     END IF;
   END IF;
+  IF target = 'private.field_account_readiness_manifests'
+     AND field IN ('recorded_by', 'recorded_by_assignment_id') THEN
+    extra := format('jsonb_set(content::jsonb, %L, to_jsonb($2::uuid), false)::text',
+      CASE WHEN field = 'recorded_by' THEN '{evidence,actorId}' ELSE '{evidence,assignmentId}' END);
+    RETURN setting || format($set$, content = %1$s,
+      readiness_sha256 = encode(sha256(convert_to(%1$s, 'UTF8')), 'hex')$set$, extra);
+  END IF;
   IF target = 'private.import_address_confirmations' AND field LIKE 'withdrawn_%' THEN
     RETURN 'withdrawn_at = now(), withdrawn_by = $3, withdrawn_assignment_id = $4';
   END IF;

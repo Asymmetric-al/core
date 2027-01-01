@@ -106,7 +106,7 @@ export function usePreparing(
           say(
             superseded
               ? CHANGED_AFTER
-              : "The opening is prepared. Nothing has started.",
+              : "The opening is prepared. Preparing it doesn’t start the accounts.",
             true,
           );
         },

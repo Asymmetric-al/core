@@ -52,8 +52,24 @@
           "bodySha256": "6579830cf30cd1ac7022b7b154f2002979381f56499b2f2caffe9f10d628ba94"
         },
         {
+          "signature": "tenant_guard.correct_field_account_opening(p_tenant_id uuid, p_legal_entity_id uuid, p_currency text, p_gift_id uuid, p_reviewed_sha256 text, p_command_id uuid, p_correlation_id uuid)",
+          "bodySha256": "aa9b488e52910b6751f23cec26aa4dbc41a96dafdbac1548c164f4f6f94a5d9a"
+        },
+        {
+          "signature": "tenant_guard.read_field_account_opening_corrections(p_tenant_id uuid, p_legal_entity_id uuid, p_currency text, p_after_id uuid)",
+          "bodySha256": "1c1f9b0fb74e12e796f5d7da1390db188e3e4d1bdfd473c0eb89a4daeb10dd27"
+        },
+        {
+          "signature": "tenant_guard.read_field_account_start(p_tenant_id uuid, p_legal_entity_id uuid, p_currency text, p_command_id uuid)",
+          "bodySha256": "cea3030154740eb194cae3f5167bb3ddde1194145e6e62aebf20d0ea7f9ac738"
+        },
+        {
           "signature": "tenant_guard.start_agent_connection(p_tenant_id uuid, p_request_id uuid, p_client_id text, p_redirect_uri text, p_state text, p_challenge text, p_capabilities text[], p_address text)",
           "bodySha256": "767d0ec38a177eed3a478d0614fb18fcfdacdc829ecdc742dfb873f38d91d243"
+        },
+        {
+          "signature": "tenant_guard.start_field_accounts(p_tenant_id uuid, p_legal_entity_id uuid, p_currency text, p_readiness_id uuid, p_readiness_sha256 text, p_command_id uuid, p_correlation_id uuid)",
+          "bodySha256": "89a13f1d6345705c9df2d474d6373dba214de73c0e203cb2bd8b42d9eb496df5"
         }
       ]
     }

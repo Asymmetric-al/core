@@ -178,6 +178,15 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
+    "start_field_accounts.readiness_sha256":
+      "private.field_account_readiness_manifests:readiness_sha256",
+    "start_field_accounts.readiness_id":
+      "private.field_account_readiness_manifests",
+    "read_field_account_start.command_id":
+      "private.field_account_starts:command_id",
+    "read_field_account_opening_corrections.after_id": "public.posted_gifts",
+    "correct_field_account_opening.reviewed_sha256":
+      "private.field_account_opening_successors:reviewed_sha256",
     "close_field_account_cycle.reviewed_sha256":
       "private.field_account_closes:reviewed_sha256",
     "read_field_account_integrity.before":
@@ -251,6 +260,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_submitted_expenses.before": "private.expense_submissions",
     "save_expense_claim.claim_id": "private.expense_claims",
     "save_expense_claim.support_id": "private.field_support_assignments",
+    "prepare_field_account_readiness.manifest_id":
+      "private.field_account_opening_manifests",
+    "prepare_field_account_readiness.shadow_id":
+      "private.field_account_opening_shadows",
     "submit_expense_claim.claim_id": "private.expense_claims",
     "search_support_tickets.after_id": "first ticket",
     "search_support_tickets.queue_id": null,
@@ -625,12 +638,18 @@ const NEW_ROW_ID = new Map(
     "submit_expense_claim.command_id": "private.expense_submissions:command_id",
     "close_field_account_cycle.command_id":
       "private.field_account_closes:command_id",
+    "correct_field_account_opening.command_id":
+      "private.field_account_opening_successors:command_id",
     "choose_field_account_cadence.command_id":
       "private.field_account_cadences:command_id",
     "repair_field_account_integrity_case.command_id":
       "repaired integrity case:command_id",
     "save_field_account_opening.command_id":
       "private.field_account_opening_manifests:command_id",
+    "prepare_field_account_readiness.command_id":
+      "private.field_account_readiness_manifests:command_id",
+    "start_field_accounts.command_id":
+      "private.field_account_starts:command_id",
     "start_field_account_opening_shadow.command_id":
       "private.field_account_opening_shadows:command_id",
     "save_field_records_period.command_id":
@@ -1148,6 +1167,8 @@ const VALUES = new Map<string, Json>(
     "close_field_account_cycle.number": 1,
     "read_field_account_close.currency": "usd",
     "read_field_account_close.number": 1,
+    "read_field_account_opening_corrections.currency": "usd",
+    "correct_field_account_opening.currency": "usd",
     "read_field_account_cycles.before": null,
     "read_field_account_integrity.list": "open",
     "repair_field_account_integrity_case.expected_version": 2,
@@ -1164,9 +1185,14 @@ const VALUES = new Map<string, Json>(
     "save_field_records_period.schedule": "support_participant.US",
     "save_field_records_period.schedule_version": 1,
     "continue_field_account_opening_shadow.currency": "usd",
+    "read_field_account_readiness.currency": "usd",
+    "prepare_field_account_readiness.currency": "usd",
+    "prepare_field_account_readiness.expected_version": 0,
     "read_field_account_opening_shadow.currency": "usd",
     "start_field_account_opening_shadow.currency": "usd",
     "start_field_account_opening_shadow.expected_version": 1,
+    "read_field_account_start.currency": "usd",
+    "start_field_accounts.currency": "usd",
     "save_field_account_opening.currency": "usd",
     "save_field_account_opening.expected_version": 1,
     "save_field_account_opening.reviewed_sha256": null,

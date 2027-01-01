@@ -13,10 +13,14 @@ import { provesRollback } from "../shared/command-outcome";
 import {
   SUPPORT_ASSIGNMENT_LABEL_LIMIT,
   fieldAccountsBlockSchema,
+  doorwayStatusSchema,
   supportAssociationEndReasonSchema,
 } from "./answer";
 import { expenseClaimOperations } from "./expenses/claim-operations";
 import { expenseProgramOperations } from "./expenses/program-operations";
+import { openingCorrectionOperations } from "./opening-corrections/operations";
+import { startOperations } from "./start/operations";
+import { readinessOperations } from "./readiness/operations";
 import { reimbursementOperations } from "./reimbursements/operations";
 import {
   creationRow,
@@ -202,14 +206,15 @@ function personRequest(command: z.infer<typeof personCommandSchema>) {
 const isRefused = (error: { code: string; hint: string }) =>
   error.code === "42501" && !error.hint;
 
-const doorwayRow = z.discriminatedUnion("outcome", [
-  z.object({
-    outcome: z.literal("found"),
-    status: z.literal("not_started"),
-    legal_entity_id: z.string(),
-    legal_entity_name: z.string(),
-    observed_at: z.string(),
-  }),
+const doorwayRow = z.union([
+  z
+    .object({
+      outcome: z.literal("found"),
+      legal_entity_id: z.string(),
+      legal_entity_name: z.string(),
+      observed_at: z.string(),
+    })
+    .and(doorwayStatusSchema),
   z.object({ outcome: fieldAccountsBlockSchema }),
   z.object({ outcome: z.literal("not_found") }),
 ]);
@@ -222,8 +227,11 @@ export function createFieldAccountOperationsService(
     ...supportSourceOperations(context, database),
     ...publicationOperations(context, database),
     ...openingOperations(context, database),
+    ...openingCorrectionOperations(context, database),
     ...openingShadowOperations(context, database),
     ...fieldRecordsOperations(context, database),
+    ...startOperations(context, database),
+    ...readinessOperations(context, database),
     ...supportUpdateOperations(context, database),
     ...expenseProgramOperations(context, database),
     ...expenseClaimOperations(context, database),
@@ -269,7 +277,7 @@ export function createFieldAccountOperationsService(
       return {
         outcome: "found",
         doorway: {
-          status: row.data.status,
+          ...doorwayStatusSchema.parse(row.data),
           legalEntity: {
             id: row.data.legal_entity_id,
             name: row.data.legal_entity_name,

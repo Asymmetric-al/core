@@ -211,6 +211,59 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     ).toBe('export { GET, POST } from "@asym/api/field-accounts/publication";');
   });
 
+  it("keeps AL-1222 behind the review and correction operations", () => {
+    const corrections = `${API}/opening-corrections`;
+
+    expect(
+      filesNaming(
+        "read_field_account_opening_corrections|correct_field_account_opening",
+      ),
+    ).toStrictEqual([
+      `${corrections}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(corrections).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual([
+      "read_field_account_opening_corrections",
+      "correct_field_account_opening",
+    ]);
+    expect(sourcesOf(corrections)).not.toMatch(
+      /\.from\(|stripe|payout|fetch\(|inngest|resend/iu,
+    );
+    expect(
+      read(
+        "apps/admin/app/api/admin/field-accounts/opening-corrections/route.ts",
+      ).trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/opening-corrections";',
+    );
+  });
+
+  it("keeps AL-1221 behind one start command and one private receipt lookup", () => {
+    const start = `${API}/start`;
+
+    expect(
+      filesNaming("read_field_account_start|start_field_accounts"),
+    ).toStrictEqual([
+      `${start}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(start).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual(["start_field_accounts", "read_field_account_start"]);
+    expect(sourcesOf(start)).not.toMatch(
+      /\.from\(|stripe|payout|fetch\(|inngest|resend/iu,
+    );
+    expect(
+      read("apps/admin/app/api/admin/field-accounts/start/route.ts").trim(),
+    ).toBe('export { GET, POST } from "@asym/api/field-accounts/start";');
+  });
+
   it("names the database functions of AL-1219 in their own part of the service alone", () => {
     const shadow = `${API}/opening-shadow`;
     const routes = "apps/admin/app/api/admin/field-accounts/opening-shadow";
@@ -853,6 +906,9 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
       ]),
     );
     expect(
+      new Set(sourcesOf(`${PAGE}/checks`).match(/@asym\/api\/[a-z/-]+/gu)),
+    ).toStrictEqual(new Set(["@asym/api/field-accounts/checks/answer"]));
+    expect(
       new Set(sourcesOf(`${PAGE}/cycles`).match(/@asym\/api\/[a-z/-]+/gu)),
     ).toStrictEqual(
       new Set(["@asym/api/field-accounts/cycles/answer", "@asym/api/money"]),
@@ -865,7 +921,10 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     ).toStrictEqual(
       new Set([
         "@asym/api/field-accounts/opening/answer",
+        "@asym/api/field-accounts/opening-corrections/answer",
         "@asym/api/field-accounts/opening-shadow/answer",
+        "@asym/api/field-accounts/readiness/answer",
+        "@asym/api/field-accounts/start/answer",
         "@asym/api/money",
       ]),
     );

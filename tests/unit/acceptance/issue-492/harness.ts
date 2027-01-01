@@ -72,7 +72,11 @@ export const SUPPORT_CYCLES = [
   "field_accounts.repair_integrity",
 ];
 
-export const OPENING = ["field_accounts.prepare_opening"];
+export const OPENING = [
+  "field_accounts.prepare_opening",
+  "field_accounts.start",
+  "field_accounts.correct_opening",
+];
 
 export const EXPENSES = [
   "expenses.manage_program",

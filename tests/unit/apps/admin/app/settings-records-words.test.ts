@@ -24,6 +24,7 @@ const NAMES = {
   support_participant: ["People who take part", "Person who takes part"],
   support_source: ["Choices of what counts", "Choice of what counts"],
   support_rule: ["Currencies and assessments", "Currency or assessment"],
+  opening_correction: ["Opening corrections", "Opening correction"],
   opening_manifest: ["Openings", "Opening"],
   support_cadence: [
     "Choices of how often a cycle ends",
@@ -48,6 +49,8 @@ const NAMES = {
     "Choice of who gets updates",
   ],
   opening_shadow: ["Comparisons with Giving", "Comparison with Giving"],
+  field_account_start: ["Field Account starts", "Field Account start"],
+  readiness_review: ["First start reviews", "First start review"],
   records_decision: ["Records decisions", "Records decision"],
   records_hold: ["Legal holds", "Legal hold"],
   gift_retry: ["Gifts to try again", "Gift to try again"],

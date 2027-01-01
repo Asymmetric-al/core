@@ -20,6 +20,9 @@ const LATE_REFUND =
 const CLOSE =
   "supabase/migrations/20270357366916_al1148_support_cycle_close.sql";
 
+const INTEGRITY =
+  "supabase/migrations/20270357366919_al1150_field_account_integrity.sql";
+
 const RECORDS = "supabase/migrations/20270357366921_al1217_field_records.sql";
 
 const OPENING =
@@ -38,6 +41,15 @@ const UPDATES = "supabase/migrations/20270357366791_al1139_support_updates.sql";
 
 const OPENING_RECORDS =
   "supabase/migrations/20270357366927_al1217_opening_records.sql";
+
+const READINESS =
+  "supabase/migrations/20270357366929_al1220_field_account_readiness.sql";
+
+const CORRECTION =
+  "supabase/migrations/20270357366931_al1222_opening_corrections.sql";
+
+const CUTOVER =
+  "supabase/migrations/20270357366930_al1221_start_field_accounts.sql";
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";
@@ -82,7 +94,7 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
     "field_accounts_started_at",
     "field_account_(occurrences|entries|coverage|assessment_policies)",
   ])(
-    "keeps %s private to occurrence, settlement, the scoped publication reader, the close, the records schedule, the opening, the seam for the start, its comparison and the check for a waiting notice",
+    "keeps %s private to occurrence, settlement, the scoped publication reader, the close, the records schedule, the opening, the seam for the start, its comparison, the check of the accounts, the check for a waiting notice, the review, the cutover and its corrections",
     (pattern) => {
       const reads = !pattern.startsWith("append_");
 
@@ -98,12 +110,14 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
               ...(pattern.startsWith("field_account_") ? [LATE_REFUND] : []),
               CLOSE,
               START,
-              "supabase/migrations/20270357366919_al1150_field_account_integrity.sql",
+              INTEGRITY,
             ]
           : []),
         ...(pattern.startsWith("field_account_") ? [RECORDS] : []),
         ...(reads ? [OPENING, OPENING_WORKER_FUNDS, OPENING_SHADOW] : []),
         ...(pattern.startsWith("field_accounts_") ? [OPENING_RECORDS] : []),
+        ...(reads ? [READINESS] : []),
+        ...(pattern.startsWith("field_accounts_") ? [CUTOVER] : [CORRECTION]),
         ROLLBACK,
         ...(pattern.startsWith("field_account_")
           ? [
@@ -117,6 +131,9 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
               "supabase/migrations/rollback_20270357366917_al1144_gifts_at_the_start.sql",
               "supabase/migrations/rollback_20270357366925_al1218_opening_worker_funds.sql",
             ]
+          : []),
+        ...(pattern.startsWith("field_accounts_")
+          ? [CUTOVER.replace("migrations/", "migrations/rollback_")]
           : []),
       ]);
       expect(filesNaming(pattern, "apps", "packages")).toStrictEqual([]);
@@ -166,6 +183,36 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
     );
     expect(sql.match(/private\.field_account_live_balance\(/gu)).toHaveLength(
       1,
+    );
+  });
+
+  it("checks and repairs in its own tables: what was posted is only read, and a missing gift goes through its own posting", () => {
+    const sql = readFileSync(path.resolve(ROOT, INTEGRITY), "utf-8").replaceAll(
+      /^\s*--.*$/gmu,
+      "",
+    );
+
+    expect(
+      new Set(
+        [
+          ...sql.matchAll(
+            /(?:INSERT INTO|UPDATE(?= [a-z])|DELETE FROM|MERGE INTO) ([a-z_.]+)/gu,
+          ),
+        ].map(([, table]) => table),
+      ),
+    ).toStrictEqual(
+      new Set([
+        "private.field_account_integrity_cases",
+        "private.field_account_integrity_events",
+        "private.field_account_integrity_checkpoints",
+        "public.audit_logs",
+      ]),
+    );
+    expect(sql.match(/private\.process_field_account_gift\(/gu)).toHaveLength(
+      1,
+    );
+    expect(sql).not.toMatch(
+      /private\.(?:accounting_|native_)|append_field_account_occurrence|FUNCTION private\.(?:field_accounts_started_at|field_account_opening|field_account_cycle_review)|close_field_account_cycle|capture_field_account_ingestion|workflow_dispatch|pg_net|net\.http/iu,
     );
   });
 
@@ -219,7 +266,9 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
   it.each([
     ["compares an opening with the gifts", OPENING_SHADOW],
     ["checks a waiting notice", UPDATES],
+    ["reads the dates of a late refund", LATE_REFUND],
     ["keeps the records of an opening", OPENING_RECORDS],
+    ["reviews a first start", READINESS],
   ])(
     "%s without creating an entry or changing the start boundary",
     (_, migration) => {

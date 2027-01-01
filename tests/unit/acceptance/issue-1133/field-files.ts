@@ -47,6 +47,9 @@ const TRANSACTIONAL_FILES = [
   "20270357366926_al1219_opening_shadow.sql",
   "20270357366927_al1217_opening_records.sql",
   "20270357366928_al1150_integrity_records.sql",
+  "20270357366929_al1220_field_account_readiness.sql",
+  "20270357366930_al1221_start_field_accounts.sql",
+  "20270357366931_al1222_opening_corrections.sql",
 ] as const;
 
 export const UNCLAIMED_MAIL_INDEX =

@@ -1307,6 +1307,14 @@ const SERVES_NO_WORKER_NAME = {
     "the names finance staff gave support assignments, for finance staff only, and organization funds' names; it leaves out the name of a missionary's fund, which issue-1218/opening-facts.realstack covers",
   "tenant_guard.save_field_account_opening(uuid,uuid,text,bigint,text,date,text,boolean,uuid,uuid)":
     "an id, a number, a state, a digest, and how many facts stand in the way with a day",
+  "tenant_guard.read_field_account_readiness(uuid,uuid,text)":
+    "counts of assignments, participants and access for Finance without names or worker IDs, tested in issue-1220/readiness",
+  "tenant_guard.prepare_field_account_readiness(uuid,uuid,text,uuid,uuid,bigint,uuid,uuid)":
+    "only the review reference and version, tested in issue-1220/readiness",
+  "tenant_guard.read_field_account_start(uuid,uuid,text,uuid)":
+    "the caller’s receipt with identifiers, currency, time zone and dates only",
+  "tenant_guard.start_field_accounts(uuid,uuid,text,uuid,text,uuid,uuid)":
+    "the rehearsal receipt or a reason code",
   "tenant_guard.start_field_account_opening_shadow(uuid,uuid,text,uuid,bigint,uuid,uuid)":
     "an id, a number, and codes for what stands in the way",
   "tenant_guard.continue_field_account_opening_shadow(uuid,uuid,text,uuid,uuid)":

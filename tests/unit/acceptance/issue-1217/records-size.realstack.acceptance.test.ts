@@ -373,6 +373,7 @@ describe.skipIf(!ADMIN_URL)("AL-1217 with many records", () => {
               : [],
           ),
         ).toEqual([
+          ["opening_correction", 0, {}],
           ["opening_manifest", 100, {}],
           ["opening_shadow", 100, { protection_level_not_reviewed: 100 }],
           ["opening_shadow_work", 1, {}],

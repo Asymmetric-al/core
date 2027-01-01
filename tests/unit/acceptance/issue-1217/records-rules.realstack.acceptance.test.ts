@@ -41,12 +41,15 @@ import {
 import type { RecordsOrg } from "./records-harness";
 
 const CORE_KINDS = {
+  field_account_start: "decisions",
   gift_retry: "working",
   integrity_case: "support",
   integrity_work: "working",
+  opening_correction: "support",
   opening_manifest: "support",
   opening_shadow: "decisions",
   opening_shadow_work: "working",
+  readiness_review: "decisions",
   records_decision: "decisions",
   records_hold: "decisions",
   support_access: "decisions",

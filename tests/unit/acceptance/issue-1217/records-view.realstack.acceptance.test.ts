@@ -353,8 +353,14 @@ describe.skipIf(!ADMIN_URL)("AL-1217 what a person sees of the records", () => {
       ).toEqual([
         { purpose: "expense_claim", family: "expenses", readable: false },
         { purpose: "expense_program", family: "expenses", readable: false },
+        {
+          purpose: "field_account_start",
+          family: "decisions",
+          readable: false,
+        },
         { purpose: "integrity_case", family: "support", readable: false },
         { purpose: "integrity_work", family: "working", readable: false },
+        { purpose: "opening_correction", family: "support", readable: false },
         { purpose: "opening_manifest", family: "support", readable: false },
         { purpose: "opening_shadow", family: "decisions", readable: false },
         {
@@ -362,6 +368,7 @@ describe.skipIf(!ADMIN_URL)("AL-1217 what a person sees of the records", () => {
           family: "working",
           readable: false,
         },
+        { purpose: "readiness_review", family: "decisions", readable: false },
         {
           purpose: "reimbursement_package",
           family: "handoffs",

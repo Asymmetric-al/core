@@ -215,6 +215,19 @@ evidence. Publication of this record does not complete those qualification tasks
 - It is separate from `field_accounts.manage_assignments`, so that a person can
   add Field Accounts without being able to state that nothing came before them.
 
+### 2026-12-30: Checking the Field Accounts (AL-1150)
+
+- `field_accounts.view_integrity` (the finance sub-role) reads what Asym's checks
+  of the Field Accounts found, for the Legal Entities in scope: each problem, the
+  accounts it affects and what was done about it. Administrators do not hold it.
+- `field_accounts.repair_integrity` has a gift that a check found missing counted.
+  It is separate because Phase 12 grants viewing a case and each repair apart.
+  Finance staff hold both today.
+- The right to repair is not enough by itself: nothing is added while the opening
+  balance is in doubt, and only a later check closes the case.
+- Nobody enters an amount with either right. Neither moves money, changes a closed
+  cycle or holds back a gift.
+
 ## Related contracts
 
 - [Amended Phase 3 PRD](../prds/sitestacker-parity/phase-03-minimum-permission-role-scoped-projection-foundation.md)

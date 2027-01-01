@@ -198,6 +198,8 @@ export default defineConfig({
     "**/auth-card-fee-setting.spec.ts",
     "**/auth-field-account-checks.spec.ts",
     "**/auth-field-accounts-set-up.spec.ts",
+    "**/auth-field-accounts-start.spec.ts",
+    "**/auth-field-accounts-corrections.spec.ts",
     "**/auth-field-accounts-doorway.spec.ts",
     "**/auth-field-accounts-expenses.spec.ts",
     "**/auth-field-accounts-publication.spec.ts",

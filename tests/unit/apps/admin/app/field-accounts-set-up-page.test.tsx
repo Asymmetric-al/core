@@ -14,6 +14,8 @@ import { z } from "zod";
 import { FIELD_ACCOUNTS_QUERY_KEY } from "../../../../../apps/admin/app/(app)/field-accounts/field-accounts-api";
 import FieldAccountsPage from "../../../../../apps/admin/app/(app)/field-accounts/page-client";
 import SetUpPage from "../../../../../apps/admin/app/(app)/field-accounts/set-up/page-client";
+import { StartFieldAccounts } from "../../../../../apps/admin/app/(app)/field-accounts/set-up/start-field-accounts";
+import { ReviewAndStart } from "../../../../../apps/admin/app/(app)/field-accounts/set-up/review-and-start";
 import {
   QueryClient,
   QueryClientProvider,
@@ -25,6 +27,7 @@ import type {
   OpeningReview,
   Openings,
 } from "@asym/api/field-accounts/opening/answer";
+import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 
@@ -32,6 +35,9 @@ const DOORWAY = "/api/admin/field-accounts";
 const OPENINGS = `${DOORWAY}/opening`;
 const REVIEW = `${OPENINGS}/review`;
 const DISCARD = `${OPENINGS}/withdraw`;
+const READINESS = `${DOORWAY}/readiness`;
+const corrections = vi.fn<(init?: RequestInit) => Response>();
+const CORRECTIONS = `${DOORWAY}/opening-corrections`;
 const COMPARISON = `${DOORWAY}/opening-shadow`;
 
 const ENTITY = "22222222-2222-4222-8222-222222222222";
@@ -139,6 +145,51 @@ const FOUND = {
   },
 };
 
+const REFERENCE = {
+  readinessId: "66666666-6666-4666-8666-666666666666",
+  readinessSha256: DIFFERENT,
+};
+
+const checked = {
+  outcome: "found",
+  version: 0,
+  checkedAt: "2027-03-03T15:06:00Z",
+  proofClass: "synthetic",
+  manifestId: MANIFEST,
+  shadowId: "55555555-5555-4555-8555-555555555555",
+  throughDate: FIRST_DAY,
+  timeZone: "America/Chicago",
+  boundaryAt: "2027-03-01T06:00:00Z",
+  accounts: 2,
+  readers: { takingPart: 3, withAccess: 2, nobodyCanOpen: 0 },
+  publication: { version: 0, profile: null, effectiveAt: null },
+  firstCycle: "monthly",
+  optional: [],
+  faults: [],
+  productionFaults: ["release_evidence_missing", "production_shadow_missing"],
+  changes: [],
+  review: null,
+};
+
+const sealed = {
+  ...checked,
+  version: 1,
+  review: {
+    ...REFERENCE,
+    proofClass: "synthetic",
+    recordedAt: checked.checkedAt,
+  },
+};
+
+const checks = vi.fn<() => Response | Promise<Response>>();
+
+function readings(body: unknown) {
+  const readReview = () => Response.json(body);
+
+  checks.mockImplementation(readReview);
+}
+
+const prepareReview = vi.fn<(body: unknown) => Response>();
 let stored: Entity[];
 let readDoorway: () => Response;
 let readAnswer: (() => Response) | null;
@@ -181,6 +232,16 @@ async function answer(input: RequestInfo | URL, init?: RequestInit) {
     return Response.json({
       user: { id: "staff", email: "staff@example.test" },
     });
+  }
+
+  if (new URL(url, "http://localhost").pathname === READINESS) {
+    return init?.method === "POST"
+      ? prepareReview(JSON.parse(z.string().parse(init.body)))
+      : await checks();
+  }
+
+  if (url.startsWith(CORRECTIONS)) {
+    return corrections(init);
   }
 
   if (init?.method === "POST") {
@@ -293,6 +354,17 @@ const sentTo = (
 ): Command | undefined => place.mock.calls[call]?.[0];
 
 beforeEach(() => {
+  readings({
+    ...checked,
+    proofClass: null,
+    throughDate: null,
+    timeZone: null,
+    boundaryAt: null,
+    manifestId: null,
+    shadowId: null,
+    faults: ["opening_missing"],
+  });
+
   stored = [entityWith(null)];
   readDoorway = () => Response.json(FOUND);
   readAnswer = null;
@@ -372,7 +444,7 @@ describe("where the setup is found", () => {
 });
 
 describe("Your setup", () => {
-  it("says whose accounts these are, that nothing is prepared, and that nothing starts here", async () => {
+  it("says whose accounts these are, that nothing is prepared, and that live starts remain blocked", async () => {
     show();
     expect(
       screen.getByRole("heading", { level: 1, name: "Set up Field Accounts" }),
@@ -387,8 +459,8 @@ describe("Your setup", () => {
     expect(
       facts.getAllByRole("definition").map(({ textContent }) => textContent),
     ).toEqual(["Quiet Org Inc.", "USD", "2", "America/Chicago"]);
-    expect(pageText()).toMatch(/Nothing on this page starts them\./u);
-    expect(pageText()).toMatch(/can’t be started yet/u);
+    expect(pageText()).toContain("A live start is still blocked.");
+    expect(pageText()).toContain("Your preparation and review are kept.");
     expect(
       screen.getByRole("link", { name: "Field Accounts" }).getAttribute("href"),
     ).toMatch(/\/field-accounts$/u);
@@ -868,9 +940,8 @@ describe("what stands in the way", () => {
     await screen.findByRole("heading", { name: "What this opening says" });
     expect(reviewed.mock.calls).toEqual([[FIRST_DAY], ["2026-10-05"]]);
     expect(day().value).toBe("2026-10-05");
-    await waitFor(() =>
-      expect(document.activeElement?.getAttribute("role")).toBe("status"),
-    );
+    await focusOnTheAnswer();
+    expect(document.activeElement?.getAttribute("role")).toBe("status");
     expect(document.activeElement?.textContent).toMatch(/is finished/u);
   });
 
@@ -961,7 +1032,9 @@ describe("preparing the opening", () => {
       commandId: expect.stringMatching(/^[0-9a-f-]{36}$/u) as unknown,
     });
     await waitFor(() =>
-      expect(announced()).toBe("The opening is prepared. Nothing has started."),
+      expect(announced()).toBe(
+        "The opening is prepared. Preparing it doesn’t start the accounts.",
+      ),
     );
     await focusOnTheAnswer();
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -1058,7 +1131,9 @@ describe("preparing the opening", () => {
     });
     await press("Prepare the opening");
     await waitFor(() =>
-      expect(announced()).toBe("The opening is prepared. Nothing has started."),
+      expect(announced()).toBe(
+        "The opening is prepared. Preparing it doesn’t start the accounts.",
+      ),
     );
     await focusOnTheAnswer();
     expect(screen.queryByText("It may have been saved")).toBeNull();
@@ -1317,7 +1392,9 @@ describe("beside another section of the page", () => {
     });
     await press("Prepare the opening");
     await waitFor(() =>
-      expect(announced()).toBe("The opening is prepared. Nothing has started."),
+      expect(announced()).toBe(
+        "The opening is prepared. Preparing it doesn’t start the accounts.",
+      ),
     );
     await focusOnTheAnswer();
     expect(read).toHaveBeenCalledTimes(2);
@@ -1359,5 +1436,950 @@ describe("beside another section of the page", () => {
     finish(removed(2));
     await waitFor(() => expect(announced()).toBe("The opening is discarded."));
     await focusOnTheAnswer();
+  });
+});
+
+describe("AL-1221 the last step of the reviewed practice opening", () => {
+  const start = "/api/admin/field-accounts/start";
+  const label = "Start USD Field Accounts on March 1, 2027";
+
+  const props = {
+    legalEntityId: ENTITY,
+    currency: "usd",
+    throughDate: FIRST_DAY,
+    readinessId: MANIFEST,
+    readinessSha256: PREPARED,
+  };
+
+  function receipt(commandId: string) {
+    return {
+      commandId,
+      legalEntityId: ENTITY,
+      currency: "usd",
+      readinessId: MANIFEST,
+      throughDate: FIRST_DAY,
+      timeZone: "America/Chicago",
+      startedAt: "2027-03-01T06:00:00Z",
+      recordedAt: "2027-03-05T00:01:00Z",
+      proofClass: "synthetic",
+    };
+  }
+
+  const rights = [...RIGHTS, "field_accounts.start"];
+
+  function openSetup(
+    reply: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+  ) {
+    stored = [entityWith(prepared)];
+    readings(sealed);
+    show(<SetUpPage />, rights);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string, init?: RequestInit) => {
+        const address = new URL(input, "http://localhost");
+
+        return address.pathname === start
+          ? reply(address, init)
+          : answer(input, init);
+      }),
+    );
+  }
+
+  const original = (id: string) => ({
+    ...receipt(id),
+    readinessId: REFERENCE.readinessId,
+  });
+
+  const requestId = (init?: RequestInit) =>
+    z
+      .object({ commandId: z.guid() })
+      .parse(JSON.parse(z.string().parse(init?.body))).commandId;
+
+  const replacement = {
+    ...sealed,
+    version: 2,
+    review: {
+      ...sealed.review,
+      readinessId: SECOND,
+      readinessSha256: PREPARED,
+    },
+  };
+
+  const absent = () =>
+    markRouteRefusal(
+      refuse(
+        404,
+        "not_permitted_or_not_found",
+        "Field Accounts weren’t found.",
+      ),
+    );
+
+  const practice = () =>
+    show(<StartFieldAccounts review={props} busy={false} />, [
+      ...RIGHTS,
+      "field_accounts.start",
+    ]);
+
+  it("offers Start after a lost Save reply when a fresh read confirms the review", async () => {
+    stored = [entityWith(prepared)];
+    readings(checked);
+    prepareReview.mockImplementation(() => {
+      readings(sealed);
+
+      return lost();
+    });
+    show(<SetUpPage />, rights);
+    await screen.findByText("Save this review");
+    await press("Save this review");
+    await screen.findByText(/Review saved/u);
+    await screen.findByRole("button", { name: label });
+    expect(prepareReview).toHaveBeenCalledOnce();
+    expect(pageText()).not.toMatch(/couldn’t confirm the review/iu);
+    expect(screen.queryByText("Save this review")).toBeNull();
+    readings({ ...sealed, changes: ["readers_changed"] });
+    await press("Refresh");
+    await screen.findByText(/Review out of date/u);
+    expect(pageText()).not.toMatch(/couldn’t confirm the review/iu);
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+  });
+
+  it("allows the review saved in another tab after the same Finance worker receives a stale answer", async () => {
+    stored = [entityWith(prepared)];
+    readings(checked);
+    prepareReview.mockImplementation(() => {
+      readings(sealed);
+
+      return markRouteRefusal(
+        refuse(
+          409,
+          "stale",
+          "The opening needs another check. Refresh to see what changed.",
+        ),
+      );
+    });
+    show(<SetUpPage />, rights);
+    await screen.findByText("Save this review");
+    await press("Save this review");
+    await screen.findByText(/Review saved/u);
+    await screen.findByRole("button", { name: label });
+    expect(prepareReview).toHaveBeenCalledOnce();
+    expect(pageText()).not.toMatch(/opening needs another check/iu);
+    expect(screen.queryByText("Save this review")).toBeNull();
+  });
+
+  it("never treats a lost Save reply as permission when the responsibility changes", async () => {
+    stored = [entityWith(prepared)];
+    readings(checked);
+    prepareReview.mockImplementation(() => {
+      readings({ ...sealed, changes: ["authority_changed"] });
+
+      return lost();
+    });
+    show(<SetUpPage />, rights);
+    await screen.findByText("Save this review");
+    await press("Save this review");
+    await screen.findByText(/Review out of date/u);
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(button("Save this review")).toBeTruthy();
+  });
+
+  it("keeps a pending start through Refresh, then keeps its receipt when proof changes", async () => {
+    let finish = (_: Response) => {};
+    let command = "";
+
+    const submit = vi.fn((_url: URL, init?: RequestInit) => {
+      command = requestId(init);
+
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    });
+
+    openSetup(submit);
+    await press(label);
+    await screen.findByText(/Checking the review and starting/u);
+
+    let refreshed = (_: Response) => {};
+
+    checks.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          refreshed = resolve;
+        }),
+    );
+    await press("Refresh");
+    await waitFor(() => expect(checks).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(button("Refresh").getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(button(label).getAttribute("aria-disabled")).toBe("true");
+    refreshed(Response.json(sealed));
+    await waitFor(() =>
+      expect(button("Refresh").getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    expect(button(label).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button(label));
+    expect(submit).toHaveBeenCalledOnce();
+
+    finish(Response.json({ outcome: "applied", receipt: original(command) }));
+    const receiptText = /USD Field Accounts started at zero/u;
+    await screen.findByText(receiptText);
+    readings({ ...sealed, faults: ["already_started"] });
+    await press("Refresh");
+    await waitFor(() => expect(checks).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(button("Refresh").getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    expect(screen.getByText(receiptText)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["same review", sealed],
+    [
+      "different review",
+      {
+        ...sealed,
+        version: 2,
+        review: { ...sealed.review, readinessId: SECOND },
+      },
+    ],
+    ["ineligible review", { ...sealed, faults: ["already_started"] }],
+  ] as const)(
+    "recovers only the original start on focus after receiving the %s",
+    async (_, fresh) => {
+      let command = "";
+      const lookups: string[] = [];
+      const writes: string[] = [];
+      openSetup((url, init) => {
+        if (init?.method === "POST") {
+          command = requestId(init);
+          writes.push(command);
+
+          return lost();
+        }
+
+        lookups.push(url.search);
+
+        return lookups.length === 1
+          ? lost()
+          : Response.json({ outcome: "found", receipt: original(command) });
+      });
+      await press(label);
+      await screen.findByText(/couldn’t confirm the start/iu);
+      readings(fresh);
+      act(() => {
+        window.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => expect(checks).toHaveBeenCalledTimes(2));
+      await screen.findByText(/USD Field Accounts started at zero/u);
+
+      const query = new URLSearchParams({
+        legalEntityId: ENTITY,
+        currency: "usd",
+        commandId: command,
+      });
+
+      expect(lookups).toEqual([`?${query}`, `?${query}`]);
+      expect(writes).toEqual([command]);
+      expect(screen.queryByRole("button", { name: label })).toBeNull();
+    },
+  );
+
+  it("never retries an uncertain start against a replacement review and hides it on loss of access", async () => {
+    const writes: string[] = [];
+    openSetup((_url, init) => {
+      if (init?.method === "POST") {
+        writes.push(requestId(init));
+        readings(replacement);
+      }
+
+      return lost();
+    });
+    await screen.findByText(/Review saved/u);
+    await press(label);
+    await screen.findByText(/couldn’t confirm the start/iu);
+    await press("Refresh");
+    await waitFor(() => expect(checks).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(button("Refresh").getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    expect(screen.queryByText("Retry the same start")).toBeNull();
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    await press("Check this start");
+    await screen.findByText(/couldn’t confirm the start/iu);
+    checks.mockReturnValueOnce(refuse(403, "forbidden", "Access changed"));
+    await press("Refresh");
+    await screen.findByText(/You can’t review this opening any more/u);
+    expect(screen.queryByText("Check this start")).toBeNull();
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(writes).toHaveLength(1);
+  });
+
+  it("releases only a missing start for a replaced review and checks the next request separately", async () => {
+    const writes: string[] = [];
+    const lookups: string[] = [];
+    let finish = (_: Response) => {};
+
+    openSetup((url, init) => {
+      if (init?.method === "POST") {
+        writes.push(requestId(init));
+
+        return lost();
+      }
+
+      const id = z.guid().parse(url.searchParams.get("commandId"));
+      lookups.push(id);
+
+      if (lookups.length === 1) {
+        return new Promise<Response>((resolve) => {
+          finish = resolve;
+        });
+      }
+
+      if (lookups.length === 2) {
+        return lost();
+      }
+
+      return Response.json({
+        outcome: "found",
+        receipt: { ...receipt(id), readinessId: SECOND },
+      });
+    });
+    await screen.findByText(/Review saved/u);
+    await press(label);
+    await waitFor(() => expect(lookups).toHaveLength(1));
+    readings(replacement);
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: [...FIELD_ACCOUNTS_QUERY_KEY, "readiness"],
+      }),
+    );
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    finish(absent());
+    await screen.findByRole("button", { name: label });
+    await press(label);
+    await screen.findByText(/couldn’t confirm the start/iu);
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(screen.queryByText("Retry the same start")).toBeNull();
+    await press("Check this start");
+    await screen.findByText(/USD Field Accounts started at zero/u);
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).not.toBe(writes[0]);
+    expect(lookups).toEqual([writes[0], writes[1], writes[1]]);
+  });
+
+  it("stops checking an obsolete review before saving its replacement and ignores the superseded lookup", async () => {
+    const commands: string[] = [];
+    const lookups: string[] = [];
+    const late = Promise.withResolvers<Response>();
+
+    openSetup((url, init) => {
+      if (init?.method === "POST") {
+        commands.push(requestId(init));
+
+        return lost();
+      }
+
+      const id = z.guid().parse(url.searchParams.get("commandId"));
+      lookups.push(id);
+
+      if (lookups.length === 2) {
+        return late.promise;
+      }
+
+      return id === commands[0] ? absent() : lost();
+    });
+    await screen.findByText(/Review saved/u);
+    await press(label);
+    await screen.findByText("Retry the same start");
+    await press("Check this start");
+    await waitFor(() => expect(lookups).toHaveLength(2));
+    readings({ ...sealed, changes: ["readers_changed"] });
+    await act(() =>
+      client.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }),
+    );
+    await screen.findByText(/Review out of date/u);
+    await waitFor(() =>
+      expect(screen.queryByText("Check this start")).toBeNull(),
+    );
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+
+    prepareReview.mockImplementation(() => {
+      readings(replacement);
+
+      return Response.json({
+        outcome: "applied",
+        readinessId: SECOND,
+        readinessSha256: PREPARED,
+        version: 2,
+        superseded: false,
+      });
+    });
+    await press("Save this review");
+    await screen.findByText(/Review saved/u);
+    await press(label);
+    await screen.findByText(/couldn’t confirm the start/iu);
+    await act(async () => {
+      late.resolve(absent());
+      await late.promise;
+    });
+    await press("Check this start");
+    await screen.findByText(/couldn’t confirm the start/iu);
+    expect(screen.queryByText("Retry the same start")).toBeNull();
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(commands).toHaveLength(2);
+    expect(commands[0]).not.toBe(commands[1]);
+    expect(lookups.slice(-2)).toEqual([commands[1], commands[1]]);
+  });
+
+  it("stops checking a missing command once another worker has started", async () => {
+    const reply = vi.fn((_url: URL, init?: RequestInit) =>
+      init?.method === "POST" ? lost() : absent(),
+    );
+
+    openSetup(reply);
+    await screen.findByText(/Review saved/u);
+    await press(label);
+    await screen.findByText("Retry the same start");
+    readings({ ...sealed, faults: ["already_started"] });
+    await press("Refresh");
+    await screen.findByText(/These accounts have started/u);
+    await waitFor(() =>
+      expect(screen.queryByText("Check this start")).toBeNull(),
+    );
+
+    const calls = reply.mock.calls.length;
+    await act(() =>
+      client.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }),
+    );
+    expect(reply).toHaveBeenCalledTimes(calls);
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+  });
+
+  it("keeps the original request when the lookup returns an unmarked 404 for an obsolete review", async () => {
+    const writes: string[] = [];
+    openSetup((_url, init) => {
+      if (init?.method === "POST") {
+        writes.push(requestId(init));
+
+        return lost();
+      }
+
+      return refuse(404, "not_permitted_or_not_found", "Not found");
+    });
+    await screen.findByText(/Review saved/u);
+    await press(label);
+    await screen.findByText(/couldn’t confirm the start/iu);
+    expect(screen.queryByText("Retry the same start")).toBeNull();
+    readings(replacement);
+    await act(() =>
+      client.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }),
+    );
+    await screen.findByText("Check this start");
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(writes).toHaveLength(1);
+  });
+
+  it("identifies the practice opening for just this legal entity and currency when Finance returns", async () => {
+    readDoorway = () =>
+      Response.json({
+        state: "found",
+        doorway: {
+          ...FOUND.doorway,
+          status: "practice_started",
+          practice: [{ currency: "usd", throughDate: FIRST_DAY }],
+        },
+      });
+    show(<FieldAccountsPage />, [...RIGHTS, "field_accounts.start"]);
+    await screen.findByRole("heading", { name: "Practice only" });
+    expect(pageText()).toContain("Quiet Org Inc.");
+    expect(pageText()).toContain(
+      "USD Field Accounts started at zero on March 1, 2027",
+    );
+    expect(pageText()).not.toMatch(
+      /haven’t started|nothing there starts|EUR/iu,
+    );
+  });
+
+  it("leaves no trace or request without the separate start permission", () => {
+    show(<StartFieldAccounts review={props} busy={false} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(pageText()).not.toMatch(/practice|start/iu);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/session",
+      expect.anything(),
+    );
+  });
+
+  it("recovers a lost answer by reading the same request and announces its limited effect once", async () => {
+    practice();
+    let id = "";
+
+    const submit = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        const command = z
+          .strictObject({
+            commandId: z.guid(),
+            legalEntityId: z.literal(ENTITY),
+            currency: z.literal("usd"),
+            readinessId: z.literal(MANIFEST),
+            readinessSha256: z.literal(PREPARED),
+          })
+          .parse(JSON.parse(z.string().parse(init.body)));
+
+        id = command.commandId;
+
+        return lost();
+      }
+
+      const receiptUrl = new URL(url, "http://localhost");
+
+      expect(receiptUrl.pathname).toBe(start);
+      expect(Object.fromEntries(receiptUrl.searchParams)).toEqual({
+        commandId: id,
+        legalEntityId: ENTITY,
+        currency: "usd",
+      });
+
+      return Response.json({ outcome: "found", receipt: receipt(id) });
+    });
+
+    vi.stubGlobal("fetch", submit);
+    const action = button(label);
+
+    expect(pageText()).toMatch(/practice/iu);
+    fireEvent.click(action);
+    fireEvent.click(action);
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toMatch(/started.*zero/iu),
+    );
+    expect(submit.mock.calls[0]?.[0]).toBe(start);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(pageText()).not.toMatch(PROHIBITED);
+  });
+
+  it("keeps the same command for a manual retry and never treats a different receipt as success", async () => {
+    practice();
+    const ids: string[] = [];
+    let checkedOnce = false;
+
+    const submit = vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        const command = z
+          .object({ commandId: z.guid() })
+          .parse(JSON.parse(z.string().parse(init.body)));
+
+        ids.push(command.commandId);
+
+        return ids.length === 1
+          ? lost()
+          : Response.json({
+              outcome: "exact_replay",
+              receipt: receipt(command.commandId),
+            });
+      }
+
+      if (checkedOnce) {
+        return absent();
+      }
+
+      checkedOnce = true;
+
+      return Response.json({ outcome: "found", receipt: receipt(SECOND) });
+    });
+
+    vi.stubGlobal("fetch", submit);
+    fireEvent.click(button(label));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /couldn’t confirm/iu,
+    );
+    expect(submit.mock.calls[0]?.[0]).toBe(start);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Retry the same start")).toBeNull();
+    await press("Check this start");
+    await press("Retry the same start");
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toMatch(/started.*zero/iu),
+    );
+    expect(ids).toEqual([ids[0], ids[0]]);
+  });
+
+  it("shows the recovery step for a changed review without retrying it", async () => {
+    practice();
+
+    const stale =
+      "Field Accounts didn’t start. Check access and save a new review.";
+
+    const submit = vi.fn(() => refuse(409, "blocked", stale));
+
+    vi.stubGlobal("fetch", submit);
+    fireEvent.click(button(label));
+    expect((await screen.findByRole("alert")).textContent).toBe(stale);
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("clears a publication refusal once Finance saves a fresh review without retrying Start", async () => {
+    const stale = "The missionary view changed. Refresh and save a new review.";
+    const submit = vi.fn(() => refuse(409, "blocked", stale));
+    openSetup(submit);
+    await screen.findByText(/Review saved/u);
+    await press(label);
+    await screen.findByText(stale);
+
+    const publication = {
+      version: 1,
+      profile: "hidden",
+      effectiveAt: checked.checkedAt,
+    };
+
+    readings({ ...sealed, publication, changes: ["publication_changed"] });
+    await press("Refresh");
+    await screen.findByText(/Review out of date/u);
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+
+    const reference = { readinessId: SECOND, readinessSha256: PREPARED };
+    prepareReview.mockImplementation(() => {
+      readings({
+        ...sealed,
+        publication,
+        version: 2,
+        review: { ...sealed.review, ...reference },
+      });
+
+      return Response.json({
+        ...reference,
+        outcome: "applied",
+        version: 2,
+        superseded: false,
+      });
+    });
+    await press("Save this review");
+    await screen.findByRole("button", { name: label });
+    expect(screen.queryByText(stale)).toBeNull();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Review and start", () => {
+  const reviewArea = () =>
+    screen.getByRole("region", { name: "Review and start" });
+
+  const withStart = () => (
+    <ReviewAndStart
+      legalEntityId={ENTITY}
+      currency="usd"
+      entityName="Quiet Org Inc."
+    />
+  );
+
+  it.each([
+    [null, "No view has been chosen"],
+    ["hidden", "Finance turned the view off"],
+    ["activity_only", "recent activity without balances"],
+    [
+      "balance_and_activity",
+      "recent activity and the balance in each currency",
+    ],
+  ])(
+    "shows what missionaries with access will see for %s",
+    async (profile, consequence) => {
+      const publication = profile
+        ? { profile, version: 3, effectiveAt: checked.checkedAt }
+        : checked.publication;
+
+      const optional =
+        profile && profile !== "hidden" ? ["support_publication"] : [];
+
+      readings({ ...sealed, publication, optional });
+      show(withStart(), [...RIGHTS, "field_accounts.start"]);
+      await screen.findByRole("button", { name: /Start USD Field Accounts/u });
+      const area = reviewArea();
+      expect(area.textContent).toContain(consequence);
+      expect(area.textContent).toContain("missionaries with access");
+      expect(area.textContent).not.toContain("Publication, statements");
+      expect(
+        within(area)
+          .queryByText(/Version 3/u)
+          ?.querySelector("time")?.dateTime,
+      ).toBe(publication.effectiveAt ?? undefined);
+      expect(area.textContent).not.toMatch(PROHIBITED);
+    },
+  );
+
+  it("explains a new missionary view even when Finance saved the same choice again", async () => {
+    readings({
+      ...sealed,
+      publication: {
+        profile: "hidden",
+        version: 2,
+        effectiveAt: checked.checkedAt,
+      },
+      changes: ["publication_changed"],
+    });
+    show(withStart(), [...RIGHTS, "field_accounts.start"]);
+    await screen.findByText("Save this review");
+    expect(reviewArea().textContent).toMatch(
+      /missionary view.*save a new review/iu,
+    );
+    expect(pageText()).toContain("even if the choice is the same");
+    expect(
+      screen.queryByRole("button", { name: /Start USD Field Accounts/u }),
+    ).toBeNull();
+  });
+
+  it("prepares a review of the whole comparison without supplying any proof, even when qualified review is missing", async () => {
+    stored = [entityWith(prepared)];
+    const faults = ["no_reviewed_schedule"];
+    readings({ ...checked, faults });
+    prepareReview.mockImplementation(() => {
+      readings({ ...sealed, faults });
+
+      return Response.json({
+        ...REFERENCE,
+        outcome: "applied",
+        version: 1,
+        superseded: false,
+      });
+    });
+    show();
+    const issues = await screen.findByRole("region", { name: "Checks" });
+    await screen.findByText("Qualified review");
+    expect(issues.textContent).toContain("records schedule");
+    expect(issues.textContent).toContain("Asym checks automatically");
+    expect(reviewArea().textContent).toContain("Practice data");
+    expect(reviewArea().textContent).toContain("Not used");
+    expect(reviewArea().textContent).toContain("America/Chicago");
+    await press("Save this review");
+    await waitFor(() =>
+      expect(reviewArea().textContent).toContain("Review saved"),
+    );
+
+    const { commandId } = z
+      .object({ commandId: z.guid() })
+      .parse(prepareReview.mock.calls[0]?.[0]);
+
+    expect(prepareReview).toHaveBeenCalledExactlyOnceWith({
+      legalEntityId: ENTITY,
+      currency: "usd",
+      commandId,
+      expectedVersion: 0,
+      manifestId: MANIFEST,
+      shadowId: checked.shadowId,
+    });
+    expect(pageText()).not.toContain(REFERENCE.readinessSha256);
+    expect(pageText()).not.toMatch(PROHIBITED);
+    expect(screen.queryByRole("button", { name: /start/iu })).toBeNull();
+  });
+
+  it("only offers the rehearsal to a starter with a current, unobstructed practice review", async () => {
+    readings(sealed);
+    show(withStart());
+    await screen.findByText(/Review saved/u);
+    expect(
+      screen.queryByRole("button", { name: /Start USD Field Accounts/u }),
+    ).toBeNull();
+    cleanup();
+    show(withStart(), [...RIGHTS, "field_accounts.start"]);
+    await screen.findByRole("button", { name: /Start USD Field Accounts/u });
+
+    const expectHidden = async (change: unknown) => {
+      readings(change);
+
+      await act(() =>
+        client.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: /Start USD Field Accounts/u }),
+        ).toBeNull(),
+      );
+    };
+
+    await expectHidden({ ...sealed, changes: ["readers_changed"] });
+    expect(reviewArea().textContent).toContain(
+      "Who can see support has changed",
+    );
+    await expectHidden({ ...sealed, faults: ["schedule_review_due"] });
+    await expectHidden({ ...sealed, proofClass: "production_unverified" });
+
+    checks.mockImplementation(lost);
+    await act(() =>
+      client.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }),
+    );
+    await screen.findByText(/Couldn’t check this opening/u);
+    expect(
+      screen.queryByRole("button", { name: /Start USD Field Accounts/u }),
+    ).toBeNull();
+  });
+
+  it("reuses the same command after a lost response and never claims success from the request", async () => {
+    readings(checked);
+    prepareReview.mockImplementation(lost);
+    show(withStart());
+    await screen.findByText("Save this review");
+    await press("Save this review");
+    await screen.findByText(/couldn’t confirm the review/u);
+    await press("Save this review");
+    await waitFor(() => expect(prepareReview).toHaveBeenCalledTimes(2));
+    expect(prepareReview.mock.calls[0]).toEqual(prepareReview.mock.calls[1]);
+    expect(screen.queryByText(/Review saved/u)).toBeNull();
+  });
+});
+
+describe("late gifts after the opening", () => {
+  const region = { name: "Earlier gifts" };
+  const rights = [...RIGHTS, "field_accounts.correct_opening"];
+
+  const item = {
+    giftId: SECOND,
+    giftDay: "2027-02-27",
+    cause: null,
+    reviewedSha256: PREPARED,
+    changes: [
+      {
+        account: "Water project",
+        kind: "gift",
+        day: "2027-02-27",
+        amountMinor: "7319",
+      },
+    ],
+  };
+
+  const proof = {
+    outcome: "found",
+    version: 0,
+    firstDay: FIRST_DAY,
+    timeZone: "America/Chicago",
+    exponent: 2,
+    checkedAt: "2027-03-10T00:00:00Z",
+    after: null,
+    gaps: [],
+    items: [item],
+  };
+
+  it("never asks without the right and hides a refused scope", async () => {
+    show();
+    await screen.findByLabelText("First day");
+    expect(corrections).not.toHaveBeenCalled();
+    cleanup();
+    client.clear();
+    corrections.mockReturnValueOnce(
+      Response.json({ error: "Not found" }, { status: 404 }),
+    );
+    show(<SetUpPage />, rights);
+    await waitFor(() => expect(corrections).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("region", region)).toBeNull();
+  });
+
+  it("explains gaps without exposing a gift identifier or offering an unsafe correction", async () => {
+    corrections.mockReturnValueOnce(
+      Response.json({
+        ...proof,
+        items: [
+          { ...item, cause: "overlap", changes: [], reviewedSha256: null },
+        ],
+      }),
+    );
+    show(<SetUpPage />, rights);
+
+    const pane = await screen.findByRole("region", region);
+    expect(pane.textContent).toMatch(/already counted/u);
+    expect(pane.textContent).not.toContain(SECOND);
+    expect(within(pane).queryByRole("button")).toBeNull();
+  });
+
+  it("keeps the same command after an unknown outcome, then confirms from a fresh read", async () => {
+    const bodies: string[] = [];
+    corrections.mockImplementation((init) => {
+      if (init?.method === "POST") {
+        const body = z.string().parse(init.body);
+        bodies.push(body);
+
+        if (bodies.length === 1) {
+          return new Response(null, { status: 503 });
+        }
+
+        const { commandId } = z
+          .object({ commandId: z.guid() })
+          .parse(JSON.parse(body));
+
+        return Response.json({
+          outcome: "exact_replay",
+          commandId,
+          version: 1,
+          recordedAt: proof.checkedAt,
+        });
+      }
+
+      return Response.json(
+        bodies.length === 2 ? { ...proof, items: [], version: 1 } : proof,
+      );
+    });
+    show(<SetUpPage />, rights);
+
+    const pane = await screen.findByRole("region", region);
+    expect(pane.textContent).toContain("Water project");
+    expect(pane.textContent).toContain("$73.19");
+    expect(pane.textContent).not.toMatch(PROHIBITED);
+    await press("Record correction");
+    await screen.findByText(/couldn’t confirm/u);
+    await press("Try the same correction");
+    await screen.findByText(/Correction recorded/u);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(pane.textContent).not.toContain("Water project");
+    expect(document.activeElement?.textContent).toContain(
+      "Correction recorded",
+    );
+  });
+
+  it("removes earlier gift details from the page and cache when a fresh read loses access", async () => {
+    corrections
+      .mockReturnValueOnce(Response.json(proof))
+      .mockReturnValueOnce(
+        Response.json({ error: "Not found" }, { status: 404 }),
+      );
+    show(<SetUpPage />, rights);
+    await screen.findByRole("region", region);
+    await press("Refresh");
+    await waitFor(() =>
+      expect(screen.queryByRole("region", region)).toBeNull(),
+    );
+    expect(
+      JSON.stringify(
+        client.getQueriesData({
+          queryKey: [...FIELD_ACCOUNTS_QUERY_KEY, "opening-corrections"],
+        }),
+      ),
+    ).not.toContain("Water project");
+  });
+
+  it("requires a fresh review after a stale comparison", async () => {
+    let changed = false;
+    corrections.mockImplementation((init) => {
+      if (init?.method === "POST") {
+        changed = true;
+
+        return Response.json(
+          { code: "stale", error: "Changed" },
+          { status: 409 },
+        );
+      }
+
+      return Response.json(changed ? { ...proof, items: [] } : proof);
+    });
+    show(<SetUpPage />, rights);
+    await screen.findByRole("region", region);
+    await press("Record correction");
+    await screen.findByText(/Review the changes/u);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Record correction" }),
+      ).toBeNull(),
+    );
   });
 });

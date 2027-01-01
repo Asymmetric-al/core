@@ -13,6 +13,7 @@ import {
   startComparison,
 } from "./opening-shadow-api";
 
+import { readinessKey } from "./readiness-api";
 import type { OpeningScope, StartComparison } from "./opening-shadow-api";
 
 export type Progress = { giftsDone: number; giftsExpected: number };
@@ -143,6 +144,7 @@ export function useComparison(scope: OpeningScope) {
       }
 
       await readAgain;
+      await queryClient.invalidateQueries({ queryKey: readinessKey(scope) });
       setPausing(false);
     },
   });

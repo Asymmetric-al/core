@@ -22,8 +22,9 @@ import { useId, useState } from "react";
 import { runDetached } from "../../_lib/route-guards";
 import { FIELD_ACCOUNTS_QUERY_KEY, isNoAccess } from "../field-accounts-api";
 import { ReadProblem } from "../read-problem";
+import { OpeningCorrections } from "./opening-corrections";
 import { OPENINGS_QUERY_KEY, loadOpenings } from "./set-up-api";
-import { TryAndCompare } from "./try-and-compare";
+import { ReviewAndStart } from "./review-and-start";
 import { YourSetup } from "./your-setup";
 
 import type { OpeningEntity } from "./set-up-api";
@@ -138,7 +139,13 @@ function Scope({ entities }: { entities: readonly OpeningEntity[] }) {
             entity={entity}
             holding={holding}
           />
-          <TryAndCompare
+          <ReviewAndStart
+            key={`review:${entity.id}:${holding.currency}`}
+            entityName={entity.name}
+            legalEntityId={entity.id}
+            currency={holding.currency}
+          />
+          <OpeningCorrections
             legalEntityId={entity.id}
             currency={holding.currency}
           />
@@ -167,7 +174,7 @@ function SetUpFieldAccounts() {
   return (
     <PageShell
       title="Set up Field Accounts"
-      description="Prepare how Field Accounts begin. Nothing on this page starts them."
+      description="Prepare the first day and review how Field Accounts will begin."
       density="compact"
       actions={
         <Button
@@ -191,8 +198,8 @@ function SetUpFieldAccounts() {
       <div className="flex max-w-3xl flex-col gap-8">
         <p className="max-w-prose text-sm">
           Only accounts that begin at zero can be prepared here. You can’t bring
-          in earlier balances. Field Accounts can’t be started yet: Asym has to
-          finish them first. What you prepare here is kept until then. Back to{" "}
+          in earlier balances. A live start is still blocked. Your preparation
+          and review are kept. Back to{" "}
           <Link href="/field-accounts" className="underline underline-offset-4">
             Field Accounts
           </Link>

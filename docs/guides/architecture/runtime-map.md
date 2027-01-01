@@ -256,6 +256,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/field-accounts/records/list`                       | Node.js (no `runtime` segment export) | The records of one kind, without an amount, caller session                  |
 | admin      | `/api/admin/field-accounts/records/period`                     | Node.js (no `runtime` segment export) | The choice of a reviewed records period, caller session                     |
 | admin      | `/api/admin/field-accounts/records/results`                    | Node.js (no `runtime` segment export) | What each record resolved to, recorded once, caller session                 |
+| admin      | `/api/admin/field-accounts/opening-corrections`                | Node.js (no `runtime` segment export) | Review and correct a late gift in an opening, caller session                |
+| admin      | `/api/admin/field-accounts/readiness`                          | Node.js (no `runtime` segment export) | Review and save readiness to start Field Accounts, caller session           |
+| admin      | `/api/admin/field-accounts/start`                              | Node.js (no `runtime` segment export) | Read the start status and start Field Accounts, caller session              |
 | admin      | `/api/admin/field-accounts/cycles`                             | Node.js (no `runtime` segment export) | Support cycles, the open and the closed ones, caller session                |
 | admin      | `/api/admin/field-accounts/cycles/cadence`                     | Node.js (no `runtime` segment export) | How often support cycles end, caller session                                |
 | admin      | `/api/admin/field-accounts/cycles/close`                       | Node.js (no `runtime` segment export) | The close of one support cycle, caller session                              |

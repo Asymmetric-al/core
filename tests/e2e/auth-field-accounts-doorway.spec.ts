@@ -739,7 +739,7 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     await pressByKeyboard(page, prepare);
     expect((await saved).status()).toBe(200);
     await expect(status).toHaveText(
-      "The opening is prepared. Nothing has started.",
+      "The opening is prepared. Preparing it doesn’t start the accounts.",
     );
     await expect(status).toBeFocused();
     await expect(setup).toContainText("An opening is prepared:");

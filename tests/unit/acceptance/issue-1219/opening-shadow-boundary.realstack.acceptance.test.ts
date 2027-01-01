@@ -406,7 +406,7 @@ describe.skipIf(!ADMIN_URL)("AL-1219 opening shadow, its boundary", () => {
       expect(rows).toEqual([{ started: null, balances: 0 }]);
     }));
 
-  it("is known to no other function but the two that list its records, so nothing takes a match for a permission", () =>
+  it("limits use outside the comparison to listing its records, reviewing and recording a first start", () =>
     inTx(db, async () => {
       await role(db, null);
 
@@ -444,7 +444,15 @@ describe.skipIf(!ADMIN_URL)("AL-1219 opening shadow, its boundary", () => {
         "private.field_records_of_opening_shadow_work",
       ];
 
-      expect(names.toSorted()).toEqual([...own, ...listing].toSorted());
+      const reviewAndStart = [
+        "private.field_account_readiness_inputs",
+        "tenant_guard.prepare_field_account_readiness",
+        "private.record_field_account_start",
+      ];
+
+      expect(names.toSorted()).toEqual(
+        [...own, ...listing, ...reviewAndStart].toSorted(),
+      );
     }));
 
   it("lets no request role near the tables, the helpers or, but for signed-in staff, the commands", () =>

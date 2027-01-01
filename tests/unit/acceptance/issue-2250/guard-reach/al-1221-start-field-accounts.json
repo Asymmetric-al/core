@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1221: the receipt and the sole cutover need the private start and the latter must hold Giving, reprove the review, capture ingestion and queue gifts atomically. The three postgres-owned definers bind the entered tenant, with the caller’s assignment required for each receipt and write on a disposable database. The guard has no rights on the start table."
+  ],
+  "entries": [
+    "private.field_account_practice_openings(uuid,uuid) EXECUTE",
+    "private.field_account_start_receipt(uuid,uuid,text,uuid,uuid,uuid) EXECUTE",
+    "private.record_field_account_start(uuid,uuid,text,uuid,text,uuid,uuid,uuid) EXECUTE"
+  ]
+}

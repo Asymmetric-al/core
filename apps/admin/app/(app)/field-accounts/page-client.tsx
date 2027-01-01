@@ -23,7 +23,7 @@ import { AlertCircle, NotebookTabs, RefreshCw } from "lucide-react";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { useDayName } from "../_lib/moment";
+import { Day, useDayName } from "../_lib/moment";
 import { runDetached } from "../_lib/route-guards";
 import { standingOf } from "./cycles/cycle-words";
 import { useSupportCycles } from "./cycles/cycles-api";
@@ -36,8 +36,9 @@ import {
 } from "./field-accounts-api";
 import { MissionaryView } from "./publication/missionary-view";
 import { useReimbursements } from "./reimbursements/reimbursements-api";
-import { WayToChecks } from "./way-to-checks";
 import { SupportAssignments } from "./support-assignments";
+import { WayTo } from "./way-to";
+import { WayToChecks } from "./way-to-checks";
 
 import type {
   FieldAccountsBlock,
@@ -232,7 +233,34 @@ function Doorway({
   answer: FieldAccountsDoorwayAnswer;
   withAssignments: boolean;
 }) {
+  const { capabilities } = useMC();
+  const id = useId();
   const block = answer.state === "blocked" ? answer.reason : null;
+
+  if (
+    answer.state === "found" &&
+    answer.doorway.status === "practice_started" &&
+    capabilities.includes("field_accounts.start")
+  ) {
+    return (
+      <section
+        aria-labelledby={id}
+        className="flex max-w-prose flex-col gap-1 text-sm"
+      >
+        <h2 id={id} className="text-lg font-semibold tracking-tight">
+          Practice only
+        </h2>
+        <p className="wrap-anywhere">{answer.doorway.legalEntity.name}</p>
+        {answer.doorway.practice.map(({ currency, throughDate }) => (
+          <p key={currency}>
+            {currency.toUpperCase()} Field Accounts started at zero on{" "}
+            <Day on={throughDate} />.
+          </p>
+        ))}
+        <p>These dates apply only to sample data.</p>
+      </section>
+    );
+  }
 
   if (withAssignments && block !== "legal_entity_missing") {
     return <NotStartedNote />;
@@ -245,36 +273,11 @@ function Doorway({
   );
 }
 
-function WayTo({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  const headingId = useId();
-
-  return (
-    <section
-      aria-labelledby={headingId}
-      className="flex flex-col items-start gap-2"
-    >
-      <h2 id={headingId} className="text-lg font-semibold tracking-tight">
-        {title}
-      </h2>
-      <p className="max-w-prose text-sm text-muted-foreground">{description}</p>
-      {children}
-    </section>
-  );
-}
-
 function SetUp() {
   return (
     <WayTo
       title="How Field Accounts begin"
-      description="Check what came before them, and prepare their opening. Nothing there starts them."
+      description="Check what came before the first day and review the opening."
     >
       <ButtonLink
         variant="outline"
