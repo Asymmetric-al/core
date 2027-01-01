@@ -8,6 +8,14 @@ import { z } from "zod";
 import { provesRollback } from "../../shared/command-outcome";
 import { ApiHttpError, logApiError } from "../../shared/http-errors";
 
+const EXPECTED_PUBLICATION_ERRORS = new Set([
+  "40001",
+  "55006",
+  "40P01",
+  "57014",
+  "55P03",
+]);
+
 export function publicationBusyStatus(code: string | undefined) {
   if (code === "40001" || code === "55006") {
     return 409;
@@ -219,6 +227,10 @@ export async function fulfilSitePublish(
   );
 
   if (rpcError) {
+    if (!EXPECTED_PUBLICATION_ERRORS.has(rpcError.code)) {
+      logApiError("cms.publish.fulfil", rpcError);
+    }
+
     if (rpcError.code === "42501" && rpcError.hint === "picture_not_allowed") {
       const reason = pictureReason.safeParse(rpcError.message);
 
@@ -347,8 +359,6 @@ export async function fulfilSitePublish(
         PUBLISH_CODES.busy,
       );
     }
-
-    logApiError("cms.publish.fulfil", rpcError);
 
     throw new ApiHttpError(
       503,

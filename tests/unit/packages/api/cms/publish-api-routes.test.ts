@@ -275,7 +275,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
   });
 
   it.each([
-    ...["40P01", "57014", "P0001"].map((code) => ({
+    ...["40P01", "57014", "P0001", "42883"].map((code) => ({
       code,
       hint: null,
       expected: {
@@ -284,6 +284,11 @@ describe("AL-2680 publish API routes & fulfilment", () => {
         message: "Nothing was published. Try again.",
       },
     })),
+    {
+      code: "55006",
+      hint: null,
+      expected: { status: 409, code: "busy" },
+    },
     {
       code: "55P03",
       hint: null,
@@ -331,6 +336,12 @@ describe("AL-2680 publish API routes & fulfilment", () => {
   ])(
     "explains a publication that waited or moved ($code, $hint)",
     async ({ code, hint, expected }) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const quiet = ["40001", "55006", "40P01", "57014", "55P03"].includes(
+        code,
+      );
+
       mocks.adminRpc.mockResolvedValueOnce({
         data: null,
         error: { code, hint, message: "Interrupted" },
@@ -351,6 +362,13 @@ describe("AL-2680 publish API routes & fulfilment", () => {
           contentDigest: "a".repeat(64),
         }),
       ).rejects.toMatchObject(expected);
+
+      const calls = logged.mock.calls.filter(
+        ([message]) => message === "[cms.publish.fulfil] Request failed",
+      );
+
+      logged.mockRestore();
+      expect(calls).toHaveLength(quiet ? 0 : 1);
     },
   );
 
