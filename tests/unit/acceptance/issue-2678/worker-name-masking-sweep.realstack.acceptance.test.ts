@@ -1166,6 +1166,10 @@ const SERVES_NO_WORKER_NAME = {
     "imports by name, status and counts, and the login name of the staff member who started each, never of one whose own record is restricted or high risk; ministry administrators only (AL-2562)",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_book_check(uuid,uuid)":
+    "findings, dates and amounts, with the login names of the staff members who recorded the check and posted the latest entry (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_book_changes(uuid,uuid)":
+    "counts and sums by set of books, the legal entity and company names, and the login name of the staff member who decided or connected each set (AL-1051, to be decided with FR-124)",
   "tenant_guard.approve_native_books(uuid,uuid,bigint,text,boolean,text,uuid,uuid)":
     "whether the books of a legal entity started, or the one reason why not; it returns no name (AL-3702)",
   "tenant_guard.read_opening_package(uuid,uuid,bigint)":
@@ -1194,6 +1198,10 @@ const SERVES_NO_WORKER_NAME = {
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
     "an entry that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
+  "tenant_guard.preview_fund_transfer(uuid,uuid,jsonb)":
+    "account names and the names of funds that have no worker. The entry preview excludes missionary funds from the name lookup (AL-3702)",
+  "tenant_guard.post_fund_transfer(uuid,uuid,jsonb,text,uuid,uuid)":
+    "ids and reasons for refusal. Account and fund names only contribute to the preview digest it checks (AL-3702)",
   "tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)":
     "what restrictions hold and what is due, why something is not released with the login name of the staff member who said so, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_restriction_evidence(uuid,uuid,uuid,uuid,integer)":
@@ -1210,6 +1218,8 @@ const SERVES_NO_WORKER_NAME = {
     "months, gifts by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1062)",
   "tenant_guard.read_accounting_refund_review(uuid,uuid,date,uuid,jsonb)":
     "months, refunds by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1091)",
+  "tenant_guard.read_accounting_cost_review(uuid,uuid,date,uuid,text)":
+    "months, processor costs by date, amount and ID, accounts, and the name of the fund bearing the costs. A worker's fund cannot bear those costs (AL-3702).",
   "tenant_guard.read_accounting_releases(uuid,uuid,bigint)":
     "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
   "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
@@ -1225,13 +1235,13 @@ const SERVES_NO_WORKER_NAME = {
     "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
   "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
     "for an agent, what read_accounting_report_gaps answers its owner: counts",
-  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid,jsonb)":
+  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid,jsonb,jsonb)":
     "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_connection(uuid,uuid)":
     "a legal entity's name, an outside company's name and the login name of the staff member who connected it (to be decided with FR-124, as for the policy)",
-  "tenant_guard.confirm_accounting_connection(uuid,uuid,uuid,uuid,text,text,uuid,uuid)":
+  "tenant_guard.confirm_accounting_connection(uuid,uuid,uuid,uuid,text,text,uuid,uuid,date,text)":
     "a legal entity's name, when its company is out of the sign-in's reach",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":

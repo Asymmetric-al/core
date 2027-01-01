@@ -47,8 +47,8 @@ import {
   ChartFields,
   chartOfDraft,
   chartProblems,
+  completeChart,
   draftOf,
-  starterChart,
 } from "./chart-fields";
 import { LockedFields } from "./locked-fields";
 import { Day } from "./moment";
@@ -389,7 +389,11 @@ export function BooksForm({
 }) {
   const id = useId();
   const summary = useRef<HTMLDivElement>(null);
-  const [answers, setAnswers] = useState<Answers>(prepared?.answers ?? {});
+
+  const [answers, setAnswers] = useState<Answers>(
+    prepared?.answers ??
+      (books.state === "external" ? { outsideBooks: "exist" } : {}),
+  );
 
   const [firstMonth, setFirstMonth] = useState<number | null>(
     prepared?.answers.fiscalYearFirstMonth ?? null,
@@ -404,11 +408,9 @@ export function BooksForm({
     prepared?.preparation ?? books.preparations[0]?.preparation ?? 0,
   );
 
-  const [draft, setDraft] = useState(() => {
-    const last = books.preparations[0]?.answers.chart ?? [];
-
-    return draftOf(last.length > 0 ? last : starterChart(kinds));
-  });
+  const [draft, setDraft] = useState(() =>
+    draftOf(completeChart(books.preparations[0]?.answers.chart ?? [], kinds)),
+  );
 
   const attested = ticked === books.attestation.sha256;
 

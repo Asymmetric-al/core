@@ -59,6 +59,8 @@ export const LARGE_TABLES = Object.freeze({
     "the ledger's entries, several rows per posted gift and per correction",
   "public.posted_gift_successors":
     "one row per correction or void of a posted gift, kept with the ledger",
+  "private.gift_change_days":
+    "one row per refund or dispute movement on a posted gift, kept with the ledger",
   "private.accounting_posting_intents":
     "one row per posted gift handed to the books, kept for good with its balanced effect",
   "private.accounting_effect_lines":

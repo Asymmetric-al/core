@@ -152,6 +152,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function commitOf(graph: Graph, { evidence = "worked out" } = {}) {
       await role(db, null);
+      await rows("SET CONSTRAINTS ALL DEFERRED");
 
       for (const table of GRAPH) {
         if (table === EVIDENCE && evidence === "worked out") {

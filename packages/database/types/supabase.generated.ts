@@ -21039,6 +21039,7 @@ export type Database = {
           p_environment: string | null;
           p_legal_entity_id: string | null;
           p_provider: string | null;
+          p_replaces_sequence?: number | null;
           p_scopes: string[] | null;
           p_state_sha256: string | null;
           p_tenant_id: string;
@@ -21253,6 +21254,16 @@ export type Database = {
           p_mapping_id: string | null;
           p_name: string | null;
           p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      check_accounting_books: {
+        Args: {
+          p_after_entry_id: string | null;
+          p_command_id: string | null;
+          p_expected_sequence: number | null;
+          p_legal_entity_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -21662,6 +21673,20 @@ export type Database = {
         };
         Returns: Json;
       };
+      confirm_accounting_book_check: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_sequence: number | null;
+          p_legal_entity_id: string | null;
+          p_looked_at_months: boolean | null;
+          p_reason: string | null;
+          p_result_sha256: string | null;
+          p_settled: boolean | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       confirm_accounting_connection: {
         Args: {
           p_attempt_id: string | null;
@@ -21669,8 +21694,10 @@ export type Database = {
           p_command_id: string | null;
           p_correlation_id: string | null;
           p_environment: string | null;
+          p_first_day?: string | null;
           p_legal_entity_id: string | null;
           p_provider: string | null;
+          p_reason?: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -21924,6 +21951,7 @@ export type Database = {
         Args: {
           p_command_id: string | null;
           p_correlation_id: string | null;
+          p_costs?: Json | null;
           p_legal_entity_id: string | null;
           p_posted_gift_ids: string[] | null;
           p_reason: string | null;
@@ -25904,6 +25932,17 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      post_fund_transfer: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_preview_sha256: string | null;
+          p_tenant_id: string;
+          p_transfer: Json | null;
+        };
+        Returns: Json;
+      };
       post_restriction_release: {
         Args: {
           p_command_id: string | null;
@@ -26053,6 +26092,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_fund_transfer: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+          p_transfer: Json | null;
+        };
+        Returns: Json;
+      };
       preview_posted_gift_change: {
         Args: {
           p_action: string | null;
@@ -26189,6 +26236,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_accounting_book_changes: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_book_check: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_accounting_books: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -26199,6 +26254,16 @@ export type Database = {
       };
       read_accounting_connection: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_cost_review: {
+        Args: {
+          p_after_cost_id: string | null;
+          p_legal_entity_id: string | null;
+          p_month_start: string | null;
+          p_tenant_id: string;
+          p_treatment: string | null;
+        };
         Returns: Json;
       };
       read_accounting_donor_terms: {

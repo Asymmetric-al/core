@@ -30,6 +30,7 @@ import type {
   Payouts,
   UnattributedReason,
 } from "../../../../../packages/api/src/admin/accounting/payouts-answer";
+import { payoutDetailSchema } from "../../../../../packages/api/src/admin/accounting/payouts-answer";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
 import { ENTITY } from "./accounting-chart-fixture";
 import {
@@ -232,6 +233,60 @@ const parts = async (view: ReturnType<typeof show>) =>
 const fact = (view: ReturnType<typeof show>, term: string) =>
   view.getByText(term, { selector: "dt" }).nextElementSibling?.textContent;
 
+const BALANCE = {
+  mode: "balance_window",
+  balanceType: "payments",
+  currency: "usd",
+  fromAt: "2026-03-16T10:00:00+00:00",
+  untilAt: "2026-03-17T10:00:01+00:00",
+  readAt: "2026-03-20T10:00:00+00:00",
+  pages: 2,
+  movementCount: 4,
+  amountMinor: 578,
+  feeMinor: 150,
+  netMinor: 428,
+  unclassified: 1,
+  classifications: [
+    {
+      class: "charge",
+      count: 2,
+      amountMinor: 7100,
+      feeMinor: 150,
+      netMinor: 6950,
+    },
+    {
+      class: "payout",
+      count: 1,
+      amountMinor: -6592,
+      feeMinor: 0,
+      netMinor: -6592,
+    },
+    {
+      class: null,
+      count: 1,
+      amountMinor: 70,
+      feeMinor: 0,
+      netMinor: 70,
+      example: { type: "new_kind", reportingCategory: "unseen" },
+    },
+  ],
+} as const;
+
+const UNLISTED = {
+  ...SECOND,
+  state: "not_attributable",
+  differenceMinor: null,
+  transactionCount: null,
+  readAt: null,
+} as const;
+
+const balanceDetail = {
+  ...DETAIL,
+  payout: UNLISTED,
+  composition: null,
+  balanceWindow: { ...BALANCE, classifications: [...BALANCE.classifications] },
+};
+
 describe("AL-1080: the payouts page", () => {
   it("lists the payouts with their standing, their bank comparison and how far they are read", async () => {
     const view = show();
@@ -289,6 +344,106 @@ describe("AL-1080: the payouts page", () => {
     expect(within(table).queryByText("Not gifts")).toBeNull();
   });
 
+  it("shows a bounded change independently of payout membership, funds and bank activity", async () => {
+    answers.payout = opened(balanceDetail);
+    const view = show(ONE);
+
+    const table = await view.findByRole("table", {
+      name: "Activity in the processor balance",
+    });
+
+    const region = view.getByRole("region", { name: "Balance activity" });
+
+    expect(region.textContent).toContain("Payments balance in USD");
+    expect(region.textContent).toContain("before Mar 17, 2026, 10:00:01 UTC");
+    expect(region.textContent).toContain("Mar 16, 2026, 10:00:00 UTC");
+    expect(region.textContent).toContain("Mar 20, 2026, 10:00:00 UTC");
+    expect(region.textContent).toContain("2 pages");
+    expect(region.textContent).toContain(
+      "doesn’t identify which transactions funded this payout",
+    );
+    expect(region.textContent).toContain("new_kind, unseen");
+    expect(region.textContent).toContain("Contact support");
+    expect(region.textContent).toContain("already included");
+    expect(amounts(table, "Payment")).toEqual([
+      "2",
+      "$71.00",
+      "$1.50",
+      "$69.50",
+    ]);
+    expect(amounts(table, "Payout transfer")).toEqual([
+      "1",
+      "minus $65.92",
+      "$0.00",
+      "minus $65.92",
+    ]);
+    expect(amounts(table, "Change in balance")).toEqual([
+      "4",
+      "$5.78",
+      "$1.50",
+      "$4.28",
+    ]);
+    expect(view.queryByRole("heading", { name: "By fund" })).toBeNull();
+    expect(fact(view, "Fee check")).toBe(
+      "The balance alone can’t show which fees belong to this payout.",
+    );
+    expect(fact(view, "Bank")).toBe(
+      "No bank row near its day has the same amount.",
+    );
+    expect(fact(view, "Transfer")).toBe(
+      "The payment processor says it was paid.",
+    );
+  });
+
+  it.each([
+    { mode: "payout" },
+    { currency: "cad" },
+    { fromAt: BALANCE.untilAt },
+    { readAt: BALANCE.fromAt },
+    { pages: 0 },
+    { movementCount: 3 },
+    { amountMinor: 600, netMinor: 450 },
+    { feeMinor: 151 },
+    { unclassified: 0 },
+    {
+      classifications: [BALANCE.classifications[0], BALANCE.classifications[0]],
+    },
+    {
+      classifications: [
+        {
+          ...BALANCE.classifications[0],
+          count: 4,
+          amountMinor: 578,
+          netMinor: 428,
+        },
+      ],
+      unclassified: 0,
+    },
+    {
+      classifications: BALANCE.classifications.map((line) => ({
+        ...line,
+        example: undefined,
+      })),
+    },
+  ])("refuses an inconsistent balance window %j", (changes) => {
+    expect(
+      payoutDetailSchema.safeParse({
+        ...balanceDetail,
+        balanceWindow: { ...BALANCE, ...changes },
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    { payout: SECOND },
+    { composition: COMPOSITION },
+    { payout: { ...UNLISTED, state: "gone" } },
+  ])("keeps balance evidence apart from other evidence %j", (changes) => {
+    expect(
+      payoutDetailSchema.safeParse({ ...balanceDetail, ...changes }).success,
+    ).toBe(false);
+  });
+
   it("keeps detail, gifts, transfer, bank and books apart and never says the money is matched", async () => {
     const view = show(ONE);
     await parts(view);
@@ -314,6 +469,126 @@ describe("AL-1080: the payouts page", () => {
     expect(document.body.textContent).not.toMatch(
       /reconciled|deposited|\bdone\b/iu,
     );
+  });
+
+  it("doesn’t take an older server’s silence for a fee check", async () => {
+    const view = show(ONE);
+    await parts(view);
+    expect(fact(view, "Fee check")).toContain("Not checked");
+  });
+
+  it.each([
+    [1908, 3, "$19.08 in net fees and taxes"],
+    [-102, 1, "$1.02 net credit"],
+    [0, 2, "Fees and credits cancel out"],
+    [0, 0, "No fees or taxes"],
+  ] as const)(
+    "checks %i across %i transactions without changing the payout",
+    async (totalMinor, costCount, expected) => {
+      answers.payout = opened({
+        composition: { ...COMPOSITION, transactionFeesMinor: totalMinor },
+        costEvidence: {
+          costCount,
+          totalMinor,
+          missing: 0,
+          differs: 0,
+          unclassified: 0,
+        },
+      });
+      const view = show(ONE);
+      const table = await parts(view);
+      const check = fact(view, "Fee check");
+      expect(check).toContain(expected);
+      expect(check).toContain("processor’s balance");
+      expect(amounts(table, "This payout")[0]).toBe("$65.92");
+      expect(fact(view, "Books")).toContain("doesn’t enter payouts");
+      expect(fact(view, "Bank")).toContain("No bank row");
+    },
+  );
+
+  it("keeps the listed fees visible when the separate balance check needs review", async () => {
+    answers.payout = opened({
+      costEvidence: {
+        costCount: 1,
+        totalMinor: null,
+        missing: 1,
+        differs: 2,
+        unclassified: 1,
+      },
+    });
+    const view = show(ONE);
+    const table = await parts(view);
+    expect(fact(view, "What it’s made of")).toContain("Adds up");
+    const check = fact(view, "Fee check");
+    expect(check).toContain("1 missing");
+    expect(check).toContain("2 differ");
+    expect(check).toContain("1 unclassified");
+    expect(check).toContain("Compare");
+    expect(check).not.toContain("$");
+    expect(amounts(table, "Taken from these transactions")[0]).toBe(
+      "minus $19.08",
+    );
+  });
+
+  it.each([
+    { missing: 1 },
+    { differs: 1 },
+    { unclassified: 1 },
+    { totalMinor: null },
+    { totalMinor: 1907 },
+    { missing: -1 },
+    { costCount: 0 },
+    { costCount: 5 },
+    { costCount: 4, missing: 2, totalMinor: null },
+  ])("rejects an inconsistent fee check %j", (change) => {
+    const costEvidence = {
+      costCount: 3,
+      totalMinor: 1908,
+      missing: 0,
+      differs: 0,
+      unclassified: 0,
+      ...change,
+    };
+
+    expect(
+      payoutDetailSchema.safeParse({ ...DETAIL, costEvidence }).success,
+    ).toBe(false);
+  });
+
+  it("rejects fee evidence when the payout itself doesn’t add up", () => {
+    expect(
+      payoutDetailSchema.safeParse({
+        ...DETAIL,
+        payout: { ...SECOND, state: "differs" },
+        costEvidence: {
+          costCount: 3,
+          totalMinor: 1908,
+          missing: 0,
+          differs: 0,
+          unclassified: 0,
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("includes separate charges once when comparing fees", () => {
+    const detail = {
+      ...DETAIL,
+      composition: {
+        ...COMPOSITION,
+        transactionFeesMinor: 1708,
+        ownFeesMinor: 200,
+      },
+      costEvidence: {
+        costCount: 3,
+        totalMinor: 1908,
+        missing: 0,
+        differs: 0,
+        unclassified: 0,
+      },
+    };
+
+    expect(payoutDetailSchema.parse(detail)).toEqual(detail);
   });
 
   it("shows a difference of one cent as a difference", async () => {
@@ -1351,6 +1626,25 @@ describe("AL-1080: the payouts page", () => {
         .getAttribute("href"),
     ).toBe(`${PAGE}?entity=${ENTITY}`);
     expect(view.queryByText("This payout couldn’t load")).toBeNull();
+  });
+
+  it("removes the whole balance window after a refusal even when the next request fails", async () => {
+    answers.payout = opened(balanceDetail);
+    const view = show(ONE);
+    await view.findByRole("region", { name: "Balance activity" });
+
+    for (const status of [403, 503]) {
+      answers.payout = json({ error: "Unavailable" }, { status });
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["admin", "accounting"] });
+      });
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      expect(
+        view.queryByRole("region", { name: "Balance activity" }),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain("$4.28");
+      expect(document.body.textContent).not.toContain("new_kind");
+    }
   });
 
   it.each([

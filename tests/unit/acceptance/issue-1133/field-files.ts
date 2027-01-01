@@ -14,6 +14,11 @@ const FILES = [
   "20270357366829_al1806_support_address_registration.sql",
   "20270357366830_al1806_support_address_custody.sql",
   "20270357366831_al1806_support_address_activation.sql",
+  "20270357366840_al3702_restore_check.sql",
+  "20270357366841_al3702_fund_transfers.sql",
+  "20270357366842_al1051_change_of_books.sql",
+  "20270357366843_al3702_processor_fees.sql",
+  "20270357366844_al3702_disputes.sql",
   "20270357366845_al1806_mail_ends.sql",
 ] as const;
 
