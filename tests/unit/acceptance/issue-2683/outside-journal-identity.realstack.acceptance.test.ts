@@ -30,6 +30,7 @@ import {
 import {
   committed,
   connected,
+  newGift,
   openJournalBench,
 } from "./outside-journal-bench";
 import type { Command, JournalBench } from "./outside-journal-bench";
@@ -116,6 +117,36 @@ async function movesBack(db: Client, side: Side, from: string) {
     [side.tenant, from],
   );
 }
+
+const oldPledge = (db: Client, side: Side, donorId: string) =>
+  db.query(
+    `INSERT INTO public.donor_pledges
+       (tenant_id, donor_id, amount, frequency, status, start_date, next_charge_at, stripe_subscription_id)
+     VALUES ($1, $2, 25, 'monthly', 'active', current_date, now(), 'sub_' || gen_random_uuid())`,
+    [side.tenant, donorId],
+  );
+
+const pledges = (db: Client, donorId: string) =>
+  rowsOf(
+    db,
+    "SELECT status, next_charge_at IS NOT NULL AS charges FROM public.donor_pledges WHERE donor_id = $1",
+    [donorId],
+  );
+
+const owedStops = (db: Client, side: Side) =>
+  rowsOf(
+    db,
+    `SELECT kind, cause, cause_id, done_at FROM private.identity_obligations
+      WHERE tenant_id = $1 AND kind IN ('stop_gift', 'stop_old_gift') ORDER BY kind`,
+    [side.tenant],
+  );
+
+const endsAccess = (db: Client, side: Side, user: string) =>
+  db.query(
+    `UPDATE authz.memberships SET is_active = false, revoked_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND user_id = $2 AND is_active`,
+    [side.tenant, user],
+  );
 
 const access = (db: Client, user: string) =>
   rowsOf(
@@ -493,7 +524,7 @@ describe.skipIf(!ADMIN_URL)(
         const first = await expectRun(
           [backup, "replay", "--apply"],
           1,
-          "Applied again: 1",
+          "Applied again: 2",
           "Can't be applied yet: 1",
           `donor account of login ${people.moved.id}. Move this donor account again with the operator's script`,
         );
@@ -522,6 +553,158 @@ describe.skipIf(!ADMIN_URL)(
         await expectRun([backup, "write", "--take-over"], 0);
       },
     );
+
+    async function givingDonor() {
+      const world = await committed(bench.db, async () => {
+        const sides = await setting(bench.db);
+        await donorLoginZone(bench.db);
+
+        return sides;
+      });
+
+      const { A, B } = world;
+
+      const gift = await newGift(bench.db, { sides: { A, B } });
+
+      const elsewhere = await committed(bench.db, async () => {
+        await bench.db.query(
+          "UPDATE public.recurring_cohorts SET ctrl_state = 'quarantined' WHERE group_id = $1",
+          [gift.group],
+        );
+        const held = await donor(bench.db, B, { user: gift.donor.user });
+        await oldPledge(bench.db, A, gift.donorId);
+        await oldPledge(bench.db, B, held.donor);
+
+        return held.donor;
+      });
+
+      return { A, B, user: gift.donor.user, donorId: gift.donorId, elsewhere };
+    }
+
+    it.each([
+      { name: "moved, then closed", moved: true, before: "nothing" },
+      {
+        name: "moved, and its access ended in an earlier transaction",
+        moved: true,
+        before: "revoked",
+      },
+      {
+        name: "moved, and its access ended and was replayed before it closed",
+        moved: true,
+        before: "replayed",
+      },
+      { name: "moved, and locked before", moved: true, before: "locked" },
+      {
+        name: "not moved, and its access ended in an earlier transaction",
+        moved: false,
+        before: "revoked",
+      },
+    ])(
+      "stops the gifts of a closed donor account: $name",
+      async ({ moved, before }) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+        const { A, B, user, donorId, elsewhere } = await givingDonor();
+        const backup = await bench.copy();
+
+        const own = moved
+          ? await committed(bench.db, () => moves(bench.db, A, user))
+          : user;
+
+        if (before === "locked") {
+          await bench.db.query(
+            "INSERT INTO private.login_locks (user_id, operator_id, reason) VALUES ($1, $2, 'test')",
+            [own, await operator(bench.db)],
+          );
+        } else if (before !== "nothing") {
+          await committed(bench.db, () => endsAccess(bench.db, A, own));
+        }
+
+        if (before === "replayed") {
+          await expectRun([url, "write"], 0);
+          await expectRun([url, "expect-restore"], 0);
+          await expectRun([backup, "replay", "--apply"], 0, "Applied again: 1");
+          await expectRun([url, "replay", "--apply"], 0);
+        }
+
+        await committed(bench.db, () => closesAccount(bench.db, own));
+
+        const stopped = [{ status: "cancelled", charges: false }];
+
+        const owed = ["stop_gift", "stop_old_gift"].map((kind) => ({
+          kind,
+          cause: "closure",
+          cause_id: own,
+          done_at: null,
+        }));
+
+        await expect(pledges(bench.db, donorId)).resolves.toEqual(stopped);
+        await expect(owedStops(bench.db, A)).resolves.toEqual(owed);
+
+        await expectRun([url, "write"], 0);
+
+        const kinds = stored().map(({ kind }) => kind);
+        expect(
+          kinds.indexOf(
+            before === "locked" ? "login_locked" : "access_revoked",
+          ),
+        ).toBeLessThan(kinds.indexOf("login_closed"));
+
+        await expectRun([url, "expect-restore"], 0);
+        await expectRun([backup, "replay", "--apply"], moved ? 0 : 1);
+
+        await inCopy(backup, async (db) => {
+          await expect(pledges(db, donorId)).resolves.toEqual(stopped);
+          await expect(owedStops(db, A)).resolves.toEqual(owed);
+          await expect(pledges(db, elsewhere)).resolves.toEqual(
+            moved ? [{ status: "active", charges: true }] : stopped,
+          );
+          await expect(owedStops(db, B)).resolves.toHaveLength(moved ? 0 : 1);
+        });
+      },
+    );
+
+    it("keeps the gifts of a moved donor account whose access ended, and access granted after the replay", async () => {
+      const { url } = bench;
+      await expectRun([url, "start"], 0);
+      const { A, B, user, donorId } = await givingDonor();
+      const backup = await bench.copy();
+
+      const own = await committed(bench.db, () => moves(bench.db, A, user));
+      await committed(bench.db, () => endsAccess(bench.db, A, own));
+      await expectRun([url, "write"], 0);
+      await expectRun([url, "expect-restore"], 0);
+      await expectRun(
+        [backup, "replay", "--apply"],
+        0,
+        "Applied again: 1",
+        "Complete for generation 2.",
+      );
+
+      const expectDonor = (active: boolean) =>
+        inCopy(backup, async (db) => {
+          const held = await access(db, user);
+          expect(held).toContainEqual(seat(A, "donor", { is_active: active }));
+          expect(held).toContainEqual(seat(B, "donor"));
+          await expect(pledges(db, donorId)).resolves.toEqual([
+            { status: "active", charges: true },
+          ]);
+          await expect(owedStops(db, A)).resolves.toEqual([]);
+        });
+
+      await expectDonor(false);
+
+      await inCopy(backup, (db) =>
+        db.query(
+          `UPDATE authz.memberships SET is_active = true, revoked_at = NULL
+            WHERE tenant_id = $1 AND user_id = $2 AND role = 'donor'`,
+          [A.tenant, user],
+        ),
+      );
+      await expectRun([url, "expect-restore"], 0);
+      await expectRun([backup, "replay", "--apply"], 0, "Applied again: 0");
+      await expectDonor(true);
+    });
 
     it("refuses a changed decision, an old copy of the store and a receipt of another chain", async () => {
       const { url, store } = bench;

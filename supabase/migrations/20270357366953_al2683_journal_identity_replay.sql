@@ -26,7 +26,10 @@
 -- hold. It waits until the operator has run scripts/db/move-donor-accounts.mjs again or
 -- the old login has no donor account there any more. If the new login began after the
 -- backup and was then closed, locked or removed, that decision is applied to the donor
--- account at the old login (p_source_id), or the restore would give it back.
+-- account at the old login (p_source_id), or the restore would give it back. Only a
+-- closing stops its gifts and removes its link to the Party. Ended access and a lock end
+-- the membership alone, as they did at the new login: a closing that is applied after
+-- them, in this run or a later one, finds the gifts through that link.
 -- Positions follow the recorded time, and a closing that overlaps a move can come before
 -- it. So the script takes the last move of that login, wherever it stands.
 --
@@ -103,7 +106,8 @@ BEGIN
 END;
 $$;
 
--- The donor account of one organization, at a login that stays.
+-- The donor account of one organization, at a login that stays. Without p_closed_login
+-- only its access ends.
 CREATE FUNCTION private.outside_journal_end_donor_account(
   p_tenant_id uuid, p_user_id uuid, p_closed_login uuid
 )
@@ -116,8 +120,8 @@ BEGIN
               JOIN public.donors AS d ON d.tenant_id = a.tenant_id AND d.party_id = a.party_id
              WHERE a.tenant_id = p_tenant_id AND a.user_id = p_user_id),
       p_user_id, NULL, 'closure', p_closed_login);
+    DELETE FROM public.account_links AS a WHERE a.tenant_id = p_tenant_id AND a.user_id = p_user_id;
   END IF;
-  DELETE FROM public.account_links AS a WHERE a.tenant_id = p_tenant_id AND a.user_id = p_user_id;
   UPDATE authz.memberships AS m SET is_active = false, updated_at = pg_catalog.now()
    WHERE m.tenant_id = p_tenant_id AND m.user_id = p_user_id AND m.role = 'donor' AND m.is_active;
 END;
@@ -171,7 +175,7 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM auth.users AS u WHERE u.id = v_login) THEN
       IF p_source_id IS NULL THEN
         v_answer := 'missing';
-      ELSIF private.outside_journal_has_donor_account(p_source_tenant_id, p_source_id) THEN
+      ELSIF NOT v_known AND private.outside_journal_has_donor_account(p_source_tenant_id, p_source_id) THEN
         PERFORM private.outside_journal_end_donor_account(
           p_source_tenant_id, p_source_id, CASE WHEN p_kind = 'login_closed' THEN v_login END);
         v_answer := 'applied';
@@ -269,7 +273,16 @@ BEGIN
         IF p_kind = 'account_moved_back' THEN
           RAISE EXCEPTION 'Move this donor account back with the operator''s script' USING ERRCODE = '55000';
         END IF;
-      ELSIF p_kind = 'account_moved' AND private.outside_journal_has_donor_account(p_tenant_id, p_subject_id) THEN
+      ELSIF p_kind = 'account_moved' AND private.outside_journal_has_donor_account(p_tenant_id, p_subject_id)
+            -- The link alone is left once the ended access of the new login was applied.
+            AND NOT (p_related_id <> p_subject_id
+              AND NOT EXISTS (
+                SELECT 1 FROM authz.memberships AS m
+                 WHERE m.tenant_id = p_tenant_id AND m.user_id = p_subject_id AND m.role = 'donor' AND m.is_active)
+              AND EXISTS (
+                SELECT 1 FROM private.outside_journal_records AS r
+                 WHERE (r.kind = 'access_revoked' AND r.related_id = p_related_id)
+                    OR (r.kind = 'login_locked' AND r.subject_id = p_related_id))) THEN
         RAISE EXCEPTION 'Move this donor account again with the operator''s script' USING ERRCODE = '55000';
       END IF;
     END IF;
