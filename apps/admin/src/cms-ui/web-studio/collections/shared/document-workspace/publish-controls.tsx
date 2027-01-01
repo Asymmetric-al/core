@@ -607,8 +607,15 @@ function ScopedPublishControls({
     setNotice("");
     announce("");
 
+    const earlier = priorQuestion.current;
+
+    const repeatsWithdrawal =
+      command.saved.withdrawal &&
+      earlier?.withdrawal === true &&
+      earlier.requestKey === command.saved.requestKey;
+
     const result = await submitConfirmation(target, command, signal, {
-      retry: Boolean(uncertain),
+      retry: Boolean(uncertain) || repeatsWithdrawal,
       onSlow: () => {
         if (signal.aborted) {
           return;

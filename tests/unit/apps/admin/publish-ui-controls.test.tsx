@@ -1701,6 +1701,54 @@ describe("Web Studio publish recovery", () => {
     expect(screen.getByRole("button", { name: "Withdraw now" })).toBeTruthy();
   });
 
+  it.each(["withdrawn", "unreachable"] as const)(
+    "checks the receipt when a second withdrawal of the same version gets only busy replies and the result is %s",
+    async (result) => {
+      await cancelUnanswered(await startWithdrawal());
+      expect(screen.getByText(toolbar.withdraw)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+      await tick(500);
+
+      fireEvent.change(screen.getByLabelText("Reason"), {
+        target: { value: "Urgent change" },
+      });
+
+      const message =
+        "Somebody else is publishing on this website or changing a worker's record. Nothing was withdrawn. Try again.";
+
+      fetchMock.mockImplementation(async (url) => {
+        if (!z.string().parse(url).endsWith("/publish-result")) {
+          return Response.json(
+            { code: "busy", error: message },
+            { status: 503 },
+          );
+        }
+
+        if (result === "withdrawn") {
+          return Response.json({
+            status: "withdrawn",
+            withdrawnReleaseId: ASSET_ID,
+            replaced: false,
+          });
+        }
+
+        throw new TypeError("offline");
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Withdraw now" }));
+      await tick(5500);
+      expect(screen.queryByText(message)).toBeNull();
+      expect(spoken).not.toContain(message);
+
+      const expected = result === "withdrawn" ? "Withdrawn" : noAnswer.withdraw;
+
+      expect(screen.getAllByText(expected).length).toBeGreaterThan(0);
+      expect(window.sessionStorage).toHaveLength(
+        result === "withdrawn" ? 0 : 1,
+      );
+    },
+  );
+
   it("keeps focus as the live version changes beside Check again", async () => {
     const { button, rerender } = await start();
     await cancelUnanswered(button);
