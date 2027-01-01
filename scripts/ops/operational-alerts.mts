@@ -185,7 +185,7 @@ async function check(config: AlertConfig, apply: boolean, tools: Tools) {
     );
   }
 
-  const { incidents, notices } = decide(state, findings, {
+  const { incidents, recoveries, notices } = decide(state, findings, {
     addresses,
     now,
     remindAfterHours: config.remindAfterHours,
@@ -207,6 +207,7 @@ async function check(config: AlertConfig, apply: boolean, tools: Tools) {
   }
 
   state.incidents = incidents;
+  state.recoveries = recoveries;
 
   for (const role of ROLES) {
     if (notices[role].length > 0) {

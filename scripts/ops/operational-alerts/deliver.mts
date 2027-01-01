@@ -36,6 +36,25 @@ function forget(state: State, { role, address, codes, queuedAt }: Message) {
   }
 }
 
+function recordDelivery(
+  state: State,
+  { role, address, codes, queuedAt }: Message,
+) {
+  for (const code of codes) {
+    const incident = state.incidents[code];
+
+    if (incident && queuedAt >= incident.openedAt) {
+      incident.reached = { ...incident.reached, [role]: address };
+    }
+
+    const { [role]: recovery, ...others } = state.recoveries[code] ?? {};
+
+    if (recovery?.address === address && recovery.queuedAt === queuedAt) {
+      state.recoveries[code] = others;
+    }
+  }
+}
+
 const later = (one: string | null, other: string) =>
   one !== null && one > other ? one : other;
 
@@ -91,6 +110,8 @@ export async function readDeliveries(
 
     if (outcome === "failed") {
       forget(state, message);
+    } else {
+      recordDelivery(state, message);
     }
   }
 

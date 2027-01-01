@@ -491,6 +491,203 @@ describe("AL-2683: operations alerts", () => {
     expect(textsTo(BACKUP).join("\n")).toContain("RECOVERED: Background work");
   });
 
+  const openThenRecover = async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    later(15 * MINUTE);
+    await check();
+    found = {};
+    later(15 * MINUTE);
+    await check();
+    capture.takeMails();
+    later(15 * MINUTE);
+    await check();
+  };
+
+  const recoveriesTo = (address: string) =>
+    textsTo(address).filter((text) =>
+      text.includes("RECOVERED: Background work"),
+    );
+
+  it("still owes recovery to a recipient whose first alert arrived before a reminder bounced", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    later(15 * MINUTE);
+    await check();
+    capture.takeMails();
+    later(24 * HOUR);
+    await check();
+    expect(textsTo(RESPONSIBLE)[0]).toContain("STILL OPEN");
+    capture.answers.delivery.set(RESPONSIBLE, "bounced");
+    found = {};
+    later(15 * MINUTE);
+    await check();
+    later(15 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toEqual([]);
+    expect(recoveriesTo(BACKUP)).toHaveLength(1);
+    capture.answers.delivery.clear();
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    capture.takeMails();
+    await check();
+    later(15 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toEqual([]);
+  });
+
+  it("tells a bounced recovery again after confirm, only to the person who missed it", async () => {
+    await openThenRecover();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toHaveLength(1);
+    capture.answers.delivery.set(RESPONSIBLE, "bounced");
+    later(15 * MINUTE);
+    await check();
+    capture.answers.delivery.clear();
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    capture.takeMails();
+
+    for (let runs = 0; runs < 3; runs += 1) {
+      await check();
+      later(15 * MINUTE);
+    }
+
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toEqual([]);
+  });
+
+  it.each(["bounced", "failed", "suppressed"])(
+    "tells a %s recovery again to both people, at most once an hour, until it arrives",
+    async (event) => {
+      await openThenRecover();
+      capture.takeMails();
+      capture.answers.delivery.set(RESPONSIBLE, event);
+      capture.answers.delivery.set(BACKUP, event);
+
+      for (let quiet = 0; quiet < 3; quiet += 1) {
+        later(15 * MINUTE);
+        await check();
+      }
+
+      expect(capture.mails).toEqual([]);
+      later(15 * MINUTE);
+      await recordJobs();
+      await check();
+      capture.answers.delivery.clear();
+
+      for (let runs = 0; runs < 3; runs += 1) {
+        later(15 * MINUTE);
+        await recordJobs();
+        await check();
+      }
+
+      expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+      expect(recoveriesTo(BACKUP)).toHaveLength(1);
+      expect(JSON.parse(await stateText())).toMatchObject({
+        incidents: {},
+        messages: [],
+      });
+    },
+  );
+
+  it("does not repeat a recovery that is still on its way", async () => {
+    await openThenRecover();
+    capture.answers.delivery.set(RESPONSIBLE, "sent");
+
+    for (let runs = 0; runs < 6; runs += 1) {
+      later(15 * MINUTE);
+      await recordJobs();
+      await check();
+    }
+
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+  });
+
+  it("holds a missed recovery while the problem is open again", async () => {
+    await openThenRecover();
+    capture.answers.delivery.set(RESPONSIBLE, "bounced");
+    capture.takeMails();
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    later(15 * MINUTE);
+    await check();
+    later(MINUTE);
+    capture.answers.delivery.clear();
+    await expect(run("confirm")).resolves.toBe(0);
+    found = {};
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toEqual([]);
+    expect(recoveriesTo(BACKUP)).toEqual([]);
+    later(15 * MINUTE);
+    await check();
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toHaveLength(1);
+  });
+
+  it("does not let an older recovery stand in for a newer one that bounced", async () => {
+    await openThenRecover();
+    const older = capture.mails.find(({ to }) => to === RESPONSIBLE)?.id ?? "";
+    capture.answers.delivery.set(older, "sent");
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    later(5 * MINUTE);
+    await check();
+    expect(textsTo(RESPONSIBLE).at(-1)).toContain("NEW: Background work");
+    found = {};
+    later(5 * MINUTE);
+    await check();
+    capture.takeMails();
+    later(5 * MINUTE);
+    await check();
+    const newer = capture.mails.find(({ to }) => to === RESPONSIBLE)?.id ?? "";
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    capture.answers.delivery.set(older, "delivered");
+    capture.answers.delivery.set(newer, "bounced");
+    later(5 * MINUTE);
+    await check();
+    capture.takeMails();
+    later(HOUR);
+    await recordJobs();
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toEqual([]);
+  });
+
+  it("tells again that a problem is no longer watched when that mail bounced", async () => {
+    capture.holdJournal(new Date(now.getTime() - 2 * HOUR));
+    await check();
+    later(MINUTE);
+    await check();
+    Object.assign(config, { journal: { off: "No journal yet" } });
+    later(MINUTE);
+    await check();
+    capture.answers.delivery.set(BACKUP, "bounced");
+    later(MINUTE);
+    await check();
+    capture.answers.delivery.clear();
+    capture.takeMails();
+    later(HOUR);
+    await recordJobs();
+    await check();
+    expect(textsTo(BACKUP).join("\n")).toContain("NOT WATCHED NOW");
+    expect(textsTo(RESPONSIBLE).join("\n")).not.toContain("NOT WATCHED NOW");
+  });
+
+  it("goes on from a state file written before recoveries were kept", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    const current = await stateText();
+    const older = current.replace('  "recoveries": {},\n', "");
+    expect(older).not.toBe(current);
+    await writeFile(path.join(folder, "state", "state.json"), older);
+    found = {};
+    await check();
+    await expect(check()).resolves.toBe(0);
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    expect(recoveriesTo(BACKUP)).toHaveLength(1);
+  });
+
   it("keeps what a newer alert said when an older one fails", async () => {
     found.jobs_failed = { count: 1, organizations: 1, since: START };
     await check();

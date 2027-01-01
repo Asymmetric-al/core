@@ -8,13 +8,13 @@ const RETRY_AFTER = HOUR;
 
 export type Addresses = Record<Role, string>;
 
-type Change = "NEW" | "WORSE" | "STILL OPEN" | "RECOVERED" | "NOT WATCHED NOW";
+type Change = "NEW" | "WORSE" | "STILL OPEN";
 
-interface Notice {
-  change: Change;
-  code: Code;
-  incident: Incident;
-}
+type Closing = "RECOVERED" | "NOT WATCHED NOW";
+
+type Notice =
+  | { change: Change; code: Code; incident: Incident }
+  | { change: Closing; code: Code };
 
 function lastFailure(state: State, role: Role, address: string) {
   const contact = state.contacts[role];
@@ -137,6 +137,19 @@ function changeFor(
     : null;
 }
 
+const isWaiting = (
+  state: State,
+  role: Role,
+  code: Code,
+  queuedAt: string | null,
+) =>
+  state.messages.some(
+    (message) =>
+      message.role === role &&
+      message.queuedAt === queuedAt &&
+      message.codes.includes(code),
+  );
+
 export function decide(
   state: State,
   findings: Findings,
@@ -147,17 +160,44 @@ export function decide(
   }: { addresses: Addresses; now: Date; remindAfterHours: number },
 ) {
   const incidents: State["incidents"] = {};
+  const recoveries = { ...state.recoveries };
   const notices: Record<Role, Notice[]> = { responsible: [], backup: [] };
 
   const reachable = ROLES.filter(
     (role) => !isResting(state, role, addresses[role], now),
   );
 
-  const tellKnown = (change: Change, code: Code, incident: Incident) => {
+  const tellClosed = (
+    change: Closing,
+    code: Code,
+    incident: Incident | undefined,
+  ) => {
+    const owed = { ...recoveries[code] };
+
     for (const role of ROLES) {
-      if (incident.told[role]?.address === addresses[role]) {
-        notices[role].push({ change, code, incident });
+      const address = addresses[role];
+
+      if (
+        incident?.told[role]?.address === address ||
+        incident?.reached?.[role] === address
+      ) {
+        owed[role] = { address, queuedAt: null };
       }
+
+      const recovery = owed[role];
+
+      if (
+        recovery?.address === address &&
+        reachable.includes(role) &&
+        !isWaiting(state, role, code, recovery.queuedAt)
+      ) {
+        notices[role].push({ change, code });
+        owed[role] = { address, queuedAt: now.toISOString() };
+      }
+    }
+
+    if (Object.keys(owed).length > 0) {
+      recoveries[code] = owed;
     }
   };
 
@@ -166,18 +206,16 @@ export function decide(
     const earlier = state.incidents[code];
 
     if (finding.state === "off") {
-      if (earlier) {
-        tellKnown("NOT WATCHED NOW", code, earlier);
-      }
+      tellClosed("NOT WATCHED NOW", code, earlier);
 
       continue;
     }
 
     if (finding.state === "clear") {
-      if (earlier?.clearOnce) {
-        tellKnown("RECOVERED", code, earlier);
-      } else if (earlier) {
+      if (earlier && !earlier.clearOnce) {
         incidents[code] = { ...earlier, clearOnce: true };
+      } else {
+        tellClosed("RECOVERED", code, earlier);
       }
 
       continue;
@@ -209,7 +247,7 @@ export function decide(
     incidents[code] = { ...incident, told };
   }
 
-  return { incidents, notices };
+  return { incidents, recoveries, notices };
 }
 
 const several = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -260,14 +298,17 @@ export function render(
       ? "You are the responsible person for these alerts. The backup person gets them too."
       : "You are the backup person. Act when the responsible person does not.",
     `Checked at ${now.toISOString()}.`,
-    ...notices.flatMap(({ change, code, incident }) =>
-      change === "RECOVERED" || change === "NOT WATCHED NOW"
-        ? ["", `${change}: ${CATALOG[code].title} [${code}]`]
+    ...notices.flatMap((notice) =>
+      "incident" in notice
+        ? [
+            "",
+            ...incidentLines(notice.code, notice.incident).map((line, index) =>
+              index === 0 ? `${notice.change}: ${line}` : line,
+            ),
+          ]
         : [
             "",
-            ...incidentLines(code, incident).map((line, index) =>
-              index === 0 ? `${change}: ${line}` : line,
-            ),
+            `${notice.change}: ${CATALOG[notice.code].title} [${notice.code}]`,
           ],
     ),
     "",

@@ -132,11 +132,15 @@ node scripts/ops/operational-alerts.mts status --config FILE --max-age-minutes 4
 
 Both people get an alert when a problem opens, when its size doubles and
 when a check that failed to run confirms a problem. They get reminders daily
-by default. Two consecutive clear results trigger recovery notices.
+by default. Two consecutive clear results trigger recovery notices. If a
+reminder bounces, anyone who received the earlier alert still gets a recovery
+notice once their mailbox can receive mail again.
 
 A bounced message does not count as delivered. New alerts to that address
 wait an hour from the failed attempt. The next check after that hour sends
-open problems again. To retry sooner, repair the mailbox and run `confirm`,
+open problems again, and recovery notices that did not arrive. A missed
+recovery notice goes only to the person who missed it, and waits while the
+problem is open again. To retry sooner, repair the mailbox and run `confirm`,
 then `check --apply`. A contact without a confirmed delivery, with a later
 failure or with mail unconfirmed for over 30 minutes cannot establish health.
 After three days without confirmation, the monitor starts another attempt.

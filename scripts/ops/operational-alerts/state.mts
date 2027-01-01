@@ -21,6 +21,7 @@ const incident = z.strictObject({
   since: time.nullable(),
   openedAt: time,
   clearOnce: z.boolean(),
+  reached: z.partialRecord(z.enum(ROLES), digest).optional(),
   told: z.partialRecord(
     z.enum(ROLES),
     z.strictObject({ address: digest, at: time, kind, count }),
@@ -44,10 +45,18 @@ const contact = z.strictObject({
   failedAt: time.nullable(),
 });
 
+const recovery = z.strictObject({
+  address: digest,
+  queuedAt: time.nullable(),
+});
+
 const stateSchema = z.strictObject({
   version: z.literal(1),
   environment: z.string(),
   incidents: z.partialRecord(code, incident),
+  recoveries: z
+    .partialRecord(code, z.partialRecord(z.enum(ROLES), recovery))
+    .default({}),
   messages: z.array(message),
   contacts: z.partialRecord(z.enum(ROLES), contact),
   lastRun: z.strictObject({ at: time, exitCode: z.int() }).nullable(),
@@ -140,6 +149,7 @@ export async function readState(
       version: 1,
       environment,
       incidents: {},
+      recoveries: {},
       messages: [],
       contacts: {},
       lastRun: null,
