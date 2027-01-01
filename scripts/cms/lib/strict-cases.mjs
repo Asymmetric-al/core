@@ -45,6 +45,7 @@ export const requiredCases = [
 
 export const manualCases = [
   "an editor recovers an acknowledged draft in another browser and restores a private version without changing the public page @manual",
+  "a publisher adds a page to the public menu by keyboard at 390 and 1440 pixels @manual",
 ].map((name) => ({ name, file: happyFile }));
 
 const caseResult = z.object({

@@ -20,6 +20,8 @@ import { waitForHydratedControl } from "./helpers/auth-mail";
 import { releaseOrigin } from "./helpers/public-release";
 import type { JsonBodyObject } from "../../apps/admin/lib/value-guards";
 import { budgetLimit } from "../../packages/lib/cms/capacity-profile";
+import { requireValue } from "./helpers/require-value";
+import { storedMenus } from "./helpers/web-studio-records";
 import { localLogin } from "./helpers/cms-local-login";
 import { pairedMenuJourney } from "./helpers/cms-menu-release";
 import {
@@ -904,6 +906,127 @@ async function checkMovedLetter(visitor: Page, before: string, after: string) {
   expect(direct?.status()).toBe(200);
   expect(direct?.request().redirectedFrom()).toBeNull();
   await expect(letter).toBeVisible();
+}
+
+async function openVisitorMenu(
+  visitor: Page,
+  navigation: Locator,
+  width: number,
+) {
+  if (width === 390) {
+    const trigger = studioButton(navigation, "Open menu");
+    await waitForHydratedControl(trigger);
+    await trigger.press("Enter");
+
+    return visitor.getByRole("dialog", { name: "Main navigation" });
+  }
+
+  return navigation;
+}
+
+async function menuFixtures(page: Page) {
+  const site = await siteOf(page, adminBaseURL);
+
+  const readMainMenu = async () => {
+    const menu = (await storedMenus(site)).find(
+      (item) => item.purpose === "primary",
+    );
+
+    return requireValue(menu, "main menu");
+  };
+
+  const mainMenu = await readMainMenu();
+
+  const headers = {
+    ...(await writeHeaders(page, adminBaseURL)),
+    ...NO_IDLE_CONNECTION,
+  };
+
+  const replaceItems = async (items: object[]) => {
+    const response = await page.request.patch(
+      `${adminBaseURL}/web-studio/api/navigation/${mainMenu.id}`,
+      {
+        headers,
+        data: { items, updatedAt: (await readMainMenu()).updatedAt },
+      },
+    );
+
+    expect(response.status(), await response.text()).toBe(200);
+  };
+
+  const api = `${adminBaseURL}/web-studio/api/web-studio`;
+
+  const state = async (docKind: "page" | "navigation", docId: string) => {
+    const response = await page.request.get(`${api}/heads`, {
+      headers: NO_IDLE_CONNECTION,
+      params: { siteId: site, docKind, docId, locale: "en" },
+    });
+
+    expect(response.status(), await response.text()).toBe(200);
+
+    const body: unknown = await response.json();
+
+    return body;
+  };
+
+  const publishFixture = async (name: string) => {
+    const docId = await createDraftPage(page, adminBaseURL, name);
+
+    const saved = z
+      .object({
+        latestVersionId: z.guid(),
+        latestVersionUpdatedAt: z.string(),
+      })
+      .parse(await state("page", docId));
+
+    const reply = await page.request.post(`${api}/publish`, {
+      headers,
+      data: {
+        siteId: site,
+        locale: "en",
+        reach: "listed",
+        page: {
+          docId,
+          versionId: saved.latestVersionId,
+          versionUpdatedAt: saved.latestVersionUpdatedAt,
+        },
+      },
+    });
+
+    expect(reply.status(), await reply.text()).toBe(200);
+
+    return docId;
+  };
+
+  const withdraw = async (
+    docKind: "page" | "navigation",
+    docId: string,
+    published = true,
+  ) => {
+    if (!published) {
+      return;
+    }
+
+    const { head } = z
+      .object({ head: z.object({ releaseId: z.guid() }) })
+      .parse(await state(docKind, docId));
+
+    const reply = await page.request.post(`${api}/withdraw`, {
+      headers,
+      data: {
+        siteId: site,
+        docKind,
+        docId,
+        locale: "en",
+        reason: "The outreach ended",
+        expectedReleaseId: head.releaseId,
+      },
+    });
+
+    expect(reply.status(), await reply.text()).toBe(200);
+  };
+
+  return { mainMenu, publishFixture, replaceItems, withdraw };
 }
 
 test.use({ trace: "off" });
@@ -3311,4 +3434,118 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await deleteDocument(page, adminBaseURL, "pages", id);
     }
   });
+
+  if (!process.env.CI) {
+    test("a publisher adds a page to the public menu by keyboard at 390 and 1440 pixels @manual", async ({
+      page,
+      browser,
+    }) => {
+      await signInToStudio(page);
+
+      const { mainMenu, publishFixture, replaceItems, withdraw } =
+        await menuFixtures(page);
+
+      const stamp = Date.now();
+      const title = `Newsletters ${stamp}`;
+      const home = await publishFixture("Home");
+      const id = await publishFixture(title);
+      const visitor = await browser.newPage();
+      const editor = `${adminBaseURL}/web-studio/collections/navigation/${mainMenu.id}`;
+      const path = `/newsletters-${stamp}`;
+      let published = false;
+
+      const publishAtWidth = async (width: number) => {
+        await replaceItems([
+          {
+            kind: "link",
+            label: "Our work",
+            href: "https://mission.example/work",
+          },
+        ]);
+        await page.setViewportSize({ width, height: 960 });
+        await visitor.setViewportSize({ width, height: 960 });
+        await page.goto(pageEditor(id));
+        await page
+          .getByRole("link", {
+            name: "Add to a menu — Main menu",
+            exact: true,
+          })
+          .press("Enter");
+        await expect(page).toHaveURL(editor);
+
+        const label = page
+          .getByRole("group", { name: "Menu items", exact: true })
+          .getByRole("textbox", { name: "Label", exact: true })
+          .last();
+
+        await expect(label).toBeFocused();
+        await expect(label).toHaveValue(title);
+
+        const save = page.waitForResponse(
+          (r) =>
+            r.request().method() === "PATCH" &&
+            new URL(r.url()).pathname ===
+              `/web-studio/api/navigation/${mainMenu.id}`,
+        );
+
+        await studioButton(page, "Save").press("Enter");
+        expect((await save).status()).toBe(200);
+        await expect(studioButton(page, "Save")).toBeDisabled();
+        await page
+          .getByRole("link", { name: `Back to “${title}”` })
+          .press("Enter");
+        await expect(page).toHaveURL(pageEditor(id));
+
+        const show = page.getByRole("link", {
+          name: "Show in the menu — Main menu",
+          exact: true,
+        });
+
+        await expect(show).toBeFocused();
+        await show.press("Enter");
+        await expect(label).toBeFocused();
+        await studioButton(page, "Publish").press("Enter");
+
+        const dialog = page.getByRole("dialog", {
+          name: "Publish navigation",
+        });
+
+        const confirm = studioButton(dialog, "Publish now");
+        await expect(confirm).toBeEnabled();
+        await confirm.press("Enter");
+        await expect(dialog).toBeHidden();
+        await expect(studioButton(page, "Withdraw")).toBeVisible();
+        published = true;
+        expect((await visitor.goto(publicOrigin))?.status()).toBe(200);
+
+        const navigation = visitor.getByRole("navigation", {
+          name: "Main navigation",
+        });
+
+        const menu = await openVisitorMenu(visitor, navigation, width);
+        const link = menu.getByRole("link", { name: title, exact: true });
+
+        await expect(link).toBeVisible();
+        await expect(link).toHaveAttribute("href", path);
+        await withdraw("navigation", mainMenu.id);
+        published = false;
+      };
+
+      try {
+        await test.step("Post the menu link at 390px", () =>
+          publishAtWidth(390));
+
+        await test.step("Post the menu link at 1440px", () =>
+          publishAtWidth(1440));
+      } finally {
+        await visitor.close();
+        await withdraw("navigation", mainMenu.id, published);
+        await replaceItems(mainMenu.items);
+        await withdraw("page", id);
+        await deleteDocument(page, adminBaseURL, "pages", id);
+        await withdraw("page", home);
+        await deleteDocument(page, adminBaseURL, "pages", home);
+      }
+    });
+  }
 });
