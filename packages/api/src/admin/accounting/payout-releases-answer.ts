@@ -48,6 +48,7 @@ export const PAYOUT_WAITS = [
   "balance_differs",
   "opening_holds_less",
   "payout_crosses_the_opening",
+  "payout_arrival_unclear",
   "payout_not_left",
   "destination_missing",
   "destination_not_linked",

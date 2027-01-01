@@ -1872,6 +1872,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_opening_zone",
           "private.accounting_payout_candidate",
           "private.accounting_payout_complete",
+          "private.accounting_payout_window",
           "private.accounting_posted_gifts_changed",
           "private.accounting_refund_candidate",
           "private.accounting_refund_complete",
