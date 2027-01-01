@@ -1029,6 +1029,7 @@ export function serializeNavigationForPublish(
   sitePageSubjects?: ReadonlyMap<string, SitePageSubject>,
   ownHosts?: ReadonlySet<string>,
   siteHosts: ReadonlySet<string> = ownHosts ?? new Set(),
+  oldLinks: ReadonlyMap<string, string> = new Map(),
 ): SerializedNavigationPublish {
   const label = optionalText(doc.label);
 
@@ -1068,7 +1069,11 @@ export function serializeNavigationForPublish(
 
   function serializeLink(item: DraftLink) {
     const sourceLabel = `Navigation item "${item.label}"`;
-    const href = item.page ? sitePagePaths.get(item.page) : item.href;
+    const moved = item.href ? oldLinks.get(item.href) : undefined;
+
+    const href = item.page
+      ? sitePagePaths.get(item.page)
+      : (moved ?? item.href);
 
     if (!href) {
       throw new Error(
@@ -1120,7 +1125,7 @@ export function serializeNavigationForPublish(
       openInNewTab: item.openInNewTab,
     };
 
-    if (pageId && (item.page || path !== "/")) {
+    if (pageId && (item.page || moved || path !== "/")) {
       link.pageId = pageId;
     }
 

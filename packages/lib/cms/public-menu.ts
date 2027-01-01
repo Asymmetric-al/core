@@ -248,7 +248,8 @@ export function checkMenu(
     }
 
     const children = rows.safeParse(row.links);
-    const href = text.safeParse(row.href).data?.trim() === "" ? null : row.href;
+    const typed = text.safeParse(row.href).data?.trim();
+    const href = typed === undefined ? row.href : typed || null;
 
     const fields = [
       present(row.page) ? "page" : null,

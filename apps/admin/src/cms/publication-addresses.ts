@@ -1,42 +1,15 @@
 import { readSitePageLinks } from "@asym/api/cms/publish/reads";
 import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
 
-import {
-  isJsonBodyArray,
-  isJsonBodyRecord,
-  isString,
-} from "../../lib/value-guards";
+import { isString } from "../../lib/value-guards";
 import type { actorFind } from "./ports/actor-port";
 import { normalizeSitePagePath, readLinkAddresses } from "./publish-serializer";
 import { readLinkedSiteHosts } from "./tenancy/core-session";
 import { idOf } from "./tenancy/reference-id";
 
-import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
+import type { JsonBodyObject } from "../../lib/value-guards";
 import type { CoreSession } from "./tenancy/core-session";
 import type { PayloadRequest } from "payload";
-
-function replaceLinks(
-  doc: JsonBodyObject,
-  links: Map<string, string>,
-): JsonBodyObject {
-  function visit(value: JsonBodyValue, key = ""): JsonBodyValue {
-    if (isString(value) && readLinkAddresses(value, key).length > 0) {
-      return links.get(value) ?? value;
-    }
-
-    if (isJsonBodyArray(value)) {
-      return value.map((item) => visit(item));
-    }
-
-    return isJsonBodyRecord(value) ? replaceLinks(value, links) : value;
-  }
-
-  return links.size === 0
-    ? doc
-    : Object.fromEntries(
-        Object.entries(doc).map(([key, value]) => [key, visit(value, key)]),
-      );
-}
 
 export class ParentPageRequiredError extends Error {
   constructor(message: string) {
@@ -73,8 +46,12 @@ export async function publicationAddresses(input: {
   const current = pageId ? livePages.get(pageId) : undefined;
   const livePaths = new Set(livePages.values());
 
+  const menuAddresses = new Set(
+    readLinkAddresses(navigation).map((href) => href.trim()),
+  );
+
   const addresses = ownHosts
-    ? [...readLinkAddresses(page), ...readLinkAddresses(navigation)]
+    ? [...readLinkAddresses(page), ...menuAddresses]
     : [];
 
   const paths = new Map<string, string>();
@@ -170,6 +147,8 @@ export async function publicationAddresses(input: {
     path,
     page,
     oldLinks: links,
-    navigation: navigation ? replaceLinks(navigation, links) : null,
+    oldMenuLinks: new Map(
+      [...links].filter(([href]) => menuAddresses.has(href)),
+    ),
   };
 }

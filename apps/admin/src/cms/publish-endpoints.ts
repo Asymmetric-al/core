@@ -720,13 +720,14 @@ function publishHandler({
               ownHosts,
             })
           : null,
-        serializedNav: resolved.navigation
+        serializedNav: navigationDoc
           ? serializeNavigationForPublish(
-              resolved.navigation,
+              navigationDoc,
               sitePagePaths,
               sitePageSubjects,
               ownHosts,
               resolved.linkedHosts.siteHosts,
+              resolved.oldMenuLinks,
             )
           : null,
       };
@@ -1128,11 +1129,12 @@ async function checkDraftLinks(
           ownHosts,
         })
       : serializeNavigationForPublish(
-          resolved.navigation ?? saved,
+          saved,
           sitePagePaths,
           undefined,
           ownHosts,
           resolved.linkedHosts.siteHosts,
+          resolved.oldMenuLinks,
         );
 
     const links = readLinkAddresses(body);

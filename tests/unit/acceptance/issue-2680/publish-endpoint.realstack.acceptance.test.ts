@@ -1019,6 +1019,79 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       }
     });
 
+    it("AL-1356: a typed link in a menu published with a page that becomes Home follows that page once another one is Home", async () => {
+      const siteId = randomUUID();
+      const host = `${siteId}.example.org`;
+
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Home Site', false, 'active')",
+        [siteId, A],
+      );
+      await s.admin.query(claimSql({ host, tenant: A, site: siteId }));
+      await s.site(A, siteId);
+
+      const camp = await s.page(A, siteId, { title: "Camp", slug: "camp" });
+
+      const menu = await s.navigation(A, siteId, [
+        { label: "Camp", href: `https://${host}/camp?from=menu` },
+      ]);
+
+      const publishAt = async (
+        page: { id: string },
+        slug: string,
+        choice: JsonBodyObject = {},
+      ) => {
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          draft: true,
+          id: page.id,
+          data: { slug },
+        });
+
+        const { rows } = await s.admin.query<{ id: string; saved: Date }>(
+          "select id, version_updated_at as saved from cms._pages_v where parent_id = $1 and latest",
+          [page.id],
+        );
+
+        const { id, saved } = readRequiredRow(rows[0]);
+
+        const response = await callPublish({
+          siteId,
+          page: {
+            docId: page.id,
+            versionId: id,
+            versionUpdatedAt: saved.toISOString(),
+          },
+          reach: "listed",
+          ...choice,
+        });
+
+        expect(response.status, await response.clone().text()).toBe(200);
+      };
+
+      const shown = async () =>
+        (
+          await s.admin.query<{ href: string }>(
+            "select navigation #>> '{items,0,href}' as href from public.read_public_site($1)",
+            [host],
+          )
+        ).rows;
+
+      await publishAt(camp, "camp");
+      await publishAt(camp, "home", {
+        navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+      });
+      await expect(shown()).resolves.toEqual([
+        { href: `https://${host}/?from=menu` },
+      ]);
+
+      await publishAt(camp, "summer");
+      await publishAt(await s.page(A, siteId, { title: "Welcome" }), "home");
+      await expect(shown()).resolves.toEqual([
+        { href: `https://${host}/summer?from=menu` },
+      ]);
+    });
+
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {
       const siteId = randomUUID();
       await s.admin.query(

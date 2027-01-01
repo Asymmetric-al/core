@@ -117,6 +117,46 @@ describe("Main and footer menus", () => {
     },
   );
 
+  it("takes a web address with spaces around it and publishes it without them", async () => {
+    const data = {
+      ...menu,
+      items: [{ label: "Partner", href: " https://partner.example/give " }],
+    };
+
+    await expect(save(data)).resolves.toEqual([]);
+    expect(serializeNavigationForPublish(data, pages).body.items).toEqual([
+      {
+        label: "Partner",
+        href: "https://partner.example/give",
+        openInNewTab: false,
+      },
+    ]);
+  });
+
+  it("keeps a typed link with its page when the page becomes Home, and leaves the links to Home alone", () => {
+    const home = { label: "Home", href: "https://hope.example/" };
+    const camp = { label: "Camp", href: "https://hope.example/camp?from=menu" };
+
+    const result = serializeNavigationForPublish(
+      { ...menu, items: [home, camp] },
+      new Map([[page, "/"]]),
+      undefined,
+      new Set(["hope.example"]),
+      undefined,
+      new Map([[camp.href, "https://hope.example/?from=menu"]]),
+    );
+
+    expect(result.body.items).toEqual([
+      { ...home, openInNewTab: false },
+      {
+        label: "Camp",
+        href: "https://hope.example/?from=menu",
+        openInNewTab: false,
+        pageId: page,
+      },
+    ]);
+  });
+
   it("ignores the hidden new-tab choice after changing to an internal destination", async () => {
     const data = {
       ...menu,
