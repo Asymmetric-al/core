@@ -426,11 +426,16 @@ built from a variable, each on the `profile_backfill` branch of
     the chain check read only the literals inside the chain, so
     `.select(COLUMNS)` with `const COLUMNS = "id, role"` on `profiles` passed.
     The first argument of each call now resolves through the file's own
-    `const` declarations: a bare name, a name inside a template, and a
-    constant built from another. This covers select lists, filter columns and
-    written rows. A shorthand key (`{ role }`) in a row literal is a write too.
-    Only the first argument resolves, since the later ones are values. Two
-    constants of one name in a file are both read, which errs toward a finding.
+    `const` declarations: a bare name, an alias of another constant, every
+    declarator in a multi-binding `const` statement, a name inside a template,
+    and a constant built from another. This covers select lists, filter columns
+    and written rows. A shorthand key (`{ role }`) in a row literal or in any
+    row of an array write (`[{ phone }, { role }]`) is a write too, inspected
+    only at top level so nested objects (`{ settings: { role } }`) are not
+    misreported. Only the first argument resolves through constants, so options
+    in later arguments (such as `upsert(row, { onConflict: COL })`) are read
+    only when written inline as a literal. Two constants of one name in a file
+    are both read, which errs toward a finding.
     The repository had no such read when the check learned to see them. The
     hand-written `Profile`, `Donor` and `Missionary` types and the browser row
     schemas lost the four columns in the same change, and
@@ -480,8 +485,13 @@ It cannot prove that:
   table name held in a variable, a builder continued in a later statement
   (`query = query.eq("tenant_id", t)`), `select("*")` or a hand-written REST
   address. Removing the four columns from `supabase.generated.ts` and running
-  the type check finds those on a typed client; the contract release does that
-  when it regenerates the file.
+  the type check catches only the cases the typed Supabase client rejects at
+  compile time (such as `.eq("role", ...)` or inline `.update({ role })`, and
+  `.select(...)` when the removed field is read from the result); calls the
+  typed client does not reject — including an unread `.select("id, role")`,
+  `.is`, `.not`, `.in`, `.order`, `.match`, `.or`, `onConflict`, or
+  `.update(row)` with a variable — remain a limit of static checking even when
+  the contract release regenerates `supabase.generated.ts`.
 
 Where it does no flow analysis it errs toward a finding: a record variable
 filled from a retired table and later from a table that keeps the column,

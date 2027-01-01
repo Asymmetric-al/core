@@ -125,8 +125,10 @@ const UESCAPE = /'((?:[^']|'')*)'/iy;
 const CHAIN_REST = /[\w$.]*/y;
 const CHAIN_LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
 
-const CONSTANT_HEAD =
-  /\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(?=["'`{[])/g;
+const CONST_KEYWORD = /\bconst\s+/g;
+const CONST_BINDING = /^\s*([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)+)?=(?!>)\s*/;
+const CONST_VALUE_START = /^["'`{[]/;
+const AS_CONST_SUFFIX = /\s+as\s+const\s*$/;
 
 const TEMPLATE_NAME = /\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g;
 const LITERAL_BODY = /^(["'`])([\s\S]*?)\1/;
@@ -1006,10 +1008,35 @@ function chainCalls(chain) {
 function fileConstants(text) {
   const constants = new Map();
 
-  for (const match of text.matchAll(CONSTANT_HEAD)) {
-    const value = chainFrom(text, match.index + match[0].length).trim();
+  for (const match of text.matchAll(CONST_KEYWORD)) {
+    let cursor = match.index + match[0].length;
 
-    constants.set(match[1], [...(constants.get(match[1]) ?? []), value]);
+    while (cursor < text.length) {
+      const binding = CONST_BINDING.exec(text.slice(cursor));
+
+      if (!binding) {
+        break;
+      }
+
+      const valueStart = cursor + binding[0].length;
+      const raw = chainFrom(text, valueStart);
+      const value = raw.trim().replace(AS_CONST_SUFFIX, "");
+
+      if (CONST_VALUE_START.test(value) || SAFE_NAME.test(value)) {
+        constants.set(binding[1], [
+          ...(constants.get(binding[1]) ?? []),
+          value,
+        ]);
+      }
+
+      cursor = valueStart + raw.length;
+
+      if (text[cursor] !== ",") {
+        break;
+      }
+
+      cursor += 1;
+    }
   }
 
   return constants;
@@ -1079,12 +1106,58 @@ function splitTopLevel(text) {
   return parts;
 }
 
-function shorthandKeys(argument) {
-  const row = /^\[?\s*\{([\s\S]*)\}/.exec(argument)?.[1];
+function splitBalanced(text) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
 
-  return row === undefined
-    ? []
-    : splitTopLevel(row).map((entry) => entry.trim());
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+
+    if (char === "'" || char === '"' || char === "`") {
+      let j = i + 1;
+
+      while (j < text.length && text[j] !== char) {
+        if (text[j] === "\\") {
+          j += 1;
+        }
+
+        j += 1;
+      }
+
+      i = j;
+      continue;
+    }
+
+    if ("([{".includes(char)) {
+      depth += 1;
+    } else if (")]}".includes(char)) {
+      depth -= 1;
+    } else if (char === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+
+  parts.push(text.slice(start));
+
+  return parts;
+}
+
+function shorthandKeys(argument) {
+  const trimmed = argument.trim().replace(AS_CONST_SUFFIX, "");
+  const arrayBody = /^\[([\s\S]*)\]$/.exec(trimmed)?.[1];
+  const items = arrayBody === undefined ? [trimmed] : splitBalanced(arrayBody);
+
+  return items.flatMap((item) => {
+    const objectBody = /^\{([\s\S]*)\}$/.exec(
+      item.trim().replace(AS_CONST_SUFFIX, ""),
+    )?.[1];
+
+    return objectBody === undefined
+      ? []
+      : splitBalanced(objectBody).map((entry) => entry.trim());
+  });
 }
 
 function chainUses(chain, table, constants) {

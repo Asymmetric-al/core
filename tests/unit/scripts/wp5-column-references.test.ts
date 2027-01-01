@@ -88,6 +88,21 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
       `await client.from("profiles").update({ phone, role });`,
       ["update:role"],
     ],
+    [
+      "a constant alias of another constant",
+      `const BASE = "id, role";\nconst COLUMNS = BASE;\nawait client.from("profiles").select(COLUMNS);`,
+      ["select:role"],
+    ],
+    [
+      "a later declarator in a multi-binding const statement",
+      `const OTHER = "id", COLUMNS = "role";\nawait client.from("profiles").select(COLUMNS);`,
+      ["select:role"],
+    ],
+    [
+      "a shorthand key in a later row of an array write",
+      `await client.from("profiles").upsert([{ phone }, { role }]);`,
+      ["upsert:role"],
+    ],
   ])("finds a retired column through %s", (_form, text, uses) => {
     expect(scanText("packages/api/src/a.ts", text)).toMatchObject([
       { kind: "chain", uses },
@@ -104,6 +119,8 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
           `const role = "staff";`,
           `await client.from("memberships").select(OTHER);`,
           `await client.from("profiles").select(COLUMNS).eq("id", role);`,
+          `await client.from("profiles").update({ settings: { a, role, b } });`,
+          `const A = B;\nconst B = A;\nawait client.from("profiles").select(A);`,
           `await client.from("profiles").update({ phone: role });`,
           `await client.from("profiles").update(next(role, tenant_id));`,
         ].join("\n"),
