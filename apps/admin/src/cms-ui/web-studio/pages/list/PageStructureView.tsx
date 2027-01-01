@@ -22,7 +22,12 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
-import { focusIsLost, focusOn, useLoadRetry } from "@asym/ui/hooks";
+import {
+  focusIsLost,
+  focusOn,
+  useFocusHandoff,
+  useLoadRetry,
+} from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { useConfig } from "@payloadcms/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -270,6 +275,7 @@ function StructureLevel({
 
   const localLink = useRef<HTMLAnchorElement>(null);
   const firstLink = rootLink ?? localLink;
+  const pageTitle = useFocusHandoff(() => focusOn(firstLink.current));
   const publication = useContext(PagePublicationContext);
   const parentKey = parentId ?? "__root__";
   const currentPage = levelPages.get(parentKey) ?? 0;
@@ -302,7 +308,10 @@ function StructureLevel({
           return (
             <li key={node.id} className="min-w-0">
               <Item variant="outline" size="sm" render={<div />}>
-                <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div
+                  ref={pageTitle}
+                  className="flex min-w-0 flex-1 items-center gap-2"
+                >
                   {hasChildren ? (
                     <Button
                       type="button"

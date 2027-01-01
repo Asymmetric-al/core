@@ -846,10 +846,15 @@ describe("PageStructureWorkspace", () => {
     });
   }
 
-  async function renderWithPageReload() {
+  async function renderWithPageReload(
+    initialPages = PAGES,
+    order?: Promise<Response>,
+  ) {
     const reload = Promise.withResolvers<Response>();
     let reads = 0;
-    let pages = PAGES;
+    let pages = initialPages;
+    let orderReads = 0;
+    const reading = Promise.withResolvers<boolean>();
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
@@ -867,6 +872,8 @@ describe("PageStructureWorkspace", () => {
         reads += 1;
 
         if (reads === 2) {
+          reading.resolve(true);
+
           return await reload.promise;
         }
 
@@ -879,6 +886,14 @@ describe("PageStructureWorkspace", () => {
       }
 
       if (url.includes("/page-orders?")) {
+        orderReads += 1;
+
+        if (order && orderReads === 2) {
+          reading.resolve(true);
+
+          return await reload.promise;
+        }
+
         return Response.json({
           docs: pages.map(({ id }, position) => ({ id, page: id, position })),
           hasNextPage: false,
@@ -886,14 +901,21 @@ describe("PageStructureWorkspace", () => {
       }
 
       if (url.includes("/web-studio/page-order")) {
-        return Response.json({ error: conflict }, { status: 409 });
+        return order ?? Response.json({ error: conflict }, { status: 409 });
       }
 
       if (init?.method === "PATCH") {
-        const moved = { ...TEAM_PAGE, parentPage: "p-who" };
-        pages = pages.map((page) => (page.id === moved.id ? moved : page));
+        const { parentPage } = z
+          .object({ parentPage: z.string() })
+          .parse(JSON.parse(z.string().parse(init.body)));
 
-        return Response.json({ doc: moved });
+        const moved = pages.find((page) => url.includes(`/pages/${page.id}?`));
+
+        pages = pages.map((page) =>
+          page === moved ? { ...page, parentPage } : page,
+        );
+
+        return Response.json({ doc: { ...moved, parentPage } });
       }
 
       return Response.json({ states: {}, visibility: {}, paths: {} });
@@ -908,8 +930,9 @@ describe("PageStructureWorkspace", () => {
     return {
       container,
       reload,
-      async finish() {
-        reload.resolve(Response.json({ docs: pages, hasNextPage: false }));
+      reading: reading.promise,
+      async finish(docs: readonly unknown[] = pages) {
+        reload.resolve(Response.json({ docs, hasNextPage: false }));
         await waitFor(() => expect(client.isFetching()).toBe(0));
         await waitForFocusFrames();
       },
@@ -934,6 +957,65 @@ describe("PageStructureWorkspace", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Move page" }));
     await screen.findByRole("region", { name: "Move result" });
   }
+
+  it.each(["move", "order"])(
+    "keeps focus in the chosen search window when a late %s displaces its first row",
+    async (kind) => {
+      const post = Promise.withResolvers<Response>();
+
+      const pending = await renderWithPageReload(
+        reports,
+        kind === "order" ? post.promise : undefined,
+      );
+
+      fireEvent.change(await screen.findByRole("searchbox"), {
+        target: { value: "Report" },
+      });
+      await screen.findByText("150 pages found");
+
+      if (kind === "move") {
+        const menu = await openActions("Report 001");
+        fireEvent.click(menu.getByRole("menuitem", { name: "Move page…" }));
+        const dialog = within(await screen.findByRole("dialog"));
+        fireEvent.click(
+          dialog.getByRole("button", { name: /New parent page/ }),
+        );
+        fireEvent.change(
+          screen.getByRole("textbox", { name: "Search parent pages" }),
+          { target: { value: "Report 150" } },
+        );
+        fireEvent.click(screen.getByRole("option", { name: /Report 150/ }));
+        fireEvent.click(dialog.getByRole("button", { name: "Move page" }));
+        await screen.findByRole("region", { name: "Move result" });
+        await pending.reading;
+      } else {
+        const menu = await openActions("Report 100");
+        fireEvent.click(menu.getByRole("menuitem", { name: "Move down" }));
+      }
+
+      const next = screen.getByRole("button", { name: "Next results" });
+      next.focus();
+      fireEvent.click(next);
+      expect(document.activeElement).toBe(screen.getByText("Report 101"));
+
+      if (kind === "order") {
+        post.resolve(Response.json({ positions: {} }));
+        await pending.reading;
+        const order = reports.map(({ id }) => id);
+        order.splice(99, 2, "100", "99");
+        await pending.finish(
+          order.map((page, position) => ({ id: page, page, position })),
+        );
+      } else {
+        await pending.finish();
+      }
+
+      expect(screen.queryByText("Report 101")).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByText(kind === "order" ? "Report 100" : "Report 102"),
+      );
+    },
+  );
 
   it.each(["dialog", "menu", "another row"])(
     "preserves focus during a refused order reload in %s",
