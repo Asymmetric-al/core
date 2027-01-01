@@ -347,7 +347,7 @@ interface Offered extends OwnChoices {
 const finishedIn = (choices: UnsavedChoices): readonly ChoiceSave[] =>
   CHOICE_STEPS.flatMap((step) => choices[step].finished);
 
-const hasApart = (choices: UnsavedChoices): boolean =>
+export const hasApart = (choices: UnsavedChoices): boolean =>
   CHOICE_STEPS.some((step) => choices[step].isApart);
 
 const isUnsaved = (choices: UnsavedChoices): boolean =>
@@ -378,6 +378,18 @@ export function askBeforeUnload() {
     window.removeEventListener("beforeunload", ask);
   };
 }
+
+const guardUntil = (ended: Promise<void>) => {
+  const stopAsking = askBeforeUnload();
+  const stopCounting = registerUnsavedWork(() => true);
+
+  runDetached(
+    ended.finally(() => {
+      stopAsking();
+      stopCounting();
+    }),
+  );
+};
 
 export function useChoiceSaves({
   importId,
@@ -524,7 +536,7 @@ export function useChoiceSaves({
   useLayoutEffect(
     () => () => {
       if (sending.current !== null) {
-        runDetached(sending.current.finally(askBeforeUnload()));
+        guardUntil(sending.current);
       }
     },
     [],
@@ -694,7 +706,7 @@ export function useChoiceSaves({
         rest.current = SAVE_ORDER.flatMap((step) => choices[step].due);
       }
 
-      setAsks(isUnsaved(choices));
+      setAsks(isUnsaved(choices) || sending.current !== null);
 
       for (const step of CHOICE_STEPS) {
         if (settled(refusals[step], choices[step]) !== refusals[step]) {

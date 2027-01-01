@@ -48,6 +48,7 @@ import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import {
   CHOICE_STEPS,
+  hasApart,
   hasOpenWork,
   settled,
   useChoiceSaves,
@@ -896,7 +897,7 @@ function OpenImport({
     change.error !== null &&
     change.error === waitedFor &&
     !hasUnsaved &&
-    !CHOICE_STEPS.some((step) => choices[step].isApart);
+    !hasApart(choices);
 
   const { reset } = change;
 
@@ -1109,7 +1110,11 @@ function OpenImport({
   const unsavedOnReview =
     isSaving || isWaiting ? COLUMN_WORDS.saving : waitsToShow;
 
-  const waitsForPerson = isToldAbove ? PAGE_WORDS.maybeLost : undefined;
+  const waitsForClosing = hasApart(choices)
+    ? REVIEW_WORDS.closeFirst
+    : undefined;
+
+  const waitsForPerson = isToldAbove ? PAGE_WORDS.maybeLost : waitsForClosing;
 
   const heldOnReview =
     unsavedOnReview ??

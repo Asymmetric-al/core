@@ -1062,11 +1062,155 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
       expect(notice()).not.toBeNull();
     });
 
+    it.each(["request_refused", "sign_in_needed"] as const)(
+      "is told on a page opened again when its own only asked to sign in after %s",
+      async (code) => {
+        const reply = Promise.withResolvers<Response>();
+        server.on("POST name", async () => await reply.promise);
+        getQueryClient().clear();
+        const { rerender } = render(shown("visible"));
+        await pass();
+        await press(button(RENAME));
+        await save(NEW_NAME);
+        rerender(shown("hidden"));
+        await pass();
+        server.on("GET", () => refuse("sign_in_needed"));
+        reply.resolve(refuse(code));
+        await pass(1000);
+        rerender(shown("visible"));
+        await pass(1000);
+        expect(button(PAGE_WORDS.tryAgain)).toBeDefined();
+        expect(noForm()).toBeNull();
+        cleanup();
+        server.shows(named(OLD_NAME, 0));
+        render(page(false, OLD_NAME));
+        await pass(1000);
+
+        expect(title().textContent).toBe(OLD_NAME);
+        expect(notice()).not.toBeNull();
+      },
+    );
+
+    it("is still told in its form when its page was left while the import was refused", async () => {
+      server.on("POST name", () => refuse("request_refused"));
+      getQueryClient().clear();
+      const { rerender } = render(shown("visible"));
+      await pass();
+      await press(button(RENAME));
+      await save(NEW_NAME);
+      server.on("GET", () => refuse("access_refused"));
+      await readAgain();
+      expect(noForm()).toBeNull();
+      rerender(shown("hidden"));
+      await pass();
+      rerender(shown("visible"));
+      await pass(1000);
+      await mayReadAgain();
+
+      expect(field().value).toBe(NEW_NAME);
+      expect(form().getByRole("alert").textContent).toContain(
+        OUTCOMES.request_refused.reason,
+      );
+      expect(notice()).toBeNull();
+    });
+
     it("isn't announced on an import that can't be found any more", async () => {
       const finish = await savesLater("import_not_found");
       await finish(answer(saved(7)));
 
       expect(server.spoken).not.toContain(SAVED);
+    });
+  });
+
+  describe("when the values are hidden meanwhile", () => {
+    const hides = async () => {
+      server.shows(named(OLD_NAME, null, { hidden: true, name: null }));
+      await readAgain();
+      expect(title().textContent).toBe(HIDDEN_NAME);
+      expect(noForm()).toBeNull();
+    };
+
+    const showsAgain = async () => {
+      server.shows(named(OLD_NAME, 0));
+      await readAgain();
+      expect(title().textContent).toBe(OLD_NAME);
+    };
+
+    const savesLater = async () => {
+      const reply = Promise.withResolvers<Response>();
+      server.on("POST name", async () => await reply.promise);
+      await open();
+      await press(button(RENAME));
+      await save(NEW_NAME);
+
+      return async (answered: Response) => {
+        reply.resolve(answered);
+        await pass(1000);
+      };
+    };
+
+    it.each(["before", "after"] as const)(
+      "is told above when it failed %s that, and only in its form once they are shown again",
+      async (when) => {
+        const finish = await savesLater();
+
+        const fails = async () => {
+          await finish(refuse("request_refused"));
+        };
+
+        const [first, second] =
+          when === "before" ? [fails, hides] : [hides, fails];
+
+        await first();
+        expect(notice()).toBeNull();
+        await second();
+        expect(notice()).not.toBeNull();
+        expect(alerts().join(" ")).not.toContain(
+          OUTCOMES.request_refused.reason,
+        );
+        await showsAgain();
+
+        expect(field().value).toBe(NEW_NAME);
+        expect(form().getByRole("alert").textContent).toContain(
+          OUTCOMES.request_refused.reason,
+        );
+        expect(alerts()).toHaveLength(1);
+        expect(notice()).toBeNull();
+      },
+    );
+
+    it("keeps nothing of it once the person went on with what is saved", async () => {
+      const finish = await savesLater();
+      await hides();
+      await finish(refuse("request_refused"));
+      await press(button(PAGE_WORDS.goOn));
+      await showsAgain();
+
+      expect(noForm()).toBeNull();
+      expect(alerts()).toEqual([]);
+    });
+
+    it("says nothing of a name that was saved", async () => {
+      const finish = await savesLater();
+      await hides();
+      await finish(answer(saved(7)));
+      expect(notice()).toBeNull();
+      await showsAgain();
+
+      expect(noForm()).toBeNull();
+      expect(alerts()).toEqual([]);
+    });
+
+    it("keeps a name that somebody only typed", async () => {
+      await open();
+      await press(button(RENAME));
+      await write(NEW_NAME);
+      await hides();
+      expect(notice()).toBeNull();
+      await showsAgain();
+
+      expect(field().value).toBe(NEW_NAME);
+      expect(alerts()).toEqual([]);
     });
   });
 
@@ -1157,5 +1301,6 @@ describe("#2580 a new name that isn't saved after its page was left", () => {
 
     expect(alerts().join(" ")).not.toContain(OUTCOMES.changed_elsewhere.reason);
     expect(notice()).toBeNull();
+    expect(noForm()).toBeNull();
   });
 });

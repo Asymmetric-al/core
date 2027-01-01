@@ -245,8 +245,8 @@ const isHeld = (
 const heldAt = <Each extends Kept>(kept: Each | undefined, revision: number) =>
   kept !== undefined && isHeld(kept, revision) ? kept : undefined;
 
-const isUnsaved = (kept: Kept | undefined) =>
-  kept !== undefined && kept.savedIn === undefined;
+const isUnsaved = (kept: Kept | undefined, sent?: Kept) =>
+  kept !== undefined && kept !== sent && kept.savedIn === undefined;
 
 export const isAfter = (own: Kept, sent: Kept | undefined, revision: number) =>
   own.savedIn === undefined &&
@@ -259,20 +259,17 @@ const orNone = (apart: ApartChoices): ApartChoices | undefined =>
     ? undefined
     : apart;
 
-function setApart({
-  headers,
-  columns: own,
-  typed,
-  source,
-  address,
-  apart: earlier,
-}: KeptDraft): ApartChoices | undefined {
+function setApart(
+  { headers, columns: own, typed, source, address, apart: earlier }: KeptDraft,
+  running?: SentChoices,
+): ApartChoices | undefined {
   const columns = [...headers].flatMap(
     ([column, header]): readonly ApartColumn[] => {
       const kept = own.get(column);
       const text = typed.get(column) ?? "";
 
-      return isUnsaved(kept) || text.trim() !== ""
+      return isUnsaved(kept, running?.columns.get(column)?.own) ||
+        text.trim() !== ""
         ? [
             {
               column,
@@ -297,8 +294,12 @@ function setApart({
       ...columns,
       ...(earlier?.columns ?? []).filter((each) => !isNewer(each)),
     ],
-    source: isUnsaved(source) ? source?.answer : earlier?.source,
-    address: isUnsaved(address) ? address?.answer : earlier?.address,
+    source: isUnsaved(source, running?.source)
+      ? source?.answer
+      : earlier?.source,
+    address: isUnsaved(address, running?.address)
+      ? address?.answer
+      : earlier?.address,
   });
 }
 
@@ -391,6 +392,16 @@ export const isReplaced = (
   revision: number,
 ): boolean =>
   base !== undefined && revision >= baseIn && !isSameState(base, now);
+
+const isMadeElsewhere = (
+  own: Kept | undefined,
+  now: SavedState | undefined,
+  revision: number,
+): boolean =>
+  own !== undefined &&
+  now !== undefined &&
+  isUnsaved(own) &&
+  isReplaced(own, now, revision);
 
 export function optionColumns({ prepared, hidden, confirmed }: ImportAnswer) {
   if (!prepared?.mapping || hidden || confirmed) {
@@ -582,10 +593,18 @@ function useRowPick(
       ? held
       : undefined;
 
+  if (
+    held !== undefined &&
+    unsaved === undefined &&
+    isMadeElsewhere(held, now, revision)
+  ) {
+    setOwn({ ...held, base: now, baseIn: revision, savedIn: revision });
+  }
+
   const apart =
     own !== undefined &&
     own.fit !== fit &&
-    own.savedIn === undefined &&
+    isUnsaved(own, running?.row) &&
     isNew(own)
       ? own
       : earlier;
@@ -807,7 +826,9 @@ function useColumnDraft(
   );
 
   const apart =
-    draft === undefined || draft.fit === fit ? draft?.apart : setApart(draft);
+    draft === undefined || draft.fit === fit
+      ? draft?.apart
+      : setApart(draft, running);
 
   const closeApart = () => {
     setDraft((before) =>
@@ -850,6 +871,34 @@ function useColumnDraft(
       isAfter(held.address, running?.address, revision))
       ? held.address
       : undefined;
+
+  const stillOwn = new Map(
+    [...held.columns].filter(([column, own]) => {
+      const now = stored.get(column);
+
+      return (
+        changed.has(column) ||
+        !isMadeElsewhere(own, now && savedState(now, hidden), revision)
+      );
+    }),
+  );
+
+  const isSourceKnown =
+    ownSource === undefined &&
+    isMadeElsewhere(held.source, answerState(chosenSource), revision);
+
+  const isAddressKnown =
+    ownAddress === undefined &&
+    isMadeElsewhere(held.address, answerState(addressOf(mapping)), revision);
+
+  if (stillOwn.size < held.columns.size || isSourceKnown || isAddressKnown) {
+    setDraft({
+      ...held,
+      columns: stillOwn,
+      source: isSourceKnown ? undefined : held.source,
+      address: isAddressKnown ? undefined : held.address,
+    });
+  }
 
   const source = ownSource?.savedIn === undefined ? ownSource : undefined;
   const address = ownAddress?.savedIn === undefined ? ownAddress : undefined;

@@ -101,6 +101,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onFailed,
   onRowAccess,
   onRunRefused,
+  isThere = true,
   comesBack = false,
   movesUp = false,
   hasUnsaved,
@@ -118,6 +119,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onFailed?: (asked: ImportChange<Answer>) => void;
   onRowAccess?: (current: boolean, error?: Error | null) => void;
   onRunRefused?: () => void;
+  isThere?: boolean;
   comesBack?: boolean;
   movesUp?: boolean;
   hasUnsaved?: () => boolean;
@@ -138,9 +140,10 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   };
 
   const movesUpNow = () =>
-    movesUp || (importId !== undefined && isAway(client, importId));
+    movesUp || !isThere || (importId !== undefined && isAway(client, importId));
 
   const { isLeft, lose } = useLostChanges(importId, {
+    isThere,
     comesBack,
     hasUnsaved: () =>
       (unanswered.current !== null &&
@@ -226,12 +229,16 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         return;
       }
 
+      if (!isLeft.current && asked.onUnsaved) {
+        asked.onUnsaved(error);
+
+        return;
+      }
+
+      unanswered.current = asked;
+
       if (isLeft.current) {
         lose(isConfirm(asked));
-      } else if (asked.onUnsaved) {
-        asked.onUnsaved(error);
-      } else {
-        unanswered.current = asked;
       }
     },
     onSuccess: async (saved, asked) => {
@@ -242,7 +249,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         isPartly?.(saved) === true &&
         (isLeft.current || isShown?.() === false)
       ) {
-        lose();
+        lose(isConfirm(asked));
         onLetGo?.();
       }
     },

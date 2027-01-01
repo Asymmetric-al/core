@@ -62,6 +62,7 @@ const FILE_WAITS = "Your choices on the File step aren't saved yet.";
 const COLUMNS = "Confirm your columns";
 const REVIEW = "Review and import";
 const CONFIRM = "Add 3 people";
+const CLOSE_FIRST = "Close your earlier choices before you start this import.";
 const NOT_NEEDED = "We don't need it in Asym";
 
 type Prepared = NonNullable<ImportAnswer["prepared"]>;
@@ -1549,6 +1550,41 @@ describe("#2566 a page that is left while it saves", () => {
     expect(asksToStay()).toBe(false);
   });
 
+  it.each(["hidden", "closed"] as const)(
+    "counts as unsaved work until the answer, also when its page is %s",
+    async (how) => {
+      const { turn } = await open();
+      const answer = slowly("PATCH columns");
+      await choose("Given name", "Use as First name");
+      expect(hasUnsavedWork()).toBe(true);
+
+      if (how === "hidden") {
+        await turn("hidden");
+      } else {
+        cleanup();
+      }
+
+      expect(hasUnsavedWork()).toBe(true);
+      expect(asksToStay()).toBe(true);
+      await answer();
+      expect(hasUnsavedWork()).toBe(false);
+      expect(asksToStay()).toBe(false);
+    },
+  );
+
+  it("asks before the tab closes until the answer when the person couldn't prepare the import for a while", async () => {
+    const { client } = await open();
+    const mayPrepare = view;
+    const answer = slowly("PATCH columns");
+    await choose("Given name", "Use as First name");
+    await readsAgain(client, { ...mayPrepare, prepared: null });
+    expect(asksToStay()).toBe(true);
+    await readsAgain(client, mayPrepare);
+    expect(asksToStay()).toBe(true);
+    await answer();
+    expect(asksToStay()).toBe(false);
+  });
+
   it("asks before the tab closes while choices are kept apart", async () => {
     await open();
     const { prepared } = view;
@@ -1567,6 +1603,120 @@ describe("#2566 a page that is left while it saves", () => {
 
     await press("Close my choices");
     expect(asksToStay()).toBe(false);
+  });
+
+  describe("when the file is read again before the answer", () => {
+    const EARLIER = /Your earlier (?:choices aren't saved|file choice)/;
+
+    const sending = {
+      "a column": {
+        address: "PATCH columns",
+        shown: DRAFT,
+        make: async () => {
+          await choose("Mail", "Use as Email");
+        },
+        replaced: draftAt(9, preparedWith({ headerRow: 2 })),
+      },
+      "a picked row": {
+        address: PICKS,
+        shown: NO_COLUMNS,
+        make: async () => {
+          await pick("Row 2");
+        },
+        replaced: draftAt(9, {
+          ...preparedWith(),
+          mapping: null,
+          file: readFile({ readRevision: 2 }),
+          picked: { headerRow: 1, separator: "," },
+        }),
+      },
+    };
+
+    const sends = async (
+      {
+        address,
+        shown,
+        make,
+        replaced,
+      }: (typeof sending)[keyof typeof sending],
+      reply: () => Response,
+    ) => {
+      const client = new QueryClient();
+      const page = await open(shown, client);
+      const finish = slowly(address, reply);
+      await make();
+      expect(saves(address)).toHaveLength(1);
+
+      return { client, page, replaced, finish };
+    };
+
+    const isSaved = () => Response.json({ importId: ID, revision: 4 });
+    const isRefused = () => refuse("changed_elsewhere");
+
+    it.each(Object.entries(sending))(
+      "says that %s isn't saved only once it's known",
+      async (_what, choice) => {
+        const { client, finish, replaced } = await sends(choice, isRefused);
+        await readsAgain(client, replaced);
+        expect(alertText()).toBe("");
+        expect(asksToStay()).toBe(true);
+        await finish();
+
+        expect(alertText()).toMatch(EARLIER);
+        expect(asksToStay()).toBe(true);
+      },
+    );
+
+    it.each(Object.entries(sending))(
+      "says nothing of %s once it's saved",
+      async (_what, choice) => {
+        const { client, finish, replaced } = await sends(choice, isSaved);
+        await readsAgain(client, replaced);
+        await finish();
+
+        expect(alertText()).toBe("");
+        expect(asksToStay()).toBe(false);
+      },
+    );
+
+    it.each(
+      Object.entries(sending).flatMap(([what, choice]) => [
+        [what, "isn't saved", choice, isRefused, true] as const,
+        [what, "is saved", choice, isSaved, false] as const,
+      ]),
+    )(
+      "tells of %s on another page only if it %s",
+      async (_what, _how, choice, reply, isTold) => {
+        const { client, finish, page, replaced } = await sends(choice, reply);
+        await readsAgain(client, replaced);
+        await page.turn("hidden");
+        await open(view, client);
+        expect(alertText()).toBe("");
+        await finish();
+
+        expect(alertText().includes(PAGE_WORDS.maybeLost)).toBe(isTold);
+      },
+    );
+
+    it.each(
+      Object.entries(sending).flatMap(([what, choice]) => [
+        [what, "isn't saved", choice, isRefused, true] as const,
+        [what, "is saved", choice, isSaved, false] as const,
+      ]),
+    )(
+      "tells of %s above only if it %s when the person can't prepare the import any more",
+      async (_what, _how, choice, reply, isTold) => {
+        const { client, finish, replaced } = await sends(choice, reply);
+        await readsAgain(client, replaced);
+        await readsAgain(client, { ...replaced, prepared: null });
+        expect(alertText()).toBe("");
+        expect(asksToStay()).toBe(true);
+        await finish();
+
+        expect(alertText().includes(PAGE_WORDS.maybeLost)).toBe(isTold);
+        expect(asksToStay()).toBe(false);
+      },
+    );
   });
 
   describe("while choices are kept apart", () => {
@@ -1613,6 +1763,28 @@ describe("#2566 a page that is left while it saves", () => {
     const isKept = () =>
       alertText().includes(EARLIER_COLUMNS) ||
       screen.queryByRole("region", { name: EARLIER_FILE }) !== null;
+
+    it.each(Object.entries(kept))(
+      "holds Confirm until the person closes %s",
+      async (_what, keeps) => {
+        const client = new QueryClient();
+        await keeps(client);
+        await readsAgain(client, withPlan(view));
+        await goTo(REVIEW);
+        expect(heading()).toBe(REVIEW);
+        expect(isKept()).toBe(true);
+        expect(describedBy(button(CONFIRM))).toContain(CLOSE_FIRST);
+        expect(button(CONFIRM)?.getAttribute("aria-disabled")).toBe("true");
+        await press(CONFIRM);
+        expect(askedFor("POST confirm")).toEqual([]);
+
+        await press(/^Close my (?:choices|file choice)$/);
+        expect(isKept()).toBe(false);
+        expect(describedBy(button(CONFIRM))).not.toContain(CLOSE_FIRST);
+        await press(CONFIRM);
+        expect(askedFor("POST confirm")).toHaveLength(1);
+      },
+    );
 
     it.each(Object.entries(kept))(
       "says on a page opened again that %s may not be saved",
@@ -1919,6 +2091,89 @@ describe("#2566 a draft while something happens in another tab", () => {
     expect(sentIn().slice(4)).toEqual([[4, [1]]]);
     expect(status()).toContain(SAVED);
   });
+
+  const SAME = [
+    {
+      what: "a column",
+      address: "PATCH columns",
+      shown: DRAFT,
+      make: async () => {
+        await leaveOut("Mail");
+      },
+    },
+    {
+      what: "a picked row",
+      address: PICKS,
+      shown: NO_COLUMNS,
+      make: async () => {
+        await pick("Row 2");
+      },
+    },
+    {
+      what: "the system of the IDs",
+      address: "PATCH columns",
+      shown: WITH_IDS,
+      make: async () => {
+        await pick("Old donor list");
+      },
+    },
+    {
+      what: "the addresses",
+      address: "PATCH columns",
+      shown: WITH_ADDRESSES,
+      make: async () => {
+        await pick(COLUMN_WORDS.fromService);
+      },
+    },
+  ];
+
+  const savesTheSame = async ({
+    address,
+    shown,
+    make,
+  }: (typeof SAME)[number]) => {
+    const { client } = await open(shown);
+    answerNext(address, ...repeated(lost, 4));
+    await make();
+    await pass(4000);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(saves(address)).toHaveLength(4);
+    const own = saves(address).slice(0, 1);
+    const [theirs] = own.map((save) => saved(view, save));
+    await readsAgain(client, theirs ?? view);
+    expect(alertText()).toBe("");
+    expect(asksToStay()).toBe(false);
+
+    return { client, revision: view.revision };
+  };
+
+  it.each(SAME)(
+    "doesn't send a choice about $what again when a colleague made the same one and takes it back",
+    async (choice) => {
+      const { client, revision } = await savesTheSame(choice);
+      await readsAgain(client, { ...choice.shown, revision: revision + 1 });
+      await pass(5000);
+
+      expect(saves(choice.address)).toHaveLength(4);
+      expect(alertText()).toBe("");
+      expect(asksToStay()).toBe(false);
+    },
+  );
+
+  it.each(SAME)(
+    "saves the same choice about $what as soon as the person makes it again",
+    async (choice) => {
+      const { client, revision } = await savesTheSame(choice);
+      await readsAgain(client, { ...choice.shown, revision: revision + 1 });
+      await choice.make();
+      await pass(5000);
+
+      expect(saves(choice.address)).toHaveLength(5);
+      expect(saves(choice.address).at(-1)?.expectedRevision).toBe(revision + 1);
+      expect(alertText()).toBe("");
+      expect(status()).toContain(SAVED);
+    },
+  );
 });
 
 describe("#2566 a session that ends while a person chooses", () => {

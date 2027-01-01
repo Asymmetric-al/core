@@ -132,11 +132,13 @@ function NameForm({
 export function ImportName({
   importId,
   hidden,
+  isHidden,
   name,
   read,
 }: {
   importId: string;
   hidden: boolean;
+  isHidden: boolean;
   name: string | null;
   read: ImportRead | undefined;
 }) {
@@ -182,7 +184,11 @@ export function ImportName({
 
   const change = useImportChange({
     importId,
+    isThere: !isHidden,
     comesBack: true,
+    onLetGo: () => {
+      setDraft(undefined);
+    },
     onSaved: async () => {
       await readAgain();
       setDraft(undefined);

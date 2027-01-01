@@ -48,6 +48,7 @@ export function ImportPage({
       <ImportName
         importId={importId}
         hidden={hidden}
+        isHidden={isHidden}
         name={isHidden ? null : (newest?.name ?? name)}
         read={shown}
       />

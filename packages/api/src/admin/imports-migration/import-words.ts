@@ -1004,6 +1004,7 @@ export const REVIEW_WORDS = {
   whatChanged: "What changed since the last check",
   newCheck: "This import hasn't started. Your rows need a new check first.",
   saveFirst: "Save them there before you start this import.",
+  closeFirst: "Close your earlier choices before you start this import.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
 

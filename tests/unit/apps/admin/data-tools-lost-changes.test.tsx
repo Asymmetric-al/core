@@ -3678,6 +3678,46 @@ describe("#2566 a column left alone on Review when the session ends", () => {
     ]);
   });
 
+  it("asks the same after a Confirm that only checked the rows again, until the import starts", async () => {
+    const finish = answersLater("POST confirm", () =>
+      answer({ ...saved(10), started: false }),
+    );
+
+    server.shows(viewAt(9, LIMITED.start));
+    await openReview(server);
+    await confirm();
+    cleanup();
+    server.shows(viewAt(10, LIMITED.start));
+    await mountReview(server);
+    await finish();
+    expect(alerts().map(({ textContent }) => textContent)).toEqual([
+      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.lookAgain}${PAGE_WORDS.goOn}`,
+    ]);
+
+    server.shows(started(11));
+    await readAgain();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("asks a person who prepares imports as soon as another change is lost beside a Confirm", async () => {
+    const isLost = answersLater("POST confirm", () =>
+      refuse("request_refused"),
+    );
+
+    const first = await openReview(server);
+    await confirm();
+    await openBeside(first);
+    await isLost();
+    expect(notice()).not.toBeNull();
+    server.on("POST mode", () => refuse("changed_elsewhere"));
+    await ignore();
+    await mayOnly("start", 9);
+
+    expect(alerts().map(({ textContent }) => textContent)).toEqual([
+      `${PAGE_WORDS.maybeLost}${PAGE_WORDS.askPreparer}${PAGE_WORDS.goOn}`,
+    ]);
+  });
+
   it.each(WAYS_BACK)(
     "comes back with its page %s, and is told only there",
     async (how) => {
