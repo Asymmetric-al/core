@@ -52,6 +52,89 @@ async function step(
     .parse(result.rows[0]).step.prepared;
 }
 
+async function measureLookup(db: Client, host: string, old: boolean) {
+  const plans: string[] = [];
+
+  const collect = ({ message }: { message?: string }) => {
+    if (message?.includes("plan:")) {
+      plans.push(
+        ...message
+          .split("\n")
+          .filter(
+            (line) =>
+              !line.includes("never executed") &&
+              /Scan .*on (site_release_heads|site_releases|site_page_addresses)\b/.test(
+                line,
+              ),
+          )
+          .map((line) => line.trim()),
+      );
+    }
+  };
+
+  await db.query("begin read only");
+
+  const counters = async () => {
+    const result = await db.query(`
+    select coalesce(sum(seq_tup_read+idx_tup_fetch) filter (where relname in
+      ('site_release_heads','site_releases','site_page_addresses')),0)::int as reads,
+      coalesce(sum(n_tup_ins+n_tup_upd+n_tup_del),0)::int as writes
+    from pg_stat_xact_user_tables`);
+
+    return z.object({ reads: z.int(), writes: z.int() }).parse(result.rows[0]);
+  };
+
+  const before = await counters();
+
+  await db.query(`
+    load 'auto_explain';
+    set local auto_explain.log_level='notice';
+    set local auto_explain.log_nested_statements=on;
+    set local auto_explain.log_analyze=on;
+    set local auto_explain.log_timing=off;
+    set local auto_explain.log_min_duration=0;
+    set local role anon`);
+  db.on("notice", collect);
+  const destination = "/work/page-2000";
+  const path = old ? "/about/page-2000" : destination;
+
+  try {
+    const result = await db.query(
+      old
+        ? "select path from public.read_public_old_address($1,$2)"
+        : `select r.body->>'path' as path, t.path as parent, t.title
+         from public.admit_public_request_v2($1,$2) a
+         cross join lateral public.read_public_release($1,$2,a.release_id) r
+         cross join public.read_public_page_trail($1,$2) t`,
+      [host, path],
+    );
+
+    expect(result.rows).toEqual([
+      old
+        ? { path: destination }
+        : { path: destination, parent: "/work", title: "work" },
+    ]);
+  } finally {
+    db.off("notice", collect);
+    await db.query("reset role; set local auto_explain.log_min_duration=-1");
+  }
+
+  const after = await counters();
+  const reads = after.reads - before.reads;
+  const writes = after.writes - before.writes;
+
+  await db.query("commit");
+  console.info("Branch lookup", path, { reads, writes }, plans);
+  expect(writes).toBe(0);
+  expect(reads).toBeGreaterThan(0);
+  expect(reads).toBeLessThan(32);
+  expect(plans.join("\n")).toMatch(/Index .*Scan .*on site_release_heads\b/);
+  expect(plans.join("\n")).toMatch(/Index .*Scan .*on site_releases\b/);
+  expect(plans.join("\n")).not.toContain("Seq Scan");
+
+  return plans.join("\n");
+}
+
 describe.skipIf(!ADMIN_URL)("Large page moves", () => {
   it("starts at zero without a change notice for another destination", async () => {
     await withFixture(async (f, [writer, , db]) => {
@@ -780,6 +863,11 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await db.query(
         "analyze public.site_releases, public.site_release_heads, public.media_uses, private.site_page_addresses, private.cms_media_release_answers",
       );
+
+      await expect(measureLookup(reader, host, true)).resolves.toMatch(
+        /Index .*Scan .*on site_page_addresses\b/,
+      );
+      await measureLookup(reader, host, false);
 
       const trails = await db.query(
         `select count(distinct r.id)::int as trails from public.site_releases r
