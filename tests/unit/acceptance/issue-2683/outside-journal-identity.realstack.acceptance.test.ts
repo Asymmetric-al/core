@@ -17,6 +17,7 @@ import {
   authServerBans,
   authServerDeletes,
   closeAccount,
+  connect,
   donor,
   donorLoginZone,
   erase,
@@ -83,7 +84,7 @@ async function closesAccount(db: Client, user: string) {
   answered(await closeAccount(db, user, own));
 }
 
-async function moves(db: Client, side: Side, from: string) {
+async function preparesMove(db: Client, side: Side, from: string) {
   const [step] = movePlan.parse(
     await rowsOf(
       db,
@@ -99,12 +100,17 @@ async function moves(db: Client, side: Side, from: string) {
     );
   }
 
+  return step.target_id;
+}
+
+async function moves(db: Client, side: Side, from: string) {
+  const target = await preparesMove(db, side, from);
   await db.query(
     "SELECT private.move_donor_account($1, $2, $3, 'Operator', 'Migration')",
-    [side.tenant, from, step.target_id],
+    [side.tenant, from, target],
   );
 
-  return step.target_id;
+  return target;
 }
 
 async function movesBack(db: Client, side: Side, from: string) {
@@ -147,6 +153,16 @@ const endsAccess = (db: Client, side: Side, user: string) =>
       WHERE tenant_id = $1 AND user_id = $2 AND is_active`,
     [side.tenant, user],
   );
+
+async function becomesWorker(db: Client, side: Side, user: string) {
+  const { party } = await donor(db, side);
+  await db.query(
+    `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+     SELECT $1, id, $2 FROM public.legal_entities WHERE tenant_id = $1 LIMIT 1`,
+    [side.tenant, party],
+  );
+  await connect(db, side, party, user, "missionary");
+}
 
 const access = (db: Client, user: string) =>
   rowsOf(
@@ -630,13 +646,7 @@ describe.skipIf(!ADMIN_URL)(
         await committed(bench.db, () => closesAccount(bench.db, own));
 
         const stopped = [{ status: "cancelled", charges: false }];
-
-        const owed = ["stop_gift", "stop_old_gift"].map((kind) => ({
-          kind,
-          cause: "closure",
-          cause_id: own,
-          done_at: null,
-        }));
+        const owed = stopsFor(own);
 
         await expect(pledges(bench.db, donorId)).resolves.toEqual(stopped);
         await expect(owedStops(bench.db, A)).resolves.toEqual(owed);
@@ -660,6 +670,357 @@ describe.skipIf(!ADMIN_URL)(
             moved ? [{ status: "active", charges: true }] : stopped,
           );
           await expect(owedStops(db, B)).resolves.toHaveLength(moved ? 0 : 1);
+        });
+      },
+    );
+
+    const going = [{ status: "active", charges: true }];
+    const ended = [{ status: "cancelled", charges: false }];
+
+    const stopsFor = (cause: string) =>
+      ["stop_gift", "stop_old_gift"].map((kind) => ({
+        kind,
+        cause: "closure",
+        cause_id: cause,
+        done_at: null,
+      }));
+
+    async function replaysClosing(backup: string, closed: string) {
+      await expectRun(
+        [backup, "replay", "--apply"],
+        1,
+        "the auth server still lets the login in",
+      );
+      await inCopy(backup, (db) => authServerDeletes(db, closed));
+      await expectRun(
+        [backup, "replay", "--apply"],
+        0,
+        "Complete for generation 2.",
+      );
+    }
+
+    it.each([
+      { closing: "after the move", apart: true, accessEnded: false },
+      {
+        closing: "with an earlier time than the move",
+        apart: false,
+        accessEnded: false,
+      },
+      {
+        closing: "after the new login lost its access",
+        apart: true,
+        accessEnded: true,
+      },
+    ])(
+      "keeps the gifts of a moved donor account when its old login closed $closing",
+      async ({ apart, accessEnded }) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+        const { A, B, user, donorId, elsewhere } = await givingDonor();
+        const backup = await bench.copy();
+
+        await committed(bench.db, async () => {
+          const own = await moves(bench.db, A, user);
+
+          if (accessEnded) {
+            await endsAccess(bench.db, A, own);
+          }
+
+          if (!apart) {
+            await closesAccount(bench.db, user);
+          }
+        });
+
+        if (apart) {
+          await committed(bench.db, () => closesAccount(bench.db, user));
+        }
+
+        await expect(pledges(bench.db, donorId)).resolves.toEqual(going);
+        await expect(owedStops(bench.db, A)).resolves.toEqual([]);
+        await expect(pledges(bench.db, elsewhere)).resolves.toEqual(ended);
+
+        await expectRun([url, "write"], 0);
+        const kinds = stored().map(({ kind }) => kind);
+        expect(
+          kinds.indexOf("login_closed") > kinds.indexOf("account_moved"),
+        ).toBe(apart);
+        await expectRun([url, "expect-restore"], 0);
+
+        for (const _run of ["first", "second"]) {
+          const run = await expectRun([backup, "replay", "--apply"], 1);
+          await inCopy(backup, async (db) => {
+            await expect(pledges(db, donorId)).resolves.toEqual(going);
+            await expect(owedStops(db, A)).resolves.toEqual([]);
+            await expect(pledges(db, elsewhere)).resolves.toEqual(going);
+            await expect(
+              rowsOf(
+                db,
+                "SELECT count(*)::int AS links FROM public.account_links WHERE user_id = $1",
+                [user],
+              ),
+            ).resolves.toEqual([{ links: 2 }]);
+          });
+          expect(run.output).toContain(`login ${user}. `);
+          expect(run.output).toContain("Not complete.");
+        }
+
+        const target = await inCopy(backup, async (db) => {
+          if (accessEnded) {
+            await db.query(
+              `UPDATE authz.memberships SET is_active = true, revoked_at = NULL
+                WHERE tenant_id = $1 AND user_id = $2 AND role = 'donor'`,
+              [A.tenant, user],
+            );
+          }
+
+          return await moves(db, A, user);
+        });
+
+        await replaysClosing(backup, user);
+        await inCopy(backup, async (db) => {
+          await expect(pledges(db, donorId)).resolves.toEqual(going);
+          await expect(owedStops(db, A)).resolves.toEqual([]);
+          await expect(access(db, target)).resolves.toEqual([seat(A, "donor")]);
+          await expect(pledges(db, elsewhere)).resolves.toEqual(ended);
+          await expect(owedStops(db, B)).resolves.toEqual([
+            expect.objectContaining({ kind: "stop_old_gift", cause_id: user }),
+          ]);
+        });
+        await expectRun([backup, "write", "--take-over"], 0);
+      },
+    );
+
+    it.each([
+      { after: "moved back", closesNew: false, erased: false },
+      { after: "closed at its new login", closesNew: true, erased: false },
+      { after: "erased", closesNew: false, erased: true },
+    ])(
+      "closes the old login without a wait when the moved donor account was $after",
+      async ({ closesNew, erased }) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+        const { A, B, user, donorId, elsewhere } = await givingDonor();
+
+        const admin = await committed(bench.db, () =>
+          staff(bench.db, A, "admin"),
+        );
+
+        const backup = await bench.copy();
+
+        const own = await committed(bench.db, () => moves(bench.db, A, user));
+
+        if (erased) {
+          await committed(bench.db, async () => {
+            const [{ party }] = z
+              .tuple([z.object({ party: z.string() })])
+              .parse(
+                await rowsOf(
+                  bench.db,
+                  "SELECT party_id AS party FROM public.donors WHERE id = $1",
+                  [donorId],
+                ),
+              );
+
+            answered(await erase(bench.db, admin, party));
+          });
+        } else if (!closesNew) {
+          await committed(bench.db, () => movesBack(bench.db, A, own));
+        }
+
+        await committed(bench.db, () => closesAccount(bench.db, user));
+
+        if (closesNew) {
+          await committed(bench.db, () => closesAccount(bench.db, own));
+        }
+
+        await expectRun([url, "write"], 0);
+        await expectRun([url, "expect-restore"], 0);
+        await replaysClosing(backup, user);
+
+        const cause = erased
+          ? { cause: "erasure" }
+          : { cause: "closure", cause_id: closesNew ? own : user };
+
+        await inCopy(backup, async (db) => {
+          await expect(pledges(db, donorId)).resolves.toEqual(ended);
+          await expect(pledges(db, elsewhere)).resolves.toEqual(ended);
+          await expect(owedStops(db, B)).resolves.toHaveLength(1);
+          await expect(owedStops(db, A)).resolves.toMatchObject([
+            { kind: "stop_gift", ...cause },
+            { kind: "stop_old_gift", ...cause },
+          ]);
+        });
+      },
+    );
+
+    it.each([
+      { login: "old", closesOld: true },
+      { login: "new", closesOld: false },
+    ])(
+      "waits with the closing of the $login login until a donor account has moved back",
+      async ({ closesOld }) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+        const { A, user, donorId, elsewhere } = await givingDonor();
+        const own = await committed(bench.db, () => moves(bench.db, A, user));
+        const backup = await bench.copy();
+        const closed = closesOld ? user : own;
+
+        await committed(bench.db, () => movesBack(bench.db, A, own));
+        await committed(bench.db, () => closesAccount(bench.db, closed));
+        await expectRun([url, "write"], 0);
+        await expectRun([url, "expect-restore"], 0);
+        await expectRun(
+          [backup, "replay", "--apply"],
+          1,
+          "Can't be applied yet: 2",
+        );
+
+        await inCopy(backup, async (db) => {
+          await expect(pledges(db, donorId)).resolves.toEqual(going);
+          await expect(pledges(db, elsewhere)).resolves.toEqual(going);
+          await movesBack(db, A, own);
+        });
+        await replaysClosing(backup, closed);
+
+        await inCopy(backup, async (db) => {
+          await expect(pledges(db, donorId)).resolves.toEqual(
+            closesOld ? ended : going,
+          );
+          await expect(owedStops(db, A)).resolves.toEqual(
+            closesOld ? stopsFor(user) : [],
+          );
+          await expect(pledges(db, elsewhere)).resolves.toEqual(
+            closesOld ? ended : going,
+          );
+        });
+      },
+    );
+
+    it.each(
+      ["reserved", "moved back"].flatMap((state) =>
+        ["closed", "locked", "revoked"].map((ending) => ({ state, ending })),
+      ),
+    )(
+      "ends the account at the old login when its new login was $state in the backup and then $ending",
+      async ({ state, ending }) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+        const { A, B, user, donorId, elsewhere } = await givingDonor();
+
+        const own = await committed(bench.db, () =>
+          state === "reserved"
+            ? preparesMove(bench.db, A, user)
+            : moves(bench.db, A, user),
+        );
+
+        if (state === "moved back") {
+          await committed(bench.db, () => movesBack(bench.db, A, own));
+        }
+
+        const backup = await bench.copy();
+        await expect(
+          committed(bench.db, () => moves(bench.db, A, user)),
+        ).resolves.toBe(own);
+
+        if (ending === "closed") {
+          await committed(bench.db, () => closesAccount(bench.db, own));
+        } else if (ending === "locked") {
+          await bench.db.query(
+            "INSERT INTO private.login_locks (user_id, operator_id, reason) VALUES ($1, $2, 'test')",
+            [own, await operator(bench.db)],
+          );
+        } else {
+          await committed(bench.db, () => endsAccess(bench.db, A, own));
+        }
+
+        await expectRun([url, "write"], 0);
+        await expectRun([url, "expect-restore"], 0);
+        await expectRun(
+          [backup, "replay", "--apply"],
+          ending === "revoked" ? 0 : 1,
+          "Applied again: ",
+          "Can't be applied yet: 0",
+        );
+
+        await inCopy(backup, async (db) => {
+          const held = await access(db, user);
+          expect(held).toContainEqual(seat(A, "donor", { is_active: false }));
+          expect(held).toContainEqual(seat(B, "donor"));
+          await expect(pledges(db, donorId)).resolves.toEqual(
+            ending === "closed" ? ended : going,
+          );
+          await expect(owedStops(db, A)).resolves.toEqual(
+            ending === "closed" ? stopsFor(own) : [],
+          );
+          await expect(pledges(db, elsewhere)).resolves.toEqual(going);
+          await expect(owedStops(db, B)).resolves.toEqual([]);
+
+          if (ending === "closed") {
+            await authServerDeletes(db, own);
+          } else if (ending === "locked") {
+            await authServerBans(db, own);
+          }
+        });
+
+        if (ending !== "revoked") {
+          await expectRun(
+            [backup, "replay", "--apply"],
+            0,
+            "Complete for generation 2.",
+          );
+        }
+      },
+    );
+
+    it.each(["ended", "deleted"])(
+      "records that the access of a moved donor account was %s while its old login is a worker",
+      async (change) => {
+        const { url } = bench;
+        await expectRun([url, "start"], 0);
+        const { A, user } = await givingDonor();
+
+        const own = await committed(bench.db, async () => {
+          const target = await moves(bench.db, A, user);
+          await becomesWorker(bench.db, A, user);
+
+          return target;
+        });
+
+        await expectRun([url, "write"], 0);
+        const backup = await bench.copy();
+
+        await committed(bench.db, () =>
+          change === "ended"
+            ? endsAccess(bench.db, A, own)
+            : bench.db.query(
+                "DELETE FROM authz.memberships WHERE tenant_id = $1 AND user_id = $2",
+                [A.tenant, own],
+              ),
+        );
+        await expectRun([url, "write"], 0, "Written: 1");
+        expect(stored()).toContainEqual(
+          expect.objectContaining({
+            kind: "access_revoked",
+            organization: A.tenant,
+            related: own,
+          }),
+        );
+
+        await expectRun([url, "expect-restore"], 0);
+        await expectRun(
+          [backup, "replay", "--apply"],
+          0,
+          "Applied again: 1",
+          "Complete for generation 2.",
+        );
+        await inCopy(backup, async (db) => {
+          await expect(access(db, own)).resolves.toEqual([
+            seat(A, "donor", { is_active: false }),
+          ]);
+          await expect(access(db, user)).resolves.toContainEqual(
+            seat(A, "missionary"),
+          );
         });
       },
     );

@@ -378,7 +378,16 @@ function readMoves(records: readonly JournalRecord[]) {
     lastArrival.set(move.related, move);
   }
 
-  return (record: JournalRecord) => {
+  const movesBeforeClosing = ({ kind, subject: login }: JournalRecord) =>
+    kind === "login_closed"
+      ? [...lastMove.values()].filter((move) =>
+          move.kind === "account_moved"
+            ? move.subject === login && move.related !== login
+            : move.subject === login || move.related === login,
+        )
+      : [];
+
+  const contextOf = (record: JournalRecord) => {
     const login =
       record.kind === "access_revoked" ? record.related : record.subject;
 
@@ -396,6 +405,8 @@ function readMoves(records: readonly JournalRecord[]) {
         }),
     };
   };
+
+  return { contextOf, movesBeforeClosing };
 }
 
 export async function replayJournal(
@@ -455,7 +466,7 @@ export async function replayJournal(
     receipt,
   });
 
-  const contextOf = readMoves(records);
+  const { contextOf, movesBeforeClosing } = readMoves(records);
 
   const unknown = leaveOut.find((position) =>
     records.every((record) => record.position !== position),
@@ -501,19 +512,35 @@ export async function replayJournal(
             earlier.position < position,
         );
 
+      const moveWaits = (record: JournalRecord) =>
+        movesBeforeClosing(record).some(
+          (move) => (found.get(move)?.answer ?? "waiting") === "waiting",
+        );
+
       const decide = async (
         record: JournalRecord,
         named: boolean,
-      ): Promise<Outcome> =>
-        erasureWaits(record) && !named
-          ? {
-              answer: "waiting",
-              reason: "An erasure from before this closing is not settled",
-            }
-          : await database.apply(record, {
-              leaveOut: named,
-              ...contextOf(record),
-            });
+      ): Promise<Outcome> => {
+        if (erasureWaits(record) && !named) {
+          return {
+            answer: "waiting",
+            reason: "An erasure from before this closing is not settled",
+          };
+        }
+
+        if (moveWaits(record)) {
+          return {
+            answer: "waiting",
+            reason:
+              "A donor account that this login held must move first, or its gifts would stop",
+          };
+        }
+
+        return await database.apply(record, {
+          leaveOut: named,
+          ...contextOf(record),
+        });
+      };
 
       for (const record of records) {
         const named = leaveOut.includes(record.position);

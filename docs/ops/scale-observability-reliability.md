@@ -438,9 +438,17 @@ backup allows:
 - **A donor account that moved** waits for
   `scripts/db/move-donor-accounts.mjs`, because the journal holds no address. If the
   new login was closed, locked or lost its access after the move, `replay` ends the
-  donor account at the old login instead. Don't move that one.
+  donor account at the old login instead. Don't move that one. That also holds when the
+  new login is in the backup already, because the backup fell in the middle of the move
+  or after an earlier move that was taken back.
   Only a closed login also stops the gifts of that account, old pledges included.
   If just its access ended or it was locked, the gifts go on, as they did before.
+- **A closed login that a donor account had moved away from** waits until that
+  account has moved again, because closing the login first would stop the gifts of an
+  account that is still live. Move the account, then run `replay --apply` again. If
+  the account had lost its access at the new login, grant it again at the old login
+  first, move the account, and end or lock its access at the new login once more.
+  A closing also waits for an account that had moved back.
 
 None of these can be left out.
 

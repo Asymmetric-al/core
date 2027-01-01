@@ -19,7 +19,10 @@
 --
 -- A donor account move ends the old login's membership as one of its steps. That is
 -- part of the move and gets no access_revoked row of its own: a replay that ended the
--- membership first would leave nothing for the operator to move again.
+-- membership first would leave nothing for the operator to move again. The old login can
+-- later be linked to another Party of the same organization, as a worker. So the step is
+-- told by what a move alone leaves: the login that loses its membership has no link any
+-- more, and the other one has the link, not to a worker, but no live donor membership yet.
 --
 -- The journal is off by default, and then these triggers write nothing. Do not add the
 -- kinds to a running journal: the script refuses a database that holds only some.
@@ -101,13 +104,21 @@ BEGIN
       v_decided_at := NEW.locked_at;
     WHEN 'access_revoked' THEN
       -- The step of a move: the donor account is at the other login already.
-      IF OLD.role = 'donor' AND EXISTS (
+      IF OLD.role = 'donor' AND NOT EXISTS (
+        SELECT 1 FROM public.account_links AS o
+         WHERE o.tenant_id = OLD.tenant_id AND o.user_id = OLD.user_id) AND EXISTS (
         SELECT 1 FROM private.donor_logins AS d
           JOIN public.account_links AS a ON a.tenant_id = d.tenant_id
          WHERE d.tenant_id = OLD.tenant_id AND d.user_id = d.move_target AND d.user_id <> d.move_source
            AND CASE WHEN d.moved_from IS NULL
                  THEN (OLD.user_id, a.user_id) = (d.move_source, d.user_id)
-                 ELSE (OLD.user_id, a.user_id) = (d.user_id, d.moved_from) END) THEN
+                 ELSE (OLD.user_id, a.user_id) = (d.user_id, d.moved_from) END
+           AND NOT EXISTS (
+             SELECT 1 FROM public.missionaries AS w
+              WHERE w.tenant_id = a.tenant_id AND w.party_id = a.party_id)
+           AND NOT EXISTS (
+             SELECT 1 FROM authz.memberships AS m
+              WHERE m.tenant_id = a.tenant_id AND m.user_id = a.user_id AND m.role = 'donor' AND m.is_active)) THEN
         RETURN NULL;
       END IF;
       v_organization := OLD.tenant_id;

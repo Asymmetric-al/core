@@ -24,14 +24,22 @@
 --
 -- An account move needs the auth server and an address, which the journal does not
 -- hold. It waits until the operator has run scripts/db/move-donor-accounts.mjs again or
--- the old login has no donor account there any more. If the new login began after the
--- backup and was then closed, locked or removed, that decision is applied to the donor
--- account at the old login (p_source_id), or the restore would give it back. Only a
+-- the old login has no donor account there any more. If the new login was then closed,
+-- locked or removed, and the backup still has the donor account at the old login
+-- (p_source_id), that decision is applied there, or the restore would give it back. The
+-- new login itself can be in the backup already: reserved for the move, or left from an
+-- earlier move that was taken back. Only a
 -- closing stops its gifts and removes its link to the Party. Ended access and a lock end
 -- the membership alone, as they did at the new login: a closing that is applied after
 -- them, in this run or a later one, finds the gifts through that link.
 -- Positions follow the recorded time, and a closing that overlaps a move can come before
 -- it. So the script takes the last move of that login, wherever it stands.
+--
+-- A closing of the login that an account moved away from must not reach that account.
+-- While the move waits, or has no answer yet because the closing has the earlier
+-- position, the script lets the closing wait too. If the move is held only
+-- because the access of the new login ended, the link and the gifts are still at the old
+-- login, and the closing waits here.
 --
 -- private.outside_journal_proofs: how far this database last saw the store, and the
 -- digest of the chain of decisions there. A store that is behind it, or differs, is an
@@ -142,6 +150,7 @@ DECLARE
   v_login uuid := CASE WHEN p_kind = 'access_revoked' THEN p_related_id ELSE p_subject_id END;
   v_assignment uuid;
   v_lock uuid;
+  v_at_source boolean;
 BEGIN
   IF (p_kind IN ('person_erased', 'login_closed', 'login_locked', 'access_revoked', 'admin_ended',
                  'invitation_revoked', 'operator_removed', 'account_moved', 'account_moved_back')) IS NOT TRUE THEN
@@ -171,14 +180,24 @@ BEGIN
       RETURNING record_id INTO v_record;
     END IF;
 
+    v_at_source := p_kind IN ('login_closed', 'login_locked', 'access_revoked')
+      AND p_source_id IS NOT NULL AND NOT v_known
+      AND COALESCE(p_tenant_id, p_source_tenant_id) = p_source_tenant_id
+      AND private.outside_journal_has_donor_account(p_source_tenant_id, p_source_id)
+      AND NOT EXISTS (
+        SELECT 1 FROM private.donor_logins AS d
+         WHERE d.tenant_id = p_source_tenant_id AND d.user_id = v_login
+           AND d.moved_from = p_source_id AND d.move_applied);
+    IF v_at_source THEN
+      PERFORM private.outside_journal_end_donor_account(
+        p_source_tenant_id, p_source_id, CASE WHEN p_kind = 'login_closed' THEN v_login END);
+      v_answer := 'applied';
+    END IF;
+
     IF p_kind IN ('login_closed', 'login_locked', 'access_revoked')
        AND NOT EXISTS (SELECT 1 FROM auth.users AS u WHERE u.id = v_login) THEN
       IF p_source_id IS NULL THEN
         v_answer := 'missing';
-      ELSIF NOT v_known AND private.outside_journal_has_donor_account(p_source_tenant_id, p_source_id) THEN
-        PERFORM private.outside_journal_end_donor_account(
-          p_source_tenant_id, p_source_id, CASE WHEN p_kind = 'login_closed' THEN v_login END);
-        v_answer := 'applied';
       END IF;
 
     ELSIF p_kind = 'person_erased' THEN
@@ -205,6 +224,22 @@ BEGIN
     ELSIF p_kind = 'login_closed' THEN
       IF NOT EXISTS (SELECT 1 FROM public.profiles AS p WHERE p.user_id = p_subject_id AND p.closed_at IS NOT NULL)
          AND NOT EXISTS (SELECT 1 FROM private.account_closures AS c WHERE c.user_id = p_subject_id) THEN
+        IF EXISTS (
+          SELECT 1 FROM private.outside_journal_records AS r
+            JOIN public.account_links AS a ON a.tenant_id = r.organization_id AND a.user_id = r.subject_id
+            JOIN public.tenants AS t ON t.id = r.organization_id AND t.status <> 'closed'
+           WHERE r.kind = 'account_moved' AND r.subject_id = p_subject_id AND r.related_id <> p_subject_id
+             AND NOT EXISTS (
+               SELECT 1 FROM private.outside_journal_records AS l
+                WHERE l.kind IN ('account_moved', 'account_moved_back')
+                  AND (l.organization_id, l.subject_id) = (r.organization_id, r.subject_id)
+                  AND l."position" > r."position")
+             AND NOT EXISTS (
+               SELECT 1 FROM private.donor_logins AS d
+                WHERE d.tenant_id = r.organization_id AND d.moved_from = p_subject_id AND d.move_applied)) THEN
+          RAISE EXCEPTION 'A donor account moved away from this login and lost its access there. Grant that access again here and move the account with the operator''s script, or its gifts would stop'
+            USING ERRCODE = '55000';
+        END IF;
         PERFORM private.outside_journal_close_login(p_subject_id, p_recorded_at);
         v_answer := 'applied';
       END IF;
@@ -229,7 +264,7 @@ BEGIN
     ELSIF p_kind = 'access_revoked' THEN
       IF NOT EXISTS (SELECT 1 FROM authz.memberships AS m
                       WHERE m.tenant_id = p_tenant_id AND m.id = p_subject_id) THEN
-        v_answer := 'missing';
+        IF NOT v_at_source THEN v_answer := 'missing'; END IF;
       ELSIF NOT v_known THEN
         UPDATE authz.memberships AS m
            SET is_active = false, revoked_at = p_recorded_at, updated_at = pg_catalog.now()
