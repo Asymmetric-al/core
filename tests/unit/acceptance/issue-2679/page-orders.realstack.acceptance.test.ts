@@ -450,6 +450,50 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     expect(directDelete.status).toBe(403);
   });
 
+  it("waits for a change to the page tree before saving the order", async () => {
+    const { id: siteId } = await s.site(tenant);
+    const first = await s.page(tenant, siteId);
+    const second = await s.page(tenant, siteId);
+    const pages = pageOrder([second.id, first.id]);
+
+    await s.admin.query("begin");
+    await s.admin.query(
+      "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+      [`page_tree:${siteId}`],
+    );
+
+    const request = s.restAs(
+      user,
+      "POST",
+      "/web-studio/api/web-studio/page-order",
+      {
+        siteId,
+        pages,
+      },
+    );
+
+    try {
+      await expect
+        .poll(
+          async () => {
+            const waiting = await s.admin.query(
+              `select pid from pg_locks where locktype='advisory' and not granted
+             and pg_backend_pid()=any(pg_blocking_pids(pid))`,
+            );
+
+            return waiting.rowCount;
+          },
+          { interval: 20, timeout: 3500 },
+        )
+        .toBe(1);
+    } finally {
+      await s.admin.query("rollback");
+      await request;
+    }
+
+    await expect(request).resolves.toMatchObject({ status: 200 });
+  });
+
   it("serializes concurrent level reorders without half-orders and rolls back cleanly on a mid-write fault", async () => {
     const site = await s.site(tenant);
     const pages = [];
