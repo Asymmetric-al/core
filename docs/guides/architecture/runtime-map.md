@@ -435,6 +435,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/support/teams/[id]`                                | Node.js (no `runtime` segment export) | Support hub adapter                                                         |
 | admin      | `/api/admin/support/tickets`                                   | Node.js (no `runtime` segment export) | Admin client                                                                |
 | admin      | `/api/admin/support/tickets/[id]`                              | Node.js (no `runtime` segment export) | Admin client                                                                |
+| admin      | `/api/admin/support-access`                                    | Node.js (no `runtime` segment export) | Asym support access to the organization, for its administrators             |
+| admin      | `/api/admin/support-access/[grantId]/end`                      | Node.js (no `runtime` segment export) | An administrator ends one Asym support access early                         |
 | admin      | `/api/admin/support-hub/conversations/bulk-move`               | Node.js (no `runtime` segment export) | Bulk move, work claims, item audit                                          |
 | admin      | `/api/admin/support-hub/conversations/bulk-move/retry`         | Node.js (no `runtime` segment export) | Retry failed bulk-move items                                                |
 | admin      | `/api/admin/support-hub/conversations/move`                    | Node.js (no `runtime` segment export) | Audited conversation move                                                   |
@@ -516,6 +518,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/operator/mfa/enrol`                                      | Node.js (no `runtime` segment export) | Platform operator TOTP enrolment; the key is answered uncached              |
 | admin      | `/api/operator/mfa/remove`                                     | Node.js (no `runtime` segment export) | Removes a platform operator's factor on the server                          |
 | admin      | `/api/operator/mfa/verify`                                     | Node.js (no `runtime` segment export) | Operator code check, one provider call under Core's limit                   |
+| admin      | `/api/operator/support-access`                                 | Node.js (no `runtime` segment export) | AAL2 operator open support grants and opening one (`OPERATIONS_NAMES`)      |
+| admin      | `/api/operator/support-access/[grantId]/[resource]`            | Node.js (no `runtime` segment export) | AAL2 operator read of one allowed resource under a grant                    |
+| admin      | `/api/operator/support-access/[grantId]/end`                   | Node.js (no `runtime` segment export) | AAL2 operator early end of a support grant (`OPERATIONS_NAMES`)             |
 | admin      | `/api/operator/tenants/[tenantId]/status`                      | Node.js (no `runtime` segment export) | AAL2 operator tenant lifecycle status transition (`OPERATIONS_NAMES`)       |
 | admin      | `/api/pdf-templates`                                           | Node.js (no `runtime` segment export) | PDF Studio template store                                                   |
 | admin      | `/api/pdf-templates/[templateId]`                              | Node.js (no `runtime` segment export) | PDF Studio template store                                                   |

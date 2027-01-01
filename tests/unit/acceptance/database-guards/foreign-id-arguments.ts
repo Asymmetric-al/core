@@ -65,6 +65,7 @@ const NAMED_ROW = new Map<string, string | null>(
     fund_id: "public.funds",
     gift_id: "public.posted_gifts",
     goal_id: "public.member_care_goals",
+    grant_id: "authz.support_grants",
     group: "public.recurring_groups",
     hold_id: "public.staged_gift_holds",
     host: "public.site_domains:host",

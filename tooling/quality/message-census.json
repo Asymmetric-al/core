@@ -45,7 +45,8 @@
     "RUN-047",
     "RUN-048",
     "RUN-049",
-    "RUN-050"
+    "RUN-050",
+    "RUN-051"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -1296,6 +1297,22 @@
           "file": "packages/api/src/email/receiving/domain-check.ts",
           "symbol": "POST",
           "kinds": ["webhook"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-051",
+      "place": "What an Asym operator may read under a support grant: for receipt mail, its purpose, state, error code and times.",
+      "owner": "Platform",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/admin/operator-support/support-context.ts",
+          "symbol": "SUPPORT_RESOURCES",
+          "kinds": ["table"]
         }
       ]
     }

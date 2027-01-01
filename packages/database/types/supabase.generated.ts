@@ -22608,6 +22608,10 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: string[];
       };
+      current_support_access: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       current_tenant_shell: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -23231,6 +23235,14 @@ export type Database = {
       };
       end_sealed_care_emergency: {
         Args: { p_emergency_id: string | null };
+        Returns: Json;
+      };
+      end_support_access: {
+        Args: { p_grant_id: string | null };
+        Returns: Json;
+      };
+      end_tenant_support_access: {
+        Args: { p_grant_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       end_unsent_protected_link: {
@@ -25679,6 +25691,15 @@ export type Database = {
         Args: { p_file_id: string | null };
         Returns: Json;
       };
+      open_support_access: {
+        Args: {
+          p_minutes?: number | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      open_support_grants: { Args: Record<PropertyKey, never>; Returns: Json };
       operator_handoff_target: {
         Args: {
           p_email: string | null;
@@ -30398,6 +30419,7 @@ export type Database = {
       tenant_operators: { Args: { p_tenant_id: string }; Returns: Json };
       tenant_site_settings: { Args: { p_tenant_id: string }; Returns: Json };
       tenant_site_settings_v2: { Args: { p_tenant_id: string }; Returns: Json };
+      tenant_support_access: { Args: { p_tenant_id: string }; Returns: Json };
       touch_domain_verification_check: {
         Args: { p_attempt_id: string | null; p_tenant_id: string };
         Returns: Json;

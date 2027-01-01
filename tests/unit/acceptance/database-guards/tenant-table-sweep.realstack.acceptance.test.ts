@@ -158,7 +158,8 @@ const faults = [
   },
   {
     table: "public.account_links",
-    sql: `CREATE POLICY unscoped_owner ON public.account_links FOR SELECT TO authenticated
+    sql: `DROP POLICY "no own link under operator support" ON public.account_links;
+          CREATE POLICY unscoped_owner ON public.account_links FOR SELECT TO authenticated
           USING (user_id = (SELECT auth.uid()))`,
     problem: "donor SELECT saw",
   },

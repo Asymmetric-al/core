@@ -1027,6 +1027,8 @@ const NOT_CALLED = {
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
+  "public.tenant_support_access(uuid)":
+    "names the Asym operator who opened support access, to the organization's administrators only; an operator acts for Asym and not as a worker of the organization (AL-2683)",
   "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
     "returns only the payment state for an individual checkout, with no names",
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":

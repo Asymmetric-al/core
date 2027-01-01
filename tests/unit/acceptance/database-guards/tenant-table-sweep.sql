@@ -152,6 +152,7 @@ BEGIN
   extra := CASE target || '.' || field
     WHEN 'authz.assignment_legal_entity_grants.withdrawn_by' THEN 'withdrawn_at = now()'
     WHEN 'authz.assignment_support_grants.withdrawn_by' THEN 'withdrawn_at = now()'
+    WHEN 'authz.support_grants.ended_by' THEN 'ended_at = opened_at'
     WHEN 'private.accounting_effect_lines.missionary_id' THEN
       $set$account_role = 'contribution_income', credit_amount = 1, debit_amount = NULL,
         activity = 'contribution', purpose = 'gift', fund_id = gen_random_uuid(),
