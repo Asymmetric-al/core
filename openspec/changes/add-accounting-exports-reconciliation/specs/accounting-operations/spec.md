@@ -815,7 +815,7 @@ When Stripe reverses a payout, its money did reach the bank. Core MUST treat the
 
 ### Requirement: The Return Of A Payout From Other Books Is Booked Once
 
-If the other owner or the former books have booked a payout that fails, Core MUST NOT book the payout again. Its return MUST be booked once, in the current books, by Core unless setup names the other owner for it. If Core books it, what Stripe balance should hold MUST include the money from the day of the return.
+If the other owner or the former books have booked a payout that fails, Core MUST NOT book the payout again. Its return MUST be booked once, in the current books, by Core unless setup names the other owner for it. If Core books it, what Stripe balance should hold MUST include the money from the day of the return. In Xero the bookkeeper's bank line books the return, and Core sends no entry.
 
 #### Scenario: The other owner's last payout fails
 
@@ -999,12 +999,13 @@ After a disconnect Core MUST revoke the access first and then delete the key. Wi
 
 ### Requirement: Access That Was Revoked Counts As A Disconnect
 
-When the access is revoked after a quarantine, or the customer disconnects at the provider, that day MUST count as the day of the disconnect for deleting provider data, unless the same company is connected again within the 30 days. This exception is a working default, to be confirmed by a lawyer before the first real customer.
+When the access is revoked after a quarantine, or the customer disconnects at the provider, that day MUST count as the day of the disconnect for deleting provider data, unless the same company is connected again within the 30 days. If the provider does not name the day, the last day on which the access worked counts. This exception is a working default, to be confirmed by a lawyer before the first real customer.
 
 #### Scenario: The customer disconnects at the provider
 
-- GIVEN nobody pressed disconnect in Core
-- WHEN Core learns on 5 March that the customer revoked the access at the provider
+- GIVEN the customer revoked the access at the provider on 5 March, and nobody
+  pressed disconnect in Core
+- WHEN Core learns of it
 - THEN the page says so, and the provider's names, lists and texts are deleted by 4
   April, unless the same company is connected again before
 
