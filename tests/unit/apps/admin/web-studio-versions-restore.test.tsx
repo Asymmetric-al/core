@@ -1674,13 +1674,44 @@ test.each([
     expect(screen.getByText(new RegExp(message)).getAttribute("role")).toBe(
       "alert",
     );
+    expect(screen.getByText(new RegExp(message)).textContent).toContain(
+      "“Old menu”",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Menu history" }));
+    await pass(100);
+    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Compare Old menu/ }));
     await pass(100);
     expect(
       within(screen.getByRole("dialog")).getByRole("alert").textContent,
     ).toContain(message);
     await closeMenuHistory();
     expect(screen.queryByText(new RegExp(message))).toBeNull();
+  },
+);
+
+test.each([400, 404])(
+  "refusal %i remains beside the restore action for its own version only",
+  async (status) => {
+    const dialog = await openMenuVersion();
+    network.answers.push(failed(status));
+    await restoreMenu();
+
+    const restoreAction = dialog.getByRole("button", {
+      name: "Restore as a new draft",
+    });
+
+    expect
+      .soft(dialog.getByRole("alert").previousElementSibling)
+      .toBe(restoreAction);
+    menuAnswers(DOC);
+    fireEvent.click(dialog.getByRole("button", { name: "All versions" }));
+    await pass(150);
+    expect.soft(dialog.queryByRole("alert")).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: /^Compare Old menu/ }));
+    await pass(150);
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(network.historyRequests.at(-1)?.get("version")).toBe(DOC);
   },
 );
 
