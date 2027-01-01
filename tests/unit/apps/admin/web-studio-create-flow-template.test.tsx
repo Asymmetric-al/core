@@ -317,6 +317,60 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
   );
 
   it.each([
+    { move: "before the reply", back: false },
+    { move: "after the link appears", back: false },
+    { move: "and back to Title", back: true },
+  ])(
+    "keeps a deliberate move to URL slug $move when opening a starter stalls",
+    async ({ move, back }) => {
+      fixture.search = "template=standard";
+      const { client, create, form } = renderFlow();
+      const reply = Promise.withResolvers<Response>();
+      create.mockReturnValueOnce(reply.promise);
+      const title = screen.getByRole("textbox", { name: "Title" });
+      const slug = screen.getByRole("textbox", { name: "URL slug" });
+      fireEvent.change(title, { target: { value: "My page" } });
+      const button = screen.getByRole("button", { name: "Create draft" });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      title.focus();
+      vi.useFakeTimers();
+
+      try {
+        fireEvent.submit(form());
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(title).toHaveProperty("readOnly", true);
+        expect(slug).toHaveProperty("readOnly", true);
+
+        if (move === "before the reply") {
+          slug.focus();
+        }
+
+        reply.resolve(Response.json({ id: "page-9", collectionSlug: "pages" }));
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        expect(
+          screen.getByRole("link", { name: "Open saved draft" }),
+        ).toBeTruthy();
+
+        if (move !== "before the reply") {
+          slug.focus();
+        }
+
+        if (back) {
+          title.focus();
+        }
+
+        const chosen = back ? title : slug;
+        expect(document.activeElement).toBe(chosen);
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(document.activeElement).toBe(chosen);
+      } finally {
+        vi.useRealTimers();
+        client.clear();
+      }
+    },
+  );
+
+  it.each([
     { title: "a dated article", chosen: "2024-02-29", sent: "2024-02-29" },
     { title: "an article without a date", chosen: "", sent: null },
   ])(

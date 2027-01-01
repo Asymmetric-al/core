@@ -15,11 +15,9 @@ import {
 } from "../../../shell/web-studio-document-create";
 
 import type { ServerFunctionsContextType } from "@payloadcms/ui";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 type RenderDocument = ServerFunctionsContextType["renderDocument"];
-
-const HELD = "[inert], [readonly], :disabled";
 
 export function useFirstSave(
   collection: string,
@@ -48,7 +46,13 @@ export function useFirstSave(
   );
 }
 
-export function SavedDraftLink({ path }: { path: string | null }) {
+export function SavedDraftLink({
+  path,
+  submittedFrom,
+}: {
+  path: string | null;
+  submittedFrom?: RefObject<Element | null>;
+}) {
   const link = useRef<HTMLAnchorElement>(null);
 
   useLayoutEffect(() => {
@@ -59,13 +63,18 @@ export function SavedDraftLink({ path }: { path: string | null }) {
     const timer = window.setTimeout(() => {
       const holder = document.activeElement;
 
-      if (!holder || holder === document.body || holder.closest(HELD)) {
+      if (
+        !holder ||
+        holder === document.body ||
+        holder.closest("[inert], :disabled") ||
+        (holder === submittedFrom?.current && holder.matches("[readonly]"))
+      ) {
         link.current?.focus();
       }
     }, budgetLimit("save.requestTime"));
 
     return () => window.clearTimeout(timer);
-  }, [path]);
+  }, [path, submittedFrom]);
 
   return (
     <div

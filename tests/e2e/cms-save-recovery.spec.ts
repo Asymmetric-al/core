@@ -195,7 +195,10 @@ async function firstSave(
   }
 
   const { save, field } = KINDS[kind];
-  await page.getByRole("button", { name: save, exact: true }).click();
+
+  await (load === "stalled" && kind === "page"
+    ? name.press("Enter")
+    : page.getByRole("button", { name: save, exact: true }).click());
 
   try {
     await expect.poll(() => opening, { timeout: 20_000 }).toBe(true);
@@ -217,8 +220,15 @@ async function firstSave(
     await prior.evaluate((input) => input.closest("form")?.requestSubmit());
 
     if (load === "stalled") {
+      const slugField = page.getByRole("textbox", { name: "URL slug" });
+
+      if (kind === "template") {
+        await prior.press("Tab");
+        await expect(slugField).toBeFocused();
+      }
+
       await page.clock.fastForward(90_000);
-      await expect(open).toBeFocused();
+      await expect(kind === "template" ? slugField : open).toBeFocused();
       await expect(prior).toHaveValue(slug);
       await open.click();
       await page.waitForURL(routeToEditor);
