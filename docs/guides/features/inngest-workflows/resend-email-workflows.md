@@ -167,7 +167,13 @@ The route step first asks `support_take_inbound_mail` (`20270357366830`). It
 places mail of an organization's own signed receiving address by the exact
 address it reached, and keeps what has no certain inbox
 ([Support mail that waits](../resend-integration.md#support-mail-that-waits)).
-It leaves all other mail to the rules below.
+The schedule retries failed deliveries up to five attempts in all. Lock,
+transaction and infrastructure errors go back to the caller without using an
+attempt. Replays cannot restart a stopped delivery. Held mail must reach
+Support before 14 elapsed days from first provider receipt, or first durable
+storage when that time is unknown. The queue, worker and commit check enforce
+the same deadline even if cleanup runs late. Older human routing reviews keep
+their existing timing. The rules below apply to other mail.
 
 1. Support Hub routing should be idempotent by inbound email identity and email
    threading headers.
@@ -179,7 +185,10 @@ It leaves all other mail to the rules below.
    has not succeeded.
 4. Do not require attachment retrieval to finish before routing the support
    message. Attachments may remain pending, retry separately, fail with a clear
-   status, or be added after the support message exists.
+   status, or be added after the support message exists. A Resend attachment
+   list needs a boolean `has_more` on every page, a nonblank download address
+   for each file and distinct nonblank IDs across all pages. A malformed page
+   fails the whole listing so staff can retry it.
 5. Show a clear attachment status on the Support Hub message when attachments
    are expected, pending, retrying, failed, or available. Staff should not need
    to open a technical workflow view to learn that a sender included an

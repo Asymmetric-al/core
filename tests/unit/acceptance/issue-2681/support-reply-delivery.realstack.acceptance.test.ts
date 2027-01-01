@@ -88,7 +88,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
         [
           "nobody when its sender line names two",
-          "reply_address_unclear",
+          "sender_unreadable",
           { from: "jane@home.example.test, Office <office@home.example.test>" },
         ],
         [
@@ -103,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
         [
           "nobody when the sender is not known",
-          "reply_address_unclear",
+          "sender_unreadable",
           { from: "unknown@example.invalid" },
         ],
         [
@@ -113,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
         [
           "nobody when its sender cannot be compared with them",
-          "reply_address_unclear",
+          "sender_unreadable",
           { from: "Jane <\uFF21lice@writer.example.test>" },
         ],
       ])("answers %s", async (_what, code, incoming) => {

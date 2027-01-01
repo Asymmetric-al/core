@@ -414,6 +414,26 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
           contact: expectedContact,
         }),
       );
+
+      const unreadable = await runWithSupportHubTenant(
+        TENANT,
+        () => supabaseSupportHubAdapter.conversations.list({ status: "all" }),
+        {
+          conversations: [
+            {
+              ...conversationRow,
+              external_contact_email: "unknown@example.invalid",
+              external_contact_name: "nobody",
+            },
+          ],
+          agents: [],
+        },
+      );
+
+      expect(unreadable).toMatchObject([
+        { externalContactEmail: null, externalContactName: "nobody" },
+      ]);
+
       vi.stubGlobal(
         "fetch",
         async (input: RequestInfo | URL, init?: RequestInit) => {
