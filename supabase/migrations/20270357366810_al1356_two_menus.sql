@@ -27,6 +27,7 @@ SELECT 'site_release_heads', 'menu_purpose', surface, surface = 'mission_control
 FROM unnest(ARRAY['mission_control','donor','missionary','public','export']) AS surface;
 
 -- The page a menu link leads to. A typed address means the page that stands there now, or stood there last.
+-- A typed link to Home belongs to no page: it stays a link to Home. The address /no-access also reads as one.
 CREATE FUNCTION private.menu_link_page(
   p_release public.site_releases, p_link jsonb, OUT page_id uuid, OUT foreign_host boolean
 )
@@ -54,7 +55,7 @@ BEGIN
            p_release.tenant_id, pg_catalog.jsonb_build_object('href', p_link->>'href')) links
    CROSS JOIN LATERAL pg_catalog.unnest(links.page_paths) candidate
    ORDER BY pg_catalog.char_length(candidate) DESC LIMIT 1;
-  IF destination IS NULL THEN RETURN; END IF;
+  IF destination IS NULL OR destination = '/' THEN RETURN; END IF;
   SELECT h.doc_id INTO page_id
     FROM public.site_release_heads h
    WHERE h.tenant_id = p_release.tenant_id AND h.site_id = p_release.site_id
@@ -420,8 +421,7 @@ AS $placements$
            UNION ALL
            SELECT pg_catalog.jsonb_path_query(nav.body, '$.items[*].items[*]')
          ) AS links
-          WHERE (link ? 'pageId' OR page.path <> '/')
-            AND (SELECT leads_to.page_id FROM private.menu_link_page(nav, link) AS leads_to) = p_page_doc_id
+          WHERE (SELECT leads_to.page_id FROM private.menu_link_page(nav, link) AS leads_to) = p_page_doc_id
             AND private.public_menu_link(nav, link) IS NOT NULL
             AND NOT EXISTS (
               SELECT FROM private.extract_core_links_from_body(
