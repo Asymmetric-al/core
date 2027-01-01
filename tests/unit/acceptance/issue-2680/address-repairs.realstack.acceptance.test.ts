@@ -210,7 +210,7 @@ function webStudio(db: Client, id: AdmissionIds) {
     website = site,
     tenant = id.TA,
     publishing: string | null = null,
-    field: "links" | "redirects" | "returningPaths" = "links",
+    field: "links" | "redirects" | "returning" = "links",
   ) {
     const answer = await success(
       command(
@@ -803,6 +803,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
   it("keeps the reviewed choice while both pages move with their parent and ends it when the source is published again", async () => {
     const { root, source } = await team();
     const school = await publish("/about/school");
+    await success(repair("/our-team", source.release));
     await publishAt(root.pageId, "work");
     const chosen = await liveRelease(school.pageId);
     const answer = await success(withdraw(source, chosen));
@@ -810,20 +811,28 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     await expect(liveRelease(school.pageId)).resolves.not.toBe(chosen);
     const addresses = ["/about/team", "/work/team", "/news/team"];
 
-    const supplied = ["/about/team", "/news/school", "/unknown", "/about/team"];
+    const supplied = [
+      "/about/team",
+      "/our-team",
+      "/news/school",
+      "/unknown",
+      "/about/team",
+    ];
 
     await expect(
-      links(supplied, site, id.TA, source.pageId, "returningPaths"),
-    ).resolves.toEqual(["/about/team"]);
-    await expect(
-      links(supplied, site, id.TA, root.pageId, "returningPaths"),
-    ).resolves.toEqual([]);
-    await expect(
-      links(supplied, id.sites.a3, id.TA, source.pageId, "returningPaths"),
-    ).resolves.toEqual([]);
-    await expect(
-      links(supplied, site, id.TA, null, "returningPaths"),
-    ).resolves.toEqual([]);
+      links(supplied, site, id.TA, source.pageId, "returning"),
+    ).resolves.toEqual({ "/about/team": "page", "/our-team": "repair" });
+
+    for (const [website, publishing] of [
+      [site, root.pageId],
+      [site, null],
+      [id.sites.a3, source.pageId],
+    ] as const) {
+      await expect(
+        links(supplied, website, id.TA, publishing, "returning"),
+      ).resolves.toEqual({});
+    }
+
     await expect(links(addresses, site, id.TA, source.pageId)).resolves.toEqual(
       {},
     );

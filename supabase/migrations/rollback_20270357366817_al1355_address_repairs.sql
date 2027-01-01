@@ -23,11 +23,11 @@ BEGIN
     ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
      $old$    'links',COALESCE(v_links,'{}'::jsonb),
     'redirects',COALESCE(v_redirects,'{}'::jsonb),
-    'returningPaths',ARRAY(
-      SELECT DISTINCT source.path
+    'returning',COALESCE((
+      SELECT pg_catalog.jsonb_object_agg(source.path,a.kind)
         FROM pg_catalog.unnest(p_paths) AS source(path)
         JOIN private.site_page_addresses a
-          ON a.tenant_id=p_tenant_id AND a.site_id=p_site_id AND a.locale='en' AND a.kind='page'
+          ON a.tenant_id=p_tenant_id AND a.site_id=p_site_id AND a.locale='en'
          AND a.page_id=p_page_doc_id AND a.path_key=pg_catalog.sha256(pg_catalog.convert_to(source.path,'UTF8'))
          AND a.path=source.path
         JOIN public.site_release_heads page
@@ -39,7 +39,7 @@ BEGIN
            SELECT FROM private.screened_address_lines(source.path) AS l(line)
             WHERE EXISTS (SELECT FROM pg_catalog.unnest(v_names) n(pattern) WHERE pg_catalog.strpos(l.line,n.pattern)>0)
          ))
-    ),
+    ),'{}'::jsonb),
 $old$,
      $new$    'links',COALESCE(v_links,'{}'::jsonb),
 $new$),
@@ -117,6 +117,19 @@ $new$),
 
   SELECT h.path, NULLIF$old$,
      $new$  SELECT h.path, NULLIF$new$),
+    ('private.menu_link_page(public.site_releases,jsonb)'::regprocedure,
+     $old$     ORDER BY r.published_at DESC, r.id DESC LIMIT 1;
+  END IF;
+  IF page_id IS NULL THEN
+    SELECT a.page_id INTO page_id
+      FROM private.site_page_addresses a
+     WHERE a.tenant_id = p_release.tenant_id AND a.site_id = p_release.site_id AND a.locale = p_release.locale
+       AND a.path_key = pg_catalog.sha256(pg_catalog.convert_to(destination, 'UTF8')) AND a.kind = 'repair';
+  END IF;
+$old$,
+     $new$     ORDER BY r.published_at DESC, r.id DESC LIMIT 1;
+  END IF;
+$new$),
     ('private.record_site_page_address()'::regprocedure,
      $old$  IF NOT FOUND THEN
     UPDATE private.site_page_addresses SET left_at = pg_catalog.now()

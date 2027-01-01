@@ -35,7 +35,7 @@ const mocks = {
   links: vi.fn<(paths: string[]) => Record<string, string>>(),
   unchangedParent: vi.fn<() => boolean>(),
   redirects: vi.fn<() => Record<string, "repair" | "replacement">>(),
-  returningPaths: vi.fn<(paths: string[]) => string[]>(),
+  returning: vi.fn<(paths: string[]) => Record<string, "page" | "repair">>(),
   open: vi.fn<Ports["open"]>(),
   readPublishDocuments: vi.fn<Ports["read"]>(),
   fulfilSitePublish: vi.fn<Ports["fulfil"]>(),
@@ -98,7 +98,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
         unchangedParent: mocks.unchangedParent(),
         links: mocks.links(paths),
         redirects: mocks.redirects(),
-        returningPaths: mocks.returningPaths(paths),
+        returning: mocks.returning(paths),
       });
     }
 
@@ -312,7 +312,7 @@ beforeEach(() => {
   mocks.links.mockReturnValue({});
   mocks.unchangedParent.mockReturnValue(false);
   mocks.redirects.mockReturnValue({});
-  mocks.returningPaths.mockReturnValue([]);
+  mocks.returning.mockReturnValue({});
   mocks.from.mockReset();
   mocks.readPublishDocuments.mockReset();
   mocks.fulfilSitePublish.mockReset();
@@ -1220,106 +1220,123 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
-  it("keeps a link to a replaced or repaired address as it was typed, and gives a menu the page behind a repaired one", async () => {
-    mocks.hosts.mockReturnValue(["hope.example"]);
-    mocks.siteOf.mockReturnValue(SITE);
-    mocks.links.mockReturnValue({
-      "/camp": "/guide",
-      "/cmap": "/guide",
-      "/old": "/new",
-    });
-    mocks.redirects.mockReturnValue({
-      "/camp": "replacement",
-      "/cmap": "repair",
-    });
+  it.each<{
+    address: string;
+    links: Record<string, string>;
+    redirects: Record<string, "repair" | "replacement">;
+    returning: Record<string, "page" | "repair">;
+    onPage: string[];
+    inMenu: string[];
+  }>([
+    {
+      address: "another page",
+      links: { "/camp": "/guide", "/cmap": "/guide" },
+      redirects: { "/camp": "replacement", "/cmap": "repair" },
+      returning: {},
+      onPage: ["/camp", "/cmap", "/new"],
+      inMenu: ["/camp?from=camp", "/guide?from=cmap", "/new?from=old"],
+    },
+    {
+      address: "the page itself, which returns",
+      links: {},
+      redirects: {},
+      returning: { "/camp": "page", "/cmap": "repair" },
+      onPage: ["/about", "/cmap", "/new"],
+      inMenu: ["/about?from=camp", "/about?from=cmap", "/new?from=old"],
+    },
+  ])(
+    "keeps a link to a repaired address of $address as it was typed, and gives a menu the page behind it",
+    async ({ links, redirects, returning, onPage, inMenu }) => {
+      mocks.hosts.mockReturnValue(["hope.example"]);
+      mocks.siteOf.mockReturnValue(SITE);
+      mocks.links.mockReturnValue({ "/old": "/new", ...links });
+      mocks.redirects.mockReturnValue(redirects);
+      mocks.returning.mockReturnValue(returning);
 
-    const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+      const navUpdatedAt = "2026-12-01T07:30:00.000Z";
 
-    mocks.readPublishDocuments.mockResolvedValue({
-      ok: true,
-      pageVersion: {
-        id: PAGE_VER,
-        updatedAt: PAGE_SAVED_AT,
-        parent: PAGE_DOC,
-        version: {
-          id: PAGE_DOC,
+      mocks.readPublishDocuments.mockResolvedValue({
+        ok: true,
+        pageVersion: {
+          id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
+          parent: PAGE_DOC,
+          version: {
+            id: PAGE_DOC,
+            tenant: TENANT,
+            site: SITE,
+            family: "standard",
+            title: "About",
+            slug: "about",
+            layout: ["/camp", "/cmap", "/old"].map((buttonHref) => ({
+              blockType: "call-to-action",
+              headline: "Read more",
+              buttonLabel: "Open",
+              buttonHref,
+            })),
+          },
+        },
+        navigationDoc: {
+          id: NAV_DOC,
           tenant: TENANT,
           site: SITE,
-          family: "standard",
-          title: "About",
-          slug: "about",
-          layout: ["/camp", "/cmap", "/old"].map((buttonHref) => ({
-            blockType: "call-to-action",
-            headline: "Read more",
-            buttonLabel: "Open",
-            buttonHref,
+          label: "Main",
+          updatedAt: navUpdatedAt,
+          items: ["/camp", "/cmap", "/old"].map((path) => ({
+            label: path,
+            href: `https://hope.example${path}?from=${path.slice(1)}`,
+            openInNewTab: false,
           })),
         },
-      },
-      navigationDoc: {
-        id: NAV_DOC,
-        tenant: TENANT,
-        site: SITE,
-        label: "Main",
-        updatedAt: navUpdatedAt,
-        items: ["/camp", "/cmap", "/old"].map((path) => ({
-          label: path,
-          href: `https://hope.example${path}`,
-          openInNewTab: false,
-        })),
-      },
-      sitePageSubjects: new Map(),
-      sitePagePaths: new Map(),
-      mediaAltById: new Map(),
-    });
-    mocks.rpc.mockResolvedValueOnce({
-      data: { intent_id: INTENT, resolved_reach: "listed" },
-      error: null,
-    });
-    mocks.fulfilSitePublish.mockResolvedValueOnce({
-      tenantId: TENANT,
-      intentId: INTENT,
-      siteId: SITE,
-      pageReleaseId: PAGE_REL,
-      navigationReleaseId: NAV_REL,
-      pageHeadRevision: 1,
-      navigationHeadRevision: 1,
-      reach: "listed",
-      path: "/about",
-      alreadyFulfilled: false,
-    });
+        sitePageSubjects: new Map(),
+        sitePagePaths: new Map(),
+        mediaAltById: new Map(),
+      });
+      mocks.rpc.mockResolvedValueOnce({
+        data: { intent_id: INTENT, resolved_reach: "listed" },
+        error: null,
+      });
+      mocks.fulfilSitePublish.mockResolvedValueOnce({
+        tenantId: TENANT,
+        intentId: INTENT,
+        siteId: SITE,
+        pageReleaseId: PAGE_REL,
+        navigationReleaseId: NAV_REL,
+        pageHeadRevision: 1,
+        navigationHeadRevision: 1,
+        reach: "listed",
+        path: "/about",
+        alreadyFulfilled: false,
+      });
 
-    const response = await webStudioPublishEndpoint.handler(
-      await makeReq(
-        "https://admin.test/web-studio/api/web-studio/publish",
-        "POST",
-        {
-          siteId: SITE,
-          page: { docId: PAGE_DOC, versionId: PAGE_VER },
-          navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
-          reach: "listed",
+      const response = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
+            reach: "listed",
+          },
+        ),
+      );
+
+      expect(response.status).toBe(200);
+      expect(mocks.fulfilSitePublish.mock.calls[0]?.[0]).toMatchObject({
+        pageBody: { blocks: onPage.map((buttonHref) => ({ buttonHref })) },
+        navigationBody: {
+          items: inMenu.map((path) => ({
+            href: `https://hope.example${path}`,
+          })),
         },
-      ),
-    );
-
-    expect(response.status).toBe(200);
-    expect(mocks.fulfilSitePublish.mock.calls[0]?.[0]).toMatchObject({
-      pageBody: {
-        blocks: ["/camp", "/cmap", "/new"].map((buttonHref) => ({
-          buttonHref,
-        })),
-      },
-      navigationBody: {
-        items: ["/camp", "/guide", "/new"].map((path) => ({
-          href: `https://hope.example${path}`,
-        })),
-      },
-    });
-  });
+      });
+    },
+  );
 
   it("looks up distinct old spellings in batches and keeps all matches", async () => {
     const paths = Array.from({ length: 502 }, (_, i) => `/old-${i}`);
-    mocks.returningPaths.mockImplementation((list) => list.slice(0, 1));
+    mocks.returning.mockImplementation(([path = ""]) => ({ [path]: "page" }));
     mocks.links.mockImplementation((list) =>
       Object.fromEntries(list.slice(1).map((path) => [path, `/new${path}`])),
     );
@@ -1336,7 +1353,10 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       "/old-1": "/new/old-1",
       "/old-501": "/new/old-501",
     });
-    expect(result.returningPaths).toEqual(new Set(["/old-0", "/old-500"]));
+    expect([...result.returning]).toEqual([
+      ["/old-0", "page"],
+      ["/old-500", "page"],
+    ]);
   });
 
   it("names the parent to publish first when reviewing a branch", async () => {
@@ -2851,19 +2871,28 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     });
   });
 
-  it("recognizes a returning page’s own earlier address and still flags missing links", async () => {
-    mocks.returningPaths.mockReturnValue(["/north/camp"]);
+  it.each([
+    ["camp", "/camp", ["/no-page"]],
+    ["home", "/", ["/cmap", "/no-page"]],
+  ])(
+    "recognizes the earlier and repaired addresses of a page returning as %s and still flags missing links",
+    async (slug, plannedPath, missingPagePaths) => {
+      mocks.returning.mockReturnValue({
+        "/north/camp": "page",
+        "/cmap": "repair",
+      });
 
-    const version = draft(
-      [button("/north/camp?day=one#map"), button("/no-page")],
-      "camp",
-    );
+      const version = draft(
+        ["/north/camp?day=one#map", "/cmap", "/no-page"].map(button),
+        slug,
+      );
 
-    await expect(heads({ version })).resolves.toMatchObject({
-      plannedPath: "/camp",
-      missingPagePaths: ["/no-page"],
-    });
-  });
+      await expect(heads({ version })).resolves.toMatchObject({
+        plannedPath,
+        missingPagePaths,
+      });
+    },
+  );
 
   it("counts a replaced or repaired address as open", async () => {
     mocks.links.mockReturnValue({ "/camp": "/guide", "/cmap": "/guide" });

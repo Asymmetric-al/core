@@ -1221,7 +1221,7 @@ async function readDraftChecks(
     );
 
     if (isPage) {
-      for (const path of resolved.redirects?.keys() ?? []) {
+      for (const path of resolved.redirects) {
         openPaths.add(path);
       }
     }

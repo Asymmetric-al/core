@@ -455,6 +455,8 @@ GRANT EXECUTE ON FUNCTION public.repair_site_address(uuid,uuid,text,uuid,uuid,uu
 -- Both only redirect for now, so the answer marks them. Publishing keeps such a
 -- link as it was typed. It then opens the page again once that is back. A menu
 -- takes the page behind a repaired address instead, so that its checks know it.
+-- That also holds while the page is withdrawn. The public menu then leaves the
+-- link out. A page that returns learns which of the addresses are its own.
 
 DO $patch$
 DECLARE
@@ -486,11 +488,11 @@ $new$),
 $old$,
      $new$    'links',COALESCE(v_links,'{}'::jsonb),
     'redirects',COALESCE(v_redirects,'{}'::jsonb),
-    'returningPaths',ARRAY(
-      SELECT DISTINCT source.path
+    'returning',COALESCE((
+      SELECT pg_catalog.jsonb_object_agg(source.path,a.kind)
         FROM pg_catalog.unnest(p_paths) AS source(path)
         JOIN private.site_page_addresses a
-          ON a.tenant_id=p_tenant_id AND a.site_id=p_site_id AND a.locale='en' AND a.kind='page'
+          ON a.tenant_id=p_tenant_id AND a.site_id=p_site_id AND a.locale='en'
          AND a.page_id=p_page_doc_id AND a.path_key=pg_catalog.sha256(pg_catalog.convert_to(source.path,'UTF8'))
          AND a.path=source.path
         JOIN public.site_release_heads page
@@ -502,7 +504,7 @@ $old$,
            SELECT FROM private.screened_address_lines(source.path) AS l(line)
             WHERE EXISTS (SELECT FROM pg_catalog.unnest(v_names) n(pattern) WHERE pg_catalog.strpos(l.line,n.pattern)>0)
          ))
-    ),
+    ),'{}'::jsonb),
 $new$),
     ('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure,
      $old$        ON a.tenant_id=p_tenant_id AND a.site_id=p_site_id AND a.locale='en' AND a.kind='page'
@@ -535,6 +537,19 @@ $new$),
 $old$,
      $new$     SELECT FROM pg_catalog.unnest(ARRAY[m.spelling,m.destination]) AS shown(address)
       CROSS JOIN LATERAL private.screened_address_lines(shown.address) AS l(line)
+$new$),
+    ('private.menu_link_page(public.site_releases,jsonb)'::regprocedure,
+     $old$     ORDER BY r.published_at DESC, r.id DESC LIMIT 1;
+  END IF;
+$old$,
+     $new$     ORDER BY r.published_at DESC, r.id DESC LIMIT 1;
+  END IF;
+  IF page_id IS NULL THEN
+    SELECT a.page_id INTO page_id
+      FROM private.site_page_addresses a
+     WHERE a.tenant_id = p_release.tenant_id AND a.site_id = p_release.site_id AND a.locale = p_release.locale
+       AND a.path_key = pg_catalog.sha256(pg_catalog.convert_to(destination, 'UTF8')) AND a.kind = 'repair';
+  END IF;
 $new$),
     ('private.record_site_page_address()'::regprocedure,
      $old$AND page_id = OLD.doc_id AND kind = 'page';$old$,

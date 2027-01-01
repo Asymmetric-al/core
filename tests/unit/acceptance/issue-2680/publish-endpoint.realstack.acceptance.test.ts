@@ -1680,6 +1680,69 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await site.withdrawTo(camp);
         await expect(opened()).resolves.toEqual(["Guide at /guide"]);
       }, 60_000);
+
+      it("a page that returns together with a menu stays behind its repaired and former addresses there, also as the new Home page", async () => {
+        const site = await openWebsite();
+        const home = await site.publishPage("Home");
+        const camp = await site.publishPage("Camp");
+        await site.repair("/cmap", camp);
+
+        const menu = await s.navigation(A, site.siteId, [
+          { label: "Map", href: `https://${site.host}/cmap?from=menu#map` },
+          { label: "Camp", href: `https://${site.host}/camp?from=menu` },
+        ]);
+
+        const opened = async () =>
+          await site.follow(await linksIn(await site.visitorMenu()));
+
+        const moveTo = async (page: { id: string }, slug: string) =>
+          await s.service.serviceUpdate(s.payload, {
+            collection: "pages",
+            draft: true,
+            id: page.id,
+            data: { slug },
+          });
+
+        await site.withdrawTo(camp);
+        await site.publish(null, { menu });
+        await expect(opened()).resolves.toEqual([]);
+
+        const refused = await site.publish(camp, {
+          menu,
+          reach: "link_only",
+          status: 400,
+        });
+
+        expect(refused.error).toBe(
+          "The page at /camp is Shared by link. Remove its link from the menu or publish the page as Listed.",
+        );
+
+        await site.publish(camp, { menu });
+        await expect(opened()).resolves.toEqual([
+          "Camp at /camp?from=menu#map",
+          "Camp at /camp?from=menu",
+        ]);
+        await site.withdrawTo(camp);
+        await expect(opened()).resolves.toEqual([]);
+
+        await moveTo(home, "welcome");
+        await site.publish(home);
+        await moveTo(camp, "home");
+        await site.publish(camp, { menu });
+        await expect(opened()).resolves.toEqual([
+          "Camp at /?from=menu#map",
+          "Camp at /?from=menu",
+        ]);
+
+        await moveTo(camp, "summer");
+        await site.publish(camp);
+        await moveTo(home, "home");
+        await site.publish(home);
+        await expect(opened()).resolves.toEqual([
+          "Camp at /summer?from=menu#map",
+          "Camp at /summer?from=menu",
+        ]);
+      }, 60_000);
     });
 
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {

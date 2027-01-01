@@ -185,17 +185,17 @@ export async function publicationAddresses(
         })
       : undefined;
 
-  const returning =
+  const isReturning =
     Boolean(pageId) &&
     !current &&
     path !== undefined &&
-    path !== "/" &&
     (page?.family === undefined ||
       page.family === "standard" ||
       page.family === "article");
 
   const links = new Map<string, string>();
   const repairedLinks = new Map<string, string>();
+  const redirects = new Set(lookup?.redirects.keys());
 
   const lead = (
     href: string,
@@ -216,19 +216,24 @@ export async function publicationAddresses(
   };
 
   for (const [href, spelling] of paths) {
-    const returnsHere = returning && lookup?.returningPaths.has(spelling);
-    const redirect = returnsHere ? undefined : lookup?.redirects.get(spelling);
+    const own = isReturning ? lookup?.returning.get(spelling) : undefined;
+    const kind = own ?? lookup?.redirects.get(spelling);
 
-    if (redirect !== "replacement") {
+    if (own === "repair" && path !== "/") {
+      redirects.add(spelling);
+    }
+
+    if (kind !== "replacement") {
       const destination = lookup?.links[spelling];
 
       const isThisPage =
-        returnsHere || (destination !== undefined && destination === current);
+        own !== undefined ||
+        (destination !== undefined && destination === current);
 
       lead(
         href,
         isThisPage ? (path ?? destination) : destination,
-        redirect === "repair" ? repairedLinks : links,
+        kind === "repair" ? repairedLinks : links,
       );
     }
   }
@@ -248,6 +253,6 @@ export async function publicationAddresses(
     oldMenuLinks: new Map(
       [...links, ...repairedLinks].filter(([href]) => menuAddresses.has(href)),
     ),
-    redirects: lookup?.redirects,
+    redirects,
   };
 }
