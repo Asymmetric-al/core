@@ -584,6 +584,18 @@ serialization.
 | Public                               | Tenant-approved recognition display                            | Anonymous display                                                 | Anonymous display                                                        |
 | Receipt facts                        | Phase 7 legal-donor Statement Subject                          | Same legal donor; audience anonymity does not alter receipt truth | Explicit not-receiptable reason until sufficient evidence exists         |
 
+Staff outside finance are not an audience of this table. On 23 December 2026 the
+owner applied the donor export rule of 21 November to the monthly gift list
+(issue #3547): these staff see each confirmed, unrestricted donor unless that
+gift is anonymous or the donor chose anonymity. Keep the check of the donor's
+setting at least until checkout seeds each one-time and monthly gift from it. A
+separate change must confirm and implement its removal. These staff will then
+follow each gift's own choice. In the donor export an anonymous posted gift
+stands alone without its donor. The donor's setting or an anonymous gift of
+the older format hides the donor throughout the file. The Donors report also
+checks that setting on older gifts. The
+[contract](../../contracts/donation-lifecycle.md#contract-5ba28b68205fb4459e22) has the terms.
+
 The same projection contract applies to:
 
 - API responses and server-rendered payloads;

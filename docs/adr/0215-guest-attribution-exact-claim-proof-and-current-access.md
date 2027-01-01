@@ -33,6 +33,8 @@ Setting a password is post-authentication, not claim entry. Invitations are
 branded, expiring, single-use and revocable; issuance/acceptance alone grants
 nothing. Their proof and current-policy gates remain mandatory.
 
+_Amended 2026-12-28: the one link that finishes a new donor account also proves the claim, when its mail and page name both purposes. The password set on that page proves nothing by itself. See Amendments below._
+
 Accepted historical claim proof is separate from mutable contact revision and
 verification. Contact changes inherit no old verified flag, erase no established
 claim and cannot select or replace a differently bound person. Every protected

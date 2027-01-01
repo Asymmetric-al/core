@@ -7,6 +7,41 @@ form one contract. Preserve all clauses; see openspec/contracts/README.md.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-02282d9af70f7f0379a8"></a>
+
+## Gift Begin Goes Through The Gift Intake Begin Command From Its HTTP Adapters
+
+<!-- BEGIN CONTRACT {"id":"02282d9af70f7f0379a8","name":"Gift Begin Goes Through The Gift Intake Begin Command From Its HTTP Adapters"} -->
+
+Every Gift begin MUST go through the Gift Intake Begin Command in `@asym/api`, and HTTP donate and HTTP donations MUST be its only adapters.
+
+HTTP donate and HTTP donations MUST call that command. They MUST NOT call
+`begin_donation_saga` directly. No GraphQL adapter begins a Gift: the donor
+GraphQL endpoint and its `createDonation` adapter are retired.
+
+The command MUST start the Donation Saga transaction and return donation id,
+outbox id, and whether the begin was replayed. It MUST NOT process the outbox
+and MUST NOT create a Stripe PaymentIntent.
+
+Amount units MUST stay adapter-owned. HTTP donate MAY convert dollars to cents
+before the command. HTTP donations MUST pass the stored integer amount as cents
+without a second conversion. HTTP donate and HTTP donations MUST still attempt
+immediate outbox processing after a successful begin.
+
+This requirement replaces "Gift Begin Goes Through The Gift Intake Begin
+Command", which this change removes, and keeps every one of its clauses except
+those about the GraphQL adapter. The retirement rests on the plan section 15.1
+default to retire the donor GraphQL endpoint, taken under the implementation
+record (D-07), not on a fresh owner ruling; if the owner keeps the endpoint, this
+change restores the earlier requirement and the endpoint's mutations go through
+the same commands. The money kernel (WP8a) further amends gift intake.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-0d63d3c5244bf083d750"></a>
 
 ## Legacy Recurring Reflection Does Not Define The Target Topology
@@ -97,6 +132,35 @@ The checked-in `donor_pledges` subscription reflection is migration evidence,
 not the Phase 16 target. Donor-initiated creation and the replacement recurring
 model remain forward work until their blocked implementation slices are
 separately dispatched and verified.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-26ae241de566fc7aabd3"></a>
+
+## Legacy Recurring Reflection Does Not Define The Target Topology
+
+<!-- BEGIN CONTRACT {"id":"26ae241de566fc7aabd3","name":"Legacy Recurring Reflection Does Not Define The Target Topology"} -->
+
+The legacy one-subscription-to-one-pledge reflection into `donor_pledges` is implementation evidence only and MUST NOT be extended as the target recurring creation, occurrence, agreement, or fulfillment model.
+
+The platform MUST NOT extend that legacy shape and MUST NOT rebuild recurring
+billing as manual loops of one-time donation attempts. The active
+`add-recurring-giving` change supersedes the legacy topology for forward
+implementation.
+
+Amended on 2026-11-17 by the owner's instruction to implement the CRM, CMS and
+database plan: the money kernel MUST store and park provider invoice and
+subscription events without applying them, and MUST remove the legacy counter
+increment, until the first recurring slice applies them. From that slice, each
+paid invoice of a series MUST become exactly one gift under the term revision in
+force for its occurrence, recurring counters MUST be derived from occurrences
+and never incremented, and no new `donor_pledges` row MUST be created. Existing
+`donor_pledges` rows MAY remain as evidence. A commitment its donor cancelled, or
+the provider ended, MUST NOT be revived by a later out-of-order provider update.
 
 <!-- END CONTRACT -->
 
@@ -267,6 +331,67 @@ the adapter and MUST remain blocked until those payment methods are enabled.
 This requirement does not change allocation-line conservation of a payment
 group's gross amount, does not apply cover-fees on the staff donations path,
 and does not reopen tenant processor-cost attribution.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-5ba28b68205fb4459e22"></a>
+
+## Gift Anonymity Is A Per-Gift Visibility Preference
+
+<!-- BEGIN CONTRACT {"id":"5ba28b68205fb4459e22","name":"Gift Anonymity Is A Per-Gift Visibility Preference"} -->
+
+A donor or authorized staff member MUST be able to mark an accepted
+contribution anonymous to missionary and public audiences. The accepted Phase
+13 contribution header MUST freeze the per-gift choice. A current Party-level
+preference MAY seed the initial choice but MUST NOT replace the accepted
+per-gift fact or rewrite prior gifts. The one temporary exception is what staff
+outside finance see, under the owner amendment below.
+
+Anonymity MUST NOT conceal the legal donor from authorized finance and
+administrative roles, the donor viewing their own gift, official receipt facts,
+reconciliation, or audit. Missionary/public projections, notifications,
+exports, search indexes, analytics payloads, caches, logs, and hydration data
+MUST enforce redaction server-side and MUST NOT emit a stable hidden Party or
+contact identifier.
+
+Changing the choice after acceptance MUST use the shared contribution
+correction boundary, require the applicable capability and reason, and append
+an audit event with actor, before/after value, source surface, reason, and
+timestamp.
+
+**Owner amendment: a deliberate exception for staff outside finance.** On
+23 December 2026 the owner applied the donor export rule of 21 November to the
+monthly gift list (#3547). Staff with permission to read the list who have
+neither the finance role nor `contributions.manage_settings` MUST see each
+confirmed, unrestricted donor unless that gift is anonymous or the donor chose
+anonymity toward missionaries or the public. An unset preference does not hide
+the donor, and one anonymous gift does not hide their other monthly gifts.
+
+In that list, finance staff and administrators MUST see the donor of every
+confirmed gift, unless the donor is restricted. The list MUST NOT show a
+restricted donor, or a donor matched only by email, to any reader.
+
+The gift panel already withholds the linked commitment from these staff if
+either gift or commitment is anonymous or either donor chose anonymity. It
+withholds the commitment from everyone if either donor is restricted.
+
+In the donor export, these staff MUST see no identifying fields for a donor who chose anonymity. Today the export also leaves them out for a donor with an anonymous gift of the older format in the report. This describes the export and is not a rule of its own.
+An anonymous posted gift MUST stand there without its donor; the donor's other
+posted gifts keep the name. The file can retain figures without a name. The
+Donors report on the screen follows each gift's own choice, and for gifts of
+the older format it also checks the donor's setting.
+
+The exception MUST NOT change the accepted per-gift choice. It changes nothing
+for finance staff, administrators, missionaries, donors or the public.
+
+The check MUST stay at least until checkout seeds each one-time and monthly
+gift from the donor's setting. A separate change MUST
+confirm and implement its removal. These staff will then follow each gift's own
+choice.
 
 <!-- END CONTRACT -->
 
@@ -448,6 +573,43 @@ Claim initiation and completion MUST be enumeration-safe, expiring,
 single-use, rate-limited, audited, and independently retryable from gift
 acceptance. Failure to prepare or deliver a claim invitation MUST NOT change
 the accepted contribution.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-7839e3bf25aadc3dd152"></a>
+
+## Financial Execution Is Pinned To One Exact Legal Entity
+
+<!-- BEGIN CONTRACT {"id":"7839e3bf25aadc3dd152","name":"Financial Execution Is Pinned To One Exact Legal Entity"} -->
+
+A Legal Entity is the organization-owned legal issuer and financial reporting boundary for a gift. A Settlement Account Binding is the effective-dated, capability-qualified link from one Legal Entity to one exact processor account, mode, currency, and collection context.
+
+Every accepted payment group and independently authoritative financial root
+MUST store its exact `legal_entity_id`. Each processor-bound payment group MUST
+also store the exact Settlement Account Binding selected before provider
+creation. Processing, webhook routing, reconciliation, refunds, documents, and
+accounting handoffs MUST use those frozen identifiers rather than a mutable
+tenant, site, or current-default lookup. The Legal Entity boundary MAY only
+narrow the containing tenant's scope; it MUST NOT widen access across tenants.
+
+A one-entity tenant MAY receive a quiet preselected default in the UI, but the
+stored financial records MUST remain explicit. A checkout containing work for
+different Legal Entities, currencies, or incompatible Settlement Account
+Bindings MUST NOT become one ambiguous charge. The target forms separate, fully
+disclosed payment groups.
+
+First-release narrowing (ratified on 2026-11-17 by the owner's instruction to
+implement the CRM, CMS and database plan; recorded in ADR-0237): until separate
+payment groups are built, every giving target MUST belong to exactly one Legal
+Entity, a gift MUST take its Legal Entity from the giving targets its lines name
+and its binding from that entity's active binding, and a checkout whose lines
+name targets of more than one Legal Entity MUST be refused before any provider
+object is created. Checkout MUST say that one gift covers one Legal Entity.
+Intake MUST also be refused when the entity has no active binding.
 
 <!-- END CONTRACT -->
 
@@ -827,107 +989,6 @@ normative requirement, by the ratified Phase 25 Wallet contract. The requirement
 name remains stable for existing references. The provider credential boundary
 and recurring authorization, history, idempotency and sibling-safety rules
 remain in force.
-
-<!-- END CONTRACT -->
-
-<!-- prettier-ignore-end -->
-
-<!-- prettier-ignore-start -->
-
-<a id="contract-02282d9af70f7f0379a8"></a>
-
-## Gift Begin Goes Through The Gift Intake Begin Command From Its HTTP Adapters
-
-<!-- BEGIN CONTRACT {"id":"02282d9af70f7f0379a8","name":"Gift Begin Goes Through The Gift Intake Begin Command From Its HTTP Adapters"} -->
-
-Every Gift begin MUST go through the Gift Intake Begin Command in `@asym/api`, and HTTP donate and HTTP donations MUST be its only adapters.
-
-HTTP donate and HTTP donations MUST call that command. They MUST NOT call
-`begin_donation_saga` directly. No GraphQL adapter begins a Gift: the donor
-GraphQL endpoint and its `createDonation` adapter are retired.
-
-The command MUST start the Donation Saga transaction and return donation id,
-outbox id, and whether the begin was replayed. It MUST NOT process the outbox
-and MUST NOT create a Stripe PaymentIntent.
-
-Amount units MUST stay adapter-owned. HTTP donate MAY convert dollars to cents
-before the command. HTTP donations MUST pass the stored integer amount as cents
-without a second conversion. HTTP donate and HTTP donations MUST still attempt
-immediate outbox processing after a successful begin.
-
-This requirement replaces "Gift Begin Goes Through The Gift Intake Begin
-Command", which this change removes, and keeps every one of its clauses except
-those about the GraphQL adapter. The retirement rests on the plan section 15.1
-default to retire the donor GraphQL endpoint, taken under the implementation
-record (D-07), not on a fresh owner ruling; if the owner keeps the endpoint, this
-change restores the earlier requirement and the endpoint's mutations go through
-the same commands. The money kernel (WP8a) further amends gift intake.
-
-<!-- END CONTRACT -->
-
-<!-- prettier-ignore-end -->
-
-<!-- prettier-ignore-start -->
-
-<a id="contract-26ae241de566fc7aabd3"></a>
-
-## Legacy Recurring Reflection Does Not Define The Target Topology
-
-<!-- BEGIN CONTRACT {"id":"26ae241de566fc7aabd3","name":"Legacy Recurring Reflection Does Not Define The Target Topology"} -->
-
-The legacy one-subscription-to-one-pledge reflection into `donor_pledges` is implementation evidence only and MUST NOT be extended as the target recurring creation, occurrence, agreement, or fulfillment model.
-
-The platform MUST NOT extend that legacy shape and MUST NOT rebuild recurring
-billing as manual loops of one-time donation attempts. The active
-`add-recurring-giving` change supersedes the legacy topology for forward
-implementation.
-
-Amended on 2026-11-17 by the owner's instruction to implement the CRM, CMS and
-database plan: the money kernel MUST store and park provider invoice and
-subscription events without applying them, and MUST remove the legacy counter
-increment, until the first recurring slice applies them. From that slice, each
-paid invoice of a series MUST become exactly one gift under the term revision in
-force for its occurrence, recurring counters MUST be derived from occurrences
-and never incremented, and no new `donor_pledges` row MUST be created. Existing
-`donor_pledges` rows MAY remain as evidence. A commitment its donor cancelled, or
-the provider ended, MUST NOT be revived by a later out-of-order provider update.
-
-<!-- END CONTRACT -->
-
-<!-- prettier-ignore-end -->
-
-<!-- prettier-ignore-start -->
-
-<a id="contract-7839e3bf25aadc3dd152"></a>
-
-## Financial Execution Is Pinned To One Exact Legal Entity
-
-<!-- BEGIN CONTRACT {"id":"7839e3bf25aadc3dd152","name":"Financial Execution Is Pinned To One Exact Legal Entity"} -->
-
-A Legal Entity is the organization-owned legal issuer and financial reporting boundary for a gift. A Settlement Account Binding is the effective-dated, capability-qualified link from one Legal Entity to one exact processor account, mode, currency, and collection context.
-
-Every accepted payment group and independently authoritative financial root
-MUST store its exact `legal_entity_id`. Each processor-bound payment group MUST
-also store the exact Settlement Account Binding selected before provider
-creation. Processing, webhook routing, reconciliation, refunds, documents, and
-accounting handoffs MUST use those frozen identifiers rather than a mutable
-tenant, site, or current-default lookup. The Legal Entity boundary MAY only
-narrow the containing tenant's scope; it MUST NOT widen access across tenants.
-
-A one-entity tenant MAY receive a quiet preselected default in the UI, but the
-stored financial records MUST remain explicit. A checkout containing work for
-different Legal Entities, currencies, or incompatible Settlement Account
-Bindings MUST NOT become one ambiguous charge. The target forms separate, fully
-disclosed payment groups.
-
-First-release narrowing (ratified on 2026-11-17 by the owner's instruction to
-implement the CRM, CMS and database plan; recorded in ADR-0237): until separate
-payment groups are built, every giving target MUST belong to exactly one Legal
-Entity, a gift MUST take its Legal Entity from the giving targets its lines name
-and its binding from that entity's active binding, and a checkout whose lines
-name targets of more than one Legal Entity MUST be refused before any provider
-object is created. Checkout MUST say that one gift covers one Legal Entity.
-Intake MUST also be refused when the entity has no active binding.
 
 <!-- END CONTRACT -->
 
