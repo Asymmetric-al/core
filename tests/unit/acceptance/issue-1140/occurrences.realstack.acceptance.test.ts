@@ -235,9 +235,13 @@ describe.skipIf(!ADMIN_URL)(
         "private.field_account_late_sources",
         "private.field_account_live_balance",
         "private.field_account_opening_faults",
+        "private.field_account_opening_package",
         "private.field_account_opening_sha256",
+        "private.field_account_opening_shadow_changes",
         "private.field_account_scope_has_started",
         "private.field_accounts_have_started",
+        "private.field_records_of_opening_manifest",
+        "private.field_records_of_opening_shadow",
         "private.field_support_notice_objection",
         "private.hold_field_account_gifts",
         "private.published_support_account",
@@ -267,6 +271,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.field_account_occurrence_fault",
         "private.field_account_open_occurrences",
         "private.field_account_opening_faults",
+        "private.field_account_opening_package",
         "private.field_account_settlement",
         "private.field_account_unbalanced",
         "private.field_account_uncounted_gifts",
@@ -293,7 +298,10 @@ describe.skipIf(!ADMIN_URL)(
             AND column_name ~ 'amount|balance|total|percent|rate' ORDER BY 1`,
       );
 
-      expect(rows).toEqual([{ name: "field_account_entries.amount_minor" }]);
+      expect(rows).toEqual([
+        { name: "field_account_entries.amount_minor" },
+        { name: "field_account_opening_shadow_lines.amount_minor" },
+      ]);
     });
 
     it("runs the rollback only while nothing was appended, and forward again gives the same catalog and every policy", async () => {

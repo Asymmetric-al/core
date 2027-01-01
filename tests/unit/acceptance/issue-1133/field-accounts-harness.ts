@@ -110,6 +110,64 @@ const FIELD_ACCOUNT_CALLS = {
       "p_correlation_id",
     ],
   },
+  read_field_account_openings: {
+    sql: "SELECT public.read_field_account_openings(p_tenant_id => $1) AS r",
+    names: ["p_tenant_id"],
+  },
+  review_field_account_opening: {
+    sql: `SELECT public.review_field_account_opening(
+      p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_through_date => $4) AS r`,
+    names: ["p_tenant_id", "p_legal_entity_id", "p_currency", "p_through_date"],
+  },
+  save_field_account_opening: {
+    sql: `SELECT public.save_field_account_opening(
+      p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_expected_version => $4,
+      p_state => $5, p_through_date => $6, p_reviewed_sha256 => $7, p_stated => $8,
+      p_command_id => $9, p_correlation_id => $10) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_currency",
+      "p_expected_version",
+      "p_state",
+      "p_through_date",
+      "p_reviewed_sha256",
+      "p_stated",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  read_field_account_opening_shadow: {
+    sql: `SELECT public.read_field_account_opening_shadow(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_after_id => $4) AS r`,
+    names: ["p_tenant_id", "p_legal_entity_id", "p_currency", "p_after_id"],
+  },
+  start_field_account_opening_shadow: {
+    sql: `SELECT public.start_field_account_opening_shadow(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_manifest_id => $4,
+            p_expected_version => $5, p_command_id => $6, p_correlation_id => $7) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_currency",
+      "p_manifest_id",
+      "p_expected_version",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  continue_field_account_opening_shadow: {
+    sql: `SELECT public.continue_field_account_opening_shadow(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_currency => $3, p_shadow_id => $4,
+            p_correlation_id => $5) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_currency",
+      "p_shadow_id",
+      "p_correlation_id",
+    ],
+  },
   read_field_support_updates: {
     sql: "SELECT public.read_field_support_updates(p_tenant_id => $1, p_support_id => $2) AS r",
     names: ["p_tenant_id", "p_support_id"],
@@ -350,6 +408,82 @@ const FIELD_ACCOUNT_CALLS = {
       "p_correlation_id",
     ],
   },
+  read_field_records: {
+    sql: "SELECT public.read_field_records(p_tenant_id => $1) AS r",
+    names: ["p_tenant_id"],
+  },
+  read_field_record_list: {
+    sql: `SELECT public.read_field_record_list(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_purpose => $3,
+            p_cause => $4, p_before => $5) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_purpose",
+      "p_cause",
+      "p_before",
+    ],
+  },
+  save_field_records_period: {
+    sql: `SELECT public.save_field_records_period(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_schedule => $3, p_schedule_version => $4,
+            p_expected_version => $5, p_keep_length => $6, p_reason => $7,
+            p_command_id => $8, p_correlation_id => $9) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_schedule",
+      "p_schedule_version",
+      "p_expected_version",
+      "p_keep_length",
+      "p_reason",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  place_field_records_hold: {
+    sql: `SELECT public.place_field_records_hold(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_family => $3, p_support_assignment_id => $4,
+            p_basis => $5, p_reference => $6, p_review_on => $7,
+            p_command_id => $8, p_correlation_id => $9) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_family",
+      "p_support_assignment_id",
+      "p_basis",
+      "p_reference",
+      "p_review_on",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  release_field_records_hold: {
+    sql: `SELECT public.release_field_records_hold(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_hold_id => $3, p_reason => $4,
+            p_command_id => $5, p_correlation_id => $6) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_hold_id",
+      "p_reason",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  record_field_record_results: {
+    sql: `SELECT public.record_field_record_results(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_purpose => $3, p_reviewed_sha256 => $4,
+            p_command_id => $5, p_correlation_id => $6) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_purpose",
+      "p_reviewed_sha256",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
 } as const;
 
 const fieldAccountCall = z.enum([
@@ -363,6 +497,12 @@ const fieldAccountCall = z.enum([
   "set_field_support_source",
   "read_field_account_publication",
   "save_field_account_publication",
+  "read_field_account_openings",
+  "review_field_account_opening",
+  "save_field_account_opening",
+  "read_field_account_opening_shadow",
+  "start_field_account_opening_shadow",
+  "continue_field_account_opening_shadow",
   "read_field_support_updates",
   "save_field_support_updates",
   "read_expense_program",
@@ -385,6 +525,12 @@ const fieldAccountCall = z.enum([
   "choose_field_account_cadence",
   "read_field_account_integrity",
   "repair_field_account_integrity_case",
+  "read_field_records",
+  "read_field_record_list",
+  "save_field_records_period",
+  "place_field_records_hold",
+  "release_field_records_hold",
+  "record_field_record_results",
 ]);
 
 export async function callFieldAccounts(

@@ -93,6 +93,12 @@ export const LARGE_TABLES = Object.freeze({
     "one row per occurrence that a support cycle covered, kept for good and never changed",
   "private.field_account_close_lines":
     "one row per Field Account in every closed support cycle, kept for good and never changed",
+  "private.field_records_results":
+    "one row per Field Accounts or expense record whose period has started, kept for good and never changed",
+  "private.field_account_opening_shadow_gifts":
+    "one row per gift since the first day of an opening that is compared, kept until the next comparison starts",
+  "private.field_account_opening_shadow_lines":
+    "one or more rows per gift since the first day of an opening that is compared, kept until the next comparison starts",
   "public.contribution_dating_facts":
     "one row per posted gift and per date correction, kept with the ledger",
   "public.gift_receipt_facts":

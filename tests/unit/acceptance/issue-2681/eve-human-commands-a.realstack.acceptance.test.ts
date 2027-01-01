@@ -47,6 +47,7 @@ const LATER_FINANCE = new Set([
   "accounting.release",
   "accounting.view",
   "field_accounts.manage_assignments",
+  "field_accounts.manage_records",
   "field_accounts.view",
   "field_accounts.view_assignments",
 ]);
@@ -61,6 +62,7 @@ const LATER_FINANCE_ALONE = new Set([
   "field_accounts.close_cycles",
   "field_accounts.manage_people",
   "field_accounts.manage_publication",
+  "field_accounts.prepare_opening",
   "field_accounts.repair_integrity",
   "field_accounts.view_integrity",
 ]);

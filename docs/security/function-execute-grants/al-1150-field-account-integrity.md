@@ -22,6 +22,8 @@
 | `public.repair_due_field_account_integrity_case(uuid, text, uuid)`                                                                     | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.read_field_account_integrity(uuid, text, uuid)`                                                                                | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.repair_field_account_integrity_case(uuid, uuid, bigint, uuid, uuid)`                                                           | INVOKER  | `postgres` (owner), `authenticated`     |
+| `private.field_records_of_integrity_case(uuid, uuid)`                                                                                  | INVOKER  | `postgres` (owner)                      |
+| `private.field_records_of_integrity_work(uuid, uuid)`                                                                                  | INVOKER  | `postgres` (owner)                      |
 
 Migration `20270357366919_al1150_field_account_integrity.sql` adds two commands for staff and three for the worker. Reading needs `field_accounts.view_integrity` and adding a missing gift needs `field_accounts.repair_integrity`, two capabilities of finance staff only. Both commands take the tenant, the caller's membership and its live Legal Entity grants before they look at a case. A case of a Legal Entity out of reach, one of another organization and one that does not exist get the same answer, `not_found`.
 
@@ -32,5 +34,7 @@ The guard may call three private functions and nothing else of this change. `che
 The readiness check in AL-1220 calls `field_account_integrity_objections` with the owner’s rights. Before the start it returns no objections. For a started scope it reports an open case affecting the whole scope or missing current proof. `field_account_containment` lists causes that would block a new discretionary use of an account. Recording a gift, refund or correction calls neither function. `field_account_further_faults` currently returns no rows.
 
 No role reads or writes the new tables, neither `service_role` nor `tenant_guard`. Triggers that stay on in replica mode refuse every change and removal of a case and of an event for every role. A checkpoint holds only what the next check may skip, so it can be deleted, and the next check is then a complete one.
+
+Migration `20270357366928_al1150_integrity_records.sql` adds `field_records_of_integrity_case` and `field_records_of_integrity_work`. Only the AL-1217 records functions call these readers, using the owner’s rights. The start requires a reviewed period for both `integrity_case` and `integrity_work`. Roll back 20270357366928 before 20270357366919. A schedule or decision referencing either kind prevents rolling back 20270357366928. A case, even a cleared one, prevents rolling back 20270357366919.
 
 `authz.assignment_capabilities(uuid)` gains two lines, put into the text that is installed. Its owner and its grants are unchanged. Audit rows carry IDs and the version, never an amount or a name.

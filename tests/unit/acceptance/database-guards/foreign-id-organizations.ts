@@ -364,6 +364,28 @@ const image = ({ marker }: Organization): Row => ({
   height: 10,
 });
 
+const openingAtZero = (rows: Organization["rows"]): Row => {
+  const { id, legal_entity_id, currency } =
+    rows.get("private.field_accounts") ?? {};
+
+  const content = JSON.stringify({
+    positions: [{ fieldAccountId: id, positionMinor: "0" }],
+  });
+
+  return {
+    legal_entity_id,
+    currency,
+    version: 1,
+    state: "prepared",
+    basis: "no_prior_position",
+    through_date: "2025-12-31",
+    time_zone: "America/New_York",
+    boundary_at: "2026-01-01T05:00:00Z",
+    content,
+    manifest_sha256: createHash("sha256").update(content).digest("hex"),
+  };
+};
+
 const packageOf = (rows: Organization["rows"], owed: Row | undefined): Row => {
   const content =
     owed &&
@@ -826,6 +848,49 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.field_records_impacts": ({ marker }) => {
+      const content = JSON.stringify({
+        schema: "field_records_impact/1",
+        note: `${marker} reviewed`,
+      });
+
+      return {
+        purpose: "support_participant",
+        change: "results_recorded",
+        reviewed_sha256: hexDigest(),
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
+    "private.field_records_choices": () => ({
+      schedule: "support_participant.US",
+      keep_length: 7,
+    }),
+    "private.field_records_results": ({ rows }) => ({
+      purpose: "support_participant",
+      record_key: rows.get("private.field_support_participants")?.id,
+      schedule: "support_participant.US",
+    }),
+    "private.field_account_opening_manifests": ({ rows }) =>
+      openingAtZero(rows),
+    "private.field_account_opening_manifest_positions": () => ({
+      position_minor: 0,
+    }),
+    "private.field_account_opening_shadow_lines": ({ rows }) => ({
+      field_account_id: rows.get("private.field_accounts")?.id,
+    }),
+    "private.field_account_opening_shadow_results": ({ marker }) => {
+      const content = JSON.stringify({
+        outcome: "matches",
+        contentSeal: marker,
+      });
+
+      return {
+        outcome: "matches",
+        content,
+        result_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
     "private.field_account_gift_work": ({ rows }) => ({
       posted_gift_id: rows.get("public.posted_gifts")?.id,
       reason: "needs_opening",
@@ -3583,7 +3648,20 @@ async function seedOrganization(
   return organization;
 }
 
+async function insertRecordsSchedule(db: pg.Client) {
+  await db.query(
+    `INSERT INTO private.field_records_schedules
+       (purpose, starts_from, jurisdiction, version, period_unit, floor_length, keep_lengths,
+        kept_because, use_limits, copies, sources, reviewed_by, reviewed_on, review_due_on,
+        effective_from, earlier_results)
+     SELECT purpose, starts_from, 'US', 1, 'year', 7, ARRAY[7], 'Fixture', 'Fixture', 'Fixture',
+            ARRAY['Fixture'], 'Fixture', '2000-01-01', '2999-01-01', '2000-01-01', 'keep'
+       FROM private.field_records_purposes WHERE purpose = 'support_participant'`,
+  );
+}
+
 export async function seedOrganizations(db: pg.Client) {
+  await insertRecordsSchedule(db);
   const tables = await readTenantTables(db);
   const sides = await seedTwoTenants(db);
   await db.query(

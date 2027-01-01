@@ -1,3 +1,5 @@
+import { plantRecordsSchedule } from "./helpers/records-schedule";
+import type { RecordsSchedule } from "./helpers/records-schedule";
 import type { Page, Locator } from "@playwright/test";
 import { withDisclosingCycles } from "./helpers/support-cycle-disclosures";
 import { startSupportCycles } from "./helpers/support-cycles";
@@ -41,12 +43,17 @@ import {
   warmUpSignedIn,
 } from "./helpers/field-accounts-doorway";
 import {
+  withOwner,
   createPerson,
   deletePerson,
   DEMO,
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
 import { test } from "./helpers/window-test";
+
+const RECORDS = `${API}/records`;
+const OPENING = `${API}/opening`;
+const SET_UP = `/${DEMO}/field-accounts/set-up`;
 
 const CYCLES = `${API}/cycles`;
 
@@ -62,7 +69,128 @@ let development: Person | null = null;
 let missionary: Person | null = null;
 let outsider: Person | null = null;
 let supportCycles: SupportCycles | null = null;
+let recordsSchedule: RecordsSchedule | null = null;
 const workerId = randomUUID();
+
+async function reviewWorker() {
+  if (!env) {
+    throw new Error("The Field Accounts journey needs the local stack");
+  }
+
+  await withOwner(env, async (db) => {
+    await db.query(
+      "update public.parties set security_level_source = 'manual' where id = $1",
+      [workerId],
+    );
+  });
+}
+
+async function holdsOnRecord() {
+  if (!env) {
+    throw new Error("The Field Accounts journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{
+      basis: string;
+      reference: string;
+      reason: string | null;
+    }>(
+      `select h.basis, h.reference, r.reason
+         from private.field_records_holds as h
+         left join private.field_records_hold_releases as r
+           on r.tenant_id = h.tenant_id and r.legal_entity_id = h.legal_entity_id
+          and r.hold_id = h.id
+        where h.tenant_id = $1`,
+      [DEMO],
+    );
+
+    return rows;
+  });
+}
+
+const setupOf = (page: Page) =>
+  page.getByRole("main").getByRole("region", {
+    name: "Your setup",
+    exact: true,
+  });
+
+const savesOpening = (page: Page) =>
+  page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === OPENING,
+  );
+
+async function giftsToPost() {
+  if (!env) {
+    throw new Error("The Field Accounts journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{ gifts: string; firstDay: string }>(
+      `select count(*)::text as gifts, min(gift_date)::text as "firstDay" from public.donations d
+        where tenant_id = $1 and status = 'completed'
+          and not exists (select 1 from public.posted_gifts g where g.donation_id = d.id)`,
+      [DEMO],
+    );
+
+    return rows[0] ?? { gifts: "", firstDay: "" };
+  });
+}
+
+async function openingsKept() {
+  if (!env) {
+    throw new Error("The Field Accounts journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{ state: string }>(
+      "select state from private.field_account_opening_manifests where tenant_id = $1 order by version",
+      [DEMO],
+    );
+
+    return rows.map(({ state }) => state);
+  });
+}
+
+async function setStaffRole(
+  person: Person | null,
+  staffRole: "development" | "finance",
+) {
+  if (!env) {
+    throw new Error("The Field Accounts journey needs the local stack");
+  }
+
+  await withOwner(env, (db) =>
+    db.query(
+      "update authz.memberships set staff_role = $3 where tenant_id = $1 and user_id = $2",
+      [DEMO, person?.userId, staffRole],
+    ),
+  );
+}
+
+async function choose(page: Page, option: Locator) {
+  await tabTo(page, option);
+  await page.keyboard.press("Space");
+  await expect(option).toBeChecked();
+}
+
+async function sendAsOneself(page: Page, send: Locator) {
+  await tabTo(page, send);
+
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.startsWith(API),
+  );
+
+  await page.keyboard.press("Enter");
+  expect((await refused).status()).toBe(403);
+  await confirmIdentity(page, finance);
+  await expect(send).toBeFocused();
+  await page.keyboard.press("Enter");
+}
 
 test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Accounts doorway in Mission Control", () => {
   test.describe.configure({ mode: "serial" });
@@ -110,6 +238,11 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       PUBLICATION,
       CYCLES,
       `${CYCLES}/statements`,
+      OPENING,
+      `${OPENING}/review`,
+      `${OPENING}/withdraw`,
+      RECORDS,
+      `${RECORDS}/list`,
     ]);
     await warmUpRoutes(missionaryURL, [
       "/login",
@@ -121,6 +254,8 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       `/${DEMO}/field-accounts`,
       `/${DEMO}/contributions`,
       `/${DEMO}/settings`,
+      `/${DEMO}/settings/records`,
+      SET_UP,
       `/${DEMO}/settings/expenses`,
     ]);
     await warmUpSignedIn(browser, missionaryURL, missionary, [
@@ -134,6 +269,7 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     }
 
     await removeSupportAssignments();
+    await recordsSchedule?.remove();
     await supportCycles?.remove();
     await removeWorker(workerId);
     await deletePerson(env, missionary);
@@ -467,6 +603,263 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     await expect(question).toBeHidden();
     await expect(stop).toHaveCount(before - 1);
     await expect(panel).toBeFocused();
+  });
+
+  test("finance prepares how Field Accounts begin by keyboard alone at 320 pixels, and nothing starts", async ({
+    page,
+  }) => {
+    test.setTimeout(900_000);
+    const entity = await demoEntityName();
+
+    const { gifts, firstDay } = await giftsToPost();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/field-accounts`);
+    await pressByKeyboard(
+      page,
+      page.getByRole("main").getByRole("link", {
+        name: "Set up Field Accounts",
+        exact: true,
+      }),
+    );
+    await expect(page).toHaveURL(/\/field-accounts\/set-up$/u);
+    await expect(page).toHaveTitle(/^Set up Field Accounts/u);
+
+    const setup = setupOf(page);
+    const status = setup.getByRole("status");
+    const day = setup.getByLabel("First day", { exact: true });
+    await expect(setup).toContainText(entity);
+    await expect(
+      setup.getByText("No opening is prepared yet.", { exact: false }),
+    ).toBeVisible();
+    await showsWell(page, "set-up-nothing-prepared");
+
+    await pressByKeyboard(
+      page,
+      setup.getByRole("button", { name: "Review", exact: true }),
+    );
+    await expect(status).toHaveText(
+      /^An opening from this day isn’t possible yet\. \d+ reasons? (?:is|are) below\.$/u,
+    );
+
+    const inTheWay = setup.getByRole("region", {
+      name: "What stands in the way",
+    });
+
+    const cause = inTheWay.getByRole("listitem", {
+      name: `${gifts} earlier gifts aren’t posted yet`,
+      exact: true,
+    });
+
+    await expect(cause.getByRole("term")).toHaveText([
+      "Why it matters",
+      "Who can clear it",
+      "What to do",
+      "Cleared when",
+    ]);
+    await showsWell(page, "set-up-in-the-way");
+
+    await tabTo(page, day);
+
+    for (const part of ["month", "day", "year"]) {
+      await test.step(`clear the ${part}`, async () => {
+        await page.keyboard.press("Delete");
+        await page.keyboard.press("ArrowRight");
+      });
+    }
+
+    await expect(day).toHaveValue("");
+    await expect(inTheWay).toHaveCount(0);
+    await pressByKeyboard(
+      page,
+      setup.getByRole("button", { name: "Review", exact: true }),
+    );
+
+    const refusal = setup
+      .getByRole("alert")
+      .filter({ hasText: "This can’t be reviewed yet" });
+
+    await expect(refusal).toBeFocused();
+    await expect(day).toHaveAccessibleDescription(/Choose a day\./u);
+    await showsWell(page, "set-up-day-missing");
+    await refusal.focus();
+    await pressByKeyboard(
+      page,
+      refusal.getByRole("link", { name: "Choose a day." }),
+    );
+    await expect(day).toBeFocused();
+    await page.keyboard.type("12012026");
+    await expect(day).toHaveValue("2026-12-01");
+    await page.keyboard.press("Enter");
+
+    const earlier = inTheWay.getByRole("button", {
+      name: /^Use .+ and review again$/u,
+    });
+
+    await pressByKeyboard(page, earlier);
+    await expect(status).toBeFocused();
+    await expect(status).toHaveText(
+      "The review is finished. Nothing is saved yet.",
+    );
+    await expect(day).toHaveValue(firstDay);
+
+    const review = setup.getByRole("region", {
+      name: "What this opening says",
+    });
+
+    await expect(review).toContainText("1 field account begins at zero on");
+    await expect(review).toContainText(
+      "Asym holds no gift or payment from before the first day.",
+    );
+
+    const prepare = review.getByRole("button", { name: "Prepare the opening" });
+    const stated = review.getByRole("checkbox");
+
+    const notStated = review
+      .getByRole("alert")
+      .filter({ hasText: "It wasn’t saved" });
+
+    await expect(stated).toHaveAccessibleName(/^Outside Asym, .+ at zero\.$/u);
+    await pressByKeyboard(page, prepare);
+    await expect(notStated).toBeFocused();
+    await showsWell(page, "set-up-not-stated");
+    await expect.poll(openingsKept).toEqual([]);
+    await notStated.focus();
+    await pressByKeyboard(
+      page,
+      notStated.getByRole("link", { name: "Tick the box if this is true." }),
+    );
+    await expect(stated).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(stated).toBeChecked();
+    await showsWell(page, "set-up-reviewed");
+
+    const saved = savesOpening(page);
+    await pressByKeyboard(page, prepare);
+    expect((await saved).status()).toBe(200);
+    await expect(status).toHaveText(
+      "The opening is prepared. Nothing has started.",
+    );
+    await expect(status).toBeFocused();
+    await expect(setup).toContainText("An opening is prepared:");
+    await expect(setup).toContainText(`${finance?.name} prepared it on`);
+    await expect.poll(openingsKept).toEqual(["prepared"]);
+    await showsWell(page, "set-up-prepared");
+
+    await page.reload();
+    await expect(setup).toContainText("An opening is prepared:");
+    await expect(day).toHaveValue(firstDay);
+    await page.goto(`/${DEMO}/field-accounts`);
+    await expect(page.getByText(NOT_STARTED)).toBeVisible();
+  });
+
+  test("an opening that somebody else changed, or a right that has ended, saves nothing", async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(900_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(SET_UP);
+
+    const setup = setupOf(page);
+    const day = setup.getByLabel("First day", { exact: true });
+    await tabTo(page, day);
+    await page.keyboard.type("08152024");
+    await expect(day).toHaveValue("2024-08-15");
+    await page.keyboard.press("Enter");
+
+    const review = setup.getByRole("region", {
+      name: "What this opening says",
+    });
+
+    await expect(review).toContainText(
+      "This opening takes the place of the one for",
+    );
+    await tabTo(page, review.getByRole("checkbox"));
+    await page.keyboard.press("Space");
+
+    const context = await browser.newContext({
+      baseURL: test.info().project.use.baseURL,
+      viewport: { width: 320, height: 900 },
+      reducedMotion: "reduce",
+    });
+
+    const colleague = await context.newPage();
+    await signInPerson(colleague, finance);
+    await colleague.goto(SET_UP);
+
+    const theirs = setupOf(colleague);
+    const question = colleague.getByRole("alertdialog");
+
+    const discard = theirs.getByRole("button", {
+      name: "Discard this opening",
+    });
+
+    await pressByKeyboard(colleague, discard);
+    await expect(question).toBeVisible();
+    await expectFitsAndAccessible(colleague, "[role=alertdialog]");
+    await capture(colleague, "set-up-discard-320");
+    await colleague.keyboard.press("Escape");
+    await expect(question).toBeHidden();
+    await expect(discard).toBeFocused();
+    await colleague.keyboard.press("Enter");
+    await pressByKeyboard(
+      colleague,
+      question.getByRole("button", { name: "Discard", exact: true }),
+    );
+    await expect(theirs.getByRole("status")).toHaveText(
+      "The opening is discarded.",
+    );
+    await expect(theirs.getByRole("status")).toBeFocused();
+    await expect(theirs).toContainText("No opening is prepared now.");
+    await showsWell(colleague, "set-up-discarded");
+    await context.close();
+
+    const late = savesOpening(page);
+    await pressByKeyboard(
+      page,
+      review.getByRole("button", { name: "Prepare it again" }),
+    );
+    expect((await late).status()).toBe(409);
+    await expect(
+      setup.getByRole("alert").filter({ hasText: "It wasn’t saved" }),
+    ).toBeFocused();
+    await expect(setup).toContainText("No opening is prepared now.");
+    await expect.poll(openingsKept).toEqual(["prepared", "withdrawn"]);
+    await showsWell(page, "set-up-overtaken");
+    await pressByKeyboard(
+      page,
+      setup.getByRole("button", { name: "Review again", exact: true }),
+    );
+    await expect(review).toContainText("1 field account begins at zero on");
+    await tabTo(page, review.getByRole("checkbox"));
+    await page.keyboard.press("Space");
+
+    await setStaffRole(finance, "development");
+
+    try {
+      const refused = savesOpening(page);
+      await pressByKeyboard(
+        page,
+        review.getByRole("button", { name: "Prepare the opening" }),
+      );
+      expect((await refused).status()).toBe(403);
+      await expect(
+        page.getByRole("heading", { name: "Page not found" }),
+      ).toBeVisible();
+      await expect(page.getByRole("main")).not.toContainText(
+        /opening|field account|set up/iu,
+      );
+      await expect.poll(openingsKept).toEqual(["prepared", "withdrawn"]);
+    } finally {
+      await setStaffRole(finance, "finance");
+    }
+
+    await page.goto(SET_UP);
+    await expect(setup).toContainText("No opening is prepared now.");
   });
 
   test("finance adds a person by keyboard alone at 320 pixels", async ({
@@ -1033,6 +1426,289 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     }
   });
 
+  test("finance places and releases a legal hold by keyboard alone at 320 pixels, and the page promises no period that nobody has reviewed", async ({
+    page,
+  }) => {
+    test.setTimeout(900_000);
+    const label = `Coastal field ${runTag}`;
+    const posted: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+
+      if (request.method() === "POST" && pathname.startsWith(RECORDS)) {
+        posted.push(pathname.slice(RECORDS.length));
+      }
+    });
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/field-accounts`);
+
+    const main = page.getByRole("main");
+    await tabTo(
+      page,
+      main.getByRole("link", { name: "See records & exports" }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/settings\/records$/u);
+    await expect(
+      main.getByRole("heading", { level: 1, name: "Records & exports" }),
+    ).toBeVisible();
+
+    const policy = main.getByRole("region", { name: "Records policy" });
+    const review = main.getByRole("region", { name: "Needs records review" });
+    const holds = main.getByRole("region", { name: "Legal holds" });
+
+    const assignments = policy.getByRole("listitem", {
+      name: "Support assignments",
+      exact: true,
+    });
+
+    await expect(
+      policy.getByText("Not ready yet", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      review.getByRole("listitem", {
+        name: "No reviewed period yet",
+        exact: true,
+      }),
+    ).toContainText("Asym keeps all of these records.");
+    await expect(
+      main.getByRole("button", {
+        name: /change the period|record the dates/iu,
+      }),
+    ).toHaveCount(0);
+    await expect(
+      main.getByText("You can’t make a copy here yet."),
+    ).toBeVisible();
+    await expect(main.getByText(label).filter({ visible: true })).toHaveCount(
+      0,
+    );
+    await showsWell(page, "records-not-ready");
+
+    await page.setViewportSize({ width: 320, height: 900 });
+
+    const see = assignments.getByRole("button", {
+      name: "See the records of Support assignments",
+    });
+
+    await tabTo(page, see);
+    await page.keyboard.press("Enter");
+    const list = page.getByRole("dialog", { name: "Support assignments" });
+    await expect(
+      list.getByRole("listitem", { name: "Name withheld" }),
+    ).toContainText(
+      "Nobody has reviewed the security level of a person in it.",
+    );
+    await expect(list).not.toContainText(label);
+    await showsWell(page, "records-list", "[role=dialog]");
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(see).toBeFocused();
+
+    const dialog = page.getByRole("alertdialog");
+    const said = main.getByRole("status");
+    const open = holds.getByRole("button", { name: "Place a legal hold" });
+    const place = dialog.getByRole("button", { name: "Place the hold" });
+    await expect(holds).toContainText("There is no legal hold.");
+    await tabTo(page, open);
+    await page.keyboard.press("Enter");
+    await expect(
+      dialog.getByText(/^Support assignments with a protected person/u),
+    ).toBeVisible();
+    await tabTo(page, place);
+    await page.keyboard.press("Enter");
+    await expect(
+      dialog.getByRole("alert").filter({ hasText: "It wasn’t saved" }),
+    ).toBeFocused();
+    await expect(dialog.getByRole("alert").getByRole("link")).toHaveText([
+      "Choose why the records must stay.",
+      "Write a reference.",
+      "Choose today or a later day.",
+    ]);
+    await showsWell(page, "records-hold-problems", "[role=alertdialog]");
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(open).toBeFocused();
+    expect(posted).toEqual([]);
+
+    await reviewWorker();
+    await main.getByRole("button", { name: "Refresh" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      review.getByRole("listitem", {
+        name: "Nobody has reviewed a person’s security level",
+      }),
+    ).toHaveCount(0);
+
+    await tabTo(page, open);
+    await page.keyboard.press("Enter");
+    await choose(page, dialog.getByRole("radio", { name: "Lawsuit or claim" }));
+    const whose = dialog.getByRole("combobox", { name: "Support assignment" });
+    await tabTo(page, whose);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: label })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(whose).toContainText(label);
+    await tabTo(page, dialog.getByLabel("Reference"));
+    await page.keyboard.type("Case 12");
+    const lookAgain = dialog.getByLabel("Look at it again on");
+    const day = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    const [year, month, date] = day.slice(0, 10).split("-");
+    await tabTo(page, lookAgain);
+    await page.keyboard.type(`${month}${date}${year}`);
+    await expect(lookAgain).toHaveValue(day.slice(0, 10));
+    await sendAsOneself(page, place);
+    await expect(
+      said.filter({
+        hasText:
+          "The hold is placed. Its records stay until somebody releases it.",
+      }),
+    ).toBeFocused();
+
+    const hold = holds.getByRole("listitem", {
+      name: `Lawsuit or claim: all records of ${label}`,
+    });
+
+    await expect(hold).toContainText("Case 12");
+    await expect(hold).toContainText(`by ${finance?.name}`);
+    await expect(assignments).toContainText("Under a legal hold1");
+    await showsWell(page, "records-held");
+
+    await page.setViewportSize({ width: 320, height: 900 });
+    await tabTo(page, hold.getByRole("button", { name: "Release" }));
+    await page.keyboard.press("Enter");
+    await choose(
+      page,
+      dialog.getByRole("radio", { name: "The matter has ended" }),
+    );
+    await showsWell(page, "records-release", "[role=alertdialog]");
+    await page.setViewportSize({ width: 320, height: 900 });
+    await tabTo(page, dialog.getByRole("button", { name: "Release the hold" }));
+    await page.keyboard.press("Enter");
+    await expect(
+      said.filter({ hasText: "The hold is released." }),
+    ).toBeFocused();
+    await expect(holds).toContainText("There is no legal hold.");
+    await expect(assignments).not.toContainText("Under a legal hold");
+    expect(posted).toEqual(["/holds", "/holds", "/holds/release"]);
+    expect(await holdsOnRecord()).toEqual([
+      { basis: "litigation", reference: "Case 12", reason: "matter_ended" },
+    ]);
+  });
+
+  test("finance chooses another reviewed period by keyboard alone at 320 pixels, and the cycle that closed before keeps the day it had", async ({
+    page,
+  }) => {
+    test.setTimeout(900_000);
+    recordsSchedule = await plantRecordsSchedule(env, "support_cycle");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/settings/records`);
+
+    const main = page.getByRole("main");
+    const policy = main.getByRole("region", { name: "Records policy" });
+    const dialog = page.getByRole("alertdialog");
+    const said = main.getByRole("status");
+
+    const cycles = policy.getByRole("listitem", {
+      name: "Support cycles",
+      exact: true,
+    });
+
+    const keptInYears = async (years: number) => {
+      const see = cycles.getByRole("button", {
+        name: "See the records of Support cycles",
+      });
+
+      await tabTo(page, see);
+      await page.keyboard.press("Enter");
+      const list = page.getByRole("dialog", { name: "Support cycles" });
+
+      for (const name of [
+        "Support cycle 1, USD",
+        `Support cycle 1, USD, Coastal field ${runTag}`,
+      ]) {
+        await expect(
+          list.getByRole("listitem", { name, exact: true }),
+        ).toContainText(
+          new RegExp(
+            `Its period ends on [^.]*${new Date().getUTCFullYear() + years}\\.`,
+            "u",
+          ),
+        );
+      }
+
+      await page.keyboard.press("Escape");
+      await expect(see).toBeFocused();
+    };
+
+    await expect(
+      policy.getByText("Partly in use", { exact: true }),
+    ).toBeVisible();
+    await expect(cycles).toContainText("7 years, as recommended");
+    await keptInYears(7);
+
+    const change = cycles.getByRole("button", {
+      name: "Change the period of Support cycles",
+    });
+
+    const save = dialog.getByRole("button", { name: "Save the period" });
+    await tabTo(page, change);
+    await page.keyboard.press("Enter");
+    await choose(page, dialog.getByRole("radio", { name: /^7 years/u }));
+    await tabTo(page, save);
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("alert").getByRole("link")).toHaveText([
+      "This period counts already. Choose another one.",
+      "Write why.",
+    ]);
+    await showsWell(page, "records-period-problems", "[role=alertdialog]");
+    await page.setViewportSize({ width: 320, height: 900 });
+    await tabTo(page, dialog.getByRole("radio", { name: /^7 years/u }));
+    await page.keyboard.press("ArrowDown");
+    await expect(dialog.getByRole("radio", { name: "10 years" })).toBeChecked();
+    await tabTo(page, dialog.getByRole("textbox", { name: "Why" }));
+    await page.keyboard.type("Our auditors ask for it");
+    await sendAsOneself(page, save);
+    await expect(
+      said.filter({
+        hasText: "Saved. The period of Support cycles is now 10 years.",
+      }),
+    ).toBeFocused();
+    await expect(cycles).toContainText(
+      "10 years, chosen by your organization. Recommended: 7 years.",
+    );
+    await keptInYears(7);
+    await showsWell(page, "records-period-chosen");
+
+    await page.setViewportSize({ width: 320, height: 900 });
+    await tabTo(
+      page,
+      cycles.getByRole("button", {
+        name: "Record the dates of Support cycles",
+      }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(dialog).toContainText("The period of 2 records has started.");
+    await showsWell(page, "records-dates", "[role=alertdialog]");
+    await page.setViewportSize({ width: 320, height: 900 });
+    await tabTo(page, dialog.getByRole("button", { name: "Record the dates" }));
+    await page.keyboard.press("Enter");
+    await expect(
+      said.filter({ hasText: "The dates of 2 records are recorded." }),
+    ).toBeFocused();
+    await expect(cycles).toContainText("With a recorded date2");
+    await expect(
+      cycles.getByRole("button", { name: /record the dates/iu }),
+    ).toHaveCount(0);
+  });
+
   test("staff without the right get no link, and the page asks the server nothing", async ({
     page,
   }) => {
@@ -1061,8 +1737,15 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     await expect(page.getByText(/support assignment|reviewer/iu)).toHaveCount(
       0,
     );
+    await page.goto(`/${DEMO}/settings/records`);
+    await expect(
+      page.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/records policy|records review|legal hold|kept for/iu),
+    ).toHaveCount(0);
 
-    for (const address of ["expenses", "reimbursements"]) {
+    for (const address of ["expenses", "reimbursements", "cycles", "set-up"]) {
       await page.goto(`/${DEMO}/field-accounts/${address}`);
       await expect(
         page.getByRole("heading", { name: "Page not found" }),
@@ -1082,6 +1765,11 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       `${REIMBURSEMENTS}?section=ready`,
       `${REIMBURSEMENTS}/packages`,
       PUBLICATION,
+      CYCLES,
+      `${CYCLES}/statements`,
+      OPENING,
+      RECORDS,
+      `${RECORDS}/list`,
     ]) {
       expect(
         await page.evaluate(async (url) => (await fetch(url)).status, route),

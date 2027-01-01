@@ -117,6 +117,14 @@ const DYNAMIC_SQL_ROUTINES = new Map<
     },
   ],
   [
+    "private.field_records(uuid, uuid, text)",
+    {
+      digest: "b8be1267e0a437575c581f217b8cd127",
+      reason:
+        "It asks the one function private.field_records_of_<kind> for the records of a kind; the kind has to be a row of private.field_records_purposes, which only a migration can write, the name is quoted, and the organization and legal entity are bound parameters, so the text it runs names no table or column, and each of those functions is plain SQL that this test reads on its own (AL-1217).",
+    },
+  ],
+  [
     "private.frozen_mail_state(uuid, text, uuid, uuid)",
     {
       digest: "b59d2b0ea5b2d4fb8f58dea880e5009b",

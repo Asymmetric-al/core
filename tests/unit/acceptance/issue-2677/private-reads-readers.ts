@@ -689,6 +689,12 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "what the checks of a legal entity's Field Accounts found: the kind of problem, days, counts, the contribution ID of a gift and at most five accounts by their name on the support assignment, never a donor or an amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
+  read_field_record_list:
+    "which records of one kind a legal entity has and how long each is kept: ids, dates, a currency and the names of support assignments, never a gift or an amount, and for a protected or unreviewed worker no name",
+  read_field_account_opening_shadow:
+    "how a prepared opening compares with a legal entity's gifts since its first day: support assignments and organization funds with their totals, and up to twenty gifts that can't be placed, by id and amount, never a donor",
+  review_field_account_opening:
+    "what a legal entity's Field Accounts would open with, and which earlier gifts count for no account, by reason and fund with how many and how much, never which gifts or whose",
   read_field_support_sources:
     "which missionaries and funds count for a legal entity's support assignments, a protected worker by public name only, never a gift or an amount",
   site_pages_withdrawn_for_safety:
@@ -871,6 +877,19 @@ export const CHANGES_SOMETHING = {
   save_crm_user_table_preference: "chooses the caller's CRM layout",
   save_expense_program:
     "sets when a legal entity accepts expenses and who reviews them",
+  continue_field_account_opening_shadow:
+    "works through the next part of a comparison of a prepared opening with the gifts, and keeps its result",
+  place_field_records_hold:
+    "places a hold on the records of a legal entity, and removes none",
+  record_field_record_results:
+    "writes down until when each record of a kind is kept, and removes none",
+  release_field_records_hold: "releases a hold on records, and removes none",
+  save_field_account_opening:
+    "prepares the opening of a legal entity's Field Accounts, or withdraws it",
+  save_field_records_period:
+    "chooses one of the periods that a reviewed records schedule offers",
+  start_field_account_opening_shadow:
+    "begins to compare a prepared opening with a legal entity's gifts",
   save_field_account_publication:
     "sets which recorded support a legal entity shares with missionaries",
   save_field_support_updates:

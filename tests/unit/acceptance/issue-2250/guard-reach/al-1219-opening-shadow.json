@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-1219: three commands let Finance compare a prepared opening with every gift since its first day. The comparison must place a gift exactly as posting does, and the functions that decide this, a gift's moves between funds and the start of Field Accounts are closed to the guard. So seven postgres-owned definers answer for it: the versions a comparison rests on, what changed since, how many gifts there are, the next few gifts, the whole proof, the gifts that came later, and what speaks against a result. Each answers for the entered organization only, and is STABLE, so it writes nothing. The guard itself writes only the comparison's own four tables and the audit log."
+  ],
+  "entries": [
+    "private.field_account_opening_shadow_batch(uuid,uuid) EXECUTE",
+    "private.field_account_opening_shadow_changes(uuid,uuid) EXECUTE",
+    "private.field_account_opening_shadow_expected(uuid,uuid) EXECUTE",
+    "private.field_account_opening_shadow_faults(uuid,uuid,text,uuid,text) EXECUTE",
+    "private.field_account_opening_shadow_pins(uuid,uuid) EXECUTE",
+    "private.field_account_opening_shadow_proof(uuid,uuid,timestamp with time zone) EXECUTE",
+    "private.field_account_opening_shadow_since(uuid,uuid) EXECUTE"
+  ]
+}

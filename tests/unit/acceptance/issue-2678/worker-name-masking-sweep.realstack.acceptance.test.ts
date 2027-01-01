@@ -1289,6 +1289,30 @@ const SERVES_NO_WORKER_NAME = {
     "legal entities' names, the names finance staff gave support assignments, for finance staff only, days, counts, ids of gifts and whether Asym or staff repaired a problem, never which person",
   "tenant_guard.repair_field_account_integrity_case(uuid,uuid,bigint,uuid,uuid)":
     "a number and why nothing was added",
+  "tenant_guard.read_field_records(uuid)":
+    "legal entities' names, the names finance staff gave support assignments that no protected or unreviewed worker takes part in, and the login names of the staff who chose a period or placed a hold; one who is also a protected worker shows by public alias, which issue-1217/records-holds.realstack covers",
+  "tenant_guard.read_field_record_list(uuid,uuid,text,text,text)":
+    "ids, days and the names finance staff gave support assignments; a record about a protected or unreviewed worker comes back with no name, which issue-1217/records-view.realstack covers",
+  "tenant_guard.save_field_records_period(uuid,uuid,text,bigint,bigint,integer,text,uuid,uuid)":
+    "a number",
+  "tenant_guard.place_field_records_hold(uuid,uuid,text,uuid,text,text,date,uuid,uuid)":
+    "an id",
+  "tenant_guard.release_field_records_hold(uuid,uuid,uuid,text,uuid,uuid)":
+    "nothing but whether it was released",
+  "tenant_guard.record_field_record_results(uuid,uuid,text,text,uuid,uuid)":
+    "two numbers",
+  "tenant_guard.read_field_account_openings(uuid)":
+    "legal entities' names and the login name of whoever prepared an opening last; one who is also a protected worker shows by public alias, which issue-1218/opening-setup.realstack covers",
+  "tenant_guard.review_field_account_opening(uuid,uuid,text,date)":
+    "the names finance staff gave support assignments, for finance staff only, and organization funds' names; it leaves out the name of a missionary's fund, which issue-1218/opening-facts.realstack covers",
+  "tenant_guard.save_field_account_opening(uuid,uuid,text,bigint,text,date,text,boolean,uuid,uuid)":
+    "an id, a number, a state, a digest, and how many facts stand in the way with a day",
+  "tenant_guard.start_field_account_opening_shadow(uuid,uuid,text,uuid,bigint,uuid,uuid)":
+    "an id, a number, and codes for what stands in the way",
+  "tenant_guard.continue_field_account_opening_shadow(uuid,uuid,text,uuid,uuid)":
+    "how many gifts are done, or codes for what changed",
+  "tenant_guard.read_field_account_opening_shadow(uuid,uuid,text,uuid)":
+    "the names finance staff gave support assignments, for finance staff only, and organization funds' names; it leaves out the name of a missionary's fund, which issue-1219/opening-shadow.realstack covers",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":

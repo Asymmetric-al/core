@@ -4,6 +4,9 @@ import { integrityCaseOperations } from "./checks/operations";
 import { integrityChecks } from "./checks/worker";
 import { supportCycleOperations } from "./cycles/operations";
 import { giftRecovery } from "./gift-recovery";
+import { openingOperations } from "./opening/operations";
+import { openingShadowOperations } from "./opening-shadow/operations";
+import { fieldRecordsOperations } from "./records/operations";
 import { supportUpdateOperations } from "./support-updates/operations";
 import { publicationOperations } from "./publication/operations";
 import { provesRollback } from "../shared/command-outcome";
@@ -218,6 +221,9 @@ export function createFieldAccountOperationsService(
   return {
     ...supportSourceOperations(context, database),
     ...publicationOperations(context, database),
+    ...openingOperations(context, database),
+    ...openingShadowOperations(context, database),
+    ...fieldRecordsOperations(context, database),
     ...supportUpdateOperations(context, database),
     ...expenseProgramOperations(context, database),
     ...expenseClaimOperations(context, database),

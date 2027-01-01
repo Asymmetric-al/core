@@ -9,6 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const API = "packages/api/src/field-accounts";
 
 const PAGE = "apps/admin/app/(app)/field-accounts";
+const RECORDS_PAGE = "apps/admin/app/(app)/settings/records";
 
 const DASHBOARD = "packages/missionary/components";
 
@@ -210,6 +211,37 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     ).toBe('export { GET, POST } from "@asym/api/field-accounts/publication";');
   });
 
+  it("names the database functions of AL-1219 in their own part of the service alone", () => {
+    const shadow = `${API}/opening-shadow`;
+    const routes = "apps/admin/app/api/admin/field-accounts/opening-shadow";
+
+    expect(
+      filesNaming("(read|start|continue)_field_account_opening_shadow"),
+    ).toStrictEqual([
+      `${shadow}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(shadow).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual([
+      "read_field_account_opening_shadow",
+      "start_field_account_opening_shadow",
+      "continue_field_account_opening_shadow",
+    ]);
+    expect(sourcesOf(shadow)).not.toContain(".from(");
+    expect(sourcesOf(shadow)).not.toMatch(
+      /stripe|transfer|payout|fetch\(|inngest|resend/iu,
+    );
+    expect(read(`${routes}/route.ts`).trim()).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/opening-shadow";',
+    );
+    expect(read(`${routes}/continue/route.ts`).trim()).toBe(
+      'export { POST } from "@asym/api/field-accounts/opening-shadow/continue";',
+    );
+  });
+
   it("names the database functions of AL-1139 in their own part of the service alone, and gives the page its answer shapes", () => {
     const updates = `${API}/support-updates`;
 
@@ -350,6 +382,39 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     }
   });
 
+  it("names the database functions of AL-1218 in their own part of the service alone", () => {
+    const opening = `${API}/opening`;
+    const pages = "apps/admin/app/api/admin/field-accounts/opening";
+
+    expect(
+      filesNaming(
+        "read_field_account_openings|(review|save)_field_account_opening",
+      ),
+    ).toStrictEqual([
+      `${opening}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(sourcesOf(opening).match(/\.rpc\(/gu)).toHaveLength(3);
+    expect(sourcesOf(opening)).not.toContain(".from(");
+
+    for (const [route, words] of [
+      [
+        "route.ts",
+        'export { GET, POST } from "@asym/api/field-accounts/opening";',
+      ],
+      [
+        "review/route.ts",
+        'export { GET } from "@asym/api/field-accounts/opening/review";',
+      ],
+      [
+        "withdraw/route.ts",
+        'export { POST } from "@asym/api/field-accounts/opening/withdraw";',
+      ],
+    ] as const) {
+      expect(read(`${pages}/${route}`).trim()).toBe(words);
+    }
+  });
+
   it("hands over and records reimbursements without touching a support balance, the books or a provider", () => {
     const migration = read(
       "supabase/migrations/20270357366854_al1212_claim_payment.sql",
@@ -472,6 +537,63 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
       [
         "repair/route.ts",
         'export { POST } from "@asym/api/field-accounts/checks/repair";',
+      ],
+    ] as const) {
+      expect(read(`${pages}/${route}`).trim()).toBe(words);
+    }
+  });
+
+  it("names the database functions of AL-1217 in their own part of the service alone", () => {
+    const records = `${API}/records`;
+    const pages = "apps/admin/app/api/admin/field-accounts/records";
+
+    expect(
+      filesNaming(
+        "read_field_record|save_field_records|(place|release)_field_records|record_field_record",
+      ),
+    ).toStrictEqual([
+      `${records}/operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [...sourcesOf(records).matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(
+        ([, name]) => name,
+      ),
+    ).toStrictEqual([
+      "read_field_records",
+      "read_field_record_list",
+      "save_field_records_period",
+      "place_field_records_hold",
+      "release_field_records_hold",
+      "record_field_record_results",
+    ]);
+    expect(sourcesOf(records).match(/\.rpc\(/gu)).toHaveLength(6);
+    expect(sourcesOf(records)).not.toContain(".from(");
+    expect(sourcesOf(records)).not.toMatch(
+      /fetch\(|inngest|resend|stripe|storage/iu,
+    );
+
+    for (const [route, words] of [
+      ["route.ts", 'export { GET } from "@asym/api/field-accounts/records";'],
+      [
+        "list/route.ts",
+        'export { GET } from "@asym/api/field-accounts/records/list";',
+      ],
+      [
+        "period/route.ts",
+        'export { POST } from "@asym/api/field-accounts/records/period";',
+      ],
+      [
+        "holds/route.ts",
+        'export { POST } from "@asym/api/field-accounts/records/holds";',
+      ],
+      [
+        "holds/release/route.ts",
+        'export { POST } from "@asym/api/field-accounts/records/release";',
+      ],
+      [
+        "results/route.ts",
+        'export { POST } from "@asym/api/field-accounts/records/results";',
       ],
     ] as const) {
       expect(read(`${pages}/${route}`).trim()).toBe(words);
@@ -735,6 +857,29 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     ).toStrictEqual(
       new Set(["@asym/api/field-accounts/cycles/answer", "@asym/api/money"]),
     );
+    expect(
+      new Set(sourcesOf(RECORDS_PAGE).match(/@asym\/api\/[a-z/-]+/gu)),
+    ).toStrictEqual(new Set(["@asym/api/field-accounts/records/answer"]));
+    expect(
+      new Set(sourcesOf(`${PAGE}/set-up`).match(/@asym\/api\/[a-z/-]+/gu)),
+    ).toStrictEqual(
+      new Set([
+        "@asym/api/field-accounts/opening/answer",
+        "@asym/api/field-accounts/opening-shadow/answer",
+        "@asym/api/money",
+      ]),
+    );
+  });
+
+  it("never says on the set-up page that support is ready to use, or that the start is done (AL-1218)", () => {
+    const besideTheFixedSentence = sourcesOf(`${PAGE}/set-up`).split(
+      "Read-only comparison - no balances, reservations, obligations, statements, messages, accounting releases, payroll drafts, reimbursements, provider writes, or external feeds will be created.",
+    );
+
+    expect(besideTheFixedSentence).toHaveLength(2);
+    expect(besideTheFixedSentence.join("")).not.toMatch(
+      /\bavailable\b|(?<!\{ROUTE\}\/)withdraw(?!n")|\bpayable\b|\bpayroll\b|\breconciled\b|\bsettled\b|\bcomplete[ds]?\b|everything (?:is )?connected|all clear|\d%|your money/iu,
+    );
   });
 
   it("never says on the account checks page that money can be spent, was paid out or is reconciled, and promises no time", () => {
@@ -746,6 +891,12 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
   it("never offers to pay, or calls a payment settled, on the reimbursements page", () => {
     expect(sourcesOf(`${PAGE}/reimbursements`)).not.toMatch(
       /(?<!doesn’t )send money|retry payment|mark(?:ed)? (?:as )?paid|\bsync\b|\bsettled\b|\breconciled\b|>\s*pay\b|"pay\b/iu,
+    );
+  });
+
+  it("promises no archive, removal or legal safety on the records page", () => {
+    expect(sourcesOf(RECORDS_PAGE)).not.toMatch(
+      /safely archived|\barchived?\b|deleted everywhere|transferred|\bcomplian(?:t|ce)\b|legally safe|guaranteed/iu,
     );
   });
 

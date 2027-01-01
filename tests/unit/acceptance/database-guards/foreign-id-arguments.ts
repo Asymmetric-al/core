@@ -184,6 +184,15 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_account_integrity_cases",
     "repair_field_account_integrity_case.case_id":
       "private.field_account_integrity_cases",
+    "read_field_record_list.before": "private.field_support_participants",
+    "record_field_record_results.reviewed_sha256":
+      "private.field_records_impacts:reviewed_sha256",
+    "release_field_records_hold.hold_id": "private.field_records_holds",
+    "continue_field_account_opening_shadow.shadow_id":
+      "private.field_account_opening_shadows",
+    "read_field_account_opening_shadow.after_id": "private.field_accounts",
+    "start_field_account_opening_shadow.manifest_id":
+      "private.field_account_opening_manifests",
     "read_field_account_close.after": "private.field_accounts",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
@@ -620,6 +629,18 @@ const NEW_ROW_ID = new Map(
       "private.field_account_cadences:command_id",
     "repair_field_account_integrity_case.command_id":
       "repaired integrity case:command_id",
+    "save_field_account_opening.command_id":
+      "private.field_account_opening_manifests:command_id",
+    "start_field_account_opening_shadow.command_id":
+      "private.field_account_opening_shadows:command_id",
+    "save_field_records_period.command_id":
+      "private.field_records_choices:command_id",
+    "place_field_records_hold.command_id":
+      "private.field_records_holds:command_id",
+    "release_field_records_hold.command_id":
+      "private.field_records_hold_releases:command_id",
+    "record_field_record_results.command_id":
+      "private.field_records_impacts:command_id",
     "save_field_account_publication.command_id":
       "private.field_account_publications:command_id",
     "save_field_support_person.command_id":
@@ -786,6 +807,7 @@ const VALUES_AT_THE_CALL = new Map<string, () => Json>(
     "missionary_supporter_summary.month": today,
     "pause_recurring_gift.starts_on": today,
     "record_support_request.received_on": today,
+    "place_field_records_hold.review_on": firstOfNextMonth,
     "resume_recurring_gift.ends_on": today,
     "save_expense_program.starts_on": firstOfNextMonth,
     "skip_recurring_gift.date": firstOfNextMonth,
@@ -1129,6 +1151,28 @@ const VALUES = new Map<string, Json>(
     "read_field_account_cycles.before": null,
     "read_field_account_integrity.list": "open",
     "repair_field_account_integrity_case.expected_version": 2,
+    "review_field_account_opening.currency": "usd",
+    "review_field_account_opening.through_date": "2025-12-31",
+    "place_field_records_hold.basis": "litigation",
+    "place_field_records_hold.family": "support",
+    "read_field_record_list.cause": null,
+    "read_field_record_list.purpose": "support_participant",
+    "record_field_record_results.purpose": "support_participant",
+    "release_field_records_hold.reason": "matter_ended",
+    "save_field_records_period.expected_version": 1,
+    "save_field_records_period.keep_length": 7,
+    "save_field_records_period.schedule": "support_participant.US",
+    "save_field_records_period.schedule_version": 1,
+    "continue_field_account_opening_shadow.currency": "usd",
+    "read_field_account_opening_shadow.currency": "usd",
+    "start_field_account_opening_shadow.currency": "usd",
+    "start_field_account_opening_shadow.expected_version": 1,
+    "save_field_account_opening.currency": "usd",
+    "save_field_account_opening.expected_version": 1,
+    "save_field_account_opening.reviewed_sha256": null,
+    "save_field_account_opening.state": "withdrawn",
+    "save_field_account_opening.stated": null,
+    "save_field_account_opening.through_date": null,
     "read_field_account_cycles.currency": "usd",
     "save_field_account_publication.expected_version": 0,
     "save_field_account_publication.profile": "activity_only",

@@ -162,6 +162,20 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "field_accounts",
     source: "code",
   },
+  "field_accounts.manage_records": {
+    label: "Manage how long records are kept",
+    description:
+      "Read how long a legal entity’s support and expense records are kept, choose a supported period, and place or release a hold.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.prepare_opening": {
+    label: "Prepare the start of Field Accounts",
+    description:
+      "Prepare the opening of a legal entity’s Field Accounts, and compare it with the real gifts. It starts nothing.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "field_accounts.view_own": {
     label: "View your own support account",
     description:

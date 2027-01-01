@@ -270,6 +270,23 @@ function WayTo({
   );
 }
 
+function SetUp() {
+  return (
+    <WayTo
+      title="How Field Accounts begin"
+      description="Check what came before them, and prepare their opening. Nothing there starts them."
+    >
+      <ButtonLink
+        variant="outline"
+        size="sm"
+        render={<Link href="/field-accounts/set-up" />}
+      >
+        Set up Field Accounts
+      </ButtonLink>
+    </WayTo>
+  );
+}
+
 function SubmittedExpenses() {
   const { data, isError } = useSubmittedExpenses();
 
@@ -334,22 +351,43 @@ function SupportCycles() {
   ) : null;
 }
 
+function Records() {
+  return (
+    <WayTo
+      title="Records"
+      description="How long Asym keeps the records of Field Accounts, and why."
+    >
+      <ButtonLink
+        variant="outline"
+        size="sm"
+        render={<Link href="/settings/records" />}
+      >
+        See records & exports
+      </ButtonLink>
+    </WayTo>
+  );
+}
+
 function FieldAccountsContent({
   canViewAssignments,
   canManageAssignments,
   canManagePeople,
   canPublish,
+  canPrepareOpening,
   canReviewExpenses,
   canReimburse,
   canCloseCycles,
+  canManageRecords,
 }: {
   canViewAssignments: boolean;
   canManageAssignments: boolean;
   canManagePeople: boolean;
   canPublish: boolean;
+  canPrepareOpening: boolean;
   canReviewExpenses: boolean;
   canReimburse: boolean;
   canCloseCycles: boolean;
+  canManageRecords: boolean;
 }) {
   const queryClient = useQueryClient();
 
@@ -369,6 +407,11 @@ function FieldAccountsContent({
   if (isNoAccess(error)) {
     return <NoAccess />;
   }
+
+  const hasLegalEntity =
+    data !== undefined &&
+    !isError &&
+    (data.state === "found" || data.reason !== "legal_entity_missing");
 
   return (
     <Shell
@@ -400,11 +443,13 @@ function FieldAccountsContent({
             <About />
           </>
         ) : null}
+        {canPrepareOpening && hasLegalEntity ? <SetUp /> : null}
         {canCloseCycles ? <SupportCycles /> : null}
         {canReviewExpenses ? <SubmittedExpenses /> : null}
         {canReimburse ? <Reimbursements /> : null}
         <WayToChecks />
         {canPublish && data && !isError ? <MissionaryView /> : null}
+        {canManageRecords && data && !isError ? <Records /> : null}
       </div>
     </Shell>
   );
@@ -423,9 +468,13 @@ export default function FieldAccountsPage() {
       )}
       canPublish={capabilities.includes("field_accounts.manage_publication")}
       canManagePeople={capabilities.includes("field_accounts.manage_people")}
+      canPrepareOpening={capabilities.includes(
+        "field_accounts.prepare_opening",
+      )}
       canReviewExpenses={capabilities.includes("expenses.review")}
       canReimburse={capabilities.includes("expenses.reimburse")}
       canCloseCycles={capabilities.includes("field_accounts.close_cycles")}
+      canManageRecords={capabilities.includes("field_accounts.manage_records")}
     />
   ) : (
     <NoAccess />

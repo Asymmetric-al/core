@@ -32,7 +32,10 @@ export const WHAT_TO_DO =
 export const WHAT_TO_DO_ABOUT_AN_IMPORT =
   "No other part of Core imports the Accounting area: move what both need to a shared folder, such as apps/admin/app/(app)/_lib, and import it from there. A schedule in packages/api/src/workflows/functions that belongs to accounting may import it: name the file with its reason in ACCOUNTING_SCHEDULES in tests/unit/acceptance/issue-3702/accounting-imports.ts.";
 
-export const isAccountingName = (name: string) => ACCOUNTING_NAME.test(name);
+const FIELD_ACCOUNTS_NAME = /^field_(?:accounts?|records?)_/u;
+
+export const isAccountingName = (name: string) =>
+  !FIELD_ACCOUNTS_NAME.test(name) && ACCOUNTING_NAME.test(name);
 
 export const wordsOf = (text: string) =>
   new Set(text.toLowerCase().match(/[a-z_][a-z_0-9]*/gu));

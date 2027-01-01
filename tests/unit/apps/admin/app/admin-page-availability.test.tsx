@@ -133,6 +133,7 @@ test("links only to administration pages that exist", () => {
     "/settings/funds",
     "/settings/approval-policy",
     "/settings/expenses",
+    "/settings/records",
     "/settings/sites",
   ]);
 
