@@ -514,10 +514,14 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     const isBeingEdited = (menu: string) =>
       expect.poll(() => documentLocks("navigation", menu)).toBe(1);
 
-    const addFromPage = async (menu: string, name: string) => {
+    const openInMenu = async (menu: string) => {
       const opened = editingAnswer(direct, "GET");
       await direct.goto(menuAddress(menu));
       expect((await opened).status()).toBe(200);
+    };
+
+    const addFromPage = async (menu: string, name: string) => {
+      await openInMenu(menu);
       await page.goto(pageAddress(letters));
       await action(page, `Add to a menu — ${name}`).press("Enter");
       await expect(label(row(page, title))).toBeFocused();
@@ -602,7 +606,7 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     await page.goto(pageAddress(letters));
     await action(page, "Show in the menu — Footer menu").press("Enter");
     await expect(label(row(page, title))).toBeFocused();
-    await direct.goto(menuAddress(footer));
+    await openInMenu(footer);
     await expect(label(row(direct, title))).toBeVisible();
     await label(row(page, title)).fill("Our letters");
     await isBeingEdited(footer);
