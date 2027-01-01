@@ -37,11 +37,14 @@ type Command = keyof typeof SERVICE_COMMANDS;
 
 type Request = Awaited<ReturnType<CmsStack["reqFor"]>>;
 
+type Actor = Person & { siteId?: string | null };
+
 async function transaction(
-  person: Person,
+  person: Actor,
   check: (req: Request) => Promise<void>,
 ) {
-  const actor = { ...person, siteId: person.selectedWebsite };
+  const website = person.selectedWebsite;
+  const actor = website === undefined ? person : { ...person, siteId: website };
   const req = await s.reqFor(actor);
   await initTransaction(req);
 
@@ -346,17 +349,55 @@ async function queries() {
     ).resolves.toBeUndefined();
   });
 
-  const second = await s.site(tenant);
+  const { id: second } = await s.site(tenant);
+  const picture = await s.media(tenant);
 
-  await transaction(
-    { ...editor, selectedWebsite: second.id },
-    async (request) => {
-      const saved = await s.service.lockNewestSave(request, "pages", id);
-      const page = await s.service.lockNewestPageSave(request, id);
+  const savesLockedBy = async (person: Actor) => {
+    const locked: string[] = [];
 
-      expect([saved, page]).toEqual([null, null]);
-    },
-  );
+    await transaction(person, async (request) => {
+      for (const [collection, document] of [
+        ["pages", id],
+        ["navigation", menu.id],
+        ["media", picture.id],
+      ] as const) {
+        const saved = await s.service.lockNewestSave(
+          request,
+          collection,
+          document,
+        );
+
+        if (saved !== null) {
+          locked.push(collection);
+        }
+      }
+
+      if ((await s.service.lockNewestPageSave(request, id)) !== null) {
+        locked.push("page address");
+      }
+    });
+
+    return locked;
+  };
+
+  const everything = ["pages", "navigation", "media", "page address"];
+  const colleague = await s.person(tenant);
+  const stranger = await s.person(elsewhere);
+
+  await expect(savesLockedBy(editor)).resolves.toEqual(everything);
+  await expect(savesLockedBy(colleague)).resolves.toEqual(everything);
+
+  for (const siteId of [second, null]) {
+    await expect(savesLockedBy({ ...colleague, siteId })).resolves.toEqual([
+      "media",
+    ]);
+  }
+
+  await expect(savesLockedBy(stranger)).resolves.toEqual([]);
+
+  for (const siteId of [away, site, null]) {
+    await expect(savesLockedBy({ ...stranger, siteId })).resolves.toEqual([]);
+  }
 
   await transaction(outsider, async (request) => {
     await expect(
@@ -368,10 +409,6 @@ async function queries() {
     await expect(
       s.service.lockPageTree(request, { tenant: elsewhere, page: id }),
     ).resolves.toEqual([]);
-    await expect(
-      s.service.lockNewestSave(request, "pages", id),
-    ).resolves.toBeNull();
-    await expect(s.service.lockNewestPageSave(request, id)).resolves.toBeNull();
   });
 }
 

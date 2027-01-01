@@ -48,6 +48,10 @@ const retryFolder =
   "Retry the whole folder change with the same key and fresh access.";
 
 const retryRead = "Read again with current access.";
+
+const withoutSite =
+  "An editor with no selected Site locks nothing that belongs to a Site. A direct Local API call that names no Site covers the organization, as its collection access does.";
+
 const editorInput = `One key of up to ${SERVICE_LIMITS.editorKey} characters and a call number up to ${SERVICE_LIMITS.editorOrder}.`;
 const receiptInput = `One ${SERVICE_LIMITS.receiptKey}-character UUID key.`;
 const protectionInput = `One page and up to ${SERVICE_LIMITS.protectedVersions} protected versions.`;
@@ -282,8 +286,7 @@ export const SERVICE_COMMANDS = {
   lockNewestSave: command({
     purpose: "Compare the latest saved revision",
     collection: "pages, navigation, forms, media",
-    scope:
-      "Organization of the editing actor, and the selected Site for pages, menus and forms",
+    scope: `Organization of the editing actor, and the selected Site for pages, menus and forms. ${withoutSite}`,
     effect: "read",
     input: "One document ID in one supported collection.",
     expectedState: "The editor can access the document being saved.",
@@ -295,7 +298,7 @@ export const SERVICE_COMMANDS = {
   lockNewestPageSave: command({
     purpose: "Compare the latest saved revision and address of a page",
     collection: "pages",
-    scope: "Organization and selected Site of the editing actor",
+    scope: `Organization and selected Site of the editing actor. ${withoutSite}`,
     effect: "read",
     input: "One page ID.",
     expectedState: "The editor can access the page being saved.",
