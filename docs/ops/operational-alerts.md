@@ -326,6 +326,8 @@ recovery.
 
 ## What it does not tell
 
+- A receipt on hold because the renderer is not configured needs a separate
+  configuration check, even if the rendering switch is on.
 - Unsealed pending mail, incomplete receipt reissues, partially completed PDF
   batches and settlement accounts with no previous read need separate review.
 
