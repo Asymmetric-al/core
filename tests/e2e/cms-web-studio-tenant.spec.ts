@@ -541,6 +541,15 @@ async function holdOwnCalls(page: Page) {
   };
 }
 
+async function saveDraftAgain(page: Page, allowSaveRetry: () => void) {
+  const saveDraft = page.getByRole("button", { name: /^Save Draft$/i });
+  await expect(saveDraft).toBeEnabled();
+  await saveDraft.hover();
+  allowSaveRetry();
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
 function excerptAround(text: string, title: string) {
   const at = text.indexOf(title);
 
@@ -1617,8 +1626,7 @@ test("@cms Save in a page opened for one organization, after another tab switche
         r.request().method() === "PATCH",
     );
 
-    allowSaveRetry();
-    await saveDraft.click();
+    await saveDraftAgain(page, allowSaveRetry);
     const save = await saved;
     expect(save.request().headers()[key]).toBe(originalKey);
     expect(save.status()).toBe(409);
@@ -2415,8 +2423,7 @@ test("@cms Switch website in a second tab refuses a pending page save, then lets
         response.request().method() === "PATCH",
     );
 
-    allowSaveRetry();
-    await page.getByRole("button", { name: /^Save Draft$/i }).click();
+    await saveDraftAgain(page, allowSaveRetry);
     const saved = await saving;
     expect(saved.status()).toBe(409);
     expect(saved.headers()["x-asym-web-studio-refusal"]).toBe("site_mismatch");
