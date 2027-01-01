@@ -162,14 +162,19 @@ const TENANT_REFUSAL = {
   said: "tenant_guard: tenant mismatch",
 } as const;
 
-const PLANS_TO_ASK_UNDER = [
-  "the plan of the session",
-  "every setting on",
+const PLANNER_SETTINGS = [
   "enable_hashjoin",
   "enable_mergejoin",
   "enable_nestloop",
   "enable_seqscan",
   "enable_sort",
+] as const;
+
+const PLANS_TO_ASK_UNDER = [
+  "the plan of the session",
+  "every setting on",
+  ...PLANNER_SETTINGS,
+  "enable_hashjoin enable_mergejoin",
 ] as const;
 
 const CALL_EVERY_ROUTINE = (pass: string) => `DO $calls$
@@ -179,26 +184,33 @@ const CALL_EVERY_ROUTINE = (pass: string) => `DO $calls$
     v_said text;
     v_plan text;
     v_setting text;
+    v_refused boolean;
+    v_refused_once boolean;
   BEGIN
     PERFORM pg_catalog.set_config('app.current_tenant_id', '', true);
     FOR r IN
       SELECT ${SIGNATURE} AS sig,
              pg_catalog.format('SELECT %I.%I(%s)', n.nspname, p.proname,
                coalesce((SELECT pg_catalog.string_agg('NULL::' || pg_catalog.format_type(a.type, NULL), ', ' ORDER BY a.position)
-                           FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS a(type, position)), '')) AS call
+                           FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS a(type, position)), '')) AS call,
+             EXISTS (SELECT 1 FROM pg_temp.wp5_called AS b
+                      WHERE b.pass <> '${pass}' AND b.sig = ${SIGNATURE}
+                        AND b.code = '${TENANT_REFUSAL.code}' AND b.said = '${TENANT_REFUSAL.said}') AS was_refused
         ${ROUTINES}
          AND p.prokind = 'f'
          AND p.prorettype NOT IN ('pg_catalog.trigger'::regtype, 'pg_catalog.event_trigger'::regtype)
          AND p.provariadic = 0
          AND NOT EXISTS (SELECT 1 FROM unnest(p.proargtypes::oid[]) AS a(type)
                            JOIN pg_catalog.pg_type AS ty ON ty.oid = a.type WHERE ty.typtype = 'p')
+       ORDER BY 1
     LOOP
+      v_refused_once := false;
       FOREACH v_plan IN ARRAY ARRAY['${PLANS_TO_ASK_UNDER.join("', '")}'] LOOP
         BEGIN
           IF v_plan <> '${PLANS_TO_ASK_UNDER[0]}' THEN
             PERFORM pg_catalog.set_config('plan_cache_mode', 'force_custom_plan', true);
-            FOREACH v_setting IN ARRAY ARRAY['${PLANS_TO_ASK_UNDER.slice(2).join("', '")}'] LOOP
-              PERFORM pg_catalog.set_config(v_setting, CASE WHEN v_setting = v_plan THEN 'off' ELSE 'on' END, true);
+            FOREACH v_setting IN ARRAY ARRAY['${PLANNER_SETTINGS.join("', '")}'] LOOP
+              PERFORM pg_catalog.set_config(v_setting, CASE WHEN v_setting = ANY (string_to_array(v_plan, ' ')) THEN 'off' ELSE 'on' END, true);
             END LOOP;
           END IF;
           EXECUTE r.call;
@@ -207,8 +219,14 @@ const CALL_EVERY_ROUTINE = (pass: string) => `DO $calls$
           v_code := NULLIF(SQLSTATE, 'WP500');
           v_said := CASE WHEN v_code IS NOT NULL THEN SQLERRM END;
         END;
-        EXIT WHEN (v_code = '${TENANT_REFUSAL.code}' AND v_said = '${TENANT_REFUSAL.said}') IS NOT TRUE;
+        v_refused := (v_code = '${TENANT_REFUSAL.code}' AND v_said = '${TENANT_REFUSAL.said}') IS TRUE;
+        v_refused_once := v_refused_once OR v_refused;
+        EXIT WHEN NOT v_refused AND (v_code IS NOT NULL OR NOT r.was_refused);
       END LOOP;
+      IF r.was_refused AND v_refused_once AND v_code IS NULL THEN
+        v_code := '${TENANT_REFUSAL.code}';
+        v_said := '${TENANT_REFUSAL.said}';
+      END IF;
       INSERT INTO pg_temp.wp5_called VALUES ('${pass}', r.sig, v_code, v_said);
     END LOOP;
   END $calls$`;
@@ -220,10 +238,6 @@ const isTenantRefusal = ({ code, said }: Answer) =>
 
 const nameOfAnswer = (answer: Answer) =>
   isTenantRefusal(answer) ? "refused under every plan" : (answer.code ?? "ok");
-
-const answersOtherwise = (before: Answer, after: Answer) =>
-  before.code !== after.code &&
-  !(isTenantRefusal(before) && after.code === null);
 
 const REFUSE = `RAISE EXCEPTION '${TENANT_REFUSAL.said}' USING ERRCODE = '${TENANT_REFUSAL.code}';`;
 
@@ -237,7 +251,15 @@ const PLANTED_REFUSALS = {
     IF current_setting('enable_seqscan') = 'on' THEN ${REFUSE} END IF; ${READ}`,
   refused_from_then_on: `IF NOT kept THEN ${REFUSE} END IF;`,
   refused_with_other_words: `IF NOT kept THEN RAISE EXCEPTION 'another reason' USING ERRCODE = '${TENANT_REFUSAL.code}'; END IF;`,
-  refused_then_answers: `IF kept THEN ${REFUSE} END IF;`,
+  refused_with_other_words_then_answers: `IF kept THEN RAISE EXCEPTION 'another reason' USING ERRCODE = '${TENANT_REFUSAL.code}'; END IF;`,
+  reads_behind_nested_loops: `IF current_setting('enable_hashjoin') = 'on' OR current_setting('enable_mergejoin') = 'on' THEN ${REFUSE} END IF; ${READ}`,
+  refused_then_reads_behind_a_plan: `IF kept THEN ${REFUSE} END IF;
+    IF current_setting('enable_seqscan') = 'off' THEN ${READ} END IF;`,
+  loses_its_rows: `IF EXISTS (SELECT 1 FROM public.donors AS d
+                WHERE to_jsonb(d) ->> field_name IS NOT NULL AND d.tenant_id IS DISTINCT FROM p_id) THEN ${REFUSE} END IF;`,
+  catches_the_lost_column: `BEGIN ${READ} EXCEPTION WHEN undefined_column THEN RETURN; END; ${REFUSE}`,
+  refused_then_answers: `IF kept OR current_setting('enable_hashjoin') = 'on' THEN ${REFUSE} END IF;`,
+  answers_then_refused: `IF kept OR current_setting('enable_hashjoin') = 'off' THEN ${REFUSE} END IF;`,
 };
 
 const PLANT_REFUSALS = Object.entries(PLANTED_REFUSALS)
@@ -1204,24 +1226,29 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_temp.wp5_called AS a
              JOIN pg_temp.wp5_called AS b ON b.pass = 'before' AND b.sig = a.sig
             WHERE a.pass = 'after'
-            ORDER BY a.sig`,
+            ORDER BY a.sig COLLATE "C"`,
         );
 
         expect(called.rows.length).toBeGreaterThan(900);
         expect(
           called.rows
-            .filter((row) => answersOtherwise(row.before, row.after))
+            .filter((row) => row.before.code !== row.after.code)
             .map(
               (row) =>
                 `${row.sig} ${nameOfAnswer(row.before)} -> ${nameOfAnswer(row.after)}`,
             ),
         ).toEqual([
+          "private.wp5_planted_catches_the_lost_column(uuid) refused under every plan -> ok",
+          "private.wp5_planted_loses_its_rows(uuid) refused under every plan -> ok",
           "private.wp5_planted_null_path(uuid) ok -> 42703",
           "private.wp5_planted_reads_behind_a_later_plan(uuid) ok -> 42703",
           "private.wp5_planted_reads_behind_a_plan(uuid) ok -> 42703",
+          "private.wp5_planted_reads_behind_nested_loops(uuid) ok -> 42703",
           "private.wp5_planted_refused_from_then_on(uuid) ok -> refused under every plan",
           "private.wp5_planted_refused_then_reads(uuid) refused under every plan -> 42703",
+          "private.wp5_planted_refused_then_reads_behind_a_plan(uuid) refused under every plan -> 42703",
           "private.wp5_planted_refused_with_other_words(uuid) ok -> 42501",
+          "private.wp5_planted_refused_with_other_words_then_answers(uuid) 42501 -> ok",
           "private.wp5_planted_sql_reader(uuid) ok -> 42703",
         ]);
 
