@@ -174,7 +174,7 @@ export async function openDocument(
     void refresh(asked);
   });
 
-  return editor;
+  return { ...editor, load };
 }
 
 const NOTICE = /is editing this|editing this .* in another tab|^Nobody else/;

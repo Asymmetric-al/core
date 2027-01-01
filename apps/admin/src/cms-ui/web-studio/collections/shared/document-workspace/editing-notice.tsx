@@ -55,6 +55,16 @@ const LOST = "We couldn’t confirm the change. Try again.";
 const FIRST_FIELD = 'input:is([name="title"], [name="label"], [name="alt"])';
 const TIME = { hour: "numeric", minute: "2-digit" } as const;
 
+function isNewerDraft(
+  savedAt: string | undefined,
+  loaded: LoadedSave | null,
+  hasWords: boolean,
+) {
+  const mayBeMine = hasWords && Boolean(loaded?.requests?.unconfirmed);
+
+  return !mayBeMine && isSavedLater(savedAt, loaded?.loadedAt);
+}
+
 const isSameEditor = (first: Editing | null, second: Editing | null) =>
   first?.state === second?.state && first?.holder === second?.holder;
 
@@ -114,7 +124,13 @@ export function EditingNotice({
 }) {
   const { formRef, submit } = useForm();
   const hasWords = useFormModified();
-  const { hasSavePermission, setDocumentIsLocked } = useDocumentInfo();
+
+  const {
+    hasSavePermission,
+    setDocumentIsLocked,
+    setMostRecentVersionIsAutosaved,
+  } = useDocumentInfo();
+
   const isInDrawer = Boolean(useDocumentDrawerContext().drawerSlug);
   const router = useRouter();
   const announce = useStatusAnnouncer();
@@ -142,7 +158,7 @@ export function EditingNotice({
 
   const mustReload =
     (hasWords || isInDrawer) &&
-    isSavedLater(editing?.savedAt, loaded?.loadedAt);
+    isNewerDraft(editing?.savedAt, loaded, hasWords);
 
   const canTakeOver = Boolean(hasSavePermission) && !mustReload;
   const who = whoEdits(editing, name);
@@ -216,15 +232,17 @@ export function EditingNotice({
 
     for (let tries = 0; tries < MOST_TRIES; tries += 1) {
       const now = await lookAtEditing(edited, signal);
-      const loadedAt = readLoadedSave(key)?.loadedAt;
+      const hasOwnWords = textRef.current.isModified;
+
+      const isNewer = (savedAt: string) =>
+        isNewerDraft(savedAt, readLoadedSave(key), hasOwnWords);
 
       if (!now) {
         return LOST;
       }
 
       if (
-        (isSavedLater(now.savedAt, loadedAt) &&
-          (textRef.current.isModified || isInDrawer)) ||
+        (isNewer(now.savedAt) && (hasOwnWords || isInDrawer)) ||
         (editing && isElsewhere(now) && !isSameEditor(now, editing))
       ) {
         return "";
@@ -238,7 +256,11 @@ export function EditingNotice({
       }
 
       if (mine && mine !== "changed") {
-        if (isSavedLater(mine.savedAt, loadedAt)) {
+        if (mine !== now) {
+          setMostRecentVersionIsAutosaved(false);
+        }
+
+        if (isNewer(mine.savedAt)) {
           router.refresh();
 
           if (!(await hasTaken(key, mine.savedAt, signal))) {

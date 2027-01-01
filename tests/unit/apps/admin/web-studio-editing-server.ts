@@ -5,6 +5,7 @@ import {
   EDITOR_LEFT_HEADER,
   LOCK_GENERATION_HEADER,
 } from "../../../../apps/admin/src/cms/editor-calls";
+import { WEB_STUDIO_SAVE_KEY_HEADER } from "../../../../apps/admin/src/cms/save-key";
 import {
   EDITING_MOVED_CODE,
   STALE_DOCUMENT_CODE,
@@ -54,6 +55,7 @@ type SaveRequest = {
   readonly autosave?: boolean;
   readonly generation: string | null;
   readonly loadedAt: string | null;
+  readonly saveKey?: string | null;
   readonly values: Values;
 };
 
@@ -89,6 +91,7 @@ export function startEditingServer(me: Person) {
   const documents = new Map<string, StoredDocument>();
   const rows = new Map<string, LockRow>();
   const leases = new Map<string, Lease>();
+  const receipts = new Map<string, number>();
   const requests: EditorRequest[] = [];
   const meetings: { method: string; path: string; answer: Meeting }[] = [];
   const clock = { ahead: 0 };
@@ -201,7 +204,34 @@ export function startEditingServer(me: Person) {
     return stale;
   }
 
+  function savedDocument(key: string): Response {
+    const { savedAt, values } = document(key);
+
+    return Response.json({
+      doc: { ...values, id: key.split("/")[1], updatedAt: instant(savedAt) },
+      message: "Updated successfully.",
+    });
+  }
+
   function save(key: string, by: Session, request: SaveRequest): Response {
+    const receipt = receipts.get(request.saveKey ?? "");
+
+    if (receipt !== undefined) {
+      const { savedAt } = document(key);
+      const [collection, id] = key.split("/");
+
+      return savedAt === receipt
+        ? savedDocument(key)
+        : refused(409, "APIError", {
+            acknowledgedAt: instant(receipt),
+            code: STALE_DOCUMENT_CODE,
+            collection,
+            id,
+            loadedAt: request.loadedAt,
+            savedAt: instant(savedAt),
+          });
+    }
+
     const refusedBy = refusal(key, by, request);
 
     if (refusedBy) {
@@ -227,14 +257,11 @@ export function startEditingServer(me: Person) {
 
     documents.set(key, stored);
 
-    return Response.json({
-      doc: {
-        ...stored.values,
-        id: key.split("/")[1],
-        updatedAt: instant(stored.savedAt),
-      },
-      message: "Updated successfully.",
-    });
+    if (request.saveKey) {
+      receipts.set(request.saveKey, stored.savedAt);
+    }
+
+    return savedDocument(key);
   }
 
   function editingNow(key: string, { person, session }: Session): Editing {
@@ -386,6 +413,7 @@ export function startEditingServer(me: Person) {
           autosave: address.searchParams.get("autosave") === "true",
           generation: request.headers.get(LOCK_GENERATION_HEADER),
           loadedAt: request.headers.get(WEB_STUDIO_LOADED_AT_HEADER),
+          saveKey: request.headers.get(WEB_STUDIO_SAVE_KEY_HEADER),
           values: request.body,
         })
       : null;
