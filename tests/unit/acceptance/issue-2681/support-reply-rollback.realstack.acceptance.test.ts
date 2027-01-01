@@ -5,6 +5,7 @@ import { readRows, readText } from "../../../fixtures/pg-results";
 import { migrationBody } from "../issue-2674/harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
 import type { Desk } from "./support-reply-fixture";
+import { RECEIVING_NEWEST_FIRST } from "./support-address-migrations";
 import { supportReplyStack } from "./support-reply-harness";
 
 const ROLLBACK =
@@ -24,6 +25,12 @@ const EARLIER_ROLLBACKS = [
   "supabase/migrations/rollback_20270357366577_al2899_support_handover.sql",
   "supabase/migrations/rollback_20270357366583_al2671_support_reply_plans.sql",
 ];
+
+const undoLater = async (query: (sql: string) => Promise<object>) => {
+  for (const file of RECEIVING_NEWEST_FIRST) {
+    await query(migrationBody(`supabase/migrations/rollback_${file}`));
+  }
+};
 
 const EARLIER = new Set<unknown>([
   "private.frozen_mail_state",
@@ -72,6 +79,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("BEGIN");
 
         try {
+          await db.query("SAVEPOINT later");
+          await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject(
+            {
+              code: "55000",
+              message: "al1743: roll back 20270357366830 first",
+            },
+          );
+          await db.query("ROLLBACK TO SAVEPOINT later");
+          await undoLater((sql) => db.query(sql));
           await db.query("SAVEPOINT live");
           await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject(
             { code: "55000", message: "support_reply_still_live" },
@@ -131,6 +147,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("BEGIN");
 
         try {
+          await undoLater((sql) => db.query(sql));
           await db.query("SAVEPOINT live");
 
           for (const [file, refusal] of [
@@ -220,6 +237,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("BEGIN");
 
         try {
+          await undoLater((sql) => db.query(sql));
           await endLiveReplies();
           await db.query(migrationBody(ROLLBACK));
 

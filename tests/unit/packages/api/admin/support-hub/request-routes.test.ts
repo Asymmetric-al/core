@@ -1,6 +1,6 @@
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import type { JsonObject } from "@asym/database/types";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { administrator, TENANT } from "../organization-funds-fixture";
 import { staffRequests } from "../staff-requests";
@@ -183,3 +183,27 @@ describe.each<Added>([
     });
   },
 );
+
+test("adds an inbox for an email address while only addresses are switched on", async () => {
+  vi.stubEnv("SUPPORT_ADDRESS_SETUP_ENABLED", "true");
+  command.mockReturnValueOnce(
+    Response.json({
+      outcome: "saved",
+      inboxes: [{ id: "care", name: "Care", people: [] }],
+      agents: [],
+      staff: [],
+    }),
+  );
+
+  const response = await post(
+    "inboxes",
+    { requestId: REQUEST, name: "Care", userIds: [SEEDED_PERSON] },
+    "false",
+  );
+
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toMatchObject({
+    inboxes: [{ id: "care" }],
+    takesRequests: false,
+  });
+});

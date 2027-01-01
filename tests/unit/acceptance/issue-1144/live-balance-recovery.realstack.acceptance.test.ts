@@ -679,13 +679,15 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK TO SAVEPOINT early");
         };
 
-        for (const name of undoing(filesFrom(LATE_REFUND))) {
+        const withTheRefund = undoing(filesFrom(LATE_REFUND));
+
+        for (const name of withTheRefund) {
           await refused("20270357366807");
           await db.query(inside(name));
         }
 
         const later = undoing(filesFrom(PUBLICATION)).filter(
-          (name) => !name.includes(LATE_REFUND),
+          (name) => !withTheRefund.includes(name),
         );
 
         for (const name of later) {

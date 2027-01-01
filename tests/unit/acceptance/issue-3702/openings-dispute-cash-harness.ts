@@ -6,8 +6,8 @@ import { expect } from "vitest";
 import {
   GIVEN,
   LAST_MOMENT_BEFORE,
-  OPENING,
   disputesKit,
+  noonFromOpening,
 } from "./openings-disputes-harness";
 import { saved, simple } from "./openings-harness";
 
@@ -17,9 +17,8 @@ export const REFUND = {
   status: "succeeded",
 };
 
-export const YEAR = Number(OPENING.slice(0, 4));
-export const PAID = `${YEAR}-01-02T12:00:00Z`;
-export const RETURNED = `${YEAR}-01-03T12:00:00Z`;
+export const PAID = noonFromOpening(1);
+export const RETURNED = noonFromOpening(2);
 
 export function disputeCashKit(db: Client) {
   const kit = disputesKit(db);

@@ -47,6 +47,7 @@ describe("current inbound processing issues", () => {
     }));
 
     const cursors: unknown[] = [];
+    const asked: unknown[] = [];
 
     const client = createFakeSupabaseClient(
       strictReadFetch(
@@ -60,6 +61,12 @@ describe("current inbound processing issues", () => {
                 dispatch_request_id: id(index + 501),
               })),
             );
+          }
+
+          if (name === "admin_unread_mail_reasons") {
+            asked.push(params.p_inbound_email_ids);
+
+            return Response.json([]);
           }
 
           expect(name).toBe("admin_inbound_processing_issues");
@@ -80,6 +87,9 @@ describe("current inbound processing issues", () => {
     expect(parsed.summaries).toHaveLength(50);
     expect(parsed.counts).toEqual({ urgent: 50, visible: 0 });
     expect(cursors).toEqual([null, id(100)]);
+    expect(asked).toEqual([
+      issues.slice(0, 100).map((issue) => issue.inbound_email_id),
+    ]);
     expect(parsed.inboundRecovery?.tenantId).toBe("tenant-1");
     expect(parsed.inboundRecovery?.issues).toHaveLength(101);
     expect(parsed.inboundRecovery?.issues.at(-1)).toEqual({
@@ -217,6 +227,18 @@ describe("current inbound processing issues", () => {
     const client = createFakeSupabaseClient(async (input, init) => {
       if (
         postgrestRequestUrl(input).pathname ===
+        "/rest/v1/rpc/admin_unread_mail_reasons"
+      ) {
+        return Response.json([
+          {
+            inbound_email_id: id(1),
+            reason: "inbound_receiving_message_too_large",
+          },
+        ]);
+      }
+
+      if (
+        postgrestRequestUrl(input).pathname ===
         "/rest/v1/rpc/admin_inbound_processing_issues"
       ) {
         return Response.json([
@@ -248,6 +270,7 @@ describe("current inbound processing issues", () => {
         inboundEmailRowId: id(1),
         failedDispatchRequestId: id(12),
         kind: "body",
+        reason: "inbound_receiving_message_too_large",
       },
       {
         inboundEmailRowId: id(2),

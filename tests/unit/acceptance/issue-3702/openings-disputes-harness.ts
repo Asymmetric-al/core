@@ -7,7 +7,12 @@ import { expect } from "vitest";
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { role } from "../issue-2681/wp8a-rest2a-harness";
-import { BOOKS_TIME_ZONE, openingIn } from "./native-books-answers";
+import {
+  BOOKS_TIME_ZONE,
+  OPENING,
+  dateIn,
+  dayAfter,
+} from "./native-books-answers";
 import { setTaxTimeZone } from "./native-books-harness";
 import {
   NET_ASSETS,
@@ -22,19 +27,30 @@ import {
 } from "./openings-harness";
 import type { Told } from "./openings-harness";
 
-export const OPENING = openingIn(BOOKS_TIME_ZONE);
-
 export const GIVEN = "2025-06-30T12:00:00Z";
 
 export const GIFT_DATE = "2025-06-30";
 
 export const EARLY = "2025-10-01T12:00:00Z";
 
-export const LAST_MOMENT_BEFORE = `${OPENING}T04:59:59Z`;
+export function midnightOf(day: string) {
+  const summer = new Date(`${day}T04:00:00Z`);
+  const isSummer = dateIn(BOOKS_TIME_ZONE, summer) === day;
 
-export const FIRST_MOMENT = `${OPENING}T05:00:00Z`;
+  return isSummer
+    ? { before: `${day}T03:59:59Z`, first: `${day}T04:00:00Z` }
+    : { before: `${day}T04:59:59Z`, first: `${day}T05:00:00Z` };
+}
 
-export const LATER = `${OPENING.slice(0, 4)}-01-20T12:00:00Z`;
+export const { before: LAST_MOMENT_BEFORE, first: FIRST_MOMENT } =
+  midnightOf(OPENING);
+
+export const noonAfter = (day: string, days: number) =>
+  `${dayAfter(day, days)}T12:00:00Z`;
+
+export const noonFromOpening = (days: number) => noonAfter(OPENING, days);
+
+export const LATER = noonFromOpening(19);
 
 export const DISPUTED = "1120";
 

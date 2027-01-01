@@ -26,19 +26,42 @@ export function datePartsIn(zone = BOOKS_TIME_ZONE, at = new Date()) {
 }
 
 export function dateIn(zone = BOOKS_TIME_ZONE, at = new Date()) {
-  const { year, month, day } = datePartsIn(zone, at);
+  const { year, month: current, day } = datePartsIn(zone, at);
 
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return `${String(year).padStart(4, "0")}-${String(current).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-export const openingIn = (zone = "UTC", at = new Date()) =>
-  `${String(datePartsIn(zone, at).year).padStart(4, "0")}-01-01`;
+export function month(offset: number, zone = BOOKS_TIME_ZONE) {
+  const { year, month: current } = datePartsIn(zone);
 
-const YEAR = datePartsIn("UTC").year;
+  return new Date(Date.UTC(year, current - 1 + offset, 1))
+    .toISOString()
+    .slice(0, 10);
+}
 
-export const OPENING = `${YEAR}-01-01`;
+export const opensIn = (opening: string) => ({
+  opening_date: opening,
+  fiscal_year_first_month: Number(opening.slice(5, 7)),
+});
 
-export const NEXT_OPENING = `${YEAR + 1}-01-01`;
+export function dayAfter(day: string, days: number) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+
+  return date.toISOString().slice(0, 10);
+}
+
+const MONTHS_OPEN = 2;
+
+export const OPENING = month(-MONTHS_OPEN, "UTC");
+
+export const OPENING_MONTH = opensIn(OPENING).fiscal_year_first_month;
+
+export const LAST_OPENING = month(-MONTHS_OPEN - 12, "UTC");
+
+export const NEXT_OPENING = month(-MONTHS_OPEN + 12, "UTC");
+
+export const AFTER_NEXT_OPENING = month(-MONTHS_OPEN + 24, "UTC");
 
 export const CHART = [
   { account_role: "bank", number: "1000", name: "Bank account" },
@@ -181,17 +204,12 @@ export const NATIVE_POLICY = {
   native_books: { ...NATIVE, operations_in_usd: "confirmed" },
 };
 
-export const LAST_OPENING = `${YEAR - 1}-01-01`;
-
-export const AFTER_NEXT_OPENING = `${YEAR + 2}-01-01`;
-
 export const ANSWERS = {
   outside_books: "none",
   basis: "accrual",
   currency: "usd",
   foreign_items: "none",
   field_offices: "none",
-  fiscal_year_first_month: 1,
-  opening_date: OPENING,
+  ...opensIn(OPENING),
   chart: CHART,
 };

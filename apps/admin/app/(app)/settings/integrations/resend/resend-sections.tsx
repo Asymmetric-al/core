@@ -1,6 +1,14 @@
 "use client";
 
 import {
+  receivingImpactSchema,
+  sameReceivingImpact,
+} from "@asym/api/email/receiving/answers";
+import type {
+  DisconnectDecision,
+  ReceivingStatus,
+} from "@asym/api/email/receiving/answers";
+import {
   MetricCard,
   MetricGrid,
 } from "@asym/ui/components/primitives/metric-card";
@@ -30,14 +38,6 @@ import {
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@asym/ui/components/shadcn/dialog";
-import {
   Field,
   FieldContent,
   FieldDescription,
@@ -53,7 +53,6 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
   Eye,
   EyeOff,
   ExternalLink,
@@ -61,7 +60,6 @@ import {
   Info,
   Key,
   Loader2,
-  RefreshCw,
   Send,
   XCircle,
 } from "lucide-react";
@@ -76,12 +74,11 @@ import {
   runDetached,
 } from "../../../_lib/route-guards";
 
+import { ReceivingProblem } from "./receiving/receiving-parts";
+import { endOfDisconnect } from "./receiving/receiving-words";
 import { formatValidatedAtUtcLabel } from "./validated-at";
 
-import type {
-  ResendConnectFormApi,
-  ResendTestFormApi,
-} from "./use-resend-forms";
+import type { ResendConnectFormApi } from "./use-resend-forms";
 import type {
   DeliverabilityWarning,
   DomainAuthentication,
@@ -95,8 +92,6 @@ type ConnectionStatus =
   | "connected"
   | "error"
   | "unread";
-
-type TestEmailStatus = "idle" | "sending" | "success" | "error" | "unknown";
 
 const CONNECTION_NOTICE_TITLES: Partial<Record<ConnectionStatus, string>> = {
   error: "Connection failed",
@@ -122,8 +117,9 @@ interface ConnectedConnectionSummary {
 interface ResendConnectedViewProps {
   canSendTestEmail: boolean;
   connection: ConnectedConnectionSummary;
+  receivingStatus: ReceivingStatus | undefined;
   unconfirmed?: boolean;
-  onDisconnect: () => Promise<boolean>;
+  onDisconnect: (decision: DisconnectDecision) => Promise<boolean>;
   onReconnect?: () => void;
   onOpenTestDialog: () => void;
 }
@@ -137,17 +133,6 @@ interface ResendDisconnectedViewProps {
   form: ResendConnectFormApi;
   showApiKey: boolean;
   onToggleApiKeyVisibility: () => void;
-}
-
-interface ResendTestDialogProps {
-  form: ResendTestFormApi;
-  open: boolean;
-  testStatus: TestEmailStatus;
-  testError: string | null;
-  fromName: string;
-  fromEmail: string;
-  onOpenChange: (open: boolean) => void;
-  onSendAnother: () => void;
 }
 
 const renderableErrorObjectSchema = z.object({
@@ -285,14 +270,33 @@ function resolveSendDisabledReason(
 export function ResendConnectedView({
   canSendTestEmail,
   connection,
+  receivingStatus,
   unconfirmed = false,
   onReconnect,
   onDisconnect,
   onOpenTestDialog,
 }: ResendConnectedViewProps) {
-  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [reviewed, setReviewed] = useState<ReceivingStatus | "unread" | null>(
+    null,
+  );
+
+  const latest = reviewed === "unread" ? null : (receivingStatus ?? reviewed);
+
+  const changed =
+    reviewed !== null &&
+    reviewed !== "unread" &&
+    latest !== null &&
+    !sameReceivingImpact(reviewed, latest);
+
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
+  let disconnectProblem = disconnectError;
+
+  if (changed) {
+    disconnectProblem =
+      "Receiving changed. Cancel and review the new details before disconnecting.";
+  }
+
   const sendDisabledReasonId = useId();
   const sendable = canSendTestEmail && !unconfirmed;
 
@@ -307,15 +311,32 @@ export function ResendConnectedView({
   );
 
   async function handleDisconnect() {
+    if (reviewed === null || changed || unconfirmed) {
+      return;
+    }
+
+    if (!navigator.onLine) {
+      setDisconnectError(
+        "You’re offline. Nothing was sent. Reconnect and try again.",
+      );
+
+      return;
+    }
+
     setIsDisconnecting(true);
     setDisconnectError(null);
 
     try {
-      if (!(await onDisconnect())) {
+      const decision =
+        reviewed === "unread"
+          ? ({ unreviewed: true } as const)
+          : receivingImpactSchema.parse(reviewed);
+
+      if (!(await onDisconnect(decision))) {
         throw new Error("Unable to disconnect Resend. Try again.");
       }
 
-      setDisconnectOpen(false);
+      setReviewed(null);
     } catch (error) {
       setDisconnectError(
         error instanceof Error
@@ -338,9 +359,26 @@ export function ResendConnectedView({
 
   const proofTimeLabel = formatValidatedAtUtcLabel(proofTime ?? undefined);
   const validatedAtLabel = formatValidatedAtUtcLabel(connection.validatedAt);
+  const replyDomain = connection.inboundProof?.domain;
   let inboundProofNotice: ReactNode = null;
 
-  if (connection.inboundProof?.status === "proved") {
+  if (!receivingStatus || unconfirmed || !receivingStatus.isConnected) {
+    inboundProofNotice = (
+      <CardDescription>
+        Reply delivery hasn’t been confirmed. See Receiving mail below.
+      </CardDescription>
+    );
+  } else if (
+    replyDomain &&
+    receivingStatus.movedDomains.includes(replyDomain.toLowerCase())
+  ) {
+    inboundProofNotice = (
+      <CardDescription>
+        Only your own Resend account can receive mail for {replyDomain}. See
+        Receiving mail below for its status.
+      </CardDescription>
+    );
+  } else if (connection.inboundProof?.status === "proved") {
     inboundProofNotice = (
       <CardDescription>
         Replies to {connection.inboundProof.domain} are enabled.{" "}
@@ -389,13 +427,13 @@ export function ResendConnectedView({
               </Button>
             )}
             <AlertDialog
-              open={disconnectOpen}
+              open={reviewed !== null}
               onOpenChange={(open) => {
                 if (isDisconnecting) {
                   return;
                 }
 
-                setDisconnectOpen(open);
+                setReviewed(open ? (receivingStatus ?? "unread") : null);
 
                 if (open) {
                   setDisconnectError(null);
@@ -404,31 +442,35 @@ export function ResendConnectedView({
             >
               <AlertDialogTrigger
                 render={
-                  <Button size="sm" variant="outline">
+                  <Button size="sm" variant="outline" disabled={unconfirmed}>
                     Disconnect
                   </Button>
                 }
               />
-              <AlertDialogContent>
+              <AlertDialogContent scrollable>
                 <AlertDialogHeader>
                   <AlertDialogTitle>Disconnect Resend?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Receipts and other email stop sending until you connect a
-                    key again. Your Resend account and domains are not changed.
+                  <AlertDialogDescription render={<div />}>
+                    <div className="flex flex-col gap-2 wrap-anywhere">
+                      <p>
+                        Receipts and other email stop sending until you connect
+                        a key again. Your Resend account and domains are not
+                        changed.
+                      </p>
+                      {endOfDisconnect(latest ?? "unread").map((line) => (
+                        <p key={line}>{line}</p>
+                      ))}
+                    </div>
                   </AlertDialogDescription>
                 </AlertDialogHeader>
-                {disconnectError ? (
-                  <p role="alert" className="text-sm text-destructive">
-                    {disconnectError}
-                  </p>
-                ) : null}
+                <ReceivingProblem text={disconnectProblem} />
                 <AlertDialogFooter>
                   <AlertDialogCancel disabled={isDisconnecting}>
                     Cancel
                   </AlertDialogCancel>
                   <Button
                     variant="destructive"
-                    disabled={isDisconnecting || unconfirmed}
+                    disabled={isDisconnecting || unconfirmed || changed}
                     aria-busy={isDisconnecting}
                     onClick={() => runDetached(handleDisconnect())}
                   >
@@ -811,176 +853,5 @@ export function ResendDisconnectedView({
         </CardFooter>
       </Card>
     </form>
-  );
-}
-
-export function ResendTestDialog({
-  form,
-  open,
-  testStatus,
-  testError,
-  fromName,
-  fromEmail,
-  onOpenChange,
-  onSendAnother,
-}: ResendTestDialogProps) {
-  const pendingActionLabelId = useId();
-  const sendHeld = testStatus === "unknown";
-
-  const handleTestSubmit = () => {
-    if (sendHeld) {
-      return;
-    }
-
-    runDetached(form.handleSubmit());
-  };
-
-  return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="sm:max-w-md">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            handleTestSubmit();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>
-              <span className="flex items-center gap-2">
-                <Send className="size-5 text-info" />
-                Send test email
-              </span>
-            </DialogTitle>
-            <DialogDescription>
-              Send a test email to confirm your Resend configuration is working.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-4">
-            <form.AppField name="testEmail">
-              {(field) => (
-                <field.TextField
-                  label="Recipient email"
-                  placeholder="you@example.com"
-                  type="email"
-                />
-              )}
-            </form.AppField>
-
-            <div className="rounded-lg border border-border bg-muted p-3 text-sm">
-              <div className="grid grid-cols-2 gap-2 text-muted-foreground">
-                <span className="text-muted-foreground">From:</span>
-                <span className="font-medium">
-                  {fromName} &lt;{fromEmail}&gt;
-                </span>
-                <span className="text-muted-foreground">Subject:</span>
-                <span className="font-medium">Resend test email</span>
-              </div>
-            </div>
-
-            {testStatus === "success" ? (
-              <Alert variant="success">
-                <CheckCircle2 className="size-4" />
-                <AlertTitle>Email Sent!</AlertTitle>
-                <AlertDescription>
-                  Check your inbox for the test email.
-                </AlertDescription>
-              </Alert>
-            ) : null}
-
-            {testStatus === "error" && testError ? (
-              <Alert variant="destructive">
-                <XCircle className="size-4" />
-                <AlertTitle>Failed to Send</AlertTitle>
-                <AlertDescription>{testError}</AlertDescription>
-              </Alert>
-            ) : null}
-
-            {testStatus === "unknown" && testError ? (
-              <Alert variant="warning">
-                <AlertTriangle className="size-4" />
-                <AlertTitle>The test email may have been sent</AlertTitle>
-                <AlertDescription>
-                  <p>{testError}</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onSendAnother}
-                  >
-                    Send another anyway
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-          </div>
-
-          <DialogFooter>
-            <Button
-              onClick={() => onOpenChange(false)}
-              type="button"
-              variant="outline"
-            >
-              {testStatus === "success" ? "Close" : "Cancel"}
-            </Button>
-            <form.Subscribe
-              selector={(state) => ({
-                canSubmit: state.canSubmit,
-                isSubmitting: state.isSubmitting,
-              })}
-            >
-              {({ canSubmit, isSubmitting }) => {
-                let buttonLabel = "Send test";
-
-                if (isSubmitting) {
-                  buttonLabel = "Sending…";
-                } else if (testStatus === "success") {
-                  buttonLabel = "Send another";
-                }
-
-                let buttonContent: ReactNode = (
-                  <>
-                    <Send className="mr-2 size-4" />
-                    Send Test
-                  </>
-                );
-
-                if (isSubmitting) {
-                  buttonContent = (
-                    <>
-                      <Loader2 className="mr-2 size-4 animate-spin" />
-                      Sending…
-                    </>
-                  );
-                } else if (testStatus === "success") {
-                  buttonContent = (
-                    <>
-                      <RefreshCw className="mr-2 size-4" />
-                      Send Another
-                    </>
-                  );
-                }
-
-                return (
-                  <Button
-                    aria-labelledby={`${pendingActionLabelId}-9`}
-                    focusableWhenDisabled={isSubmitting}
-                    disabled={!canSubmit || isSubmitting || sendHeld}
-                    onClick={handleTestSubmit}
-                    type="button"
-                  >
-                    <span id={`${pendingActionLabelId}-9`} className="sr-only">
-                      {buttonLabel}
-                    </span>
-                    {buttonContent}
-                  </Button>
-                );
-              }}
-            </form.Subscribe>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

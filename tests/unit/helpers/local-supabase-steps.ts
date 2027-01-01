@@ -10,6 +10,7 @@ export const MAIL_GATE_NEEDS = [
   "local-supabase-auth-mail-b-2",
   "local-supabase-auth-mail-b-3",
   "local-supabase-auth-mail-b-4",
+  "local-supabase-auth-mail-b-5",
 ];
 
 export const MAIL_JOBS = ["local-supabase-auth-mail-a", ...MAIL_GATE_NEEDS];

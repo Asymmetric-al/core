@@ -14,19 +14,11 @@ import {
   IN_MIGRATE_JOB,
   inTx,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { OPENING } from "./native-books-answers";
+import { noonFromOpening } from "./openings-disputes-harness";
 import { secondsAt } from "./openings-harness";
-import {
-  JANUARY_2,
-  LAST_YEAR,
-  providerDaysKit,
-} from "./openings-provider-days-harness";
+import { SECOND_DAY, providerDaysKit } from "./openings-provider-days-harness";
 import { reference } from "./settle-message-harness";
-
-const DECEMBER = (day: number) =>
-  `${LAST_YEAR}-12-${String(day).padStart(2, "0")}T12:00:00Z`;
-
-const JANUARY = (day: number) =>
-  `${LAST_YEAR + 1}-01-${String(day).padStart(2, "0")}T12:00:00Z`;
 
 const HISTORIES = 60;
 
@@ -81,7 +73,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             id,
             amount: 4000,
-            created: secondsAt(DECEMBER(20)),
+            created: secondsAt(noonFromOpening(-12)),
             status,
             ...more,
           },
@@ -101,7 +93,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const days = async () => {
-        await changesSince(org, `${LAST_YEAR + 1}-01-01`);
+        await changesSince(org, OPENING);
 
         return (await effectiveSteps(org)).map((step) => [
           readText(step.kind),
@@ -127,30 +119,44 @@ describe.skipIf(!ADMIN_URL)(
     it("leaves a withdrawal first told of before the prevention with the hold of that time, though it is dated later", async () => {
       await inTx(db, async () => {
         const { org, tell, days } = await told();
-        await tell("needs_response", DECEMBER(20));
-        await tell("prevented", DECEMBER(22));
-        await tell("needs_response", DECEMBER(21), taking("txn_1", JANUARY_2));
-        await tell("needs_response", JANUARY(10));
+        await tell("needs_response", noonFromOpening(-12));
+        await tell("prevented", noonFromOpening(-10));
+        await tell(
+          "needs_response",
+          noonFromOpening(-11),
+          taking("txn_1", SECOND_DAY),
+        );
+        await tell("needs_response", noonFromOpening(9));
 
         const reopened = [
-          step("opened", DECEMBER(20)),
-          step("called_off", DECEMBER(22)),
-          step("opened", JANUARY(10)),
+          step("opened", noonFromOpening(-12)),
+          step("called_off", noonFromOpening(-10)),
+          step("opened", noonFromOpening(9)),
         ];
 
         await expect(days()).resolves.toEqual(reopened);
         await expect(disputesFrom(org, null)).resolves.toMatchObject([
-          { status: "open", opened_on: JANUARY(10).slice(0, 10) },
+          { status: "open", opened_on: noonFromOpening(9).slice(0, 10) },
         ]);
-        await expect(heldOn(org, JANUARY(5).slice(0, 10))).resolves.toEqual([]);
-        await expect(heldOn(org, JANUARY(11).slice(0, 10))).resolves.toEqual([
-          { disputed: 4000 },
-        ]);
-        await tell("under_review", JANUARY(12), taking("txn_1", JANUARY_2));
-        await tell("prevented", JANUARY(20), taking("txn_1", JANUARY_2));
+        await expect(
+          heldOn(org, noonFromOpening(4).slice(0, 10)),
+        ).resolves.toEqual([]);
+        await expect(
+          heldOn(org, noonFromOpening(10).slice(0, 10)),
+        ).resolves.toEqual([{ disputed: 4000 }]);
+        await tell(
+          "under_review",
+          noonFromOpening(11),
+          taking("txn_1", SECOND_DAY),
+        );
+        await tell(
+          "prevented",
+          noonFromOpening(19),
+          taking("txn_1", SECOND_DAY),
+        );
         await expect(days()).resolves.toEqual([
           ...reopened,
-          step("called_off", JANUARY(20)),
+          step("called_off", noonFromOpening(19)),
         ]);
       });
     });
@@ -160,13 +166,17 @@ describe.skipIf(!ADMIN_URL)(
       async (status) => {
         await inTx(db, async () => {
           const { tell, days } = await told();
-          await tell("needs_response", DECEMBER(20));
-          await tell("prevented", DECEMBER(22));
-          await tell(status, JANUARY(15), taking("txn_1", JANUARY(10)));
+          await tell("needs_response", noonFromOpening(-12));
+          await tell("prevented", noonFromOpening(-10));
+          await tell(
+            status,
+            noonFromOpening(14),
+            taking("txn_1", noonFromOpening(9)),
+          );
           await expect(days()).resolves.toEqual([
-            step("opened", DECEMBER(20)),
-            step("called_off", DECEMBER(22)),
-            step(status, JANUARY(15)),
+            step("opened", noonFromOpening(-12)),
+            step("called_off", noonFromOpening(-10)),
+            step(status, noonFromOpening(14)),
           ]);
         });
       },
@@ -175,13 +185,17 @@ describe.skipIf(!ADMIN_URL)(
     it("gives a withdrawal of the second of the prevention, first told of by the reopening, to the new hold", async () => {
       await inTx(db, async () => {
         const { tell, days } = await told();
-        await tell("needs_response", DECEMBER(20));
-        await tell("prevented", JANUARY(5));
-        await tell("needs_response", JANUARY(6), taking("txn_1", JANUARY(5)));
+        await tell("needs_response", noonFromOpening(-12));
+        await tell("prevented", noonFromOpening(4));
+        await tell(
+          "needs_response",
+          noonFromOpening(5),
+          taking("txn_1", noonFromOpening(4)),
+        );
         await expect(days()).resolves.toEqual([
-          step("opened", DECEMBER(20)),
-          step("called_off", JANUARY(5)),
-          step("opened", JANUARY(5)),
+          step("opened", noonFromOpening(-12)),
+          step("called_off", noonFromOpening(4)),
+          step("opened", noonFromOpening(4)),
         ]);
       });
     });
@@ -189,14 +203,18 @@ describe.skipIf(!ADMIN_URL)(
     it("goes by the corrected day of a prevention before a reopening, and shows that day", async () => {
       await inTx(db, async () => {
         const { tell, days } = await told();
-        await tell("needs_response", DECEMBER(20));
-        await tell("prevented", JANUARY(10));
-        const sooner = await tell("prevented", JANUARY(5));
-        await tell("needs_response", JANUARY(11), taking("txn_1", JANUARY(7)));
+        await tell("needs_response", noonFromOpening(-12));
+        await tell("prevented", noonFromOpening(9));
+        const sooner = await tell("prevented", noonFromOpening(4));
+        await tell(
+          "needs_response",
+          noonFromOpening(10),
+          taking("txn_1", noonFromOpening(6)),
+        );
         await expect(days()).resolves.toEqual([
-          step("opened", DECEMBER(20)),
-          step("called_off", JANUARY(5)),
-          step("opened", JANUARY(7)),
+          step("opened", noonFromOpening(-12)),
+          step("called_off", noonFromOpening(4)),
+          step("opened", noonFromOpening(6)),
         ]);
 
         const { rows } = await db.query(
@@ -214,17 +232,17 @@ describe.skipIf(!ADMIN_URL)(
 
         const nameless = {
           balance_transactions: [
-            { amount: -4000, created: secondsAt(JANUARY_2) },
+            { amount: -4000, created: secondsAt(SECOND_DAY) },
           ],
         };
 
-        await tell("needs_response", DECEMBER(21), nameless);
-        await tell("prevented", DECEMBER(22), nameless);
-        await tell("needs_response", JANUARY(10), nameless);
+        await tell("needs_response", noonFromOpening(-11), nameless);
+        await tell("prevented", noonFromOpening(-10), nameless);
+        await tell("needs_response", noonFromOpening(9), nameless);
         await expect(days()).resolves.toEqual([
-          step("opened", DECEMBER(20)),
-          step("called_off", DECEMBER(22)),
-          step("opened", JANUARY(10)),
+          step("opened", noonFromOpening(-12)),
+          step("called_off", noonFromOpening(-10)),
+          step("opened", noonFromOpening(9)),
         ]);
       });
     });
@@ -232,44 +250,56 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps the first of two holds from beginning after its end when the provider also dates its money later", async () => {
       await inTx(db, async () => {
         const { org, tell, days } = await told();
-        await tell("needs_response", DECEMBER(20), taking("txn_1", JANUARY_2));
-        await tell("prevented", DECEMBER(22));
+        await tell(
+          "needs_response",
+          noonFromOpening(-12),
+          taking("txn_1", SECOND_DAY),
+        );
+        await tell("prevented", noonFromOpening(-10));
         await expect(days()).resolves.toEqual([
-          step("opened", DECEMBER(20)),
-          step("called_off", DECEMBER(22)),
+          step("opened", noonFromOpening(-12)),
+          step("called_off", noonFromOpening(-10)),
+        ]);
+        await expect(changesSince(org, OPENING)).resolves.toEqual([
+          { changed: true },
         ]);
         await expect(
-          changesSince(org, `${LAST_YEAR + 1}-01-01`),
-        ).resolves.toEqual([{ changed: true }]);
-        await expect(
-          changesSince(org, JANUARY(3).slice(0, 10)),
+          changesSince(org, noonFromOpening(2).slice(0, 10)),
         ).resolves.toEqual([{ changed: false }]);
       });
     });
 
     it.each([
-      ["of the second of the prevention", 20, 25],
-      ["from before the prevention", 15, 16],
+      ["of the second of the prevention", -12, -7],
+      ["from before the prevention", -17, -16],
     ])(
       "keeps a report %s that waited until the prevention out of the next hold",
       async (_when, at, taken) => {
         await inTx(db, async () => {
           const { org, tell, wait, settledBy, days } = await told();
-          await tell("needs_response", DECEMBER(10));
-          await tell("prevented", DECEMBER(12));
+          await tell("needs_response", noonFromOpening(-22));
+          await tell("prevented", noonFromOpening(-20));
 
-          const listed = taking("txn_1", DECEMBER(taken));
-          const waited = await wait("needs_response", DECEMBER(at), listed);
-          const prevention = await tell("prevented", DECEMBER(20));
-          await tell("needs_response", JANUARY(10), listed);
-          await expect(settledBy(waited)).resolves.toBe(prevention.id);
-          expect((await days()).at(-1)).toEqual(step("opened", JANUARY(10)));
-          await expect(heldOn(org, JANUARY(5).slice(0, 10))).resolves.toEqual(
-            [],
+          const listed = taking("txn_1", noonFromOpening(taken));
+
+          const waited = await wait(
+            "needs_response",
+            noonFromOpening(at),
+            listed,
           );
-          await expect(heldOn(org, JANUARY(11).slice(0, 10))).resolves.toEqual([
-            { disputed: 4000 },
-          ]);
+
+          const prevention = await tell("prevented", noonFromOpening(-12));
+          await tell("needs_response", noonFromOpening(9), listed);
+          await expect(settledBy(waited)).resolves.toBe(prevention.id);
+          expect((await days()).at(-1)).toEqual(
+            step("opened", noonFromOpening(9)),
+          );
+          await expect(
+            heldOn(org, noonFromOpening(4).slice(0, 10)),
+          ).resolves.toEqual([]);
+          await expect(
+            heldOn(org, noonFromOpening(10).slice(0, 10)),
+          ).resolves.toEqual([{ disputed: 4000 }]);
         });
       },
     );
@@ -277,55 +307,61 @@ describe.skipIf(!ADMIN_URL)(
     it("dates a hold by the reopening that waited until a later report of it", async () => {
       await inTx(db, async () => {
         const { org, tell, wait, settledBy, days } = await told();
-        await tell("needs_response", DECEMBER(20));
-        await tell("prevented", DECEMBER(22));
+        await tell("needs_response", noonFromOpening(-12));
+        await tell("prevented", noonFromOpening(-10));
 
         const waited = await wait(
           "needs_response",
-          JANUARY(5),
-          taking("txn_1", JANUARY(4)),
+          noonFromOpening(4),
+          taking("txn_1", noonFromOpening(3)),
         );
 
         const reopening = await tell(
           "needs_response",
-          JANUARY(10),
-          taking("txn_1", JANUARY(4)),
+          noonFromOpening(9),
+          taking("txn_1", noonFromOpening(3)),
         );
 
         await expect(settledBy(waited)).resolves.toBe(reopening.id);
         await expect(days()).resolves.toEqual([
-          step("opened", DECEMBER(20)),
-          step("called_off", DECEMBER(22)),
-          step("opened", JANUARY(4)),
+          step("opened", noonFromOpening(-12)),
+          step("called_off", noonFromOpening(-10)),
+          step("opened", noonFromOpening(3)),
         ]);
-        await expect(heldOn(org, JANUARY(5).slice(0, 10))).resolves.toEqual([
-          { disputed: 4000 },
-        ]);
+        await expect(
+          heldOn(org, noonFromOpening(4).slice(0, 10)),
+        ).resolves.toEqual([{ disputed: 4000 }]);
       });
     });
 
     it("gives the withdrawal of a hold that Giving never saw, between two preventions, to no other hold", async () => {
       await inTx(db, async () => {
         const { tell, wait, settledBy, days } = await told();
-        await tell("needs_response", DECEMBER(10));
-        await tell("prevented", DECEMBER(20));
+        await tell("needs_response", noonFromOpening(-22));
+        await tell("prevented", noonFromOpening(-12));
 
-        const listed = taking("txn_1", DECEMBER(23));
-        const missed = await wait("needs_response", DECEMBER(24), listed);
-        const prevention = await tell("prevented", DECEMBER(28), listed);
-        await tell("needs_response", JANUARY(10), listed);
+        const listed = taking("txn_1", noonFromOpening(-9));
+
+        const missed = await wait(
+          "needs_response",
+          noonFromOpening(-8),
+          listed,
+        );
+
+        const prevention = await tell("prevented", noonFromOpening(-4), listed);
+        await tell("needs_response", noonFromOpening(9), listed);
         await expect(settledBy(missed)).resolves.toBe(prevention.id);
         await expect(days()).resolves.toEqual([
-          step("opened", DECEMBER(10)),
-          step("called_off", DECEMBER(20)),
-          step("opened", JANUARY(10)),
+          step("opened", noonFromOpening(-22)),
+          step("called_off", noonFromOpening(-12)),
+          step("opened", noonFromOpening(9)),
         ]);
       });
     });
 
     it.each([
-      ["the later first", [20, 15]],
-      ["the earlier first", [15, 20]],
+      ["the later first", [-12, -17]],
+      ["the earlier first", [-17, -12]],
     ])(
       "ends what came before the first step at the earliest of its preventions, %s",
       async (_order, preventions) => {
@@ -333,15 +369,17 @@ describe.skipIf(!ADMIN_URL)(
           const { tell, days } = await told();
 
           for (const day of preventions) {
-            await tell("prevented", DECEMBER(day));
+            await tell("prevented", noonFromOpening(day));
           }
 
           await tell(
             "needs_response",
-            DECEMBER(22),
-            taking("txn_1", DECEMBER(18)),
+            noonFromOpening(-10),
+            taking("txn_1", noonFromOpening(-14)),
           );
-          await expect(days()).resolves.toEqual([step("opened", DECEMBER(18))]);
+          await expect(days()).resolves.toEqual([
+            step("opened", noonFromOpening(-14)),
+          ]);
         });
       },
     );
@@ -349,7 +387,7 @@ describe.skipIf(!ADMIN_URL)(
     it("shows in the effective steps that the shares of a step are unknown", async () => {
       await inTx(db, async () => {
         const { org, tell } = await told();
-        await tell("needs_response", DECEMBER(20));
+        await tell("needs_response", noonFromOpening(-12));
         await db.query(
           "SET CONSTRAINTS ALL IMMEDIATE; ALTER TABLE private.gift_dispute_steps DISABLE TRIGGER USER",
         );
@@ -405,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      const start = secondsAt(DECEMBER(1));
+      const start = secondsAt(noonFromOpening(-31));
       let at = start;
       const listed: { id?: string; amount: number; created: number }[] = [];
 
@@ -518,12 +556,17 @@ describe.skipIf(!ADMIN_URL)(
 
             await reports.dispute(
               gift,
-              { id, amount: 4000, created: secondsAt(DECEMBER(1)), ...report },
+              {
+                id,
+                amount: 4000,
+                created: secondsAt(noonFromOpening(-31)),
+                ...report,
+              },
               at,
             );
           }
 
-          await changesSince(org, `${LAST_YEAR + 1}-01-01`);
+          await changesSince(org, OPENING);
 
           const { rows } = await db.query(
             `WITH step AS (

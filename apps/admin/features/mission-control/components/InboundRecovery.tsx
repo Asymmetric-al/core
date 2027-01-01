@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import type {
   InboundProcessingIssue,
+  UnreadMailReason,
   WorkflowSummariesAnswer,
 } from "@asym/api/admin/workflows/summaries-answers";
 
@@ -66,6 +67,15 @@ type Receipt =
   | { kind: "sending" | "refused" | "answered" }
   | { kind: "unknown"; checked: boolean }
   | { kind: "active"; retryAfter: number };
+
+const UNREAD_MAIL_WORDS: Record<UnreadMailReason, string> = {
+  inbound_receiving_message_too_large:
+    "Its text or its HTML is over 2 MiB, more than Asym can read. A retry won’t help. Open the email at Resend.",
+  inbound_receiving_message_missing:
+    "Resend doesn’t have this email any more. It keeps received mail for 30 days.",
+  inbound_receiving_key_gone:
+    "The Resend account it came in through is no longer connected, and Asym has no key for it any more.",
+};
 
 const BODY_RETRY_CLAIM_MS = 15 * 60_000;
 
@@ -392,6 +402,9 @@ export function InboundRecovery({
                       {issue.inboundEmailRowId}
                     </span>
                   </ItemDescription>
+                  {issue.reason ? (
+                    <p className="text-sm">{UNREAD_MAIL_WORDS[issue.reason]}</p>
+                  ) : null}
                 </ItemContent>
                 <ItemActions className="flex-wrap">
                   {actionButton(receipt ? { check: receipt } : "request")}

@@ -93,6 +93,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "accounting.open_closed_periods",
     "workspace_guide.manage",
     "workspace_resources.manage",
+    "system_messages.reply.manage",
     ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: PERMISSIONS_VIEWER,

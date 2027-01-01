@@ -235,10 +235,14 @@ export function suspendedHandlersFixture() {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
+
+    const resendBaseUrl = process.env.RESEND_BASE_URL;
+
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const target = input instanceof Request ? input.url : String(input);
 
-      return target.startsWith("https://api.resend.com/")
+      return target.startsWith("https://api.resend.com/") ||
+        (resendBaseUrl && target.startsWith(`${resendBaseUrl}/`))
         ? Promise.resolve(
             resend(target, input instanceof Request ? input : init),
           )
@@ -338,6 +342,7 @@ export function suspendedHandlersFixture() {
     }
 
     for (const sql of [
+      "DELETE FROM private.staff_session_proofs WHERE tenant_id = ANY($1::uuid[])",
       "DELETE FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
       "DELETE FROM public.tenants WHERE id = ANY($1::uuid[])",
     ]) {

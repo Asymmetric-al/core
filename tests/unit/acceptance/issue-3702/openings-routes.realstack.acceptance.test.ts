@@ -55,7 +55,7 @@ import {
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { addFund } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { CHART, OPENING } from "./native-books-answers";
+import { CHART, OPENING, OPENING_MONTH } from "./native-books-answers";
 import {
   callBooks,
   confirmNativePolicy,
@@ -82,7 +82,7 @@ const ANSWERS = {
   currency: "usd",
   foreignItems: "none",
   fieldOffices: "none",
-  fiscalYearFirstMonth: 1,
+  fiscalYearFirstMonth: OPENING_MONTH,
   openingDate: OPENING,
   chart: CHART.map(({ account_role: accountRole, ...words }) => ({
     accountRole,
@@ -414,7 +414,7 @@ describe.skipIf(!ADMIN_URL)(
         const restricted = lineOf("3100", fund, -40_000, {
           source: "The schedule of our accountant",
           purpose: "Wells in the north",
-          endsOn: "2030-12-31",
+          endsOn: "2999-12-31",
           dateAlone: true,
           perpetual: false,
         });

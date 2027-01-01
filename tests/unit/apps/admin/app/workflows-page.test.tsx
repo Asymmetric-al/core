@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -100,8 +101,11 @@ describe("Workflow runs page", () => {
       .closest('[role="alert"], [data-slot="alert"]');
 
     expect(callout?.textContent ?? "").not.toMatch(/held email/i);
-    // The routing-review card names its own subset, not "waiting on staff".
-    expect(screen.getByText("Held for routing review")).toBeTruthy();
+    expect(
+      within(
+        screen.getByRole("region", { name: "Workflow summary" }),
+      ).getByText("Waiting for an administrator"),
+    ).toBeTruthy();
     expect(screen.queryByText("Waiting on staff")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Show urgent runs" }));
@@ -339,6 +343,36 @@ describe("Workflow runs page", () => {
     });
     await screen.findByText(/Showing the latest 0 runs, up to 50/);
     expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+describe("An email that could not be read", () => {
+  it.each([
+    ["inbound_receiving_message_too_large", /over 2 MiB/],
+    ["inbound_receiving_message_missing", /doesn’t have this email any more/],
+    ["inbound_receiving_key_gone", /no longer connected/],
+  ] as const)("says why in words: %s", async (reason, words) => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          workflowAnswer(
+            failedEmail("body"),
+            undefined,
+            undefined,
+            undefined,
+            reason,
+          ),
+        ),
+    );
+    render(<WorkflowsRoute />);
+
+    const recovery = await screen.findByRole("region", {
+      name: "Inbound email recovery",
+    });
+
+    expect(recovery.textContent).toMatch(words);
   });
 });
 

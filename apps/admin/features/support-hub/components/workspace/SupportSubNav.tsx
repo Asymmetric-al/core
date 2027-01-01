@@ -122,16 +122,37 @@ const SETTINGS_TABS: SubNavEntry[] = SETTINGS_GROUPS.flatMap(
   (group) => group.tabs,
 );
 
+const ADDRESS_PAGE =
+  /^\/support\/settings\/inbox\/address(?:\/[^/]+(?<settings>\/settings)?)?$/u;
+
 export function supportPageLabel(pathname: string | null): string | undefined {
+  const address = ADDRESS_PAGE.exec(pathname ?? "");
+
+  if (address) {
+    return address.groups?.settings
+      ? "Email settings"
+      : "Set up your Support email";
+  }
+
   return [...SETTINGS_TABS, ...REPORTS_TABS].find(
     (tab) => tab.href === pathname,
   )?.label;
 }
 
+function currentTab(href: string, pathname: string) {
+  if (pathname === href) {
+    return "page";
+  }
+
+  return pathname.startsWith(`${href}/`) ? "true" : undefined;
+}
+
 function MobileTabSelect({ tabs, activeHref, label }: MobileTabSelectProps) {
   const router = useRouter();
   const [navigating, startNavigation] = React.useTransition();
-  const active = tabs.find((tab) => tab.href === activeHref) ?? tabs[0];
+
+  const active =
+    tabs.find((tab) => currentTab(tab.href, activeHref)) ?? tabs[0];
 
   // Client navigation keeps the shell and its state, like the desktop tabs.
   const handleChange = (href: string | null) => {
@@ -268,16 +289,16 @@ export function SupportSettingsSideNav() {
           </p>
           <ul className="flex flex-col gap-0.5">
             {group.tabs.map((tab) => {
-              const isActive = pathname === tab.href;
+              const current = currentTab(tab.href, pathname);
 
               return (
                 <li key={tab.key}>
                   <Link
                     href={tab.href}
-                    aria-current={isActive ? "page" : undefined}
+                    aria-current={current}
                     className={cn(
                       buttonVariants({
-                        variant: isActive ? "secondary" : "ghost",
+                        variant: current ? "secondary" : "ghost",
                         size: "sm",
                       }),
                       "w-full justify-start",

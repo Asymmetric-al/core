@@ -25,6 +25,10 @@
       "destination": "/admin/api/email/webhooks/resend"
     },
     {
+      "source": "/api/email/webhooks/resend/connection",
+      "destination": "/admin/api/email/webhooks/resend/connection"
+    },
+    {
       "source": "/api/inngest",
       "destination": "/admin/api/inngest"
     }

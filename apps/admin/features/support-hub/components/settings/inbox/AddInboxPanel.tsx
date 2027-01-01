@@ -1,5 +1,6 @@
 "use client";
 
+import type { SupportCover } from "@asym/api/admin/support-hub/answers";
 import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Input } from "@asym/ui/components/shadcn/input";
@@ -16,7 +17,13 @@ import type { StaffMember } from "./PeopleChoice";
 
 const NAME_LIMIT = 80;
 
-function AddInboxForm({ agents }: { agents: StaffMember[] }) {
+export function AddInboxForm({
+  agents,
+  onAdded,
+}: {
+  agents: StaffMember[];
+  onAdded?: (inbox: SupportCover["inboxes"][number]) => void;
+}) {
   const add = useAddSupportInbox();
   const nameRef = React.useRef<HTMLInputElement | null>(null);
   const [name, setName] = React.useState("");
@@ -54,8 +61,16 @@ function AddInboxForm({ agents }: { agents: StaffMember[] }) {
     }
 
     try {
-      await add.mutateAsync({ name: written, userIds: chosen });
+      const cover = await add.mutateAsync({ name: written, userIds: chosen });
       toast.success(`The ${written} inbox is added.`);
+      const inbox = cover.inboxes.find((added) => added.name === written);
+
+      if (onAdded && inbox) {
+        onAdded(inbox);
+
+        return;
+      }
+
       setName("");
       setPeople([]);
       setIsChecked(false);
@@ -123,7 +138,7 @@ export function AddInboxPanel() {
   return (
     <SettingsPanel
       title="Add an inbox"
-      description="It keeps requests together that people make by phone or in person. It has no email address, so nobody can write to it."
+      description="It keeps requests together that people make by phone or in person. It starts without an email address."
     >
       {agents.length > 0 ? (
         <AddInboxForm agents={agents} />
