@@ -57,6 +57,12 @@
 - [ ] 4.4 Require the appropriate capability and reason for a post-acceptance
       visibility correction; write actor, before/after, reason, source surface,
       and timestamp to the shared contribution-operation audit trail.
+- [ ] 4.5 Review and remove the temporary check in the affected staff reads after
+      4.1 (owner's answer of 23 December 2026, issue #3547). Do it in a separate
+      change that confirms the removal. These staff then follow each gift's own
+      choice.
+      Since #4187 checkout starts a signed-in donor's choice from the
+      setting. A guest's gift does not, so the check stays.
 
 ## 5. Staff-entered offline gifts
 

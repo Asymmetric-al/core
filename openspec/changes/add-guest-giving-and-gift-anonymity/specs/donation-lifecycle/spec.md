@@ -225,7 +225,7 @@ Every clause in `openspec/contracts/donation-lifecycle.md#contract-2c2cc9104e630
 
 A donor or authorized staff member MUST be able to mark an accepted contribution anonymous to missionary and public audiences.
 
-Every clause in `openspec/contracts/donation-lifecycle.md#contract-83309d47007d0aba6d98` MUST apply without exception.
+Every clause in `openspec/contracts/donation-lifecycle.md#contract-5ba28b68205fb4459e22` MUST apply without exception.
 
 #### Scenario: A donor gives anonymously to a missionary
 
@@ -241,6 +241,21 @@ Every clause in `openspec/contracts/donation-lifecycle.md#contract-83309d47007d0
 - WHEN authorized staff confirms a visibility correction with a reason
 - THEN role-scoped projections use the corrected visibility fact
 - AND the append-only audit trail preserves the prior and replacement values
+
+#### Scenario: Staff outside finance open the list of monthly gifts
+
+- GIVEN confirmed monthly gifts from unrestricted donors and a reader authorized
+  to open the list
+- AND the temporary check of the donor's setting still applies
+- WHEN staff outside finance open the list of monthly gifts
+- THEN a gift shows its donor when the gift is not anonymous and the donor has
+  turned on no setting that hides their name
+- AND a gift that is anonymous, or whose donor turned on such a setting, does
+  not show its donor
+- AND finance staff and administrators see the donor of each of these confirmed
+  gifts from unrestricted donors
+- AND no reader sees the identity of a restricted donor or one matched only by
+  email
 
 ## MODIFIED Requirements
 
