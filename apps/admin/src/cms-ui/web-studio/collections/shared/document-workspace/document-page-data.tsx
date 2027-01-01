@@ -4,7 +4,13 @@ import {
   useForm,
   useFormModified,
 } from "@payloadcms/ui";
-import { useEffect, useEffectEvent, useLayoutEffect, useReducer } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+} from "react";
 import { z } from "zod";
 
 import { readInstant } from "../../../../../cms/stale-document";
@@ -119,7 +125,9 @@ export function DocumentTextRecord({
 
 export function DocumentPageData({
   textRef,
+  takeover,
 }: {
+  takeover: number;
   textRef: RefObject<DocumentText>;
 }): null {
   const {
@@ -134,7 +142,12 @@ export function DocumentPageData({
 
   const savedTexts = useSavedTexts();
   const [, runEffectsNow] = useReducer((runs: number) => runs + 1, 0);
-  const pageData = isInitializing ? undefined : initialState;
+
+  const pageData = useMemo(
+    () =>
+      isInitializing || !initialState ? undefined : { initialState, takeover },
+    [initialState, isInitializing, takeover],
+  );
 
   const settle = useEffectEvent(() => {
     const { form, hasAgreedToReload, hasLeft, saveKey, ...last } =

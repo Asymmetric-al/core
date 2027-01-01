@@ -281,10 +281,7 @@ function trackEditorLocks() {
       if (lock) {
         const loaded = readLoadedSave(lock.key);
 
-        if (
-          loaded?.loadedAt &&
-          (!loaded.conflict || loaded.conflict.code === "editing_moved")
-        ) {
+        if (loaded?.loadedAt && loaded.conflict?.code !== "stale_document") {
           headers.set(WEB_STUDIO_LOADED_AT_HEADER, loaded.loadedAt);
           headers.set(LOCK_GENERATION_HEADER, String(lock.generation));
         }

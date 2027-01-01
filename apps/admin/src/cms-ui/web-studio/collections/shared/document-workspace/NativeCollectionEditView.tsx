@@ -1683,7 +1683,10 @@ function NativeCollectionEditor({
                   UnpublishButton={<NoPayloadPublishButton />}
                 />
               </fieldset>
-              <DocumentPageData textRef={documentTextRef} />
+              <DocumentPageData
+                textRef={documentTextRef}
+                takeover={takeover.taken}
+              />
               {documentPanel}
             </div>
             {workspace.inspectorOpen ? (

@@ -6,7 +6,11 @@ import {
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../cms/stale-document";
 import { useOpenEditor } from "./web-studio-open-editors";
-import { resetSaveStatus, settleSave } from "./web-studio-save-status";
+import {
+  readFinalRefusal,
+  resetSaveStatus,
+  settleSave,
+} from "./web-studio-save-status";
 
 import type {
   SaveCheckedCollection,
@@ -71,7 +75,16 @@ function publish(key: string, next: LoadedSave | null) {
 export function resumeEditing(key: string) {
   const current = loadedSaves.get(key);
 
-  if (current?.conflict?.code === "editing_moved") {
+  const stopped = readFinalRefusal(key)?.outcome;
+
+  if (
+    current &&
+    (current.conflict?.code === "editing_moved" ||
+      current.conflict?.code === "locked" ||
+      (!current.conflict &&
+        stopped?.kind === "stopped" &&
+        stopped.reason === "locked"))
+  ) {
     publish(key, { ...current, conflict: null });
     resetSaveStatus(key);
   }

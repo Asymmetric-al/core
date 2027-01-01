@@ -885,13 +885,15 @@ test("@cms a second tab takes over a saved page by keyboard", async ({
     await page.goto(address);
     const title = page.getByRole("textbox", { name: /^Title/ }).first();
 
-    const written = page.waitForResponse(
-      (response) =>
-        response.request().method() === "PATCH" &&
-        new URL(response.url()).pathname.endsWith(`/pages/${id}`) &&
-        response.url().includes("autosave=true"),
-    );
+    const nextAutosave = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "PATCH" &&
+          new URL(response.url()).pathname.endsWith(`/pages/${id}`) &&
+          response.url().includes("autosave=true"),
+      );
 
+    const written = nextAutosave();
     await title.fill("A saved title");
     expect((await written).status()).toBe(200);
     await second.goto(address);
@@ -905,6 +907,23 @@ test("@cms a second tab takes over a saved page by keyboard", async ({
     await expect(second.locator('[data-ui-sdk-announcer=""]')).toHaveText(
       "You can edit this draft now.",
     );
+
+    await title.fill("My unsaved title");
+    await page.getByRole("button", { name: "Compare changes" }).press("Enter");
+    const comparison = page.getByRole("dialog", { name: "Compare changes" });
+    await expect(comparison).toContainText("My unsaved title");
+    await expect(
+      comparison.getByRole("button", { name: "Copy Your unsaved work" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    const resumed = nextAutosave();
+    await page
+      .getByRole("button", { name: "Take over editing" })
+      .press("Enter");
+    const response = await resumed;
+    expect(response.status()).toBe(200);
+    expect(response.request().postData()).toContain("My unsaved title");
+    await expect(title).toHaveValue("My unsaved title");
   } finally {
     await second.close();
     const db = new Client({ connectionString: process.env.DATABASE_URL });

@@ -891,6 +891,112 @@ test("guards displaced text on the way back to the dashboard", async () => {
   expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
 });
 
+async function takePageBack(refresh: "before" | "after", updatedAt = OPENED) {
+  const editor = await openStudioEditor({ locking: true });
+  const stateReply = Promise.withResolvers<undefined>();
+  formStateServer.answer = async () => {
+    await stateReply.promise;
+
+    return {
+      state: {},
+      lockedState: {
+        user: { id: VERSION, email: "river@example.org" },
+        lastEditedAt: new Date().toISOString(),
+      },
+    };
+  };
+
+  network.answers.push(failed(423));
+  type("title", "My displaced words");
+  await pass(3500);
+  expect(network.saves).toHaveLength(1);
+  stateReply.resolve(undefined);
+  await pass(150);
+  await viewReadOnly();
+  formStateServer.answer = null;
+
+  if (refresh === "before") {
+    await editor.pageDataArrives(
+      {
+        updatedAt,
+        values: { title: updatedAt === OPENED ? "The title" : "Another draft" },
+      },
+      otherHolder(),
+    );
+  }
+
+  const lock = {
+    id: VERSION,
+    document: { relationTo: "pages", value: DOC },
+    user: { value: VERSION },
+    editorGeneration: 1,
+    anotherTab: false,
+  };
+
+  const path = "/web-studio/api/payload-locked-documents";
+  const compared: (string | null)[] = [];
+  network.session = (pathname, headers) => {
+    if (pathname === path) {
+      return Response.json({ docs: [lock] });
+    }
+
+    if (pathname === `${path}/${VERSION}`) {
+      const expected = headers.get("x-asym-web-studio-loaded-at");
+      compared.push(expected);
+
+      return expected === updatedAt
+        ? Response.json({
+            doc: { ...lock, user: { value: PERSON }, editorGeneration: 2 },
+          })
+        : Response.json({}, { status: 409 });
+    }
+
+    return null;
+  };
+
+  fireEvent.click(screen.getByRole("button", { name: /^Take over$/i }));
+  await pass(150);
+  expect(compared).toEqual([OPENED]);
+
+  return editor;
+}
+
+test.each(["before", "after"] as const)(
+  "autosaves the retained words when page data arrives %s taking back",
+  async (refresh) => {
+    const editor = await takePageBack(refresh);
+    expect(field("title").value).toBe("My displaced words");
+    await editor.pageDataArrives(
+      {},
+      { lockedBy: PERSON, lockedAt: Date.now() },
+    );
+    expect(field("title").value).toBe("My displaced words");
+    expect(field("title").matches(":disabled")).toBe(false);
+    await pass(4000);
+    expect(network.saves.map(({ body }) => body.title)).toEqual([
+      "My displaced words",
+      "My displaced words",
+    ]);
+    expect(network.saves[1]?.url).toContain("autosave=true");
+    expect(
+      network.saves[1]?.headers.get("x-asym-web-studio-lock-generation"),
+    ).toBe("2");
+    expect(screen.queryByText(/Someone else is editing/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Compare changes" }),
+    ).toBeNull();
+    expect(state().autosave[0]).toBe("Saved");
+  },
+);
+
+test("keeps the comparison when a newer save prevents taking back", async () => {
+  await takePageBack("before", NEWER);
+  await pass(4000);
+  expect(field("title").value).toBe("My displaced words");
+  expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
+  expect(network.saves).toHaveLength(1);
+});
+
 test("keeps displaced words read-only for comparison and a deliberate return", async () => {
   const path = "/web-studio/api/payload-locked-documents";
 
@@ -940,6 +1046,12 @@ test("keeps displaced words read-only for comparison and a deliberate return", a
   expect(field("title").matches(":disabled")).toBe(false);
   expect(field("title").value).toBe("Keep these words");
   expect(screen.queryAllByText(/Editing moved to another tab/)).toHaveLength(0);
+  await pass(3500);
+  expect(network.saves.map(({ body }) => body.title)).toEqual([
+    "Keep these words",
+    "Keep these words",
+  ]);
+  expect(network.saves[1]?.url).toContain("autosave=true");
 });
 
 test.each([
