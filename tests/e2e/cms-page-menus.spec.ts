@@ -536,7 +536,7 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
       });
 
       await direct.goto(menuAddress(menu));
-      await (await checked).finished();
+      await checked;
       await page.goto(pageAddress(letters));
       await firstChange(page, menu, () =>
         action(page, `Add to a menu — ${name}`).press("Enter"),
