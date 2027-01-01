@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
 import {
@@ -40,9 +40,32 @@ test("a website switch stops autosave and explains the website change in both th
   expect(description).not.toContain("organization");
   expect(description).toContain("Copy anything you want to keep, then reload.");
   expect(asksBeforeUnload()).toBe(true);
+
+  const dialog = screen.getByRole("alertdialog", {
+    name: "This page is for a website that isn't open now",
+  });
+
+  expect(dialog.textContent).toContain("Your changes are still here");
+  expect(dialog.textContent).toContain("original website in another tab");
   expect(
-    screen.getByRole("alertdialog", {
-      name: "This page is for a website that isn't open now",
-    }),
+    within(dialog).getByRole("button", { name: "Reload without saving" }),
   ).toBeTruthy();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Keep form open" }),
+  );
+  await pass(500);
+  const notice = screen.getByText(/Your changes are still here/);
+  expect(notice.textContent).toContain("Then save again here");
+  expect(
+    screen.getByRole("button", { name: "Reload without saving" }),
+  ).toBeTruthy();
+  expect(field("title").value).toBe("Keep typing");
+  fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+  await pass(1000);
+  expect(savedTitles(network)).toEqual(["Keep this draft", "Keep typing"]);
+  expect(screen.queryByText(/Your changes are still here/)).toBeNull();
+  expect(
+    screen.queryByText(/This page is for a website that isn't open now/),
+  ).toBeNull();
+  expect(asksBeforeUnload()).toBe(false);
 });

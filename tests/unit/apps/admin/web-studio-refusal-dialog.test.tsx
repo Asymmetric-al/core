@@ -294,3 +294,39 @@ test("hands Payload a refused autosave without a message, so it raises no toast 
   await expect(explicit.json()).resolves.toMatchObject({ message: MESSAGE });
   expect(screen.getAllByRole("status")).toHaveLength(1);
 });
+
+test.each([
+  ["site_mismatch", "original website"],
+  ["scope_mismatch", "original organization"],
+  ["no_session", "Sign in again"],
+  ["no_selection", "original organization and website"],
+])(
+  "updates the %s notice if the form changes after dismissal",
+  async (reason, recovery) => {
+    const { holdUnsavedForm } =
+      await import("../../../../apps/admin/src/cms/web-studio-document-load");
+
+    openDocument();
+    underlyingFetch.mockResolvedValueOnce(
+      Response.json(
+        {},
+        { status: 409, headers: { "x-asym-web-studio-refusal": reason } },
+      ),
+    );
+    await save();
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    let release: (() => void) | undefined;
+    act(() => {
+      release = holdUnsavedForm();
+    });
+
+    const notice = screen.getByRole("status");
+    expect(notice.textContent).toContain("Your changes are still here");
+    expect(notice.textContent).toContain(recovery);
+    expect(
+      within(notice).getByRole("button", { name: "Reload without saving" }),
+    ).toBeTruthy();
+    act(() => release?.());
+    expect(within(notice).getByRole("button", { name: "Reload" })).toBeTruthy();
+  },
+);

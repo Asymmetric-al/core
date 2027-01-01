@@ -21,6 +21,7 @@ import {
   readLoadedSave,
   refuseLoadedSave,
 } from "./web-studio-loaded-save";
+import { clearStaleRefusalAfterSave } from "./web-studio-refusal-notice";
 import { isTextUnsent } from "./web-studio-open-text";
 import {
   ENDED_SCOPE,
@@ -391,6 +392,7 @@ export function sendDocumentSave(
       }
 
       if (savedAt) {
+        clearStaleRefusalAfterSave();
         advanceLoadedSave(key, loaded, savedAt);
         keepSavedForm(key, savedAt, command.sentForm);
       }

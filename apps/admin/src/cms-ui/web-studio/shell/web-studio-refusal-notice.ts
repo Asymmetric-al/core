@@ -49,6 +49,14 @@ export function dismissWebStudioRefusal(retryCreate = false): void {
   publish();
 }
 
+export function clearStaleRefusalAfterSave() {
+  if (openRefusal === null && staleRefusal !== null) {
+    asked = false;
+    staleRefusal = null;
+    publish();
+  }
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
 
@@ -66,10 +74,6 @@ export function useWebStudioRefusalNotice(): WebStudioRefusal | null {
   );
 }
 
-/**
- * The refusal the document met, once its dialog is closed: the page stays
- * stale, and one notice says so until it is reloaded (council r2 CR5).
- */
 export function useWebStudioStaleRefusal(): WebStudioRefusal | null {
   return useSyncExternalStore(
     subscribe,

@@ -27,6 +27,7 @@ import {
   addExpiredStubSession,
   chooseNamedOrganization,
   chooseSecondWebsite,
+  chooseWebsite,
   chooseOrganization,
   createDraftPage,
   deleteDocument,
@@ -1623,7 +1624,9 @@ test("@cms Save in a page opened for one organization, after another tab switche
     expect(save.status()).toBe(409);
     expect(save.headers()["x-asym-web-studio-refusal"]).toBe("scope_mismatch");
     await expect(staleNotice(page)).toBeVisible();
-    await expect(staleNotice(page)).toContainText(STALE_MESSAGE);
+    await expect(staleNotice(page)).toContainText(
+      "Switch back to the original organization in another tab.",
+    );
     await expect(page.getByRole("alertdialog")).toHaveCount(1);
 
     // A create from the same document is refused the same way.
@@ -1698,7 +1701,9 @@ test("@cms Save in a page opened for one organization, after another tab switche
     // Reload, from the notice, opens the organization the cookie now selects.
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await markDocument(page);
-    await staleNotice(page).getByRole("button", { name: "Reload" }).click();
+    await staleNotice(page)
+      .getByRole("button", { name: "Reload without saving" })
+      .click();
     await expect.poll(() => sameDocument(page)).toBe(false);
     await expect
       .poll(async () => (await webStudioScope(page)).tenant)
@@ -2353,7 +2358,7 @@ test("@cms Switch website keeps same-named pages separate in a filtered list, bu
   }
 });
 
-test("@cms Switch website in a second tab refuses a pending page save, then offers a return to the original website", async ({
+test("@cms Switch website in a second tab refuses a pending page save, then lets the editor save after switching back", async ({
   page,
 }) => {
   await signIn(page);
@@ -2404,20 +2409,37 @@ test("@cms Switch website in a second tab refuses a pending page save, then offe
       name: "This page is for a website that isn't open now",
     });
 
-    await expect(notice).toContainText("changes here can't be saved");
+    await expect(notice).toContainText("Your changes are still here");
+    await expect(
+      notice.getByRole("button", { name: "Reload without saving" }),
+    ).toBeVisible();
     await expect(page.locator('input[name="title"]')).toHaveValue(edited);
     expect(await restTitles(other, base, "pages", stamp)).toEqual([]);
+    await notice.getByRole("button", { name: "Keep form open" }).click();
+
+    const warning = page
+      .getByRole("status")
+      .filter({ hasText: "original website in another tab" });
+
+    await expect(warning).toContainText("Then save again here");
+    await chooseWebsite(other, base, /Site 1|harbor-light-mission\.localhost/);
+    expect((await webStudioScope(other)).website).toBe(first.website);
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await notice.getByRole("button", { name: "Reload" }).click();
-    await expect(
-      page.getByRole("heading", {
-        name: /This page belongs to another website/,
-      }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Switch to it" }).click();
-    await expect(field).toHaveValue(title);
+    await expect(field).toHaveValue(edited);
+
+    const retry = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/web-studio/api/pages/${id}` &&
+        response.request().method() === "PATCH" &&
+        new URL(response.url()).searchParams.get("autosave") !== "true",
+    );
+
+    await page.getByRole("button", { name: /^Save Draft$/i }).click();
+    expect((await retry).status()).toBe(200);
+    await expect(warning).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Reload/ })).toHaveCount(0);
     expect(await webStudioScope(page)).toEqual(first);
-    expect(await restTitles(page, base, "pages", stamp)).toEqual([title]);
+    expect(await restTitles(page, base, "pages", stamp)).toEqual([edited]);
   } finally {
     await closeLoaded(other, "other website");
     await cleanWebsiteDocument(page, "pages", id);
