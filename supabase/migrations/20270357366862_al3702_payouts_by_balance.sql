@@ -15,8 +15,10 @@
 -- 2. Only what was available when the payout left counts: available_on isn't after it. A payout
 --    is gone at once, whatever day the processor names for it. An instant payout can be more
 --    than that. Then everything the processor had counted by then takes part. When it is still
---    more, it waits (balance_differs). A payout of everything can end there when a cost of an
---    earlier movement changed after it left and before it was released.
+--    more, it waits (balance_differs). A change to a cost already counted goes with the first
+--    payout recorded after the change. A change first read later goes with this payout only
+--    when it explains exactly why a payout of everything took a different amount. If one entry
+--    books changes on both sides of the payout, it counts once and the later part stays behind.
 --    The processor lends itself that money: one movement gives it and another takes it back
 --    later (advance, advance_funding). Such a pair changes nothing for a Fund, nor does money
 --    that was kept back and let go. In every payout, also one with a list, such movements pass
@@ -592,7 +594,7 @@ CREATE FUNCTION private.accounting_payout_window(
   p_before private.settlement_components, p_before_everything BOOLEAN,
   p_release_intents UUID[], p_later_intents UUID[], p_booked JSONB, p_counted JSONB,
   OUT waits JSONB, OUT held JSONB, OUT counted JSONB, OUT opening BIGINT,
-  OUT movement_count BIGINT)
+  OUT movement_count BIGINT, OUT deferred JSONB, OUT later_change BIGINT)
 RETURNS RECORD
 LANGUAGE sql
 STABLE
@@ -797,25 +799,71 @@ AS $$
        p_tenant_id, p_legal_entity_id, (p_debit).settlement_account_id, NULL, NULL,
        p_opening_date, NULL, e.ids) AS m
      WHERE e.ids IS NOT NULL
+  ), revised AS MATERIALIZED (
+    -- The cost of an earlier movement as we knew it when we first read the debit. A later
+    -- record can carry an older date at the processor. A repeat read of the debit changes
+    -- neither which costs belong here nor what the payout took.
+    SELECT n.id, c.revision,
+           CASE WHEN n.class IN ('provider_fee', 'tax') THEN -c.net ELSE c.fee END AS fee,
+           CASE WHEN n.class IN ('provider_fee', 'tax') THEN -n.net ELSE n.fee END AS latest
+      FROM known AS n
+     CROSS JOIN LATERAL (
+       SELECT c.revision, c.fee, c.net FROM private.settlement_components AS c
+        WHERE c.settlement_account_id = (p_debit).settlement_account_id
+          AND c.component_id = n.id
+        ORDER BY (c.from_balance IS TRUE) DESC,
+                 (c.recorded_at <= (
+                   SELECT d.recorded_at FROM private.settlement_components AS d
+                    WHERE d.settlement_account_id = (p_debit).settlement_account_id
+                      AND d.component_id = (p_debit).component_id
+                    ORDER BY d.revision LIMIT 1)) DESC,
+                 c.revision DESC
+        LIMIT 1
+     ) AS c
+     WHERE n.revised AND (n.seen OR n.id IN (SELECT t.id FROM taken AS t))
+       AND (NOT n.early OR n.id IN (SELECT l.id FROM later AS l))
+  ), together AS MATERIALIZED (
+    -- Finance can book two changes in one entry. Count that whole entry once and leave the
+    -- later part for the next payout in the Fund that paid the cost. All its corrections use
+    -- that same Fund. If the earlier part is still missing, the payout waits for it as usual.
+    SELECT r.id, b.fund_id, r.latest - r.fee AS amount
+      FROM revised AS r
+     CROSS JOIN LATERAL (
+       SELECT l.fund_id, pg_catalog.sum(COALESCE(l.credit_amount, -l.debit_amount)) AS total,
+              pg_catalog.sum(COALESCE(l.credit_amount, -l.debit_amount))
+                FILTER (WHERE i.source_revision <= r.revision) AS earlier
+         FROM private.accounting_posting_intents AS i
+         JOIN private.accounting_effect_lines AS l
+           ON l.tenant_id = i.tenant_id AND l.posting_intent_id = i.id
+          AND l.account_role = 'processor_clearing'
+        WHERE i.tenant_id = p_tenant_id
+          AND i.settlement_account_id = (p_debit).settlement_account_id
+          AND i.component_id = r.id
+        GROUP BY l.fund_id
+     ) AS b
+     WHERE r.fee <> r.latest AND (p_booked ->> 'latest') IS NULL
+       AND COALESCE(b.earlier, 0) <> r.fee AND b.total = r.latest
   ), costed AS MATERIALIZED (
     SELECT c.id, c.fee, pg_catalog.array_agg(i.id) FILTER (WHERE i.id IS NOT NULL) AS intent_ids
       FROM (
-        SELECT f.id, f.fee FROM fresh AS f
+        SELECT f.id, f.fee, NULL::INTEGER AS revision FROM fresh AS f
          WHERE NOT f.before AND f.class IN ('payout', 'payout_reversal')
         UNION ALL
-        SELECT (p_debit).component_id, (p_debit).fee
+        SELECT (p_debit).component_id, (p_debit).fee, NULL
         UNION ALL
-        -- A payout counted the gift, but the provider can still revise its cost. Compare
-        -- the new cost with every release of it, including any return of the old cost.
-        SELECT n.id, CASE WHEN n.class IN ('provider_fee', 'tax') THEN -n.net ELSE n.fee END
-          FROM known AS n
-         WHERE n.revised AND (n.seen OR n.id IN (SELECT t.id FROM taken AS t))
-           AND (NOT n.early OR n.id IN (SELECT l.id FROM later AS l))
+        SELECT r.id, CASE WHEN x.use_latest THEN r.latest ELSE r.fee END,
+               CASE WHEN NOT x.use_latest THEN r.revision END
+          FROM revised AS r
+         CROSS JOIN LATERAL (
+           SELECT (p_booked ->> 'latest') IS NOT NULL OR r.fee = r.latest
+             OR r.id IN (SELECT b.id FROM together AS b) AS use_latest
+         ) AS x
       ) AS c
       LEFT JOIN private.accounting_posting_intents AS i
         ON i.tenant_id = p_tenant_id
        AND i.settlement_account_id = (p_debit).settlement_account_id
        AND i.component_id = c.id
+       AND (c.revision IS NULL OR i.source_revision <= c.revision)
      GROUP BY c.id, c.fee
   ), settled AS MATERIALIZED (
     SELECT t.id FROM there AS t WHERE t.seen
@@ -829,6 +877,7 @@ AS $$
       JOIN settled AS t ON t.id = i.component_id
      WHERE i.tenant_id = p_tenant_id
        AND i.settlement_account_id = (p_debit).settlement_account_id
+       AND (i.component_id IN (SELECT r.id FROM revised AS r)) IS NOT TRUE
     UNION ALL
     SELECT v.component_id, i.id
       FROM private.accounting_dispute_moves(
@@ -956,7 +1005,16 @@ AS $$
               UNION ALL
               SELECT -u.amount FROM used AS u
             ) AS o),
-         (SELECT pg_catalog.count(*) FROM fresh);
+         (SELECT pg_catalog.count(*) FROM fresh),
+         (SELECT COALESCE(pg_catalog.jsonb_agg(
+                   pg_catalog.jsonb_build_object('fund_id', a.fund_id, 'amount', a.amount)
+                   ORDER BY a.fund_id), '[]'::JSONB)
+            FROM (
+              SELECT b.fund_id, pg_catalog.sum(b.amount) AS amount FROM together AS b GROUP BY b.fund_id
+            ) AS a WHERE a.amount <> 0),
+         (SELECT CASE WHEN pg_catalog.sum(r.fee - r.latest) <> 0
+                   THEN pg_catalog.sum(r.fee - r.latest + COALESCE(o.amount, 0))::BIGINT END
+            FROM revised AS r LEFT JOIN owed AS o ON o.id = r.id);
 $$;
 REVOKE ALL ON FUNCTION private.accounting_payout_window(UUID, UUID, DATE, private.settlement_components, BOOLEAN, private.settlement_components, BOOLEAN, UUID[], UUID[], JSONB, JSONB)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -969,7 +1027,7 @@ CREATE FUNCTION private.accounting_payout_balance(
   p_tenant_id UUID, p_legal_entity_id UUID, p_account_id UUID, p_payout_id TEXT,
   p_opening_date DATE, p_own_intent_id UUID, p_booked JSONB, p_last JSONB,
   OUT reason TEXT, OUT waits JSONB, OUT after_payout_id TEXT, OUT everything BOOLEAN,
-  OUT held JSONB, OUT counted JSONB, OUT opening BIGINT, OUT movement_count BIGINT)
+  OUT held JSONB, OUT counted JSONB, OUT opening BIGINT, OUT movement_count BIGINT, OUT deferred JSONB)
 RETURNS RECORD
 LANGUAGE plpgsql
 STABLE
@@ -1019,7 +1077,7 @@ BEGIN
   IF p_last IS NOT NULL THEN
     after_payout_id := p_last ->> 'payout_id';
     v_before_everything := (p_last ->> 'everything')::BOOLEAN;
-    v_before_held := p_last -> 'held';
+    v_before_held := private.accounting_shares_joined(p_last -> 'held', p_last -> 'deferred', -1);
   ELSE
     SELECT i.* INTO v_last
       FROM private.accounting_payout_balances AS b
@@ -1040,7 +1098,9 @@ BEGIN
       after_payout_id := v_last.payout_id;
       v_before_everything := (private.accounting_payout_balance_text(v_last)
         ->> 'everything')::BOOLEAN;
-      v_before_held := private.accounting_payout_balance_text(v_last) -> 'held';
+      v_before_held := private.accounting_shares_joined(
+        private.accounting_payout_balance_text(v_last) -> 'held',
+        private.accounting_payout_balance_text(v_last) -> 'deferred', -1);
     END IF;
   END IF;
 
@@ -1070,14 +1130,24 @@ BEGIN
   END IF;
 
   FOREACH everything IN ARRAY ARRAY[FALSE, TRUE] LOOP
-    SELECT * INTO v_window
-      FROM private.accounting_payout_window(
-        p_tenant_id, p_legal_entity_id, p_opening_date, v_debit, everything, v_before,
-        v_before_everything, v_release, v_later, p_booked || pg_catalog.jsonb_build_object(
-          'took_all', COALESCE(p_last -> 'took_all', '[]'::JSONB)),
-        COALESCE(p_last -> 'counted', '[]'::JSONB));
+    -- When the debit takes exactly the balance with the later corrections and only then,
+    -- the processor had already taken them. Require those entries before releasing it.
+    FOR attempt IN 1..2 LOOP
+      SELECT * INTO v_window
+        FROM private.accounting_payout_window(
+          p_tenant_id, p_legal_entity_id, p_opening_date, v_debit, everything, v_before,
+          v_before_everything, v_release, v_later, p_booked || pg_catalog.jsonb_build_object(
+            'took_all', COALESCE(p_last -> 'took_all', '[]'::JSONB),
+            'latest', CASE WHEN attempt = 2 THEN TRUE END),
+          COALESCE(p_last -> 'counted', '[]'::JSONB));
+      deferred := v_window.deferred;
+      held := private.accounting_shares_joined(
+        private.accounting_shares_joined(v_before_held, v_window.held, 1), deferred, 1);
+      EXIT WHEN attempt = 2 OR v_window.later_change IS NULL
+        OR v_amount <> private.accounting_shares_total(held)
+                        + COALESCE(v_window.opening, 0) + v_window.later_change;
+    END LOOP;
     waits := v_window.waits;
-    held := private.accounting_shares_joined(v_before_held, v_window.held, 1);
     counted := v_window.counted;
     opening := v_window.opening;
     movement_count := v_window.movement_count;
@@ -1111,7 +1181,9 @@ AS $$
       FROM private.accounting_payout_balances AS b
      WHERE b.tenant_id = (p_intent).tenant_id AND b.payout_intent_id = (p_intent).id
   ), before AS MATERIALIZED (
-    SELECT i.source_fact_id, private.accounting_payout_balance_text(i) -> 'held' AS held
+    SELECT i.source_fact_id, private.accounting_shares_joined(
+             private.accounting_payout_balance_text(i) -> 'held',
+             private.accounting_payout_balance_text(i) -> 'deferred', -1) AS held
       FROM own AS o
       JOIN private.accounting_posting_intents AS i
         ON i.tenant_id = (p_intent).tenant_id AND i.id = o.after_intent_id
@@ -1165,7 +1237,8 @@ AS $$
     ELSE (
       (SELECT o.settlement_account_id FROM own AS o) = (p_intent).settlement_account_id
       AND (t.balance ->> 'after')::UUID IS NOT DISTINCT FROM (SELECT b.source_fact_id FROM before AS b)
-      AND t.balance -> 'held' = private.accounting_shares_joined(
+      AND private.accounting_shares_joined(t.balance -> 'held', t.balance -> 'deferred', -1)
+          = private.accounting_shares_joined(
             private.accounting_shares_joined(
               COALESCE((SELECT b.held FROM before AS b), '[]'::JSONB), g.shares, 1),
             COALESCE(t.balance -> 'opening', '[]'::JSONB), 1)
@@ -1304,7 +1377,8 @@ $old$,
         'held', v_held,
         'opening', CASE WHEN v_opening_amount IS NOT NULL THEN v_part END,
         'everything', v_balance.everything,
-        'rule', v_split.rule);
+        'rule', v_split.rule) || CASE WHEN v_balance.deferred <> '[]'::JSONB
+          THEN pg_catalog.jsonb_build_object('deferred', v_balance.deferred) ELSE '{}'::JSONB END;
     END IF;
 $new$),
       ('private.accounting_payout_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,uuid[],text,text)', 5,
@@ -1335,6 +1409,7 @@ $new$),
             'payout_id', v_step.payout_id,
             'everything', v_balance.everything,
             'held', v_held,
+            'deferred', v_balance.deferred,
             -- Those that took money that was still to come, so that none of it counts again.
             'took_all', COALESCE(
                 v_lasts #> ARRAY[v_step.settlement_account_id::TEXT, 'took_all'], '[]'::JSONB)
@@ -1467,7 +1542,8 @@ $old$,
       'held', v_shares,
       'opening', CASE WHEN v_opening_amount IS NOT NULL THEN v_part END,
       'everything', v_balance.everything,
-      'rule', v_split.rule);
+      'rule', v_split.rule) || CASE WHEN v_balance.deferred <> '[]'::JSONB
+          THEN pg_catalog.jsonb_build_object('deferred', v_balance.deferred) ELSE '{}'::JSONB END;
     v_shares := COALESCE(v_split.shares, '[]'::JSONB);
   END IF;
 $new$),

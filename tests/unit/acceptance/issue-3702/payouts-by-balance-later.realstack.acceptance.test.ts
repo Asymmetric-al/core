@@ -189,6 +189,154 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       },
     );
 
+    async function earlierPayout(listed = false, previousMonth = false) {
+      const books = await payoutBooks(db);
+      const { org } = books;
+
+      const { charges, processor } = await waterAndMeals(
+        db,
+        books,
+        previousMonth ? dayIn(-2, 10) : GIVEN,
+      );
+
+      const left = previousMonth ? dayIn(-2, 14) : LEFT;
+      const first = listed ? paidOn(left, left, 9680) : byHand(left, 15_000);
+
+      await processor.pays(first, listed ? [charges.water] : []);
+      await linkedChecking(db, org);
+      await releaseAll(db, org);
+
+      return {
+        ...books,
+        processor,
+        charge: charges.water,
+        leftOver: 29_130 - first.amount,
+      };
+    }
+
+    type Earlier = Awaited<ReturnType<typeof earlierPayout>>;
+
+    async function lastPayout(
+      { org, water, processor }: Earlier,
+      rest: number,
+    ) {
+      const day = dayIn(-1, 24);
+      const gift = await giftOn(db, org, day, [{ amount: 5000, fund: water }]);
+      await processor.counts(chargeOf(gift, day, 5000, 0));
+      await processor.pays(byHand(LAST, 5000 + rest), []);
+      await releaseAll(db, org);
+
+      expect((await money(db, org))[0]).toStrictEqual({});
+      await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
+    }
+
+    describe.each([true, false])(
+      "a cost read after the payout (fee released first: %s)",
+      (feeFirst) => {
+        it.each([
+          ["rises", 420, false, false, false],
+          ["falls", 200, false, false, false],
+          ["disappears", 0, false, false, false],
+          ["rises after a partial payout", 420, true, false, false],
+          [
+            "rises on a gift taken by a payout with a list",
+            420,
+            false,
+            true,
+            false,
+          ],
+          ["rises on a gift of an earlier month", 420, false, false, true],
+        ] as const)(
+          "leaves the difference for the next payout when the fee %s",
+          async (_, fee, partial, listed, previousMonth) => {
+            const books = await earlierPayout(listed, previousMonth);
+            const { org, processor, charge, leftOver, own } = books;
+            const kept = partial ? 3000 : 0;
+            const second = byHand(AGAIN, leftOver - kept);
+            await processor.pays(second, []);
+
+            const before = await payoutReview(db, org);
+            await processor.counts(changed(charge, fee));
+
+            if (feeFirst) {
+              await releaseCosts(db, org);
+            }
+
+            const after = await payoutReview(db, org);
+
+            expect(before.review_sha256).toBeTypeOf("string");
+            expect(after.review_sha256).toBe(before.review_sha256);
+            await releasePayouts(db, org);
+            await releaseAll(db, org);
+
+            const counted = await countedBy(db, org, second);
+
+            expect(counted.filter((fact) => fact.endsWith(charge.id))).toEqual(
+              [],
+            );
+            expect((await money(db, org))[0]?.[own]).toBe(
+              partial ? -550 - fee : 320 - fee,
+            );
+            await lastPayout(books, kept + 320 - fee);
+          },
+        );
+      },
+    );
+
+    it.each([420, 200, 0])(
+      "counts a cost first read too late when only it explains a sweep (fee %s)",
+      async (fee) => {
+        const books = await earlierPayout();
+        const { org, processor, charge, leftOver } = books;
+        await processor.pays(byHand(AGAIN, leftOver + 320 - fee), []);
+        await processor.counts(changed(charge, fee));
+        const review = await payoutReview(db, org);
+        expect(waitsIn(review)[0]).toStrictEqual([
+          ["cost_not_released", 1, 320 - fee],
+        ]);
+        await releaseAll(db, org);
+        expect((await money(db, org))[0]).toStrictEqual({});
+        await lastPayout(books, 0);
+      },
+    );
+
+    it.each([true, false])(
+      "counts only the earlier of two changes (booked separately: %s)",
+      async (separate) => {
+        const books = await earlierPayout();
+        const { org, processor, charge, own } = books;
+        await processor.counts(changed(charge, 420));
+
+        if (separate) {
+          await releaseCosts(db, org);
+        }
+
+        await processor.pays(byHand(AGAIN, 14_030), []);
+        await processor.counts(changed(charge, 550));
+
+        const review = await payoutReview(db, org);
+
+        expect(review.review_sha256 !== null).toBe(separate);
+        await releaseAll(db, org);
+        expect((await money(db, org))[0]).toStrictEqual({ [own]: -130 });
+        await lastPayout(books, -130);
+      },
+    );
+
+    it("does not cover an unexplained shortage with a later fee change", async () => {
+      const { org, processor, charge } = await earlierPayout();
+      await processor.pays(byHand(AGAIN, 14_251), []);
+      await processor.counts(changed(charge, 200));
+      await releaseCosts(db, org);
+      const review = await payoutReview(db, org);
+
+      expect(review.review_sha256).toBeNull();
+      expect(listOf(review.payouts)[0]).toMatchObject({
+        reason: "balance_differs",
+      });
+    });
+
     it("keeps the month open when Funds still owe each other at an empty processor", async () => {
       const books = await payoutBooks(db);
       const { org, water, meals } = books;

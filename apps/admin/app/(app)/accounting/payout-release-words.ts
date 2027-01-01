@@ -142,7 +142,7 @@ const WAITS: Record<
   balance_differs: {
     title:
       "This payout isn’t what your books say your payment processor held for you",
-    who: "First release every fee, refund and dispute that still waits. Asym never fills in a difference, so contact support if it stays.",
+    who: "Check the payout amount against the processor’s records. Asym can’t release it while the amounts differ. Contact support if the difference remains.",
   },
   opening_holds_less: {
     title:

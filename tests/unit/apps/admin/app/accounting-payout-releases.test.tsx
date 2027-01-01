@@ -353,6 +353,9 @@ describe("AL-3702: the review of the payouts", () => {
     expect(differs).toContain(
       "This payout isn’t what your books say your payment processor held for you: $251.30 then.",
     );
+    expect(differs).toContain(
+      "Check the payout amount against the processor’s records.",
+    );
     expect(before).toContain(
       "Not everything your payment processor held for you when this payout left is in your books yet.",
     );
