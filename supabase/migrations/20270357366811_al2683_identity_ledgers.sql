@@ -298,7 +298,6 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 BEGIN
   IF private.party_is_erased(OLD.tenant_id, OLD.party_id) THEN
-    NEW.profile_id := NULL;
     NEW.name := NULL;
     NEW.email := NULL;
     NEW.phone := NULL;
@@ -333,7 +332,6 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 BEGIN
   IF private.party_is_erased(OLD.tenant_id, OLD.party_id) THEN
-    NEW.profile_id := NULL;
     NEW.bio := NULL;
     NEW.tagline := NULL;
     NEW.location := NULL;

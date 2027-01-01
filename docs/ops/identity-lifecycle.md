@@ -4,6 +4,10 @@
 defines the scope of each operation. These are the database commands and
 cleanup worker for WP10. Keep the controls unavailable until the entry points,
 mail delivery, provider follow-up, alerts and restore checks are qualified.
+Before accepting real erasure requests, verify the Release 12 retirement of
+the legacy donor and missionary profile keys. Erasure removes the live
+account links. It does not rewrite retired compatibility columns. A database
+still holding those historical keys is ineligible for activation.
 
 ## Choose the operation
 
