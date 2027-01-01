@@ -220,11 +220,24 @@ type Refusal = {
 
 export const failed =
   (status: number, body?: Refusal, headers?: Record<string, string>): Answer =>
-  () =>
-    Response.json(body ?? { errors: [{ message: "Something went wrong." }] }, {
-      status,
-      headers,
-    });
+  () => {
+    const data = body?.errors[0]?.data;
+
+    const checked =
+      status === 423 ||
+      (status === 400 && data?.errors) ||
+      (data?.code === "stale_document" && !data.acknowledgedAt);
+
+    return Response.json(
+      body ?? { errors: [{ message: "Something went wrong." }] },
+      {
+        status,
+        headers:
+          headers ??
+          (checked ? { "x-asym-web-studio-receipt-checked": "1" } : undefined),
+      },
+    );
+  };
 
 export const disconnected: Answer = () => {
   throw new TypeError("Failed to fetch");

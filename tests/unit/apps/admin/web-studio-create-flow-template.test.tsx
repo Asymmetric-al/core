@@ -28,6 +28,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { z } from "zod";
 import { Activity } from "react";
 
@@ -418,7 +419,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ id: SITE, collectionSlug: "pages" }),
       );
@@ -641,7 +642,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.submit(form());
       await waitFor(() => expect(deliver).toHaveBeenCalledOnce());
       expect(hasUnsavedWork()).toBe(true);
-      first.resolve(new Response(null, { status: 401 }));
+      first.resolve(webStudioRefusalResponse("no_session"));
 
       const retry = await screen.findByRole("button", { name: "Try again" });
       await expect(
@@ -679,7 +680,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
       const deliver = vi
         .fn<(request: Request) => Promise<Response>>()
-        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
         .mockResolvedValueOnce(
           Response.json({ id: SITE, collectionSlug: "pages" }),
         );
@@ -842,7 +843,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json(
           { code: "website_unavailable", error: "Choose another website." },
@@ -870,7 +871,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ error: "This fund is closed." }, { status: 422 }),
       );
@@ -2013,7 +2014,7 @@ describe("New page from an open folder", () => {
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ id: SITE, collectionSlug: "pages" }),
       );

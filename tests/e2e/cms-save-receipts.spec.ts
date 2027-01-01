@@ -702,6 +702,7 @@ async function exerciseCreate(
             expect(route.request().method()).toBe("PATCH");
             await route.fulfill({
               status: 400,
+              headers: { "x-asym-web-studio-receipt-checked": "1" },
               json: { errors: [{ message: "Choose another label." }] },
             });
           },

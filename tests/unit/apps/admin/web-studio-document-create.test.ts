@@ -9,6 +9,7 @@ import {
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 
 const REFUSAL = "x-asym-web-studio-refusal";
+const CHECKED = { "x-asym-web-studio-receipt-checked": "1" };
 const KEY = "x-asym-web-studio-save-key";
 const LOADED = "x-asym-web-studio-loaded-at";
 const id = "31ab3221-0e01-448e-b0a8-93d4ed220158";
@@ -295,7 +296,7 @@ describe("Web Studio create requests", () => {
       expect((await first).status).toBe(201);
       expect(deliver).toHaveBeenCalledOnce();
       creates.close("/navigation");
-      deliver.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      deliver.mockResolvedValueOnce(webStudioRefusalResponse("no_session"));
       await submit();
       const retry = submit();
       await vi.advanceTimersByTimeAsync(30_000);
@@ -359,7 +360,10 @@ describe("Web Studio create requests", () => {
     answer
       .mockResolvedValueOnce(success())
       .mockResolvedValueOnce(
-        Response.json({ message: "Choose a label" }, { status: 400 }),
+        Response.json(
+          { message: "Choose a label" },
+          { status: 400, headers: CHECKED },
+        ),
       )
       .mockResolvedValueOnce(success());
 
@@ -401,7 +405,7 @@ describe("Web Studio create requests", () => {
       .mockImplementation(async () =>
         Response.json(
           { errors: [{ data: { code: "stale_document" } }] },
-          { status: 409 },
+          { status: 409, headers: CHECKED },
         ),
       );
 
@@ -598,7 +602,7 @@ describe("Web Studio create requests", () => {
     const { creates, submit, calls, answer } = editor();
 
     answer
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(success())
       .mockResolvedValueOnce(success());
 
@@ -773,7 +777,7 @@ describe("Web Studio create requests", () => {
   it("retains the key through sign-in and recognizes equivalent multipart form bodies", async () => {
     const { submit, calls, answer } = editor();
     answer
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(success());
     expect((await submit("One", "church", true)).status).toBe(401);
     expect((await submit("One", "church", true)).status).toBe(201);
@@ -804,7 +808,12 @@ describe("Web Studio create requests", () => {
     async (status) => {
       const { submit, calls, answer } = editor();
       answer
-        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status,
+            headers: status === 423 ? CHECKED : undefined,
+          }),
+        )
         .mockResolvedValueOnce(success());
       expect((await submit()).status).toBe(status);
       await submit();
