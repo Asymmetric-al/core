@@ -1,0 +1,240 @@
+import { CATALOG, CLEAR, CODES, ROLES, RUNBOOK, failing } from "./catalog.mts";
+import type { Code, Finding, Findings, Role } from "./catalog.mts";
+import type { Incident, State } from "./state.mts";
+
+const HOUR = 3_600_000;
+const UNCONFIRMED_AFTER = HOUR / 2;
+
+export type Addresses = Record<Role, string>;
+
+type Change = "NEW" | "WORSE" | "STILL OPEN" | "RECOVERED" | "NOT WATCHED NOW";
+
+interface Notice {
+  change: Change;
+  code: Code;
+  incident: Incident;
+}
+
+export function contactFinding(
+  state: State,
+  role: Role,
+  address: string,
+  now: Date,
+): Finding {
+  const contact = state.contacts[role];
+
+  const waiting = state.messages.find(
+    (message) =>
+      message.role === role &&
+      message.address === address &&
+      now.getTime() - Date.parse(message.queuedAt) > UNCONFIRMED_AFTER,
+  );
+
+  if (waiting) {
+    return failing(waiting.queuedAt);
+  }
+
+  if (contact?.address !== address) {
+    return { state: "unknown" };
+  }
+
+  if (contact.failedAt !== null) {
+    return failing(contact.failedAt);
+  }
+
+  return contact.deliveredAt === null ? { state: "unknown" } : CLEAR;
+}
+
+function updated(
+  earlier: Incident | undefined,
+  finding: Exclude<Finding, { state: "clear" | "off" }>,
+  now: Date,
+): Incident {
+  const base = earlier ?? {
+    kind: finding.state,
+    count: null,
+    organizations: null,
+    since: null,
+    openedAt: now.toISOString(),
+    told: {},
+  };
+
+  if (finding.state === "unknown") {
+    return { ...base, clearOnce: false };
+  }
+
+  return {
+    ...base,
+    kind: "failing",
+    count: finding.count,
+    organizations: finding.organizations,
+    since: finding.since,
+    clearOnce: false,
+  };
+}
+
+function changeFor(
+  incident: Incident,
+  role: Role,
+  address: string,
+  now: Date,
+  remindAfterHours: number,
+): Change | null {
+  const told = incident.told[role];
+
+  if (told?.address !== address) {
+    return "NEW";
+  }
+
+  if (told.kind === "unknown" && incident.kind === "failing") {
+    return "WORSE";
+  }
+
+  if (
+    told.count !== null &&
+    incident.count !== null &&
+    incident.count >= told.count * 2
+  ) {
+    return "WORSE";
+  }
+
+  return now.getTime() - Date.parse(told.at) >= remindAfterHours * HOUR
+    ? "STILL OPEN"
+    : null;
+}
+
+export function decide(
+  state: State,
+  findings: Findings,
+  {
+    addresses,
+    now,
+    remindAfterHours,
+  }: { addresses: Addresses; now: Date; remindAfterHours: number },
+) {
+  const incidents: State["incidents"] = {};
+  const notices: Record<Role, Notice[]> = { responsible: [], backup: [] };
+
+  const tellKnown = (change: Change, code: Code, incident: Incident) => {
+    for (const role of ROLES) {
+      if (incident.told[role]?.address === addresses[role]) {
+        notices[role].push({ change, code, incident });
+      }
+    }
+  };
+
+  for (const code of CODES) {
+    const finding = findings.get(code) ?? { state: "unknown" as const };
+    const earlier = state.incidents[code];
+
+    if (finding.state === "off") {
+      if (earlier) {
+        tellKnown("NOT WATCHED NOW", code, earlier);
+      }
+
+      continue;
+    }
+
+    if (finding.state === "clear") {
+      if (earlier?.clearOnce) {
+        tellKnown("RECOVERED", code, earlier);
+      } else if (earlier) {
+        incidents[code] = { ...earlier, clearOnce: true };
+      }
+
+      continue;
+    }
+
+    const incident = updated(earlier, finding, now);
+    const told = { ...incident.told };
+
+    for (const role of ROLES) {
+      const change = changeFor(
+        incident,
+        role,
+        addresses[role],
+        now,
+        remindAfterHours,
+      );
+
+      if (change !== null) {
+        notices[role].push({ change, code, incident });
+        told[role] = {
+          address: addresses[role],
+          at: now.toISOString(),
+          kind: incident.kind,
+          count: incident.count,
+        };
+      }
+    }
+
+    incidents[code] = { ...incident, told };
+  }
+
+  return { incidents, notices };
+}
+
+const several = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+function facts({ kind, count, organizations, since }: Incident) {
+  if (kind === "unknown") {
+    return "This could not be checked. Treat it as a problem.";
+  }
+
+  return [
+    ...(count === null ? [] : [several(count, "record")]),
+    ...(organizations !== null && organizations > 0
+      ? [`in ${several(organizations, "organization")}`]
+      : []),
+    ...(since === null ? [] : [`since ${since}`]),
+  ].join(" ");
+}
+
+export function incidentLines(code: Code, incident: Incident) {
+  const said = facts(incident);
+
+  return [
+    `${CATALOG[code].title} [${code}]`,
+    ...(said === "" ? [] : [`  ${said}`]),
+    `  Next: ${CATALOG[code].action}`,
+  ];
+}
+
+export function render(
+  environment: string,
+  role: Role,
+  notices: readonly Notice[],
+  now: Date,
+) {
+  const over = notices.filter(
+    ({ change }) => change === "RECOVERED" || change === "NOT WATCHED NOW",
+  ).length;
+
+  const open = notices.length - over;
+
+  const subject = `[Core ${environment}] ${[
+    ...(open > 0 ? [several(open, "problem")] : []),
+    ...(over > 0 ? [`${over} closed`] : []),
+  ].join(", ")}`;
+
+  const text = [
+    role === "responsible"
+      ? "You are the responsible person for these alerts. The backup person gets them too."
+      : "You are the backup person. Act when the responsible person does not.",
+    `Checked at ${now.toISOString()}.`,
+    ...notices.flatMap(({ change, code, incident }) =>
+      change === "RECOVERED" || change === "NOT WATCHED NOW"
+        ? ["", `${change}: ${CATALOG[code].title} [${code}]`]
+        : [
+            "",
+            ...incidentLines(code, incident).map((line, index) =>
+              index === 0 ? `${change}: ${line}` : line,
+            ),
+          ],
+    ),
+    "",
+    `Runbook: ${RUNBOOK}, the section with the name in brackets.`,
+  ].join("\n");
+
+  return { subject, text, codes: notices.map(({ code }) => code) };
+}

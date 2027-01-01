@@ -1,0 +1,512 @@
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { runCli } from "../../../scripts/ops/operational-alerts.mts";
+import type {
+  AlertDatabase,
+  DatabaseCheck,
+} from "../../../scripts/ops/operational-alerts/database.mts";
+import { allowUnitLoopback } from "../../setup/unit-network.mjs";
+import {
+  BACKUP,
+  RESPONSIBLE,
+  SECRETS,
+  alertConfig,
+  startCapture,
+} from "./operational-alerts-capture";
+import type { Capture } from "./operational-alerts-capture";
+
+const START = new Date("2027-01-04T08:00:00.000Z");
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+const JOBS = [
+  "database_backup",
+  "stored_file_copy",
+  "outside_journal_write",
+  "restore_rehearsal",
+];
+
+type Found = Awaited<ReturnType<AlertDatabase["summary"]>>;
+
+const NONE: Found = { count: 0, organizations: 0, since: null };
+
+describe("AL-2683: operations alerts", () => {
+  let capture: Capture;
+  let folder = "";
+  let now = START;
+  let confirmed = -1;
+  let printed: string[] = [];
+  let found: Partial<Record<DatabaseCheck, Found | Error>> = {};
+  let heads = { expected: "20270101000000", applied: "20270101000000" };
+  let connection: Error | null = null;
+  let config: ReturnType<typeof alertConfig>;
+
+  const connect = (): Promise<AlertDatabase> =>
+    connection
+      ? Promise.reject(connection)
+      : Promise.resolve({
+          summary: (check) => {
+            const answer = found[check] ?? NONE;
+
+            return answer instanceof Error
+              ? Promise.reject(answer)
+              : Promise.resolve(answer);
+          },
+          records: () => Promise.resolve([]),
+          heads: () =>
+            Promise.resolve({
+              supabase: heads,
+              payload: { expected: null, applied: null },
+            }),
+          close: () => Promise.resolve(),
+        });
+
+  const run = async (command: string, ...args: string[]) => {
+    const file = path.join(folder, "alerts.json");
+    await writeFile(file, JSON.stringify(config));
+
+    return await runCli([command, "--config", file, ...args], {
+      env: SECRETS,
+      log: (text) => {
+        printed.push(text);
+      },
+      now: () => now,
+      pause: () => Promise.resolve(),
+      connect,
+    });
+  };
+
+  const check = () => run("check", "--apply");
+
+  const later = (ms: number) => {
+    now = new Date(now.getTime() + ms);
+    capture.holdCopy(now);
+    capture.holdJournal(now);
+  };
+
+  const recordJobs = async () => {
+    for (const job of JOBS) {
+      await run("record", "--job", job, "--result", "success");
+    }
+  };
+
+  const stateText = () =>
+    readFile(path.join(folder, "state", "state.json"), "utf-8");
+
+  const textsTo = (address: string) =>
+    capture.mails.filter(({ to }) => to === address).map(({ text }) => text);
+
+  beforeEach(async () => {
+    capture = await startCapture();
+    allowUnitLoopback(capture.origin);
+    folder = await mkdtemp(path.join(tmpdir(), "alerts-"));
+    config = alertConfig(capture.origin, path.join(folder, "state"));
+    now = START;
+    printed = [];
+    found = {};
+    heads = { expected: "20270101000000", applied: "20270101000000" };
+    connection = null;
+    later(0);
+    await recordJobs();
+    confirmed = await run("confirm");
+    capture.takeMails();
+  });
+
+  afterEach(async () => {
+    await capture.close();
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  it("stays quiet when everything works", async () => {
+    expect(confirmed).toBe(0);
+    await expect(check()).resolves.toBe(0);
+    expect(capture.mails).toEqual([]);
+  });
+
+  it("tells both people once, reminds after a day, and says when it is over", async () => {
+    found.gift_not_staged = {
+      count: 3,
+      organizations: 2,
+      since: new Date(START.getTime() - 2 * HOUR),
+    };
+
+    await expect(check()).resolves.toBe(1);
+    expect(capture.mails.map(({ to }) => to).sort()).toEqual([
+      BACKUP,
+      RESPONSIBLE,
+    ]);
+    const [told = ""] = textsTo(RESPONSIBLE);
+    expect(told).toContain("gift_not_staged");
+    expect(told).toContain("3 records in 2 organizations");
+    expect(told).toContain("2027-01-04T06:00:00.000Z");
+    expect(told).toContain("docs/ops/operational-alerts.md");
+
+    later(15 * MINUTE);
+    await recordJobs();
+    await expect(check()).resolves.toBe(1);
+    expect(capture.mails).toHaveLength(2);
+
+    later(24 * HOUR);
+    await recordJobs();
+    await expect(check()).resolves.toBe(1);
+    expect(capture.mails).toHaveLength(4);
+    expect(textsTo(BACKUP)[1]).toContain("STILL OPEN");
+
+    found = {};
+    later(15 * MINUTE);
+    await expect(check()).resolves.toBe(1);
+    expect(capture.mails).toHaveLength(4);
+
+    later(15 * MINUTE);
+    await expect(check()).resolves.toBe(0);
+    expect(capture.mails).toHaveLength(6);
+    expect(textsTo(RESPONSIBLE)[2]).toContain("RECOVERED");
+
+    later(15 * MINUTE);
+    await expect(check()).resolves.toBe(0);
+    expect(capture.mails).toHaveLength(6);
+  });
+
+  it("tells again when a problem has doubled", async () => {
+    const since = START;
+    found.jobs_overdue = { count: 2, organizations: 1, since };
+    await check();
+    found.jobs_overdue = { count: 3, organizations: 1, since };
+    await check();
+    expect(capture.mails).toHaveLength(2);
+    found.jobs_overdue = { count: 4, organizations: 1, since };
+    await check();
+    expect(capture.mails).toHaveLength(4);
+    expect(textsTo(BACKUP)[1]).toContain("WORSE");
+  });
+
+  it("does not take one good answer between two bad ones for a recovery", async () => {
+    const bad: Found = { count: 1, organizations: 1, since: START };
+    found.refund_uncertain = bad;
+    await check();
+    found = {};
+    await check();
+    found.refund_uncertain = bad;
+    await check();
+    found = {};
+    await check();
+    expect(capture.mails).toHaveLength(2);
+  });
+
+  it("reports a check that failed, and never reads it as good news", async () => {
+    found.provider_uncertain = { count: 1, organizations: 1, since: START };
+    await check();
+    capture.takeMails();
+    found.provider_uncertain = new Error("donor ada@example.test");
+    found.jobs_failed = new Error("donor ada@example.test");
+
+    await expect(check()).resolves.toBe(1);
+    await expect(check()).resolves.toBe(1);
+    await expect(check()).resolves.toBe(1);
+    expect(capture.mails).toHaveLength(2);
+    const [text = ""] = textsTo(RESPONSIBLE);
+    expect(text).toContain("jobs_failed");
+    expect(text).toContain("could not be checked");
+    expect(text).not.toContain("RECOVERED");
+  });
+
+  it("reports every database check when the database does not answer", async () => {
+    connection = new Error(SECRETS.DATABASE);
+    await expect(check()).resolves.toBe(1);
+    const [text = ""] = textsTo(BACKUP);
+
+    for (const code of [
+      "jobs_overdue",
+      "jobs_failed",
+      "payment_events_stuck",
+      "gift_not_staged",
+      "refund_uncertain",
+      "provider_uncertain",
+      "publication_failed",
+      "journal_unwritten",
+      "schema_mismatch",
+    ]) {
+      expect(text).toContain(code);
+    }
+  });
+
+  it.each([
+    ["behind", 503, "failing"],
+    ["unknown", 503, "could not be checked"],
+    ["error", 503, "could not be checked"],
+    ["ok", 503, "could not be checked"],
+    ["fine", 200, "could not be checked"],
+  ])(
+    "reads the answer %s with %i of an app as %s",
+    async (status, code, said) => {
+      capture.answers.health.set("/donor/api/health/migrations", {
+        status: code,
+        body: JSON.stringify({ status }),
+      });
+      await expect(check()).resolves.toBe(1);
+      const [text = ""] = textsTo(RESPONSIBLE);
+      expect(text).toContain("app_mismatch");
+      expect(text.includes("could not be checked")).toBe(said !== "failing");
+    },
+  );
+
+  it("reports a database that is not at the recorded migration", async () => {
+    heads = { expected: "20270102000000", applied: "20270101000000" };
+    await expect(check()).resolves.toBe(1);
+    expect(textsTo(RESPONSIBLE)[0]).toContain("schema_mismatch");
+  });
+
+  it.each(JOBS)("reports a failed and a missing %s", async (job) => {
+    await run("record", "--job", job, "--result", "exit-code");
+    await expect(check()).resolves.toBe(1);
+    expect(textsTo(BACKUP)[0]).toContain(`${job}_failed`);
+
+    await run("record", "--job", job, "--result", "success");
+    await check();
+    await expect(check()).resolves.toBe(0);
+
+    await rm(path.join(folder, "state", "jobs", `${job}.json`));
+    await expect(check()).resolves.toBe(1);
+    expect(capture.mails.at(-1)?.text).toContain(`${job}_failed`);
+  });
+
+  it("reports a backup that stopped running", async () => {
+    later(27 * HOUR);
+    await expect(check()).resolves.toBe(1);
+    expect(textsTo(RESPONSIBLE)[0]).toContain("database_backup_failed");
+    expect(textsTo(RESPONSIBLE)[0]).not.toContain("restore_rehearsal_failed");
+  });
+
+  it("reports an old, a broken and a future copy and journal", async () => {
+    capture.holdCopy(new Date(now.getTime() - 27 * HOUR));
+    capture.holdJournal(new Date(now.getTime() - 2 * HOUR));
+    await check();
+    expect(textsTo(RESPONSIBLE)[0]).toContain("stored_copy_old");
+    expect(textsTo(RESPONSIBLE)[0]).toContain("outside_journal_old");
+
+    later(0);
+    await check();
+    await expect(check()).resolves.toBe(0);
+
+    capture.breakCopy();
+    capture.holdJournal(new Date(now.getTime() + HOUR));
+    capture.takeMails();
+    await expect(check()).resolves.toBe(1);
+    expect(textsTo(BACKUP)[0]).toContain("stored_copy_old");
+    expect(textsTo(BACKUP)[0]).toContain("outside_journal_old");
+    expect(textsTo(BACKUP)[0]).toContain("could not be checked");
+  });
+
+  it("keeps an alert that the channel refused, and sends it later", async () => {
+    found.publication_failed = { count: 1, organizations: 1, since: START };
+    capture.answers.send = "refuse";
+    await expect(check()).resolves.toBe(2);
+    expect(capture.mails).toEqual([]);
+
+    capture.answers.send = "accept";
+    await expect(check()).resolves.toBe(1);
+    expect(capture.mails).toHaveLength(2);
+    expect(textsTo(BACKUP)[0]).toContain("publication_failed");
+  });
+
+  it("does not send twice when the answer to a send was lost", async () => {
+    found.publication_failed = { count: 1, organizations: 1, since: START };
+    capture.answers.send = "accept and hang up";
+    await expect(check()).resolves.toBe(2);
+    capture.answers.send = "accept";
+    await expect(check()).resolves.toBe(1);
+    expect(capture.attempts.length).toBeGreaterThan(4);
+    expect(capture.mails).toHaveLength(2);
+  });
+
+  it("follows no redirect of the channel", async () => {
+    found.publication_failed = { count: 1, organizations: 1, since: START };
+    capture.answers.send = "redirect";
+    await expect(check()).resolves.toBe(2);
+  });
+
+  it.each(["bounced", "suppressed", "failed"])(
+    "tells the other person when mail to one is %s",
+    async (event) => {
+      capture.answers.delivery.set(RESPONSIBLE, event);
+      found.jobs_failed = { count: 1, organizations: 1, since: START };
+      await check();
+      later(15 * MINUTE);
+      await expect(check()).resolves.toBe(1);
+      expect(textsTo(BACKUP).at(-1)).toContain("alerts_to_responsible");
+    },
+  );
+
+  it("tells the other person when delivery stays unconfirmed", async () => {
+    capture.answers.delivery.set(BACKUP, "sent");
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    later(31 * MINUTE);
+    await check();
+    expect(textsTo(RESPONSIBLE).at(-1)).toContain("alerts_to_backup");
+  });
+
+  it("counts a run as failed when mail reaches nobody", async () => {
+    capture.answers.delivery.set(RESPONSIBLE, "bounced");
+    capture.answers.delivery.set(BACKUP, "bounced");
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    await expect(check()).resolves.toBe(2);
+  });
+
+  it("tells a newly named person about what is open", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    capture.takeMails();
+    config.backup.email = "third@example.test";
+    await expect(check()).resolves.toBe(1);
+    expect(textsTo("third@example.test")[0]).toContain("jobs_failed");
+    expect(textsTo(RESPONSIBLE)[0]).not.toContain("jobs_failed");
+  });
+
+  it("confirm fails until the mail is delivered to both people", async () => {
+    capture.answers.delivery.set(BACKUP, "sent");
+    await expect(run("confirm")).resolves.toBe(2);
+    expect(printed.at(-1)).toContain("backup: not confirmed");
+    capture.answers.delivery.delete(BACKUP);
+    await expect(run("confirm")).resolves.toBe(0);
+  });
+
+  it("writes and sends nothing without --apply", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    const before = await stateText();
+    await expect(run("check")).resolves.toBe(1);
+    expect(printed.at(-1)).toContain("jobs_failed");
+    expect(capture.mails).toEqual([]);
+    await expect(stateText()).resolves.toBe(before);
+  });
+
+  it("keeps names, addresses, keys and provider text out of mail, state and output", async () => {
+    found.jobs_failed = new Error("Ada Lovelace gave 50 dollars");
+    connection = null;
+    capture.breakCopy();
+    capture.answers.send = "refuse";
+    await check();
+    capture.answers.send = "accept";
+    await check();
+
+    const everything = [
+      ...capture.mails.map(({ subject, text }) => `${subject}\n${text}`),
+      await stateText(),
+      ...printed,
+    ].join("\n");
+
+    for (const secret of [
+      "Lovelace",
+      "dollars",
+      "hidden-",
+      "provider detail",
+      "First Person",
+      RESPONSIBLE,
+      BACKUP,
+    ]) {
+      expect(everything).not.toContain(secret);
+    }
+
+    const { mode } = await stat(path.join(folder, "state", "state.json"));
+    expect(mode % 0o1000).toBe(0o600);
+  });
+
+  it("still alerts on unwritten decisions when the outside store check is off with a reason", async () => {
+    Object.assign(config, { journal: { off: "No journal yet" } });
+    found.journal_unwritten = { count: 1, organizations: 1, since: START };
+    await expect(check()).resolves.toBe(1);
+    expect(textsTo(RESPONSIBLE)[0]).toContain("journal_unwritten");
+    expect(textsTo(BACKUP)[0]).toContain("journal_unwritten");
+    expect(printed.at(-1)).toContain("Not watched: outside_journal_old");
+    Object.assign(config, { journal: { off: "" } });
+    await expect(check()).rejects.toThrow("journal");
+  });
+
+  it("refuses to go on from a damaged state", async () => {
+    await writeFile(path.join(folder, "state", "state.json"), "{");
+    await expect(check()).rejects.toThrow("state.json");
+    await expect(run("status", "--max-age-minutes", "45")).resolves.toBe(2);
+  });
+
+  it("refuses two runs at once, and takes over from one that died", async () => {
+    const lock = path.join(folder, "state", "lock");
+    await writeFile(lock, String(process.pid));
+    await expect(check()).rejects.toThrow("under way");
+
+    const stdout = execFileSync(process.execPath, ["-p", "process.pid"], {
+      encoding: "utf-8",
+    });
+
+    await writeFile(lock, stdout.trim());
+    await expect(check()).resolves.toBe(0);
+  });
+
+  it("status notices a monitor that stopped or could not tell anybody", async () => {
+    const status = () => run("status", "--max-age-minutes", "45");
+    await expect(status()).resolves.toBe(2);
+    await check();
+    await expect(status()).resolves.toBe(0);
+    later(46 * MINUTE);
+    await expect(status()).resolves.toBe(2);
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    capture.answers.send = "refuse";
+    await check();
+    await expect(status()).resolves.toBe(2);
+  });
+
+  it.each([
+    ["a missing backup person", { backup: undefined }, "backup"],
+    [
+      "the same person twice",
+      { backup: { name: "Other", email: " Responsible@Example.test" } },
+      "backup",
+    ],
+    [
+      "an unnamed person",
+      { responsible: { name: " ", email: BACKUP } },
+      "responsible",
+    ],
+    ["an unknown setting", { extra: true }, "extra"],
+    ["a missing source", { jobs: {} }, "database_backup"],
+    [
+      "a settled record of a money check",
+      {
+        settled: [
+          { check: "refund_uncertain", record: "x", reason: "Looked at it" },
+        ],
+      },
+      "settled",
+    ],
+  ])("refuses %s", async (_name, change, message) => {
+    Object.assign(config, change);
+    await expect(check()).rejects.toThrow(message);
+    expect(capture.mails).toEqual([]);
+  });
+
+  it("refuses every address that is not on this machine", async () => {
+    config.channel.endpoint = "https://api.example.test";
+    await expect(check()).rejects.toThrow("channel.endpoint");
+    config.channel.endpoint = capture.origin;
+    config.apps.donor = "https://donor.example.test";
+    await expect(check()).rejects.toThrow("apps.donor");
+  });
+
+  it.each([
+    [[], "Usage:"],
+    [["watch"], "Usage:"],
+    [["check"], "--config is missing"],
+    [["check", "--config", "nowhere.json"], "nowhere.json"],
+    [["record", "--config", "x", "--job", "other"], "--job"],
+    [["status", "--config", "x"], "--max-age-minutes"],
+  ])("refuses the command line %j", async (args, message) => {
+    await expect(
+      runCli(args, { env: SECRETS, log: () => undefined }),
+    ).rejects.toThrow(message);
+  });
+});
