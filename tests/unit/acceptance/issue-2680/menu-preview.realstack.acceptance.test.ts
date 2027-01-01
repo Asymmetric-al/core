@@ -14,6 +14,11 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { readSavedMenu } from "../../../../apps/admin/src/cms/preview/saved-menu";
 import { serializeNavigationForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
 import { isString } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
@@ -26,6 +31,7 @@ import {
   postgrestRequestUrl,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { readColumn, readText } from "../../../fixtures/pg-results";
+import { migrationBody } from "../issue-2674/harness";
 import { claimSql } from "../issue-2676/site-fixture";
 import {
   ADMIN_URL,
@@ -34,6 +40,7 @@ import {
   fixtureSql,
   keepAs,
   lit,
+  migration,
   who,
 } from "./harness";
 import type { Who } from "./harness";
@@ -48,6 +55,13 @@ type PageChange = Partial<Parameters<typeof insertRelease>[2]>;
 type Menu = ReturnType<typeof serializeNavigationForPublish>;
 
 type Purpose = "primary" | "footer";
+
+const ANSWERS_IN_ROWS = new Set([
+  "admit_public_request_v2",
+  "read_public_site",
+  "web_studio_live_site_pages",
+  "web_studio_publish_hosts",
+]);
 
 describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
   const db = new Client({ connectionString: ADMIN_URL });
@@ -111,18 +125,21 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
 
       const values = Object.entries(
         await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
-      ).map(
-        ([name, value]) =>
-          `${name}=>${isString(value) ? lit(value) : json(value)}`,
-      );
+      ).map(([name, value]) => {
+        const list = z.array(z.string()).safeParse(value);
+
+        return list.success
+          ? `${name}=>array[${list.data.map(lit).join(",")}]::text[]`
+          : `${name}=>${value === null || isString(value) ? lit(value) : json(value)}`;
+      });
 
       const call = `public.${command}(${values.join(",")})`;
 
       const reply = await run(
         role,
         person,
-        command === "read_public_site"
-          ? `select jsonb_agg(answer) as answer from ${call} answer`
+        ANSWERS_IN_ROWS.has(command ?? "")
+          ? `select jsonb_agg(answer) as answer from (select * from ${call}) answer`
           : `select ${call} as answer`,
       );
 
@@ -534,6 +551,102 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
       ).resolves.toMatchObject(nothing);
     },
   );
+
+  async function readAs(person: Who, items: JsonBodyObject[]) {
+    const payload = new BasePayload();
+    payload.config = await (
+      await import("../../../../apps/admin/payload.config")
+    ).default;
+
+    return await readSavedMenu(
+      await createPayloadRequest({ payload }),
+      {
+        client: createFakeSupabaseClient(overPostgres("authenticated", person)),
+        tenantId: id.TA,
+      },
+      { tenant: id.TA, site, label: "Saved menu", purpose: "primary", items },
+    );
+  }
+
+  const typed = [{ label: "Our people", href: `https://${host}/about/team` }];
+
+  const colleague = who(id, "U_member_care", "m_member_care", "TA");
+
+  const askOldAddress = (person: Who) =>
+    run(
+      "authenticated",
+      person,
+      `select public.web_studio_page_links(${lit(id.TA)},${lit(site)},array['/about/team']) as answer`,
+    );
+
+  const moved = {
+    code: null,
+    rows: [{ answer: { links: { "/about/team": "/who-we-are/team" } } }],
+  };
+
+  async function moveTeam() {
+    await showPage("/who-we-are", { pageId: about });
+    await showPage("/who-we-are/team", { pageId: team });
+  }
+
+  it("reads a menu that uses an address its page has left for a colleague who may edit but not publish, as for a publisher", async () => {
+    await moveTeam();
+
+    const saved = await readAs(colleague, typed);
+
+    expect(saved).toMatchObject({
+      status: "ready",
+      siteId: site,
+      body: {
+        items: [
+          { label: "Our people", href: `https://${host}/who-we-are/team` },
+        ],
+      },
+    });
+    await expect(readAs(editor, typed)).resolves.toEqual(saved);
+  });
+
+  it.each([
+    ["a missionary", "UM", "mM"],
+    ["a donor", "UDA", "mDA"],
+  ] as const)(
+    "tells %s, who may neither edit nor publish, nothing about an address a page has left",
+    async (_person, user, assignment) => {
+      await moveTeam();
+      await expect(askOldAddress(colleague)).resolves.toMatchObject(moved);
+      await expect(
+        askOldAddress(who(id, user, assignment, "TA")),
+      ).resolves.toMatchObject(nothing);
+    },
+  );
+
+  it("rolls back to an answer for publishers only, and applies again with the same rule, owner and grants", async () => {
+    await moveTeam();
+
+    const forward = migration("_al1357_menu_preview");
+
+    const installed = async () => {
+      const { rows } = await db.query(
+        `select pg_get_functiondef(oid) as source, proowner::regrole::text as owner, proacl::text as grants
+           from pg_catalog.pg_proc where proname in ('web_studio_page_links', 'web_studio_menu_preview')
+          order by proname`,
+      );
+
+      return rows as unknown[];
+    };
+
+    const before = await installed();
+    expect(before).toHaveLength(2);
+
+    await db.query(migrationBody(forward.replace(/([^/]+)$/, "rollback_$1")));
+    await expect(installed()).resolves.toHaveLength(1);
+    await expect(askOldAddress(colleague)).resolves.toMatchObject(nothing);
+    await expect(askOldAddress(editor)).resolves.toMatchObject(moved);
+
+    await db.query(migrationBody(forward));
+    await expect(installed()).resolves.toEqual(before);
+    await expect(askOldAddress(colleague)).resolves.toMatchObject(moved);
+  });
 
   it("answers the same about another organization's website and one that does not exist, and refuses visitors", async () => {
     const foreign = await addSite("Not yours", id.TB);

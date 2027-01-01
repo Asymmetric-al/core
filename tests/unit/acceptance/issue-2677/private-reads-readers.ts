@@ -679,7 +679,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   web_studio_organization_giving_fund:
     "whether visitors can give to the organization itself",
   web_studio_page_links:
-    "the live destinations for old addresses a publisher supplied and whether a live page still has the same parent",
+    "the live destinations for old addresses an editor supplied and whether a live page still has the same parent",
   web_studio_publish_hosts: "the organization's public web addresses",
   web_studio_release_fund_unavailable:
     "whether a page is about a fund that is closed or hidden",

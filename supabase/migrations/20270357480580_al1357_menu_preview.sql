@@ -4,15 +4,20 @@
 -- same missing links. Nothing is stored or published, and an answer does not
 -- mean that the menu may be published.
 --
+-- A menu can use an address that its page has left. The lookup of such an
+-- address answered only people who may publish, so the preview failed for
+-- people who may only edit. It now answers them too.
+--
 -- Recovery. A second run fails at CREATE FUNCTION because the function already
 -- exists. Confirm the signature and grants with the check below before
--- repairing the ledger. On an isolated replay only, drop
--- public.web_studio_menu_preview(uuid, uuid, jsonb) before applying again.
+-- repairing the ledger. On an isolated replay only, run the companion rollback
+-- before applying again.
 -- Check begins
 -- SELECT to_regprocedure('public.web_studio_menu_preview(uuid,uuid,jsonb)') IS NOT NULL
 --    AND NOT has_function_privilege('anon', 'public.web_studio_menu_preview(uuid,uuid,jsonb)', 'EXECUTE')
 --    AND NOT has_function_privilege('service_role', 'public.web_studio_menu_preview(uuid,uuid,jsonb)', 'EXECUTE')
---    AND has_function_privilege('authenticated', 'public.web_studio_menu_preview(uuid,uuid,jsonb)', 'EXECUTE');
+--    AND has_function_privilege('authenticated', 'public.web_studio_menu_preview(uuid,uuid,jsonb)', 'EXECUTE')
+--    AND strpos(pg_get_functiondef('public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure), 'web_studio.edit') > 0;
 -- Check ends
 
 BEGIN;
@@ -73,6 +78,22 @@ $preview$;
 REVOKE ALL ON FUNCTION public.web_studio_menu_preview(uuid, uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.web_studio_menu_preview(uuid, uuid, jsonb) TO authenticated;
+
+-- A function that differs stops the migration instead of losing somebody
+-- else's change.
+DO $patch$
+DECLARE
+  links constant regprocedure := 'public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)'::regprocedure;
+  definition constant text := pg_catalog.pg_get_functiondef(links);
+  publishers constant text := $old$authz.assignment_holds('web_studio.publish') IS NOT TRUE$old$;
+  editors constant text := $new$(authz.assignment_holds('web_studio.publish') OR authz.assignment_holds('web_studio.edit')) IS NOT TRUE$new$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, publishers)) <> 2 THEN
+    RAISE EXCEPTION 'Expected one matching section in %', links;
+  END IF;
+  EXECUTE pg_catalog.replace(definition, publishers, editors);
+END;
+$patch$;
 
 COMMIT;
 SELECT pg_catalog.pg_notify('pgrst', 'reload schema');
