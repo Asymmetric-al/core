@@ -2209,6 +2209,16 @@ describe.skipIf(!ADMIN_URL)(
       await expect(state()).resolves.toMatchObject(open);
       await setActive(false);
       await expect(state()).resolves.toEqual({ menus: [], shown: false });
+      await expect(statusOf(navDoc)).resolves.toBe("live");
+
+      const draft = await runAs(
+        dev,
+        "select public.web_studio_links_to_page($1,$2,$3,array[$4]) as res",
+        [id.TA, site, page.doc, href],
+      );
+
+      expect(draft.ok, draft.message).toBe(true);
+      expect(draft.row?.res).toEqual([href]);
       await setActive(true);
       await expect(state()).resolves.toMatchObject(open);
     });

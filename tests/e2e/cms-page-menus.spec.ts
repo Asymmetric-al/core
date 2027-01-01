@@ -324,11 +324,13 @@ for (const width of [390, 1440]) {
       ).toBeVisible();
       await expect(
         card(page).getByText(
-          "Outside the draft. We couldn’t check the live menu.",
+          "No link found in the draft. We couldn’t check the live menu.",
           { exact: true },
         ),
       ).toBeVisible();
-      await expect(card(page).getByText("Not in a menu")).toHaveCount(0);
+      await expect(
+        card(page).getByText("No link to this page was found in a menu."),
+      ).toHaveCount(0);
       expect(await trail(page, "Main menu, draft")).toEqual([
         "Main menu",
         "About us",
@@ -340,7 +342,9 @@ for (const width of [390, 1440]) {
       });
       await page.reload();
       await expect(
-        card(page).getByText("Live, changed in the draft", { exact: true }),
+        card(page).getByText("The live and draft links differ.", {
+          exact: true,
+        }),
       ).toBeVisible();
       await expect(
         card(page).getByRole("list", { name: "Main menu, live", exact: true }),
@@ -396,9 +400,12 @@ for (const width of [390, 1440]) {
       ).toBeFocused();
       await expect(page).toHaveURL(pageAddress(team));
       await expect(
-        card(page).getByText("In the draft, not published yet", {
-          exact: true,
-        }),
+        card(page).getByText(
+          "In the draft. Visitors don’t see this link in the menu now.",
+          {
+            exact: true,
+          },
+        ),
       ).toBeVisible();
 
       await page.keyboard.press("Enter");

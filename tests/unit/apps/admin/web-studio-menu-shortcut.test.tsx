@@ -16,6 +16,7 @@ import {
   expect,
   it,
   onTestFinished,
+  test,
   vi,
 } from "vitest";
 
@@ -50,6 +51,15 @@ const SITE = "33333333-3333-4333-8333-333333333333";
 const PAGE = "55555555-5555-4555-8555-555555555555";
 const COLLEAGUE = "00000000-0000-4000-8000-0000000000c2";
 const TYPED = "https://hope.example/about/team";
+
+const editorUser = {
+  id: PERSON,
+  collection: "principal-links",
+  tenantId: TENANT,
+  siteId: SITE,
+  assignmentId: "assignment",
+  staffRole: "development",
+};
 
 const page = {
   id: PAGE,
@@ -118,14 +128,7 @@ beforeEach(() => {
         ? await placements.handler(
             await createPayloadRequest({
               payload,
-              user: {
-                id: PERSON,
-                collection: "principal-links",
-                tenantId: TENANT,
-                siteId: SITE,
-                assignmentId: "assignment",
-                staffRole: "development",
-              },
+              user: editorUser,
               req: new Request(url),
             }),
           )
@@ -214,6 +217,27 @@ const labels = () =>
 
 const wayBack = () =>
   screen.queryByRole<HTMLAnchorElement>("link", { name: /^Back to/ });
+
+test("reports no match on the page card when the check omits the only typed address", async () => {
+  server.rows = [
+    link("a", "Team visit", {
+      href: `${TYPED}?from=River%20Sparrow`,
+      sitePath: null,
+    }),
+  ];
+  await openStudioEditor({ id: PAGE });
+
+  const card = screen.getByRole("region", {
+    name: "Where visitors find this page",
+  });
+
+  expect(
+    within(card).getByText("No link to this page was found in a menu."),
+  ).toBeTruthy();
+  expect(card.textContent).not.toMatch(
+    /Not in a menu|withheld|restricted|River|Sparrow|Team visit/i,
+  );
+});
 
 describe("arriving in the menu editor from a page", () => {
   it("prepares the link with the page’s title, puts the cursor in its label and offers the way back", async () => {

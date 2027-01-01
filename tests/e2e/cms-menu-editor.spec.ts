@@ -448,7 +448,7 @@ for (const width of [390, 820, 1440]) {
       });
 
       await expect(
-        card.getByText(/Live, removed from the draft/),
+        card.getByText("Live. No link found in the draft."),
       ).toBeVisible();
       await capture(
         page,
@@ -502,7 +502,9 @@ for (const width of [390, 820, 1440]) {
       expect(renamed.status(), await renamed.text()).toBe(200);
       await page.goto(address);
       await expect(
-        card.getByText(/In the draft, not published yet/),
+        card.getByText(
+          "In the draft. Visitors don’t see this link in the menu now.",
+        ),
       ).toBeVisible();
       await card
         .getByRole("link", { name: "Show in the menu — Footer menu" })

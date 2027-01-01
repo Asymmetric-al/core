@@ -637,7 +637,9 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
       }),
     );
 
-    await card.findByText(/In the draft, not published yet/);
+    await card.findByText(
+      "In the draft. Visitors don’t see this link in the menu now.",
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
     const dialog = within(await screen.findByRole("dialog"));
     answers.push(

@@ -75,7 +75,7 @@ function readPosition(position: MenuPosition, hidden: boolean) {
     return {
       text: draft
         ? "In the draft. We couldn’t check the live menu."
-        : "Outside the draft. We couldn’t check the live menu.",
+        : "No link found in the draft. We couldn’t check the live menu.",
       trails,
     };
   }
@@ -83,20 +83,20 @@ function readPosition(position: MenuPosition, hidden: boolean) {
   if (live) {
     return {
       text: draft
-        ? "Live, changed in the draft"
-        : "Live, removed from the draft",
+        ? "The live and draft links differ."
+        : "Live. No link found in the draft.",
       trails,
     };
   }
 
   if (!draft) {
-    return { text: "Not included", trails };
+    return { text: "No link found in this menu.", trails };
   }
 
   return {
     text: hidden
       ? "In the draft, hidden from visitors"
-      : "In the draft, not published yet",
+      : "In the draft. Visitors don’t see this link in the menu now.",
     trails,
   };
 }
@@ -165,7 +165,7 @@ export function MenuPositions({
 
   return (
     <div className="grid gap-4 text-sm">
-      {absent && <p>Not in a menu</p>}
+      {absent && <p>No link to this page was found in a menu.</p>}
       {menus.map((position) => {
         const { id, purpose, draftPlaces, label } = position;
         const name = MENU_NAMES[purpose];

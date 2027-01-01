@@ -61,7 +61,7 @@ function renderCard(children: ReactNode) {
   );
 }
 
-test("offers the same menu document for an unpublished addition or removal without putting the title in a URL", () => {
+test("opens the right menu for each link without putting the page title in the address", () => {
   const html = renderCard(
     <MenuPositions
       pageId="page"
@@ -71,17 +71,19 @@ test("offers the same menu document for an unpublished addition or removal witho
   );
 
   expect(html).toContain("Main menu");
-  expect(html).toContain("Live, removed from the draft");
+  expect(html).toContain("Live. No link found in the draft.");
   expect(html).toContain("Footer menu");
-  expect(html).toContain("In the draft, not published yet");
+  expect(html).toContain(
+    "In the draft. Visitors don’t see this link in the menu now.",
+  );
   expect(html).toContain("/web-studio/collections/navigation/a?addPage=page");
   expect(html).toContain(
     "/web-studio/collections/navigation/b?showPage=page&amp;showLink=row+1",
   );
-  expect(html).not.toContain("Not in a menu");
+  expect(html).not.toContain("No link to this page was found in a menu.");
 });
 
-test("shows absence only when every placement was checked", () => {
+test("reports no match for a single menu only when the live check finished", () => {
   const checked = { ...main, live: false, livePlaces: [] };
 
   const show = (live: boolean | null) =>
@@ -93,8 +95,8 @@ test("shows absence only when every placement was checked", () => {
       />,
     );
 
-  expect(show(false)).toContain("Not in a menu");
-  expect(show(null)).not.toContain("Not in a menu");
+  expect(show(false)).toContain("No link to this page was found in a menu.");
+  expect(show(null)).not.toContain("No link to this page was found in a menu.");
   expect(show(null)).toContain("couldn’t check");
 });
 

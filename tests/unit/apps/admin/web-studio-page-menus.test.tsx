@@ -172,6 +172,8 @@ const trails = (name: string) =>
         .map((item) => item.textContent),
     );
 
+const noMatch = "No link to this page was found in a menu.";
+
 const team = { group: "About us", label: "Our team" };
 
 describe("where visitors find a page", () => {
@@ -185,7 +187,9 @@ describe("where visitors find a page", () => {
     ]);
     expect(trails("Main menu, live")).toEqual([]);
     expect(trails("Main menu, draft")).toEqual([]);
-    expect(within(card()).getByText(/Not included/)).toBeTruthy();
+    expect(
+      within(card()).getByText("No link found in this menu."),
+    ).toBeTruthy();
   });
 
   it("shows both trails when the draft moved or renamed the link", async () => {
@@ -198,7 +202,7 @@ describe("where visitors find a page", () => {
     ];
     openPage();
 
-    await screen.findByText(/Live, changed in the draft/);
+    await screen.findByText("The live and draft links differ.");
     expect(trails("Main menu, live")).toEqual([
       ["Main menu", "Who we are", "Team"],
     ]);
@@ -213,12 +217,12 @@ describe("where visitors find a page", () => {
     ["label", { group: "About us", label: "Team" }],
     ["level", { group: null, label: "Our team" }],
   ])(
-    "calls the draft changed when only the %s of the link differs",
+    "shows both trails when only the %s of the link differs",
     async (_part, place) => {
       server.menus = [menu(MAIN, [place], [team])];
       openPage();
 
-      await screen.findByText("Live, changed in the draft");
+      await screen.findByText("The live and draft links differ.");
       expect(trails("Main menu, live")).toHaveLength(1);
       expect(trails("Main menu, draft")).toHaveLength(1);
     },
@@ -229,8 +233,12 @@ describe("where visitors find a page", () => {
     server.state = "editors_only";
     openPage();
 
-    await screen.findByText(/Live, removed from the draft/);
-    expect(screen.getByText(/In the draft, not published yet/)).toBeTruthy();
+    await screen.findByText("Live. No link found in the draft.");
+    expect(
+      screen.getByText(
+        "In the draft. Visitors don’t see this link in the menu now.",
+      ),
+    ).toBeTruthy();
     expect(trails("Main menu, live")).toEqual([
       ["Main menu", "About us", "Our team"],
     ]);
@@ -241,30 +249,57 @@ describe("where visitors find a page", () => {
     ]);
   });
 
-  it("says that a page stands in no menu only when both menus were checked", async () => {
+  it("shows a published link in the draft while its fund is closed and in both places when it reopens", async () => {
+    const camp = { group: null, label: "Camp" };
+    server.menus = [menu(MAIN, [], [camp])];
     openPage();
-    await screen.findByText("Not in a menu");
+
+    await screen.findByText(
+      "In the draft. Visitors don’t see this link in the menu now.",
+    );
+    expect(trails("Main menu, draft")).toEqual([["Main menu", "Camp"]]);
+    expect(trails("Main menu, live")).toEqual([]);
+    expect(screen.queryByText(/not published yet/)).toBeNull();
+
+    server.menus = [menu(MAIN, [camp], [camp])];
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    await screen.findByText("Live");
+    expect(trails("Main menu, live and draft")).toEqual([
+      ["Main menu", "Camp"],
+    ]);
+  });
+
+  it("reports no matches only when both menus were checked", async () => {
+    openPage();
+    await screen.findByText(noMatch);
 
     cleanup();
     server.menus = [menu(MAIN, null), menu(FOOTER, [])];
     openPage();
-    await screen.findByText(/Outside the draft. We couldn’t check/);
-    expect(screen.queryByText("Not in a menu")).toBeNull();
+    await screen.findByText(
+      "No link found in the draft. We couldn’t check the live menu.",
+    );
+    expect(screen.queryByText(noMatch)).toBeNull();
 
     cleanup();
     server.menus = [menu(MAIN, null), menu(FOOTER, null, [team])];
     openPage();
-    await screen.findByText(/Outside the draft. We couldn’t check/);
+    await screen.findByText(
+      "No link found in the draft. We couldn’t check the live menu.",
+    );
     expect(screen.getByText(/In the draft. We couldn’t check/)).toBeTruthy();
     expect(trails("Footer menu, draft")).toHaveLength(1);
     expect(trails("Footer menu, live")).toEqual([]);
-    expect(screen.queryByText("Not in a menu")).toBeNull();
+    expect(screen.queryByText(noMatch)).toBeNull();
 
     cleanup();
     server.menusStatus = 500;
     openPage();
     await screen.findByText(/We couldn’t check the menus/);
-    expect(screen.queryByText("Not in a menu")).toBeNull();
+    expect(screen.queryByText(noMatch)).toBeNull();
   });
 
   it.each<[string, Place[] | null, Place[], string, string]>([
@@ -310,7 +345,7 @@ describe("where visitors find a page", () => {
       ).toBeTruthy();
       expect(
         within(card()).queryByText(
-          /Not in a menu|Not included|removed|changed|Outside the draft/,
+          /No link|links differ|removed|changed|Outside the draft/,
         ),
       ).toBeNull();
     },
@@ -346,7 +381,7 @@ describe("where visitors find a page", () => {
     cleanup();
     Object.assign(server, { menus: [menu(MAIN, [])], state: "editors_only" });
     openPage();
-    await screen.findByText("Not in a menu");
+    await screen.findByText(noMatch);
     expect(screen.queryByText(/isn’t live/)).toBeNull();
   });
 
@@ -379,7 +414,9 @@ describe("keyboard focus between the page and its menus", () => {
     server.menus = [menu(MAIN, []), menu(FOOTER, [], [team])];
     server.state = "editors_only";
     gate.resolve(null);
-    await screen.findByText(/In the draft, not published yet/);
+    await screen.findByText(
+      "In the draft. Visitors don’t see this link in the menu now.",
+    );
     expect(document.activeElement).toBe(
       screen.getByRole("link", { name: "Show in the menu — Footer menu" }),
     );
@@ -405,7 +442,7 @@ describe("keyboard focus between the page and its menus", () => {
 
     server.menusStatus = 200;
     fireEvent.click(again);
-    await screen.findByText("Not in a menu");
+    await screen.findByText(noMatch);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.activeElement).toBe(card());
     expect(save).not.toHaveBeenCalled();
@@ -420,7 +457,7 @@ describe("keyboard focus between the page and its menus", () => {
     act(() => {
       window.dispatchEvent(new Event("visibilitychange"));
     });
-    await screen.findByText("Not in a menu");
+    await screen.findByText(noMatch);
     expect(document.activeElement).toBe(card());
   });
 
@@ -525,7 +562,7 @@ describe("keyboard focus between the page and its menus", () => {
     );
     const field = screen.getByRole("button", { name: "Page title" });
     field.focus();
-    await screen.findByText("Not in a menu");
+    await screen.findByText(noMatch);
     await waitFor(() => expect(window.location.search).toBe(""));
     expect(document.activeElement).toBe(field);
   });

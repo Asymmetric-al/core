@@ -782,10 +782,8 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
   });
 
   it("leaves out only the typed address that contains a withheld name", async () => {
-    const hrefs = [
-      "/about/team",
-      addressOf("/about/team?from=River%20Sparrow"),
-    ];
+    const address = addressOf("/about/team?from=River%20Sparrow");
+    const hrefs = ["/about/team", address];
 
     await setWorker(`display_name = 'River Sparrow', ${release}`);
     await expect(draftLinks(team, hrefs)).resolves.toMatchObject({
@@ -797,6 +795,10 @@ describe.skipIf(!ADMIN_URL)("Previewing a saved menu", () => {
     await expect(draftLinks(team, hrefs)).resolves.toMatchObject({
       code: null,
       rows: [{ answer: ["/about/team"] }],
+    });
+    await expect(draftLinks(team, [address])).resolves.toMatchObject({
+      code: null,
+      rows: [{ answer: [] }],
     });
   });
 
