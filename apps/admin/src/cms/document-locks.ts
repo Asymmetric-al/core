@@ -4,7 +4,12 @@ import {
   EDITOR_LEFT_HEADER,
   readEditorCall,
 } from "./editor-calls";
-import { hasEditorLeftSince, lockEditorDeparture } from "./ports/service-port";
+import {
+  hasEditorLeftSince,
+  lockEditorDeparture,
+  readEditorGeneration,
+  transferEditorLease,
+} from "./ports/service-port";
 import { idOf } from "./tenancy/reference-id";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
@@ -13,6 +18,7 @@ import type { EditedDocument } from "./ports/service-port";
 import type {
   Access,
   Collection,
+  CollectionAfterReadHook,
   CollectionBeforeChangeHook,
   CollectionBeforeOperationHook,
   CollectionSlug,
@@ -340,6 +346,55 @@ export const lockHeldByCaller: CollectionBeforeChangeHook<
   return next;
 };
 
+function lockedDraft(doc: LockedDocumentData) {
+  const collection = doc.document?.relationTo;
+  const id = idOf(doc.document?.value);
+
+  if (!id || (collection !== "pages" && collection !== "navigation")) {
+    return null;
+  }
+
+  return { collection, id } as const;
+}
+
+const checkpointTransfer: CollectionBeforeChangeHook<
+  LockedDocumentData
+> = async ({ data, operation, originalDoc, req }) => {
+  if (operation === "update" && originalDoc && req.user) {
+    const document = lockedDraft(originalDoc);
+
+    if (document) {
+      req.context.studioTransfer = await transferEditorLease(
+        req,
+        document,
+        String(originalDoc.id),
+        String(originalDoc.user?.value),
+      );
+    }
+  }
+
+  return data;
+};
+
+const lockGeneration: CollectionAfterReadHook<LockedDocumentData> = async ({
+  doc,
+  req,
+}) => {
+  const document = lockedDraft(doc);
+
+  if (!document || req.payloadAPI !== "REST" || !req.user) {
+    return doc;
+  }
+
+  const transfer = req.context.studioTransfer;
+
+  const lease = isNumber(transfer)
+    ? { editorGeneration: transfer, anotherTab: false }
+    : await readEditorGeneration(req, document, String(doc.id));
+
+  return { ...doc, ...lease };
+};
+
 type FormStateLockArgs = {
   req?: PayloadRequest;
   collectionSlug?: string;
@@ -418,7 +473,12 @@ export function keepDocumentLocksInOrganization(
   };
   locks.hooks = {
     ...locks.hooks,
-    beforeChange: [...(locks.hooks?.beforeChange ?? []), lockHeldByCaller],
+    beforeChange: [
+      ...(locks.hooks?.beforeChange ?? []),
+      checkpointTransfer,
+      lockHeldByCaller,
+    ],
+    afterRead: [...(locks.hooks?.afterRead ?? []), lockGeneration],
     beforeOperation: [...(locks.hooks?.beforeOperation ?? []), noteLeftEditor],
   };
 

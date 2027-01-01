@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isObjectValue } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
 import {
+  checkEditorLease,
   isServicePortRequest,
   lockNewestPageSave,
   lockNewestSave,
@@ -135,7 +136,7 @@ export function refuseStaleSave(
 
     const compareTime = loaded.stated || loaded.autosave;
 
-    if (collection !== "pages" && !compareTime) {
+    if (collection !== "pages" && collection !== "navigation" && !compareTime) {
       return data;
     }
 
@@ -162,6 +163,8 @@ export function refuseStaleSave(
       if (compareTime && current.savedAt !== loaded.instant) {
         throw new APIError(STALE_DOCUMENT_MESSAGE, 409, stale);
       }
+
+      await checkEditorLease(req, { collection, id }, current.savedAt);
 
       const originalParent =
         idOf(originalDoc.parentPage)?.toLowerCase() ?? null;
@@ -194,6 +197,10 @@ export function refuseStaleSave(
 
     if (newest === null) {
       throw new NotFound(req.t);
+    }
+
+    if (collection === "navigation") {
+      await checkEditorLease(req, { collection, id }, newest);
     }
 
     if (!compareTime || newest === loaded.instant) {

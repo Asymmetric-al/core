@@ -119,6 +119,7 @@ const relationValueSchema = z.union([
 
 const lockTransferResponseSchema = z.object({
   doc: z.object({
+    editorGeneration: z.int().positive(),
     document: z.object({
       relationTo: z.string(),
       value: relationValueSchema,
@@ -3531,6 +3532,17 @@ test("@cms publishing capability and Core session gate who is offered publishing
         const response = await transferred;
         expect(response.status()).toBe(200);
         const { doc } = lockTransferResponseSchema.parse(await response.json());
+        expect(
+          response.request().headers()["x-asym-web-studio-loaded-at"],
+        ).toBeTruthy();
+        expect(
+          response.request().headers()["x-asym-web-studio-editor-call"],
+        ).toBeTruthy();
+        expect(doc.editorGeneration).toBeGreaterThan(
+          Number(
+            response.request().headers()["x-asym-web-studio-lock-generation"],
+          ),
+        );
         expect(doc.document.relationTo).toBe("pages");
         expect(doc.document.value).toBe(id);
         expect(doc.user.value).toBe(actor?.id);

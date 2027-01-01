@@ -122,6 +122,13 @@ beforeEach(() => {
     throw new Error(`Unexpected publication read ${address}`);
   });
   vi.stubGlobal("fetch", async (address: string, init?: RequestInit) => {
+    if (
+      address.startsWith("/web-studio/api/payload-locked-documents?") &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return Response.json({ docs: [] });
+    }
+
     if (address === "/web-studio/api/payload-preferences/pinned-documents") {
       return Response.json({ value: [] });
     }

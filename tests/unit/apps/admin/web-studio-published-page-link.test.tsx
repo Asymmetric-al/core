@@ -166,6 +166,13 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
     if (
+      path.startsWith("/web-studio/api/payload-locked-documents?") &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return Promise.resolve(Response.json({ docs: [] }));
+    }
+
+    if (
       path === "/web-studio-api/payload-preferences/pinned-documents" &&
       !init?.method
     ) {

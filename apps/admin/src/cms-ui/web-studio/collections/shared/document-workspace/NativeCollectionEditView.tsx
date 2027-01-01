@@ -63,6 +63,7 @@ import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
 import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
+import { OtherEditingTab } from "./other-editing-tab";
 import { OldAddresses } from "./old-addresses";
 import {
   DocumentPageData,
@@ -1121,6 +1122,16 @@ function NativeDocumentFormBridge({
 
   return (
     <>
+      {isPublishableCollection &&
+      documentId &&
+      !isLockedByAnother &&
+      !isCreateForm(id) ? (
+        <OtherEditingTab
+          key={documentId}
+          id={documentId}
+          collection={studioConfig.slug}
+        />
+      ) : null}
       <DocumentTextRecord
         isSending={
           processing ||

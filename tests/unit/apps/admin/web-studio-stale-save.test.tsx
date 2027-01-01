@@ -205,6 +205,13 @@ async function network(
 
   const { pathname, search } = new URL(request.url);
 
+  if (
+    pathname === "/web-studio/api/payload-locked-documents" &&
+    request.method === "GET"
+  ) {
+    return Response.json({ docs: [] });
+  }
+
   if (pathname === "/web-studio/api/web-studio/heads") {
     return headsResponse();
   }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import { loadWithLimits } from "../../../fixtures/cms-capacity";
-import { readColumn, readText } from "../../../fixtures/pg-results";
+import { readColumn, readRowId, readText } from "../../../fixtures/pg-results";
 
 import type { CmsStack, Person } from "./cms-harness";
 
@@ -93,6 +93,138 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
         headers: { [loaded]: saved.toISOString(), [saveKey]: key },
       },
     );
+
+  it.each(["same person", "different person"])(
+    "seals the current draft in the transfer transaction for a second tab of the %s",
+    async (who) => {
+      const { id } = await s.page(tenant, site);
+      const current = await save(ana, id, "Before transfer");
+      const editor = who === "same person" ? ana : ben;
+      const tab = randomUUID();
+
+      const lockId = readRowId(
+        await s.payload.db.create({
+          collection: "payload-locked-documents",
+          data: {
+            document: { relationTo: "pages", value: id },
+            user: { relationTo: "principal-links", value: ana.id },
+          },
+          req: await s.reqFor(ana),
+        }),
+      );
+
+      const path = `/web-studio/api/payload-locked-documents/${lockId}`;
+
+      const transfer = (generation: number, saved = current.saved) =>
+        s.restAs(
+          editor,
+          "PATCH",
+          path,
+          {},
+          {
+            headers: {
+              [loaded]: saved.toISOString(),
+              "x-asym-web-studio-editor-call": `${tab}:2`,
+              "x-asym-web-studio-lock-generation": String(generation),
+            },
+          },
+        );
+
+      const state = async () =>
+        (
+          await s.admin.query<{
+            autosave: boolean;
+            actor: string | null;
+            holder: string;
+          }>(
+            `select v.autosave, c.actor, u.principal_links_id as holder
+       from cms._pages_v v left join cms.page_checkpoints c on c.version_id=v.id and c.cause='taken_over'
+       cross join cms.payload_locked_documents_rels u where v.id=$1 and u.parent_id=$2 and u.path='user'`,
+            [current.id, lockId],
+          )
+        ).rows;
+
+      const before = [{ autosave: true, actor: null, holder: ana.id }];
+      const trigger = `stop_${randomUUID().replaceAll("-", "")}`;
+
+      try {
+        await expect(transfer(0, new Date(0))).resolves.toMatchObject({
+          status: 409,
+        });
+        await expect(state()).resolves.toEqual(before);
+
+        for (const target of [
+          `insert on cms.page_checkpoints for each row when (new.page_id='${id}' and new.cause='taken_over')`,
+          `insert on cms.payload_kv for each row when (new.key='studio-lease:pages:${id}')`,
+        ]) {
+          await s.admin
+            .query(`create function cms.${trigger}() returns trigger language plpgsql as $$
+            begin raise exception 'Stop transfer'; end; $$;
+          create trigger ${trigger} after ${target} execute function cms.${trigger}()`);
+
+          try {
+            await expect(transfer(0)).resolves.toMatchObject({ status: 500 });
+          } finally {
+            await s.admin.query(`drop function cms.${trigger}() cascade`);
+          }
+
+          await expect(state()).resolves.toEqual(before);
+        }
+
+        const accepted = await transfer(0);
+        expect(accepted.status, JSON.stringify(accepted.json)).toBe(200);
+        expect(accepted.json).toMatchObject({ doc: { editorGeneration: 1 } });
+        await expect(state()).resolves.toEqual([
+          { autosave: false, actor: editor.id, holder: editor.id },
+        ]);
+        await expect(transfer(0)).resolves.toMatchObject({ status: 409 });
+        const locks = `/web-studio/api/payload-locked-documents?depth=0&where[document.value][equals]=${id}&where[document.relationTo][equals]=pages&where[user.value][equals]=${editor.id}`;
+        const leftTab = randomUUID();
+
+        const otherTab = await s.restAs(editor, "GET", locks, undefined, {
+          headers: { "x-asym-web-studio-editor-call": `${leftTab}:1` },
+        });
+
+        expect(otherTab.json).toMatchObject({
+          docs: [{ id: lockId, editorGeneration: 1, anotherTab: true }],
+        });
+        await s.restAs(editor, "DELETE", locks, undefined, {
+          headers: { "x-asym-web-studio-editor-left": `${leftTab}:2` },
+        });
+        await expect(state()).resolves.toEqual([
+          { autosave: false, actor: editor.id, holder: editor.id },
+        ]);
+
+        const edit = (session: string, generation: number) =>
+          s.restAs(
+            editor,
+            "PATCH",
+            `/web-studio/api/pages/${id}?depth=0&draft=true&autosave=true`,
+            { title: "After transfer" },
+            {
+              headers: {
+                [loaded]: current.saved.toISOString(),
+                [saveKey]: randomUUID(),
+                "x-asym-web-studio-editor-call": `${session}:3`,
+                "x-asym-web-studio-lock-generation": String(generation),
+              },
+            },
+          );
+
+        await expect(edit(randomUUID(), 1)).resolves.toMatchObject({
+          status: 409,
+        });
+        await expect(edit(tab, 0)).resolves.toMatchObject({ status: 409 });
+        await expect(edit(tab, 1)).resolves.toMatchObject({ status: 200 });
+        expect((await latest(id)).id).not.toBe(current.id);
+      } finally {
+        await s.admin.query(
+          "delete from cms.payload_locked_documents where id=$1",
+          [lockId],
+        );
+      }
+    },
+  );
 
   it("rolls one person's autosave and keeps their last words before another editor takes over", async () => {
     const { id } = await s.page(tenant, site);

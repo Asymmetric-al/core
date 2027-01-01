@@ -1,5 +1,7 @@
 export const EDITOR_CALL_HEADER = "x-asym-web-studio-editor-call";
 
+export const LOCK_GENERATION_HEADER = "x-asym-web-studio-lock-generation";
+
 export const EDITOR_LEFT_HEADER = "x-asym-web-studio-editor-left";
 
 export type EditorCall = { readonly order: number; readonly page: string };

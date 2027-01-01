@@ -19,6 +19,7 @@ import {
   failed,
   held,
   OPENED,
+  PERSON,
   SITE,
   openStudioEditor,
   pass,
@@ -625,4 +626,75 @@ test("matches the same reference across all three drafts even while the current 
   expect(complete.current?.match(/Picture 2/g)).toHaveLength(2);
   expect(JSON.stringify(complete)).not.toContain(DOC);
   expect(JSON.stringify(complete)).not.toContain(VERSION);
+});
+
+test.each([undefined, PERSON])(
+  "offers a separate editing tab a deliberate takeover and keeps the draft available on refusal with initial lock %s",
+  async (lockedBy) => {
+    const path = "/web-studio/api/payload-locked-documents";
+
+    const lock = {
+      id: VERSION,
+      document: { relationTo: "pages", value: DOC },
+      editorGeneration: 1,
+      anotherTab: true,
+    };
+
+    network.session = (pathname) => {
+      if (pathname === path) {
+        return Response.json({ docs: [lock] });
+      }
+
+      return pathname === `${path}/${VERSION}`
+        ? Response.json({}, { status: 409 })
+        : null;
+    };
+
+    await openStudioEditor({ lockedBy });
+    await pass(50);
+    fireEvent.click(screen.getByRole("button", { name: "Take over editing" }));
+    await pass(50);
+    expect(screen.getByText(/Reload before taking over/)).toBeTruthy();
+    expect(network.saves).toHaveLength(0);
+  },
+);
+
+test("sends the reviewed draft and the tab's new generation only after takeover succeeds", async () => {
+  await openStudioEditor();
+
+  const lock = {
+    id: VERSION,
+    document: { relationTo: "pages", value: DOC },
+    editorGeneration: 3,
+  };
+
+  const path = "/web-studio/api/payload-locked-documents";
+  const sentHeaders: Headers[] = [];
+  network.session = (pathname, headers) => {
+    if (pathname === path) {
+      return Response.json({ docs: [lock] });
+    }
+
+    if (pathname === `${path}/${VERSION}`) {
+      sentHeaders.push(headers);
+
+      return Response.json({ doc: { ...lock, editorGeneration: 4 } });
+    }
+
+    return null;
+  };
+
+  await window.fetch(path);
+  await window.fetch(`${path}/${VERSION}`, { method: "PATCH" });
+  const transfer = sentHeaders[0];
+  expect(transfer?.get("x-asym-web-studio-loaded-at")).toBe(OPENED);
+  expect(transfer?.get("x-asym-web-studio-lock-generation")).toBe("3");
+  await restore();
+  const command = network.saves[0]?.headers;
+  expect(command?.get("x-asym-web-studio-lock-generation")).toBe("4");
+  const session = transfer?.get("x-asym-web-studio-editor-call")?.split(":")[0];
+  expect(session).toBeTruthy();
+  expect(command?.get("x-asym-web-studio-editor-call")?.split(":")[0]).toBe(
+    session,
+  );
 });

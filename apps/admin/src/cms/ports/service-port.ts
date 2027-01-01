@@ -19,7 +19,19 @@ import {
   readEditingActor,
 } from "../access/tenant-context";
 import { normalizeSitePagePath } from "../publish-serializer";
-import { pageVersionSave, sameInstant } from "../stale-document";
+import {
+  EDITOR_CALL_HEADER,
+  LOCK_GENERATION_HEADER,
+  readEditorCall,
+} from "../editor-calls";
+import {
+  readInstant,
+  WEB_STUDIO_LOADED_AT_HEADER,
+  STALE_DOCUMENT_CODE,
+  STALE_DOCUMENT_MESSAGE,
+  pageVersionSave,
+  sameInstant,
+} from "../stale-document";
 import { idOf } from "../tenancy/reference-id";
 import {
   markConflict,
@@ -379,61 +391,6 @@ async function recordEditorCall(
   );
 
   return departureOrder.safeParse(rows[0]?.data).data ?? null;
-}
-
-export async function lockEditorDeparture(
-  req: PayloadRequest,
-  document: EditedDocument,
-  call: EditorCall,
-  leaving: boolean,
-): Promise<number | null> {
-  if (!req.user) {
-    return null;
-  }
-
-  const key = leftEditorKey(req.user, document, call);
-
-  if (leaving) {
-    const now = Date.now();
-    await req.payload.db.pool.query(
-      `DELETE FROM cms.payload_kv
-        WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
-      [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
-    );
-    await recordEditorCall(req, key, call, false);
-  }
-
-  const lockedDeparture: unknown = await req.payload.db.updateOne({
-    collection: "payload-kv",
-    req,
-    where: { key: { equals: key } },
-    data: { key },
-    options: { atomic: true },
-  });
-
-  const note = isJsonBodyRecord(lockedDeparture) ? lockedDeparture.data : null;
-
-  return departureOrder.safeParse(note).data ?? null;
-}
-
-export async function hasEditorLeftSince(
-  req: PayloadRequest,
-  document: EditedDocument,
-  call: EditorCall,
-  phase: "start" | "finish",
-): Promise<boolean> {
-  if (!req.user) {
-    return false;
-  }
-
-  const key = leftEditorKey(req.user, document, call);
-
-  const left =
-    phase === "start"
-      ? await recordEditorCall(req, key, call, true)
-      : departureOrder.safeParse(await req.payload.kv.get(key)).data;
-
-  return isNumber(left) && left > call.order;
 }
 
 export async function ensurePrincipalLink(
@@ -1491,6 +1448,285 @@ export async function lockNewestPageSave(
         parentPage: parsed.data.parent_page_id,
       }
     : null;
+}
+
+type LockedDraft = { collection: "pages" | "navigation"; id: string };
+
+const leaseKey = ({ collection, id }: LockedDraft) =>
+  `studio-lease:${collection}:${id}`;
+
+const leaseSchema = z.object({
+  lock: z.guid(),
+  actor: z.guid(),
+  session: z.guid().nullable(),
+  generation: z.int().nonnegative(),
+  until: z.number(),
+});
+
+export async function lockEditorDeparture(
+  req: PayloadRequest,
+  document: EditedDocument,
+  call: EditorCall,
+  leaving: boolean,
+): Promise<number | null> {
+  if (!req.user) {
+    return null;
+  }
+
+  const key = leftEditorKey(req.user, document, call);
+
+  if (leaving) {
+    const now = Date.now();
+    await req.payload.db.pool.query(
+      `DELETE FROM cms.payload_kv
+        WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
+      [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
+    );
+    await recordEditorCall(req, key, call, false);
+  }
+
+  const lockedDeparture: unknown = await req.payload.db.updateOne({
+    collection: "payload-kv",
+    req,
+    where: { key: { equals: key } },
+    data: { key },
+    options: { atomic: true },
+  });
+
+  const note = isJsonBodyRecord(lockedDeparture) ? lockedDeparture.data : null;
+
+  const departure = departureOrder.safeParse(note).data ?? null;
+  const { collection, id } = document;
+
+  if (
+    departure !== null &&
+    (collection === "pages" || collection === "navigation")
+  ) {
+    const { db } = await saveTransaction(req);
+    const lease = leaseKey({ collection, id: String(id) });
+
+    const { rows } = await db.execute(
+      sql`select data from cms.payload_kv where key=${lease} for update`,
+    );
+
+    const held = leaseSchema.nullish().parse(rows[0]?.data);
+
+    if (
+      held?.session &&
+      (held.session !== call.page || held.actor !== req.user.id)
+    ) {
+      return null;
+    }
+
+    if (held && (leaving ? departure === call.order : departure > call.order)) {
+      await db.execute(sql`delete from cms.payload_kv where key=${lease}`);
+    }
+  }
+
+  return departure;
+}
+
+export async function hasEditorLeftSince(
+  req: PayloadRequest,
+  document: EditedDocument,
+  call: EditorCall,
+  phase: "start" | "finish",
+): Promise<boolean> {
+  if (!req.user) {
+    return false;
+  }
+
+  const key = leftEditorKey(req.user, document, call);
+
+  const left =
+    phase === "start"
+      ? await recordEditorCall(req, key, call, true)
+      : departureOrder.safeParse(await req.payload.kv.get(key)).data;
+
+  const departed = isNumber(left) && left > call.order;
+  const { collection, id } = document;
+
+  if (
+    !departed &&
+    phase === "finish" &&
+    (collection === "pages" || collection === "navigation")
+  ) {
+    const lease = leaseKey({ collection, id: String(id) });
+    await req.payload.db.pool.query(
+      `insert into cms.payload_kv as stored(key,data)
+       select $1,jsonb_build_object('actor',$2::uuid,'lock',l.id,'session',$3::uuid,'generation',0,'until',$4::bigint)
+       from cms.payload_locked_documents l
+       join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
+       join cms.payload_locked_documents_rels u on u.parent_id=l.id and u.path='user'
+       where (case when $5='pages' then d.pages_id else d.navigation_id end)=$6 and u.principal_links_id=$2
+       order by l.updated_at desc limit 1
+       on conflict(key) do update set data=case
+         when stored.data->'until'<to_jsonb($7::bigint)
+         then excluded.data
+         when stored.data->'session'=excluded.data->'session' and stored.data->'actor'=excluded.data->'actor'
+         then stored.data || jsonb_build_object('lock',excluded.data->'lock','until',excluded.data->'until')
+         else stored.data end`,
+      [
+        lease,
+        req.user.id,
+        call.page,
+        Date.now() + budgetLimit("save.editLockSeconds") * 1000,
+        collection,
+        id,
+        Date.now(),
+      ],
+    );
+  }
+
+  return departed;
+}
+
+export async function readEditorGeneration(
+  req: PayloadRequest,
+  document: LockedDraft,
+  lock: string,
+) {
+  const lease = leaseSchema
+    .nullish()
+    .parse(await req.payload.kv.get(leaseKey(document)));
+
+  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
+
+  return {
+    editorGeneration: lease?.lock === lock ? lease.generation : 0,
+    anotherTab: Boolean(
+      call &&
+      lease?.lock === lock &&
+      lease.until > Date.now() &&
+      lease.actor === req.user?.id &&
+      lease.session &&
+      lease.session !== call.page,
+    ),
+  };
+}
+
+async function activeLease(db: WriteSession["db"], document: LockedDraft) {
+  const result = await db.execute(sql`
+    select l.id, u.principal_links_id as holder, k.data
+    from cms.payload_locked_documents l
+    join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
+    join cms.payload_locked_documents_rels u on u.parent_id=l.id and u.path='user'
+    left join cms.payload_kv k on k.key=${leaseKey(document)}
+    where ${document.collection === "pages" ? sql`d.pages_id` : sql`d.navigation_id`}=${document.id}
+      and l.updated_at > clock_timestamp()-make_interval(secs=>${budgetLimit("save.editLockSeconds")})
+    limit 2 for update of l`);
+
+  if (result.rows.length > 1) {
+    throw new APIError("Editing changed. Reload before continuing.", 409);
+  }
+
+  const row = result.rows[0];
+
+  if (!row) {
+    return null;
+  }
+
+  const previous = leaseSchema.nullish().parse(row.data);
+
+  return {
+    lock: row.id,
+    holder: row.holder,
+    previous,
+    lease: previous?.lock === row.id ? previous : null,
+  };
+}
+
+export async function transferEditorLease(
+  req: PayloadRequest,
+  document: LockedDraft,
+  lock: string,
+  holder: string,
+) {
+  const actor = readEditingActor(req);
+  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
+  const savedAt = await lockNewestSave(req, document.collection, document.id);
+  const { db } = await saveTransaction(req);
+  const current = await activeLease(db, document);
+
+  if (
+    !actor ||
+    savedAt === null ||
+    !current ||
+    current.lock !== lock ||
+    current.holder !== holder ||
+    (req.payloadAPI === "REST" &&
+      (!call ||
+        readInstant(req.headers.get(WEB_STUDIO_LOADED_AT_HEADER)) !== savedAt ||
+        req.headers.get(LOCK_GENERATION_HEADER) !==
+          String(current.lease?.generation ?? 0))) ||
+    (call &&
+      current.lease?.session === call.page &&
+      current.lease.actor === actor.userId)
+  ) {
+    throw new APIError("Editing changed. Reload before taking over.", 409);
+  }
+
+  if (document.collection === "pages") {
+    const sealed = await db.execute(sql`
+      with current as (
+        update cms._pages_v set autosave=false where version_tenant=${actor.tenantId} and parent_id=${document.id}
+        and latest and version_updated_at=${new Date(savedAt).toISOString()}
+        returning id
+      ), checkpoint as (
+        insert into cms.page_checkpoints(tenant,page_id,version_id,actor,cause)
+        select ${actor.tenantId},${document.id},id,${actor.userId},'taken_over' from current on conflict do nothing
+      )
+      select id from current`);
+
+    if (sealed.rows.length !== 1) {
+      throw new APIError("The draft changed. Reload before taking over.", 409);
+    }
+  }
+
+  const lease = leaseSchema.parse({
+    lock,
+    actor: actor.userId,
+    session: call?.page ?? null,
+    until: Date.now() + budgetLimit("save.editLockSeconds") * 1000,
+    generation: (current.previous?.generation ?? 0) + 1,
+  });
+
+  await db.execute(sql`
+    insert into cms.payload_kv(key,data) values (${leaseKey(document)},${JSON.stringify(lease)}::jsonb)
+    on conflict (key) do update set data=excluded.data`);
+
+  return lease.generation;
+}
+
+export async function checkEditorLease(
+  req: PayloadRequest,
+  document: LockedDraft,
+  savedAt: number,
+) {
+  const { db } = await saveTransaction(req);
+
+  const { rows } = await db.execute(
+    sql`select data from cms.payload_kv where key=${leaseKey(document)} for update`,
+  );
+
+  const lease = leaseSchema.nullish().parse(rows[0]?.data);
+  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
+
+  if (
+    lease?.session &&
+    lease.generation > 0 &&
+    lease.until > Date.now() &&
+    (lease.session !== call?.page ||
+      lease.actor !== req.user?.id ||
+      req.headers.get(LOCK_GENERATION_HEADER) !== String(lease.generation))
+  ) {
+    throw new APIError(STALE_DOCUMENT_MESSAGE, 409, {
+      ...document,
+      code: STALE_DOCUMENT_CODE,
+      loadedAt: req.headers.get(WEB_STUDIO_LOADED_AT_HEADER),
+      savedAt: new Date(savedAt).toISOString(),
+    });
+  }
 }
 
 export async function protectPageDraft(

@@ -156,6 +156,17 @@ beforeEach(() => {
     const address = new URL(url, window.location.href);
 
     if (
+      (init?.method ?? "GET") === "GET" &&
+      address.pathname === "/web-studio/api/payload-locked-documents" &&
+      address.searchParams.get("where[document.relationTo][equals]") ===
+        "pages" &&
+      address.searchParams.get("where[document.value][equals]") ===
+        String(fixture.info.data.id)
+    ) {
+      return Response.json({ docs: [] });
+    }
+
+    if (
       init?.method === "DELETE" &&
       init.keepalive &&
       address.pathname === "/web-studio/api/payload-locked-documents"

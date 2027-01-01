@@ -153,13 +153,16 @@ const removeAsked = async ({ collection, where }: Asked) => {
 };
 
 const inMemory = {
-  beginTransaction: async () => null,
+  beginTransaction: async () => "departure",
+  commitTransaction: async () => {},
+  rollbackTransaction: async () => {},
+  sessions: { departure: { db: { execute: async () => ({ rows: [] }) } } },
   pool: {
     query: async (
       sql: string,
       [key, note]: [string, { order: number; open: boolean }],
     ) => {
-      if (sql.startsWith("DELETE")) {
+      if (sql.startsWith("DELETE") || key.startsWith("studio-lease:")) {
         return { rows: [] };
       }
 
