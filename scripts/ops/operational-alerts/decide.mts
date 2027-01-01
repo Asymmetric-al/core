@@ -179,38 +179,32 @@ export function decide(
       const address = addresses[role];
       const known = owed[role]?.address === address ? owed[role] : undefined;
 
+      const pending = incident
+        ? state.messages
+            .filter(
+              (message) =>
+                message.role === role &&
+                message.address === address &&
+                message.queuedAt >= incident.openedAt &&
+                message.codes.includes(code),
+            )
+            .map((message) => message.id)
+        : [];
+
       const reached =
-        incident?.told[role]?.address === address ||
-        incident?.reached?.[role] === address;
+        incident?.reached?.[role] === address ||
+        (incident?.told[role]?.address === address && pending.length === 0);
 
       if (reached) {
         owed[role] = makeRecovery(address, null, {
-          awaiting: known?.awaiting,
+          awaiting: [...new Set([...(known?.awaiting ?? []), ...pending])],
           due: true,
         });
-      }
-
-      if (incident && !reached) {
-        const awaiting = state.messages
-          .filter(
-            (message) =>
-              message.role === role &&
-              message.address === address &&
-              message.queuedAt >= incident.openedAt &&
-              message.codes.includes(code),
-          )
-          .map((message) => message.id);
-
-        if (awaiting.length > 0) {
-          const merged = [
-            ...new Set([...(known?.awaiting ?? []), ...awaiting]),
-          ];
-
-          owed[role] = makeRecovery(address, known?.queuedAt ?? null, {
-            awaiting: merged,
-            due: known ? recoveryDue(known) : false,
-          });
-        }
+      } else if (pending.length > 0) {
+        owed[role] = makeRecovery(address, known?.queuedAt ?? null, {
+          awaiting: [...new Set([...(known?.awaiting ?? []), ...pending])],
+          due: known ? recoveryDue(known) : false,
+        });
       }
 
       const recovery = owed[role];

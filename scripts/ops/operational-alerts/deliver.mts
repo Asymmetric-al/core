@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Findings, Role } from "./catalog.mts";
+import type { Code, Findings, Role } from "./catalog.mts";
 import type { Channel } from "./channel.mts";
 import type { Addresses } from "./decide.mts";
 import { makeRecovery, recoveryDue } from "./state.mts";
@@ -110,6 +110,16 @@ function recordDelivery(state: State, message: Message) {
   }
 }
 
+const hasClosingFor = (text: string, code: Code) =>
+  text
+    .split("\n")
+    .some(
+      (line) =>
+        (line.startsWith("RECOVERED: ") ||
+          line.startsWith("NOT WATCHED NOW: ")) &&
+        line.endsWith(`[${code}]`),
+    );
+
 export function dropSupersededMail(state: State, findings: Findings) {
   state.messages = state.messages.filter((message) => {
     if (message.providerId !== null) {
@@ -120,12 +130,12 @@ export function dropSupersededMail(state: State, findings: Findings) {
       const recovery = state.recoveries[code]?.[message.role];
       const latest = findings.get(code)?.state;
 
-      return (
-        recovery?.address === message.address &&
-        recovery.queuedAt === message.queuedAt &&
-        latest !== "off" &&
-        latest !== "clear"
-      );
+      const isClosing =
+        (recovery?.address === message.address &&
+          recovery.queuedAt === message.queuedAt) ||
+        hasClosingFor(message.text, code);
+
+      return isClosing && latest !== "off" && latest !== "clear";
     });
 
     if (superseded) {

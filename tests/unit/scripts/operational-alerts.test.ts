@@ -787,7 +787,122 @@ describe("AL-2683: operations alerts", () => {
     expect(recoveriesTo(BACKUP)).toEqual([]);
   });
 
-  it("keeps an already-owed recovery when a reopened incident's late opening bounces", async () => {
+  it("waits for a pending opening before sending recovery even without a bounced reminder", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    const opening = latestTo(RESPONSIBLE, "NEW: Background work").id;
+    capture.answers.delivery.set(opening, "sent");
+    capture.takeMails();
+    found = {};
+    later(15 * MINUTE);
+    await check();
+    later(15 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toEqual([]);
+    expect(recoveriesTo(BACKUP)).toHaveLength(1);
+    later(15 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toEqual([]);
+    capture.answers.delivery.set(opening, "delivered");
+    later(15 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+  });
+
+  it("drops an unsent recovery when an awaited opening delivers and the problem returns in the same run", async () => {
+    const first = await openWithLateOpening();
+    capture.answers.delivery.set(first, "delivered");
+    later(MINUTE);
+    capture.answers.send = "refuse";
+    await expect(check()).resolves.toBe(2);
+
+    const second = await (async () => {
+      capture.answers.send = "accept";
+      found.jobs_failed = { count: 1, organizations: 1, since: START };
+      later(MINUTE);
+      await check();
+      const id = latestTo(RESPONSIBLE, "NEW: Background work").id;
+      capture.answers.delivery.set(id, "sent");
+      later(5 * MINUTE);
+      found.jobs_failed = { count: 2, organizations: 1, since: START };
+      await check();
+      capture.answers.delivery.set(
+        latestTo(RESPONSIBLE, "WORSE: Background work").id,
+        "bounced",
+      );
+      found = {};
+      later(5 * MINUTE);
+      await check();
+      later(5 * MINUTE);
+      await check();
+      later(MINUTE);
+      await expect(run("confirm")).resolves.toBe(0);
+
+      return id;
+    })();
+
+    capture.answers.send = "refuse";
+    later(MINUTE);
+    await expect(check()).resolves.toBe(2);
+    capture.takeMails();
+    capture.answers.delivery.set(second, "delivered");
+    capture.answers.send = "accept";
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    later(MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toEqual([]);
+    expect(textsTo(RESPONSIBLE).at(-1)).toContain("NEW: Background work");
+  });
+
+  it("still owes recovery when an accepted opening expires while the incident is still open", async () => {
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    await check();
+    const opening = latestTo(RESPONSIBLE, "NEW: Background work").id;
+    capture.answers.delivery.set(opening, "sent");
+    later(73 * HOUR);
+    await recordJobs();
+    await check();
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    found.jobs_failed = { count: 2, organizations: 1, since: START };
+    await check();
+    capture.answers.delivery.set(
+      latestTo(RESPONSIBLE, "WORSE: Background work").id,
+      "bounced",
+    );
+    found = {};
+    later(5 * MINUTE);
+    await check();
+    later(5 * MINUTE);
+    await check();
+    capture.takeMails();
+    later(MINUTE);
+    await expect(run("confirm")).resolves.toBe(0);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+  });
+
+  it("keeps an earlier pending opening when a later occurrence reaches and closes first", async () => {
+    const first = await openWithLateOpening();
+    found.jobs_failed = { count: 1, organizations: 1, since: START };
+    later(5 * MINUTE);
+    await check();
+    later(5 * MINUTE);
+    found = {};
+    await check();
+    capture.takeMails();
+    later(5 * MINUTE);
+    await check();
+    later(5 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(1);
+    capture.answers.delivery.set(first, "delivered");
+    later(5 * MINUTE);
+    await check();
+    expect(recoveriesTo(RESPONSIBLE)).toHaveLength(2);
+  });
+
+  it("keeps an already-owed recovery when two reopened late openings both bounce", async () => {
     found.jobs_failed = { count: 1, organizations: 1, since: START };
     await check();
     later(5 * MINUTE);
@@ -816,8 +931,12 @@ describe("AL-2683: operations alerts", () => {
     await expect(run("confirm")).resolves.toBe(0);
     capture.takeMails();
     const secondOpening = await openWithLateOpening();
+    const thirdOpening = await openWithLateOpening();
     capture.takeMails();
     capture.answers.delivery.set(secondOpening, "bounced");
+    later(MINUTE);
+    await check();
+    capture.answers.delivery.set(thirdOpening, "bounced");
     later(MINUTE);
     await check();
     later(MINUTE);
