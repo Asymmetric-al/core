@@ -1,8 +1,8 @@
 -- Down for 20270357366820_al1806_legacy_route_safety.sql (AL-1806). Run it as the migrating role, after every
--- application with the job support_route_resume is rolled back, and after the down file of 20270357366828. The
--- down file of 20270357366577 comes after this one and refuses until then.
+-- application with the job support_route_resume is rolled back, and after the down files of 20270357366828 and
+-- 20270357366822. The down file of 20270357366577 comes after this one and refuses until then.
 --
--- It refuses (55000) while a later migration defines private.support_address_reserved: a guided setup would lose
+-- It refuses (55000) while 20270357366822 is installed, which needs the saved routes to be safe, and while a later migration defines private.support_address_reserved: a guided setup would lose
 -- its protection from the saved routes. It then takes its own lines out of the three commands and drops the rest.
 -- What other migrations wrote in those commands stays, so their down files can run before or after this one.
 --
@@ -21,6 +21,9 @@ SET LOCAL search_path = '';
 
 DO $check$
 BEGIN
+  IF pg_catalog.to_regclass('private.tenant_resend_receiving') IS NOT NULL THEN
+    RAISE EXCEPTION 'al1806: roll back 20270357366822 first' USING ERRCODE = '55000';
+  END IF;
   IF (SELECT pg_catalog.btrim(p.prosrc, E' \n') FROM pg_catalog.pg_proc AS p
        WHERE p.oid = 'private.support_address_reserved(uuid, text)'::pg_catalog.regprocedure)
      IS DISTINCT FROM 'SELECT false;' THEN

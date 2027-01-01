@@ -41,10 +41,7 @@ import {
 } from "../../../fixtures/pg-results";
 import { migrationBody } from "../issue-2674/harness";
 import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
-import {
-  RECEIVING_NEWEST_FIRST,
-  SAVED_ROUTES,
-} from "./support-address-migrations";
+import { RECEIVING_ONLY_NEWEST_FIRST } from "./support-address-migrations";
 import {
   ADMIN_URL,
   holdMailPart,
@@ -64,9 +61,7 @@ const ROLLBACK =
 
 const LATER_MIGRATIONS = [
   "20270357366781_al1743_support_reply.sql",
-  ...RECEIVING_NEWEST_FIRST.filter(
-    (file) => file !== SAVED_ROUTES,
-  ).toReversed(),
+  ...RECEIVING_ONLY_NEWEST_FIRST.toReversed(),
 ];
 
 const RETRIES = "supabase/migrations/20270357366658_al897_frozen_retries.sql";

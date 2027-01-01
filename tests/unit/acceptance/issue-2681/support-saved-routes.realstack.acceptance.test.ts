@@ -14,6 +14,7 @@ import {
   migrationBody,
 } from "../issue-2674/harness";
 import { savedRoutes } from "./saved-routes-harness";
+import { RECEIVING_ONLY_NEWEST_FIRST } from "./support-address-migrations";
 
 const MIGRATION = "20270357366820_al1806_legacy_route_safety.sql";
 
@@ -1203,6 +1204,19 @@ describe.skipIf(!ADMIN_URL)(
         const down = migrationBody(`supabase/migrations/rollback_${MIGRATION}`);
 
         await connected(async (on) => {
+          await on.query("SAVEPOINT receiving");
+          await expect(on.query(down)).rejects.toMatchObject({
+            code: "55000",
+            message: "al1806: roll back 20270357366822 first",
+          });
+          await on.query("ROLLBACK TO SAVEPOINT receiving");
+
+          for (const file of RECEIVING_ONLY_NEWEST_FIRST) {
+            await on.query(
+              migrationBody(`supabase/migrations/rollback_${file}`),
+            );
+          }
+
           await on.query(
             `CREATE OR REPLACE FUNCTION private.support_address_reserved(p_tenant_id uuid, p_address text)
              RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''

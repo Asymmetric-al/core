@@ -50,10 +50,7 @@ import {
 } from "./receiving-harness";
 import type { Asked, Found, Ids, Person } from "./receiving-harness";
 import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
-import {
-  RECEIVING_NEWEST_FIRST,
-  SAVED_ROUTES,
-} from "./support-address-migrations";
+import { RECEIVING_ONLY_NEWEST_FIRST } from "./support-address-migrations";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -2709,12 +2706,8 @@ describe.skipIf(!ADMIN_URL)(
         const mine =
           /disconnect_tenant_email_after_review\(uuid,jsonb\)|tenant_guard\.disconnect_tenant_email_settings\(uuid,jsonb\)|mail_receiving|resend_(accounts|receiving|secret|evidence|moved|lookup)|(note|end)_receiving|receiving_(lookup|check|administrator)|asked_in_time|on_shared_path|note_moved_domains|mail_domain_claims|receiving_account_in_use|settings_tenant_id_id_key/;
 
-        for (const file of RECEIVING_NEWEST_FIRST) {
-          if (file !== SAVED_ROUTES) {
-            await db.query(
-              migrationBody(`supabase/migrations/rollback_${file}`),
-            );
-          }
+        for (const file of RECEIVING_ONLY_NEWEST_FIRST.slice(0, -1)) {
+          await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
         }
 
         const after = await objects();

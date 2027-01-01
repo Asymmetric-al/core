@@ -311,7 +311,7 @@ export function ResendConnectedView({
   );
 
   async function handleDisconnect() {
-    if (!reviewed || changed || unconfirmed) {
+    if (reviewed === null || changed || unconfirmed) {
       return;
     }
 
