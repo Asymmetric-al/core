@@ -22,7 +22,7 @@ A website or an organization cannot change a limit. The list names no hosting pr
 
 ## What happens at a limit
 
-The place named as owner refuses the work and says what to do. The list supplies the number only. For content limits, saving still works: a person can save a page that is too long, and publishing it is refused with the section to change. The live page and its menu stay as they were.
+The place named as owner refuses the work and says what to do. One request is shortened instead: a read of documents by ID that asks for too many rows gets as many as one list may show, because Payload’s own lists ask that way for names. The list supplies the number only. For content limits, saving still works: a person can save a page that is too long, and publishing it is refused with the section to change. The live page and its menu stay as they were.
 
 `withinBudget` treats a missing, negative or endless value as over the limit. A limit that is itself broken admits nothing.
 

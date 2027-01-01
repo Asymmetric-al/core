@@ -231,6 +231,18 @@ function isBoundedList(address: string): boolean {
   );
 }
 
+function lowerReadById(address: string): string | null {
+  const url = new URL(address);
+
+  const namesIds = [...url.searchParams].some(
+    ([name, value]) => name.includes("[id][in]") && value !== "",
+  );
+
+  url.searchParams.set("limit", String(budgetLimit("studio.listRows")));
+
+  return namesIds && isBoundedList(url.href) ? url.href : null;
+}
+
 export function boundedLists<Args>(
   handler: RouteHandler<Args>,
 ): RouteHandler<Args> {
@@ -243,6 +255,15 @@ export function boundedLists<Args>(
         : request.url;
 
       if (!isBoundedList(address)) {
+        const lowered = lowerReadById(address);
+
+        if (lowered) {
+          return await handler(
+            new Request(lowered, { headers: request.headers }),
+            args,
+          );
+        }
+
         return Response.json(
           { errors: [{ message: LIST_LIMIT_MESSAGE }] },
           { status: 400, headers: { "cache-control": "no-store" } },

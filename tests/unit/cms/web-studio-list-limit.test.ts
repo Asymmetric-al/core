@@ -36,7 +36,11 @@ async function ask(request: Request) {
 
   const response = await boundedLists(list)(request, {});
 
-  return { asked: list.mock.calls.length, response };
+  return {
+    asked: list.mock.calls.length,
+    response,
+    sent: list.mock.calls[0]?.[0],
+  };
 }
 
 const get = (path: string) => ask(new Request(`${API}${path}`));
@@ -81,6 +85,10 @@ describe("a Web Studio list", () => {
     "pages?pagination[]=false",
     "pages?[pagination]=false",
     "forms?depth=0&pagination=false&draft=true",
+    `pages?limit=${MOST + 1}&where[title][in]=7,8`,
+    `pages?limit=${MOST + 1}&where[id][not_in]=7,8`,
+    `pages?limit=${MOST + 1}&where[id][in]=`,
+    "pages?limit[]=5000&where[id][in]=7,8",
   ])("refuses %s before anything is read", async (path) => {
     const { asked, response } = await get(path);
 
@@ -89,6 +97,61 @@ describe("a Web Studio list", () => {
     await expect(response.json()).resolves.toEqual(REFUSAL);
     expect(asked).toBe(0);
   });
+
+  it("answers Payload's own lookup of names, which asks for 250 rows by ID, and changes only that number", async () => {
+    const ids = Array.from({ length: 250 }, () => randomUUID());
+
+    const query = {
+      depth: "0",
+      draft: "true",
+      limit: "250",
+      "where[id][in]": ids.join(","),
+      "select[title]": "true",
+    };
+
+    const request = new Request(`${API}pages?${new URLSearchParams(query)}`, {
+      headers: { "Accept-Language": "en", Cookie: "session=1" },
+    });
+
+    const list = vi.fn(async (sent: Request) => {
+      const asked = new URL(sent.url).searchParams;
+      const found = asked.get("where[id][in]")?.split(",") ?? [];
+
+      return Response.json(found.slice(0, Number(asked.get("limit"))));
+    });
+
+    const response = await boundedLists(list)(request, {});
+    const sent = list.mock.calls[0]?.[0];
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(ids.slice(0, MOST));
+    expect([...new URL(sent?.url ?? API).searchParams]).toEqual(
+      Object.entries({ ...query, limit: String(MOST) }),
+    );
+    expect([...(sent?.headers ?? [])]).toEqual([...request.headers]);
+  });
+
+  it.each([
+    `limit=${MOST + 1}&where[id][in]=7,8`,
+    "limit=0&where[id][in][0]=7&where[id][in][1]=8",
+    "pagination=false&where[and][0][id][in][0]=7",
+  ])(
+    "answers a read by ID that asks for too many rows with as many as one list may show, also when sent as a POST: %s",
+    async (query) => {
+      const reads = [
+        await get(`pages?${query}`),
+        await post("pages", query, OVERRIDE),
+      ];
+
+      for (const { response, sent } of reads) {
+        expect(response.status).toBe(200);
+        expect(sent?.method).toBe("GET");
+        expect(new URL(sent?.url ?? API).searchParams.get("limit")).toBe(
+          String(MOST),
+        );
+      }
+    },
+  );
 
   it("holds for a read sent as a POST, and passes the body on", async () => {
     const refused = await post("pages", "limit=0&depth=0", OVERRIDE);
