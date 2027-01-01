@@ -110,7 +110,9 @@ for (const action of ["autosave", "menu", "save"] as const) {
         continue;
       }
 
-      failures.push({ action, reason, unconfirmed, atRisk: true });
+      for (const atRisk of both) {
+        failures.push({ action, reason, unconfirmed, atRisk });
+      }
     }
   }
 }
@@ -129,9 +131,89 @@ test.each(failures)(
       );
       expect(words.includes("server is busy")).toBe(facts.reason === "server");
       expect(words.includes("access")).toBe(facts.reason === "access");
+      expect(!facts.atRisk && /copy|discard/i.test(words)).toBe(false);
       expect(facts.action !== "autosave" && words.includes("keep trying")).toBe(
         false,
       );
     }
+  },
+);
+
+const checks = [
+  ["connection", true],
+  ["server", true],
+  ["server", false],
+  ["access", true],
+  ["missing", true],
+  ["refused", true],
+] as const;
+
+test.each(checks)(
+  "only refers to the action that can check %s, unconfirmed %s",
+  (reason, unconfirmed) => {
+    const restore = saveAdvice({
+      action: "restore",
+      atRisk: false,
+      unconfirmed,
+      reason,
+    });
+
+    expect(restore).toContain("Restore as a new draft");
+    expect(/couldn.t confirm the restore/i.test(restore)).toBe(unconfirmed);
+    expect(restore).not.toMatch(/save again|try again|copy|discard/i);
+
+    for (const created of both) {
+      const problem = {
+        action: "try",
+        atRisk: true,
+        created,
+        reason,
+        unconfirmed,
+      } as const;
+
+      const { description, label } = describeSaveProblem(problem);
+      expect(label).toBe(unconfirmed ? "Save unconfirmed" : "Not saved");
+      expect(description).toMatch(/try again/i);
+      expect(description).not.toMatch(/save again|restore as/i);
+      expect(description.includes("This was created.")).toBe(created);
+      expect(description.includes("You won't get a second one.")).toBe(
+        !created && unconfirmed,
+      );
+      expect(/couldn.t confirm/i.test(description)).toBe(unconfirmed);
+      expect(unconfirmed && /not saved|not created/i.test(description)).toBe(
+        false,
+      );
+      expect(description.includes("Check your connection")).toBe(
+        reason === "connection",
+      );
+      expect(description.includes("server is busy")).toBe(reason === "server");
+    }
+  },
+);
+
+test.each([
+  "access",
+  "fields",
+  "locked",
+  "missing",
+  "too_large",
+  "refused",
+] as const)(
+  "a settled %s correction keeps creation and the ordinary Save action",
+  (reason) => {
+    const message = saveAdvice({
+      action: "save",
+      created: true,
+      unconfirmed: false,
+      atRisk: true,
+      reason,
+    });
+
+    expect(message).toContain(
+      "This was created. Your latest changes are not saved.",
+    );
+    expect(message).not.toMatch(
+      /couldn.t confirm|try again|restore as|second one/i,
+    );
   },
 );
