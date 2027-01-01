@@ -82,7 +82,7 @@ async function attempt(request: Request, submission: Submission) {
   const retryAfterMs = saveRetryDelay(response.status, response.headers);
 
   if (retryAfterMs !== null) {
-    return { retryAfterMs };
+    return { retryAfterMs, unknown: response.status >= 500 };
   }
 
   if (!response.ok || submission.isOpen?.() === false) {
@@ -140,6 +140,8 @@ export async function confirm(
   const deadline = Date.now() + budget;
 
   let retryAfterMs = 0;
+  let unconfirmed = false;
+  let busy = false;
 
   for (const backoff of DELAYS) {
     const delay = Math.max(backoff, retryAfterMs);
@@ -168,11 +170,13 @@ export async function confirm(
     );
 
     if (answer && !("retryAfterMs" in answer)) {
-      return { ...answer, retried: delay > 0 };
+      return { ...answer, unconfirmed };
     }
 
+    unconfirmed ||= !answer || answer.unknown;
+    busy = Boolean(answer);
     retryAfterMs = answer?.retryAfterMs ?? 0;
   }
 
-  return null;
+  return { response: null, doc: null, unconfirmed, busy };
 }

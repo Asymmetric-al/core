@@ -36,8 +36,9 @@ const RECOVERY: Record<WebStudioRefusal, string> = {
     "Switch back to the original website in another tab, if it is still available.",
 };
 
-type SaveProblem = {
-  action: "autosave" | "menu" | "save";
+export type SaveProblem = {
+  action: "autosave" | "menu" | "save" | "try";
+  created?: boolean;
   reason: SaveStopReason | "paused";
   unconfirmed: boolean;
   atRisk: boolean;
@@ -45,54 +46,117 @@ type SaveProblem = {
   held?: boolean;
 };
 
-function saveAdvice({
-  action,
-  reason,
-  unconfirmed,
-  atRisk,
-  notice,
-  held = isSessionHeld(),
-}: SaveProblem) {
-  const prefix = unconfirmed ? "We couldn’t confirm the save. " : "";
+function outcomeOf({ created, unconfirmed, notice, action }: SaveProblem) {
+  if (created) {
+    return unconfirmed
+      ? "This was created. We couldn't confirm your latest changes."
+      : "This was created. Your latest changes are not saved.";
+  }
+
+  if (action === "try") {
+    if (!unconfirmed) {
+      return "This was not created.";
+    }
+
+    return notice
+      ? "We couldn’t confirm that this was created."
+      : "We couldn't confirm that this was created.";
+  }
+
+  return unconfirmed ? "We couldn’t confirm the save." : "";
+}
+
+function gateAdvice(problem: SaveProblem, reason: WebStudioRefusal) {
+  const {
+    action,
+    unconfirmed,
+    created,
+    atRisk,
+    notice,
+    held = isSessionHeld(),
+  } = problem;
+
+  const retry = action === "try";
+  const first = retry && !created && unconfirmed;
+  const copy = reason === "no_session" && !held && atRisk;
+
+  if (notice && !retry && !created && !atRisk && !unconfirmed) {
+    return WEB_STUDIO_REFUSAL_MESSAGES[reason];
+  }
+
+  const words = [outcomeOf(problem)];
+
+  if (notice && retry) {
+    words.push("Keep this form open.");
+  } else if (notice && atRisk) {
+    words.push("Your changes are still here.");
+  } else if (!notice && (!retry || reason === "no_session")) {
+    words.push(REASON[reason]);
+  }
+
+  if (copy) {
+    words.push(
+      notice
+        ? `Copy your text first. ${RECOVERY.no_session}`
+        : "Copy your text first, then sign in again.",
+    );
+
+    if (first) {
+      words.push(
+        "It may already have been created. Check the list before you create it again.",
+      );
+    }
+  } else {
+    words.push(
+      RECOVERY[reason],
+      retry ? "Then try again here." : "Then save again here.",
+    );
+
+    if (first) {
+      words.push("You won't get a second one.");
+    }
+  }
+
+  if (notice && !retry && atRisk) {
+    words.push("Reloading will discard your changes.");
+  }
+
+  return words.filter(Boolean).join(" ");
+}
+
+export function saveAdvice(problem: SaveProblem) {
+  const { action, reason, unconfirmed, created, atRisk } = problem;
 
   if (isWebStudioRefusal(reason)) {
-    const copy = reason === "no_session" && !held && atRisk;
+    return gateAdvice(problem, reason);
+  }
 
-    if (notice) {
-      if (!atRisk && !unconfirmed) {
-        return WEB_STUDIO_REFUSAL_MESSAGES[reason];
-      }
+  const outcome = outcomeOf(problem);
+  const prefix = outcome ? `${outcome} ` : "";
 
-      const kept = atRisk ? "Your changes are still here. " : "";
-      const loss = atRisk ? " Reloading will discard your changes." : "";
+  if (action === "try") {
+    const once = !created && unconfirmed ? " You won't get a second one." : "";
 
-      const advice = copy
-        ? `Copy your text first. ${RECOVERY[reason]}`
-        : `${RECOVERY[reason]} Then save again here.`;
-
-      return `${prefix}${kept}${advice}${loss}`;
+    if (reason === "connection") {
+      return `${prefix}Check your connection, then try again.${once}`;
     }
 
-    if (reason !== "no_session") {
-      const next =
-        unconfirmed || !atRisk
-          ? `${RECOVERY[reason]} Then save again here.`
-          : KEEP_THEN_RELOAD;
+    const why =
+      reason === "refused"
+        ? "The server refused the check."
+        : REASON[reason === "paused" ? "server" : reason];
 
-      return `${prefix}${REASON[reason]} ${next}`;
-    }
-
-    const next = copy
-      ? "Copy your text first, then sign in again."
-      : "Sign in again, then save again.";
-
-    return `${prefix}${REASON[reason]} ${next}`;
+    return `${prefix}${why} Keep this form open and try again here.${once}`;
   }
 
   if (reason === "paused") {
     return unconfirmed
       ? "We couldn’t confirm your save. Autosave is paused. Keep this page open."
       : "Your latest changes are not saved. Autosave is paused. Keep this page open.";
+  }
+
+  if (created) {
+    return `${prefix}${REASON[reason]}`;
   }
 
   if (reason === "fields") {
@@ -138,8 +202,9 @@ export function describeSaveProblem(problem: SaveProblem) {
   return {
     description,
     label: problem.unconfirmed ? "Save unconfirmed" : "Not saved",
-    announcement: problem.unconfirmed
-      ? description
-      : `Your latest changes are not saved. ${description}`,
+    announcement:
+      problem.unconfirmed || problem.created || problem.reason === "paused"
+        ? description
+        : `Your latest changes are not saved. ${description}`,
   };
 }

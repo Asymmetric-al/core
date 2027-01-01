@@ -110,6 +110,7 @@ import { StudioLayout } from "../../../shell/studio-layout";
 import {
   isCreateForm,
   useOpenCreate,
+  useCreateProblem,
 } from "../../../shell/web-studio-document-create";
 import {
   loadedSaveKey,
@@ -1049,7 +1050,10 @@ function NativeDocumentFormBridge({
     submitted,
   };
 
+  const createProblem = useCreateProblem(`/${studioConfig.slug}`, id);
+
   const stateItems = buildNativeDocumentStateItems({
+    createProblem,
     ...saveState,
     backgroundProcessing,
     coreHead,

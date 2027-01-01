@@ -263,7 +263,9 @@ describe("Web Studio create requests", () => {
     const pending = submit();
     await vi.advanceTimersByTimeAsync(61_000);
     expect((await pending).status).toBe(503);
-    expect(creates.paused("/navigation")).toBe(UNCONFIRMED_CREATE);
+    expect(creates.paused("/navigation")).toMatch(
+      /couldn.t confirm.*server is busy/,
+    );
     expect(calls).toHaveLength(2);
     expect((await submit()).status).toBe(201);
     expect(calls).toHaveLength(3);
@@ -609,6 +611,37 @@ describe("Web Studio create requests", () => {
     },
   );
 
+  it.each([408, 425, 429])(
+    "distinguishes an answered %i from a lost creation",
+    async (status) => {
+      const { answer, submit, creates } = editor();
+      answer
+        .mockResolvedValueOnce(
+          new Response(null, { status, headers: { "Retry-After": "60" } }),
+        )
+        .mockResolvedValueOnce(webStudioRefusalResponse("no_session"));
+      await submit();
+      expect(creates.paused("/navigation")).toContain("This was not created.");
+      expect(creates.paused("/navigation")).toContain("The server is busy.");
+      await submit();
+      expect(creates.paused("/navigation")).not.toMatch(
+        /couldn.t confirm|may already/i,
+      );
+    },
+  );
+
+  it("keeps the fact of creation when a correction is definitely refused", async () => {
+    const { answer, submit, creates, loseAll } = editor();
+    await loseAll();
+    answer
+      .mockResolvedValueOnce(success())
+      .mockResolvedValueOnce(new Response(null, { status: 413 }));
+    await submit("Changed");
+    expect(creates.paused("/navigation")).toContain("This was created.");
+    expect(creates.paused("/navigation")).toContain("too large");
+    expect(creates.paused("/navigation")).not.toMatch(/couldn.t confirm/);
+  });
+
   it("keeps a JSON create through sign-in without showing a connection failure", async () => {
     const { creates, submit, calls, answer } = editor();
 
@@ -625,8 +658,9 @@ describe("Web Studio create requests", () => {
       errors: [],
     });
     expect(creates.paused("/navigation")).toContain(
-      "Copy your text first, then sign in again. It may already have been created.",
+      "Copy your text first, then sign in again.",
     );
+    expect(creates.paused("/navigation")).toContain("This was not created.");
     await submit("Two");
     expect(calls.map(({ method, body }) => [method, body])).toEqual([
       ["POST", '{"label":"One"}'],

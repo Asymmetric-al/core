@@ -173,6 +173,10 @@ const STOP_REASONS = new Map<number, SaveStopReason>([
   [423, "locked"],
 ]);
 
+export function saveStopReason(status: number): SaveStopReason {
+  return STOP_REASONS.get(status) ?? "refused";
+}
+
 export const fieldRefusalSchema = z
   .object({
     errors: z.array(
@@ -271,7 +275,7 @@ export function readSaveResult(
   return decided({
     kind: "stopped",
     noticed,
-    reason: noticed ? refusal : (STOP_REASONS.get(status) ?? "refused"),
+    reason: noticed ? refusal : saveStopReason(status),
   });
 }
 
@@ -570,10 +574,13 @@ export function isSaveUnsettled(status: SaveStatus | null): boolean {
   return (status?.inFlight.size ?? 0) > 0 || isAnswerMissing(status);
 }
 
-export function useUnconfirmedSave() {
+export function useUnconfirmedSave(key?: string) {
   return useSyncExternalStore(
     subscribe,
-    () => [...statuses.values()].some(isAnswerMissing),
+    () =>
+      key
+        ? isAnswerMissing(readSaveStatus(key))
+        : [...statuses.values()].some(isAnswerMissing),
     () => false,
   );
 }

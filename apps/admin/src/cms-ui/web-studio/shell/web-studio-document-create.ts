@@ -1,19 +1,20 @@
 import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { SCOPE_GENERATION_HEADER } from "@asym/auth/request-headers";
 import { readDocumentScopeForSend } from "@asym/database/document-scope";
-import { isSessionHeld } from "@asym/database/session-hold";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
 import { useEffect, useSyncExternalStore } from "react";
 
 import {
   WEB_STUDIO_REFUSAL_HEADER,
-  WEB_STUDIO_REFUSAL_MESSAGES,
+  isWebStudioRefusal,
 } from "../../../cms/auth/web-studio-refusal";
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { useOpenEditor } from "./web-studio-open-editors";
 import { rememberEditorFocus } from "./web-studio-open-created";
-import { settlesRepeatedSave } from "./web-studio-save-status";
+import { saveAdvice } from "./web-studio-save-message";
+import type { SaveProblem } from "./web-studio-save-message";
+import { settlesRepeatedSave, saveStopReason } from "./web-studio-save-status";
 import { content } from "./web-studio-save-request";
 import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
 import {
@@ -30,17 +31,17 @@ import type {
 } from "./web-studio-create-command";
 import type { DocumentScope } from "@asym/database/document-scope";
 
-export const UNCONFIRMED_CREATE =
-  "We couldn't confirm that this was created. Check your connection, then try again. You won't get a second one.";
+const CREATING: SaveProblem = {
+  action: "try",
+  atRisk: true,
+  unconfirmed: true,
+  reason: "connection",
+};
 
-export const MAYBE_CREATED =
-  "It may already have been created. Check the list before you create it again.";
-
-const UNCONFIRMED_EDIT =
-  "This was created. We couldn't confirm your latest changes. Check your connection, then try again.";
+export const UNCONFIRMED_CREATE = saveAdvice(CREATING);
 
 type Form = {
-  message: string | null;
+  problem: SaveProblem | null;
   pending: Command | null;
   created: (DocumentTime & { by: Command }) | null;
   running: Promise<Response> | null;
@@ -79,23 +80,10 @@ async function definiteRefusal(path: string, response: Response) {
   );
 }
 
-function uncheckedMessage(status: number, created: boolean) {
-  let reason = "The server refused the check.";
-
-  if (status === 403) {
-    reason = "You don't have access.";
-  }
-
-  return created
-    ? `This was created. We couldn't confirm your latest changes. ${reason} Keep this form open and try again here.`
-    : `We couldn't confirm that this was created. ${reason} Keep this form open and try again here. You won't get a second one.`;
-}
-
-function isUnconfirmed(form: Form) {
+function keepsForm(form: Form) {
   return (
     form.completedId === null &&
-    form.created === null &&
-    (form.running !== null || (form.pending !== null && form.message !== null))
+    (form.running !== null || form.problem?.action === "try")
   );
 }
 
@@ -124,7 +112,7 @@ export function createRequests() {
   ): Promise<Response> {
     const { request } = submission;
     const text = await content(request);
-    const retrying = form.pending;
+    const retrying = form.problem?.unconfirmed ? form.pending : null;
     form.pending ??= await commandFor(request, text, form.created);
 
     const ask = (command: Command) =>
@@ -135,12 +123,19 @@ export function createRequests() {
         form.created ? budgetLimit("save.correctionRetryTime") : undefined,
       );
 
-    const unconfirmed = (
-      message = form.created ? UNCONFIRMED_EDIT : UNCONFIRMED_CREATE,
+    const pause = (
+      reason: SaveProblem["reason"],
+      unconfirmed: boolean,
       status = 503,
       refusal?: string | null,
     ) => {
-      form.message = message;
+      form.problem = {
+        ...CREATING,
+        created: Boolean(form.created),
+        reason,
+        unconfirmed,
+      };
+      const message = saveAdvice(form.problem);
       const headers = new Headers({ "cache-control": "no-store" });
 
       if (refusal) {
@@ -159,56 +154,60 @@ export function createRequests() {
       const command = form.pending;
       const answer = await ask(command);
 
-      if (answer?.response.status === 401) {
-        const advice = isSessionHeld()
-          ? "Your session has ended. Sign in again, then try again in this form. You won't get a second one."
-          : `Your session has ended. Copy your text first, then sign in again. ${MAYBE_CREATED}`;
+      const unconfirmed = retrying === command || answer.unconfirmed;
+      const { response, doc } = answer;
 
-        return unconfirmed(
-          form.created ? WEB_STUDIO_REFUSAL_MESSAGES.no_session : advice,
-          401,
-          "no_session",
+      if (!response || form.closed.signal.aborted) {
+        return pause(
+          "busy" in answer && answer.busy ? "server" : "connection",
+          unconfirmed,
         );
       }
 
-      if (!answer || form.closed.signal.aborted) {
-        return unconfirmed();
-      }
+      const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
 
-      const { response, doc } = answer;
+      const reason = isWebStudioRefusal(refusal)
+        ? refusal
+        : saveStopReason(response.status);
+
+      if (response.status === 401) {
+        return pause("no_session", unconfirmed, 401, "no_session");
+      }
 
       if (
         !response.ok &&
-        (retrying === command || answer.retried) &&
+        unconfirmed &&
         !(await definiteRefusal(path, response))
       ) {
-        return unconfirmed(
-          uncheckedMessage(response.status, Boolean(form.created)),
-          response.status,
-          response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
-        );
+        return pause(reason, true, response.status, refusal);
       }
 
-      form.message = null;
+      form.problem = null;
       form.pending = null;
 
       if (form.created && !response.ok) {
-        const reason =
-          response.status === 403 &&
-          !response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
-            ? (await ask(form.created.by))?.response
+        const check =
+          response.status === 403 && !refusal
+            ? (await ask(form.created.by)).response
             : response;
 
-        if (!reason) {
-          return unconfirmed();
+        if (!check) {
+          return pause("connection", false);
         }
 
-        if (reason.status === 401 || reason.status === 409) {
-          return reason;
-        }
+        if (check.status !== SAVED_DOCUMENT_GONE.status) {
+          const gate = check.headers.get(WEB_STUDIO_REFUSAL_HEADER);
+          form.problem = {
+            action: "save",
+            created: true,
+            atRisk: true,
+            reason: isWebStudioRefusal(gate) ? gate : reason,
+            unconfirmed: false,
+          };
 
-        if (reason.status !== SAVED_DOCUMENT_GONE.status) {
-          return response;
+          return check.status === 401 || check.status === 409
+            ? check
+            : response;
         }
 
         forms.delete(path);
@@ -250,7 +249,7 @@ export function createRequests() {
     const path = endpoint(new URL(submission.request.url));
 
     const form: Form = forms.get(path) ?? {
-      message: null,
+      problem: null,
       pending: null,
       created: null,
       running: null,
@@ -289,17 +288,28 @@ export function createRequests() {
       );
     },
     completedId: (path: string) => forms.get(path)?.completedId ?? null,
-    paused: (path: string) => forms.get(path)?.message ?? null,
-    hasUnconfirmedCreate: () => [...forms.values()].some(isUnconfirmed),
+    problem: (path: string) => forms.get(path)?.problem ?? null,
+    paused: (path: string) => {
+      const problem = forms.get(path)?.problem;
+
+      return problem ? saveAdvice(problem) : null;
+    },
+    recovery: () => {
+      const form = [...forms.values()].find(keepsForm);
+
+      return form ? (form.problem ?? CREATING) : null;
+    },
+    hasUnconfirmedCreate: () =>
+      [...forms.values()].some((form) => form.problem?.unconfirmed),
     keepOpen: () => {
       for (const form of forms.values()) {
-        if (isUnconfirmed(form)) {
+        if (keepsForm(form)) {
           kept.add(form);
         }
       }
     },
     keptOpen: () =>
-      [...forms.values()].some((form) => kept.has(form) && isUnconfirmed(form)),
+      [...forms.values()].some((form) => kept.has(form) && keepsForm(form)),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
 
@@ -310,11 +320,12 @@ export function createRequests() {
 
 export const documentCreates = createRequests();
 
-export function useUnconfirmedCreate() {
+export function useCreateRecovery(key?: string) {
   return useSyncExternalStore(
     documentCreates.subscribe,
-    documentCreates.hasUnconfirmedCreate,
-    () => false,
+    () =>
+      documentCreates.recovery() ?? (key ? documentCreates.problem(key) : null),
+    () => null,
   );
 }
 
@@ -396,10 +407,10 @@ export function useOpenCreate(collection: string, id: DocumentId) {
   );
 }
 
-export function useCreateMessage(collection: string, id: DocumentId) {
+export function useCreateProblem(collection: string, id: DocumentId) {
   return useSyncExternalStore(
     documentCreates.subscribe,
-    () => (isCreateForm(id) ? documentCreates.paused(collection) : null),
+    () => (isCreateForm(id) ? documentCreates.problem(collection) : null),
     () => null,
   );
 }
@@ -407,5 +418,7 @@ export function useCreateMessage(collection: string, id: DocumentId) {
 export function useTemplateRetry() {
   useOpenCreate(TEMPLATE, null);
 
-  return useCreateMessage(TEMPLATE, null);
+  const problem = useCreateProblem(TEMPLATE, null);
+
+  return problem ? saveAdvice(problem) : null;
 }

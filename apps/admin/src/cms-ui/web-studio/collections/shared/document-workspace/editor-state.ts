@@ -11,6 +11,7 @@ import {
   UNCHECKED_LABEL,
 } from "../page-publication-badge";
 
+import type { SaveProblem } from "../../../shell/web-studio-save-message";
 import type { SaveOutcome } from "../../../shell/web-studio-save-status";
 import type { JsonBodyObject } from "../../../../../../lib/value-guards";
 import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
@@ -40,6 +41,7 @@ export type CoreReleaseHeadStatus =
 
 export type NativeDocumentPrimaryStateInput = {
   backgroundProcessing: boolean;
+  createProblem?: SaveProblem | null;
   coreHead?: CoreReleaseHeadState | null;
   coreHeadStatus?: CoreReleaseHeadStatus;
   documentId: string | null;
@@ -526,6 +528,12 @@ function resolvePreviewState(
 export function resolveNativeDocumentPrimaryState(
   input: NativeDocumentPrimaryStateInput,
 ): NativeDocumentPrimaryState {
+  if (input.createProblem && !input.processing) {
+    const { description, label } = describeSaveProblem(input.createProblem);
+
+    return { description, label, tone: "danger" };
+  }
+
   const stopped = describeStoppedSave(input);
 
   if (stopped) {

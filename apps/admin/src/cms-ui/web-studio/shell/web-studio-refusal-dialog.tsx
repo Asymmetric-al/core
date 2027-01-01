@@ -1,6 +1,5 @@
 "use client";
 
-import { isSessionHeld } from "@asym/database/session-hold";
 import {
   Alert,
   AlertDescription,
@@ -20,17 +19,15 @@ import { Button } from "@asym/ui/components/shadcn/button";
 
 import { useSyncExternalStore } from "react";
 
-import {
-  MAYBE_CREATED,
-  useUnconfirmedCreate,
-} from "./web-studio-document-create";
+import { useCreateRecovery } from "./web-studio-document-create";
 import {
   dismissWebStudioRefusal,
+  useRefusedCall,
   useWebStudioRefusalNotice,
   useWebStudioStaleRefusal,
 } from "./web-studio-refusal-notice";
 import { useUnconfirmedSave } from "./web-studio-save-status";
-import { describeSaveProblem } from "./web-studio-save-message";
+import { saveAdvice } from "./web-studio-save-message";
 import {
   hasUnsavedForm,
   reloadWebStudioDocument,
@@ -46,60 +43,21 @@ const TITLES: Record<WebStudioRefusal, string> = {
   scope_mismatch: "This page belongs to another organization",
 };
 
-const RECOVERY: Record<WebStudioRefusal, string> = {
-  no_session: "Sign in again as the same person in another tab.",
-  no_selection: "Choose the original organization and website in another tab.",
-  scope_mismatch: "Switch back to the original organization in another tab.",
-  site_mismatch:
-    "Switch back to the original website in another tab, if it is still available.",
-};
-
-const mayLoseText = (refusal: WebStudioRefusal) =>
-  refusal === "no_session" && !isSessionHeld();
-
-function recovery(refusal: WebStudioRefusal, action: "save" | "try") {
-  return mayLoseText(refusal)
-    ? `Copy your text first. ${RECOVERY[refusal]}`
-    : `${RECOVERY[refusal]} Then ${action} again here.`;
-}
-
-function createMessage(refusal: WebStudioRefusal) {
-  const outcome = mayLoseText(refusal)
-    ? MAYBE_CREATED
-    : "You won't get a second one.";
-
-  return `We couldn’t confirm that this was created. Keep this form open. ${recovery(refusal, "try")} ${outcome}`;
-}
-
-function refusalMessage(
-  refusal: WebStudioRefusal,
-  unsaved: boolean,
-  pending: boolean,
-) {
-  return describeSaveProblem({
-    action: "save",
-    reason: refusal,
-    atRisk: unsaved,
-    unconfirmed: pending,
-    notice: true,
-  }).description;
-}
-
 function WebStudioStaleNotice({
   refusal,
   unsaved,
-  pending,
+  message,
 }: {
   refusal: WebStudioRefusal;
   unsaved: boolean;
-  pending: boolean;
+  message: string;
 }) {
   return (
     <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
       <Alert role="status" variant="destructive">
         <AlertTitle>{TITLES[refusal]}</AlertTitle>
         <AlertDescription>
-          {refusalMessage(refusal, unsaved, pending)}
+          {message}
           <Button
             className="mt-2"
             size="sm"
@@ -117,7 +75,9 @@ function WebStudioStaleNotice({
 export function WebStudioRefusalDialog() {
   const refusal = useWebStudioRefusalNotice();
   const stale = useWebStudioStaleRefusal();
-  const unconfirmed = useUnconfirmedCreate();
+  const call = useRefusedCall();
+  const creation = useCreateRecovery(call?.savedKey);
+  const retry = creation?.action === "try";
 
   const unsaved = useSyncExternalStore(
     subscribeUnsavedForms,
@@ -125,20 +85,30 @@ export function WebStudioRefusalDialog() {
     () => false,
   );
 
-  const pending = useUnconfirmedSave();
+  const pending = useUnconfirmedSave(call?.savedKey);
+  const reason = refusal ?? stale;
 
-  if (stale !== null) {
+  if (!reason) {
+    return null;
+  }
+
+  const message = saveAdvice({
+    action: "save",
+    unconfirmed: pending,
+    ...creation,
+    reason,
+    atRisk: retry ? creation.atRisk : unsaved,
+    notice: true,
+  });
+
+  if (stale) {
     return (
       <WebStudioStaleNotice
         refusal={stale}
         unsaved={unsaved}
-        pending={pending}
+        message={message}
       />
     );
-  }
-
-  if (refusal === null) {
-    return null;
   }
 
   return (
@@ -146,21 +116,17 @@ export function WebStudioRefusalDialog() {
       open
       onOpenChange={(open) => {
         if (!open) {
-          dismissWebStudioRefusal(unconfirmed);
+          dismissWebStudioRefusal(retry);
         }
       }}
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{TITLES[refusal]}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {unconfirmed
-              ? createMessage(refusal)
-              : refusalMessage(refusal, unsaved, pending)}
-          </AlertDialogDescription>
+          <AlertDialogTitle>{TITLES[reason]}</AlertDialogTitle>
+          <AlertDialogDescription>{message}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          {unconfirmed ? (
+          {retry ? (
             <AlertDialogCancel>Keep form open</AlertDialogCancel>
           ) : (
             <>

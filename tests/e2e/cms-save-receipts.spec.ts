@@ -482,6 +482,9 @@ async function recoverMenu(
     await dialog.getByRole("button", { name: "Keep form open" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(retry).toBeFocused();
+    await expect(page.locator("[data-create-retry]")).toContainText(
+      reason === "no_session" ? "Copy your text first" : message,
+    );
     await expect(
       page.getByRole("textbox", { name: /^Label/ }).first(),
     ).toHaveValue(label);

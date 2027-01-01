@@ -38,7 +38,7 @@ test("a website switch stops autosave and explains the website change in both th
     "This page is for a website that isn't open now.",
   );
   expect(description).not.toContain("organization");
-  expect(description).toContain("Copy anything you want to keep, then reload.");
+  expect(description).toContain("original website in another tab");
   expect(asksBeforeUnload()).toBe(true);
 
   const dialog = screen.getByRole("alertdialog", {

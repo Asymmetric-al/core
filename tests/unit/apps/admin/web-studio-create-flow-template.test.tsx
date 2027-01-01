@@ -646,7 +646,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
       const retry = await screen.findByRole("button", { name: "Try again" });
       await expect(
-        screen.findByText(/sign in again\. It may already have been created\./),
+        screen.findByText(/This was not created.*sign in again/i),
       ).resolves.toBeTruthy();
       expect(hasUnsavedWork()).toBe(true);
       expect(field.hasAttribute("disabled")).toBe(true);

@@ -746,8 +746,10 @@ test("a refused correction of a new menu counts as answered once it meets a newe
   keepFormOpen();
   underlyingFetch.mockResolvedValueOnce(confirmed());
   await answerNext(changedWebsite(), () => submitMenu("Changed"));
+  const notice = screen.getByRole("alertdialog").textContent;
   closeDialog();
-  expect(screen.getByRole("status")).toBeTruthy();
+  expect(notice).toContain("This was created.");
+  expect(screen.getByRole("status").textContent).toContain("This was created.");
 
   await answerNext(newerVersion(), () => submitMenu("Changed"));
   expect(screen.queryByRole("status")).toBeNull();
