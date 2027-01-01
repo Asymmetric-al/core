@@ -1256,6 +1256,13 @@ message goes. It does so in one transaction, before the routing settings are
 asked. For a message that came through an organization's own signed receiving
 address, only the exact address it reached counts, never its `To` line.
 
+After an organization connects another Resend account, mail of the earlier
+account keeps its address when a tested mail server wrote it and it was read
+with that account's key within seven days of the change. Once an administrator
+stops the old key, that mail no longer counts. Support then keeps it with the
+reason `connection_changed` and remembers the address. The proof that an
+address works never counts for another account.
+
 | The message                                                                    | What becomes of it                                                                                                              |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | came through the signed address, and that address has one inbox                | it goes into the inbox                                                                                                          |
@@ -1270,8 +1277,10 @@ has, are closed too. That holds for the first and the third row.
 The third row stays the same when the address goes live, because the recipients
 of a message prove nothing. `let_in_older_support_mail` (`20270357366831`) is
 the way in: a tenant administrator lets in what arrived until then, waits for a
-person and names this address and no other place. The mail schedule delivers it.
-Later mail waits again. An inbox that had its address before the setup keeps
+person and names this address. The mail schedule delivers it. Mail that names
+several addresses of setups counts at each live one and goes to the first inbox
+that lets it in. A routing rule doesn't help here, so the run list shows this
+mail as **On hold** and names the administrator's step. Later mail waits again. An inbox that had its address before the setup keeps
 getting its mail as before.
 
 While an organization has no signed receiving address, all its mail comes the
@@ -1290,9 +1299,14 @@ mail is let in, the route also asks for a run of its own
 hour. That run touches Support mail only. If the event gets lost, the next half
 hour does the same work.
 
-Fourteen days after Resend received the message, the mail schedule removes its
+Fourteen days after Asym first stored the message, the mail schedule removes its
 text, sender, recipients, subject and headers. Nothing starts the 14 days again.
-The run list then says **Expired**.
+The run list then says **Expired**. A message whose address has an inbox by then
+is delivered instead, also when the 14 days are over.
+
+The 14 days are a limit for privacy, so they don't stop while an organization is
+paused. Nothing is delivered for a paused organization, and mail that reaches its
+limit then loses its text too. The run list gives that as the reason.
 
 ## Stored PDFs on ordinary gift receipts
 
@@ -1680,7 +1694,7 @@ Retention policy:
   prior giving year.
 - Held events are deleted 90 days after they came.
 - [Mail that Support keeps](#support-mail-that-waits) loses its text and addresses
-  after 14 days.
+  after 14 days, also while the organization is paused.
 - Keep `email_inbound_messages.parsed_text` and `parsed_html` for 90 days by
   default, then archive or purge parsed content while preserving event metadata
   needed for audit.

@@ -159,6 +159,11 @@ const WORDS: Record<Exclude<Outcome, "connection_not_ready">, ObstacleWords> = {
     text: SETUP_REFUSALS.address_forwards,
     next: "address",
   },
+  address_signs_in: {
+    title: "Somebody signs in with this address",
+    text: SETUP_REFUSALS.address_signs_in,
+    next: "address",
+  },
   address_unavailable: {
     title: "This address can’t be used here",
     text: "Choose another address.",

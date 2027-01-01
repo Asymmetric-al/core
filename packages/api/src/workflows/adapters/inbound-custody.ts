@@ -35,7 +35,7 @@ const KEPT_REASONS = {
   check: "This is test mail of an address setup.",
   confirmation: "Google asks to confirm the forwarding to an address setup.",
   repeat: "Support already has this message.",
-  expired: "Nobody could let this message in within 14 days.",
+  expired: "Support kept this message for 14 days and then deleted its text.",
 } as const;
 
 export async function takeInboundMail(
@@ -62,7 +62,7 @@ export function settledRoute(
       status: "routed" as const,
       conversationId: taken.conversationId,
       messageId: taken.messageId,
-      reason: "Support delivered this message by its exact address.",
+      reason: "Support delivered this message to its inbox.",
     };
   }
 

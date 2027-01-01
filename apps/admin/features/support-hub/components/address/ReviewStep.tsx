@@ -4,6 +4,7 @@ import type {
   SupportAddressObstacle,
   SupportAddressSetup,
 } from "@asym/api/admin/support-hub/address-setup-answers";
+import { LIVE_ADDRESS_STAYS } from "@asym/api/admin/support-hub/address-setup-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { focusOn, useFocusHandoff } from "@asym/ui/hooks";
 import { useRef } from "react";
@@ -34,6 +35,9 @@ interface Step {
 
 const READY =
   "Everything is ready. Check the details below, then activate the inbox.";
+
+const OPEN_TO_ALL =
+  "Everyone in this inbox can read the mail for this address, password and sign-in mail too. Don’t use an address that somebody signs in with anywhere.";
 
 function statusWords(left: number) {
   if (left === 0) {
@@ -115,6 +119,10 @@ function Activation({
           {words}
         </p>
       ))}
+      <p className="text-sm leading-relaxed">{OPEN_TO_ALL}</p>
+      <p className="text-sm leading-relaxed">
+        Once it’s live, there is no way back: {LIVE_ADDRESS_STAYS}
+      </p>
       <ActivationNotice command={activate} />
       <Button
         type="button"

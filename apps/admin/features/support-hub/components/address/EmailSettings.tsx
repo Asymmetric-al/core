@@ -1,6 +1,7 @@
 "use client";
 
 import type { SupportAddressSetup } from "@asym/api/admin/support-hub/address-setup-answers";
+import { LIVE_ADDRESS_STAYS } from "@asym/api/admin/support-hub/address-setup-words";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { ButtonLink } from "@asym/ui/components/shadcn/button";
@@ -142,10 +143,7 @@ function AddressPanel({
       <AddressFacts inboxes={desk.inboxes} review={review} />
       <div className="flex flex-col gap-1 text-sm leading-relaxed text-muted-foreground">
         <Since setup={setup} />
-        <p>
-          Changing this address, pausing it or taking it out of use isn’t
-          possible here yet.
-        </p>
+        <p>{LIVE_ADDRESS_STAYS}</p>
       </div>
     </SettingsPanel>
   );

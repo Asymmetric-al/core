@@ -109,7 +109,7 @@ function StartsAgain({
       <AlertDescription>
         <p>
           Mail that already arrived stays kept for up to 14 days from when it
-          came. After you save, you go through the connection again.
+          reached Asym. After you save, you go through the connection again.
         </p>
         <p>
           {path === "new" || receivingAddress === publicAddress

@@ -23,6 +23,7 @@ DROP FUNCTION tenant_guard.read_support_address_setups(uuid);
 RESET ROLE;
 DROP FUNCTION private.support_address_setup_list(uuid, uuid);
 DROP FUNCTION private.support_address_conflict(uuid, uuid, text, text);
+DROP FUNCTION private.support_address_signs_in(uuid, text);
 DROP FUNCTION private.support_address_asked(uuid, uuid, jsonb);
 DROP FUNCTION private.hold_support_settings(tenant_guard.command_context);
 DROP TABLE private.support_address_requests;

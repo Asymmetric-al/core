@@ -453,6 +453,7 @@ export interface Found {
     message_id?: string | null;
     webhook_id?: string | null;
     known_account?: boolean;
+    sending_fingerprint?: string;
   };
   address?: {
     outcome?: string;

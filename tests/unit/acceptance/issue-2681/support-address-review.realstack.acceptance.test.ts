@@ -182,7 +182,7 @@ describe.skipIf(!ADMIN_URL)(
       const setup = await ready(await forwards());
       const here = readText(setup.receivingAddress);
       const oldest = at(30);
-      await waits({ at: here, received: oldest });
+      const first = await waits({ at: here, received: oldest });
       await waits({ at: here, received: at(3) });
       await waits({ at: `other@${domain}` });
       await waits({ unclear: "several_addresses", to: [here] });
@@ -192,8 +192,13 @@ describe.skipIf(!ADMIN_URL)(
 
       const oldestAt: unknown = expect.stringContaining(toTheSecond(oldest));
 
+      const { rows } = await db.query<{ stored: Date }>(
+        "SELECT created_at AS stored FROM public.email_inbound_messages WHERE id = $1",
+        [first],
+      );
+
       const expiresAt: unknown = expect.stringContaining(
-        toTheSecond(new Date(oldest.getTime() + 336 * HOUR)),
+        toTheSecond(new Date(Number(rows[0]?.stored.getTime()) + 336 * HOUR)),
       );
 
       await expect(reviewFor(desk.admin, setup)).resolves.toMatchObject({
@@ -243,7 +248,7 @@ describe.skipIf(!ADMIN_URL)(
       await waits({ to: [PUBLIC, "gifts@church.example"] });
 
       const waiting = {
-        count: 2,
+        count: 3,
         onItsWay: 0,
         more: false,
         oldestAt: anyText,
@@ -262,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
       const allowed = await letIn(desk.admin, live);
 
       await expect(reviewFor(desk.admin, allowed)).resolves.toMatchObject({
-        olderMail: { ...NO_OLDER_MAIL, onItsWay: 2 },
+        olderMail: { ...NO_OLDER_MAIL, onItsWay: 3 },
       });
 
       await releaseDueSupportMail(worker);

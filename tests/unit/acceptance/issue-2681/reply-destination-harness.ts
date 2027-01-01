@@ -468,6 +468,7 @@ export function replyDestinationHomes(db: Client) {
 
     const source = {
       apiKey: API_KEY,
+      tenantKey: async () => API_KEY,
       fetchReceivedEmail: async () => {
         asked.push("body");
 

@@ -558,11 +558,12 @@ describe("mounted workflow summaries", () => {
       kept?: Response;
       emails?: Response;
     } = {},
+    state = pendingRun.state,
   ) {
     return await mounted(
       Response.json([]),
       administrator,
-      Response.json([...rows, pendingRun]),
+      Response.json([...rows, { ...pendingRun, state }]),
       {
         answer,
         allowPartial: true,
@@ -620,7 +621,13 @@ describe("mounted workflow summaries", () => {
       "expired",
       "in_setup",
       "expired",
-      "Nobody let it in within 14 days, so its text was deleted.",
+      "Support couldn’t deliver it within 14 days, so its text was deleted.",
+    ],
+    [
+      "expired",
+      "organization_paused",
+      "expired",
+      "Your organization was paused when its 14 days were over, so its text was deleted.",
     ],
     ["waiting", "check", "processing", "Normal workflow progress."],
   ])(
@@ -637,6 +644,43 @@ describe("mounted workflow summaries", () => {
       expect(runs[1]).toMatchObject({
         subjectId: emailId,
         state: shown,
+        lastErrorCode: null,
+        notification: { level: "visible", reason: text },
+      });
+    },
+  );
+
+  it.each([
+    [
+      "address_in_setup",
+      "on_hold",
+      "It names an address that an administrator sets up for Support. Once that address is live, an administrator can let this email in where the address is shown in the inbox settings.",
+    ],
+    [
+      "no_route",
+      "action_required",
+      "An active Support agent can save a route for this email.",
+    ],
+  ])(
+    "names the step for email in review because of %s",
+    async (reason, state, text) => {
+      const { response } = await withAudit(
+        Response.json([]),
+        {
+          reviews: Response.json([
+            { id: "review-1", inbound_email_id: emailId, reason },
+          ]),
+        },
+        "action_required",
+      );
+
+      const { summaries: runs } = workflowSummariesAnswerSchema.parse(
+        await response.json(),
+      );
+
+      expect(runs[1]).toMatchObject({
+        subjectId: emailId,
+        state,
         lastErrorCode: null,
         notification: { level: "visible", reason: text },
       });

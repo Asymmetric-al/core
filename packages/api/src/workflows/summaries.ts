@@ -283,6 +283,8 @@ async function readInboundEmails(
   return { emails, messageSubjects };
 }
 
+export const SUPPORT_MAIL_LET_IN = "support_mail_let_in";
+
 const keptMailSchema = z.array(
   z.object({
     id: z.guid(),
@@ -309,6 +311,10 @@ function keptMailCode({
   state,
   reason,
 }: z.infer<typeof keptMailSchema>[number]) {
+  if (state === "expired" && reason === "organization_paused") {
+    return "support_mail_expired_paused";
+  }
+
   if (state !== "held") {
     return `support_mail_${state}`;
   }
@@ -380,7 +386,7 @@ export async function loadInboundEmailOutcomes(
     deferNonRefusal(
       client
         .from("support_inbound_routing_reviews")
-        .select("id, inbound_email_id")
+        .select("id, inbound_email_id, reason")
         .eq("tenant_id", tenantId)
         .eq("status", "pending")
         .in("inbound_email_id", subjectIds)
@@ -405,6 +411,12 @@ export async function loadInboundEmailOutcomes(
 
   const reviewIds = new Map(
     pendingReviews.map((review) => [review.inbound_email_id, review.id]),
+  );
+
+  const inSetup = new Set(
+    pendingReviews
+      .filter((review) => review.reason === "address_in_setup")
+      .map((review) => review.inbound_email_id),
   );
 
   const { emails, messageSubjects } = await readInboundEmails(
@@ -445,6 +457,10 @@ export async function loadInboundEmailOutcomes(
       // Held for tenant routing review: the one state in the pipeline that
       // needs a person must never look like routine progress.
       outcomes.set(row.id, "action_required");
+
+      if (inSetup.has(row.id)) {
+        kept.set(row.id, SUPPORT_MAIL_LET_IN);
+      }
 
       if (reviewId) {
         currentIds.set(row.id, reviewId);

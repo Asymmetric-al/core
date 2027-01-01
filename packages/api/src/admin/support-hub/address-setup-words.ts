@@ -15,6 +15,8 @@ export const SETUP_REFUSALS = {
   address_in_setup: "Somebody is already setting up this address.",
   address_forwards:
     "Asym gave this address to another mailbox to forward to. Enter the address that people write to.",
+  address_signs_in:
+    "Somebody in your organization signs in to Asym with this address. Everyone in this inbox could read their sign-in mail. Use another address.",
   address_unavailable: "This address can’t be used here. Choose another one.",
   incomplete: "Something is still missing. Fill it in first.",
   takes_from:
@@ -45,5 +47,8 @@ export const SETUP_REFUSALS = {
     "This address isn’t ready for that. Something still has to be put right first.",
   not_available: "This step isn’t available here yet.",
 } as const;
+
+export const LIVE_ADDRESS_STAYS =
+  "Changing this address, pausing it or taking it out of use isn’t possible here yet.";
 
 export type SetupRefusal = keyof typeof SETUP_REFUSALS;

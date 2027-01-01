@@ -11,8 +11,9 @@
 -- 2. let_in_older_support_mail: mail that arrived the older way and names a live address waits for a person,
 --    because its recipients prove nothing (20270357366830). With this command an administrator lets in what
 --    the review showed and nothing else: the mail that was in review at that time, names this address and
---    names no other setup or inbox. It is refused when the number is another one by now, or while the route
---    of the live address is not proved. The history keeps the time and the number. Later mail waits again.
+--    has no inbox yet. Mail that names several such addresses goes to the first that lets it in. It is refused
+--    when the number is another one by now, or while the route of the live address is not proved. The history
+--    keeps the time and the number. Later mail waits again.
 -- 3. read_support_address_review, for a tenant administrator before and after: what is missing, the sender,
 --    who covers the inbox, how much mail waits for the address and until when, and how much older mail names it.
 --    Replies from a live address count on the proof that it uses. When that one is lost and a newer accepted
@@ -180,7 +181,8 @@ AS $$
      CROSS JOIN LATERAL (
        SELECT ARRAY(SELECT a.address FROM private.support_named_addresses(m.recipients) AS a)) AS n (names)
      CROSS JOIN LATERAL private.support_older_mail_inboxes(p_setup.tenant_id, n.names, m.since, m.older) AS i
-     WHERE m.address = ANY (n.names) AND i.inboxes = ARRAY[p_setup.inbox_id]
+     WHERE m.address = ANY (n.names)
+       AND CASE WHEN i.settled THEN i.inboxes = ARRAY[p_setup.inbox_id] ELSE p_setup.inbox_id = ANY (i.inboxes) END
      ORDER BY m.arrived_at, m.id LIMIT 1001)
   SELECT pg_catalog.jsonb_build_object(
     'count', pg_catalog.count(*) FILTER (WHERE NOT o.settled AND o.place <= 1000),
@@ -191,7 +193,7 @@ AS $$
     FROM named AS o;
 $$;
 COMMENT ON FUNCTION private.support_older_mail(private.support_address_setups, timestamptz) IS
-  'AL-1806: how much mail that was in review at this time arrived the older way and names only this address: what an administrator can let in once the address is live, and what the schedule delivers next. It counts the oldest 1,000 messages and says when there are more.';
+  'AL-1806: how much mail that was in review at this time arrived the older way and names this address: what an administrator can let in once the address is live, and what the schedule delivers next. Mail that names several addresses of setups counts at each, until one of them lets it in. It counts the oldest 1,000 messages and says when there are more.';
 REVOKE ALL ON FUNCTION private.support_older_mail(private.support_address_setups, timestamptz)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.support_older_mail(private.support_address_setups, timestamptz) TO tenant_guard;
@@ -317,6 +319,7 @@ BEGIN
                'expiresAt', pg_catalog.min(c.expires_at))
         FROM private.support_address_mail AS c
        WHERE c.tenant_id = v_ctx.tenant_id AND c.state = 'held'
+         AND c.reason IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown')
          AND (c.receiving_address = v_now.receiving_address
               OR v_now.receiving_address = v_now.public_address
                  AND pg_catalog.lower(c.receiving_address) = pg_catalog.lower(v_now.public_address))),
@@ -468,7 +471,8 @@ BEGIN
   END IF;
 
   UPDATE private.support_address_setups AS u
-     SET older_mail_until = p_until,
+     SET older_mail_let_ins = u.older_mail_let_ins
+           || pg_catalog.tstzrange(p_until, pg_catalog.clock_timestamp(), '[]'),
          revision = u.revision + 1, changed_by = v_ctx.actor_id, changed_at = pg_catalog.clock_timestamp()
    WHERE u.tenant_id = v_ctx.tenant_id AND u.id = p_setup_id;
   INSERT INTO private.support_address_requests (tenant_id, id, setup_id, input_digest, actor_id)

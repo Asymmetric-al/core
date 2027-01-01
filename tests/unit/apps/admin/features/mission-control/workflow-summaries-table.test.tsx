@@ -342,7 +342,8 @@ describe("WorkflowSummariesTable (#298)", () => {
   });
 
   it("shows an email whose time ran out as ended, with the reason", () => {
-    const reason = "Nobody let it in within 14 days, so its text was deleted.";
+    const reason =
+      "Support couldn’t deliver it within 14 days, so its text was deleted.";
 
     const runs = [
       summary({

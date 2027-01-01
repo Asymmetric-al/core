@@ -128,6 +128,7 @@ const FIELD_OF: Partial<Record<AddressRefusal["name"], AddressField>> = {
   address_forwards: "address",
   address_in_setup: "address",
   address_in_use: "address",
+  address_signs_in: "address",
   address_unavailable: "address",
 };
 

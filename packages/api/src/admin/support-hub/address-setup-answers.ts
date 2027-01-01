@@ -70,6 +70,7 @@ export const supportAddressObstacles = [
       "inbox_gone",
       "inbox_has_address",
       "address_forwards",
+      "address_signs_in",
       "address_unavailable",
       "domain_unknown",
       "not_available",

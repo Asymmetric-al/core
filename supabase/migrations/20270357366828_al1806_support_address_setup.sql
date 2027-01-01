@@ -79,7 +79,7 @@ CREATE TABLE private.support_address_setups (
   activated_at timestamptz,
   route_proof_id uuid,
   address_installed boolean NOT NULL DEFAULT false,
-  older_mail_until timestamptz,
+  older_mail_let_ins tstzrange[] NOT NULL DEFAULT ARRAY[]::tstzrange[],
   PRIMARY KEY (tenant_id, id),
   FOREIGN KEY (tenant_id, inbox_id) REFERENCES public.support_inboxes (tenant_id, id) ON DELETE RESTRICT,
   CHECK (address_policy IS NOT NULL OR pg_catalog.num_nonnulls(existing_address, new_address) = 0),
@@ -87,11 +87,11 @@ CREATE TABLE private.support_address_setups (
          OR pg_catalog.num_nulls(receiving_address, connection_id, inbox_id, public_address) = 0),
   CHECK (CASE state
            WHEN 'active' THEN pg_catalog.num_nulls(receiving_address, activated_at, route_proof_id) = 0
-           ELSE pg_catalog.num_nonnulls(activated_by, activated_at, route_proof_id, older_mail_until) = 0
-                AND NOT address_installed END)
+           ELSE pg_catalog.num_nonnulls(activated_by, activated_at, route_proof_id) = 0
+                AND NOT address_installed AND older_mail_let_ins = ARRAY[]::tstzrange[] END)
 );
 COMMENT ON TABLE private.support_address_setups IS
-  'AL-1806: one email address that an administrator sets up for a Support inbox. Only an active setup routes mail. generation names the exact choice a proof belongs to; revision is what the next save expects. receiving_address is where its mail reaches Asym once the address is registered. route_proof_id is the accepted proof that a live address answers with. address_installed: the inbox had no address before. older_mail_until: mail that came the older way until then goes to the inbox too.';
+  'AL-1806: one email address that an administrator sets up for a Support inbox. Only an active setup routes mail. generation names the exact choice a proof belongs to; revision is what the next save expects. receiving_address is where its mail reaches Asym once the address is registered. route_proof_id is the accepted proof that a live address answers with. address_installed: the inbox had no address before. older_mail_let_ins: each time an administrator let in mail that came the older way, from the time the review showed to the time of the decision. What was in review by the first of the two goes to the inbox of the earliest decision.';
 CREATE UNIQUE INDEX support_address_setups_open_inbox
   ON private.support_address_setups (tenant_id, inbox_id) WHERE state = 'open' AND inbox_id IS NOT NULL;
 CREATE UNIQUE INDEX support_address_setups_open_address
@@ -112,7 +112,7 @@ GRANT SELECT,
               created_by, changed_by),
       UPDATE (state, revision, generation, inbox_id, path, existing_address, new_address, address_policy,
               mail_service, receiving_address, connection_id, changed_by, changed_at, activated_by, activated_at,
-              route_proof_id, address_installed, older_mail_until)
+              route_proof_id, address_installed, older_mail_let_ins)
   ON private.support_address_setups TO tenant_guard;
 CREATE POLICY tenant_guard_isolation ON private.support_address_setups FOR ALL TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
@@ -189,6 +189,31 @@ COMMENT ON FUNCTION private.support_address_asked(uuid, uuid, jsonb) IS
 REVOKE ALL ON FUNCTION private.support_address_asked(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.support_address_asked(uuid, uuid, jsonb) TO tenant_guard;
 
+CREATE FUNCTION private.support_address_signs_in(p_tenant_id uuid, p_address text)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL UNSAFE SET search_path = ''
+AS $$
+BEGIN
+  IF p_tenant_id IS NULL
+     OR p_tenant_id IS DISTINCT FROM NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::uuid THEN
+    RAISE EXCEPTION 'support_address_setup_not_found' USING ERRCODE = '42501';
+  END IF;
+  RETURN EXISTS (
+    SELECT FROM (
+             SELECT u.id FROM auth.users AS u
+              WHERE u.email = public.normalize_email(p_address) AND NOT u.is_sso_user
+              UNION
+             SELECT d.user_id FROM private.donor_logins AS d WHERE d.mailbox = public.normalize_email(p_address)
+           ) AS login (id)
+      JOIN auth.users AS u ON u.id = login.id AND (pg_catalog.to_jsonb(u) ->> 'deleted_at') IS NULL
+      JOIN authz.memberships AS m ON m.tenant_id = p_tenant_id AND m.is_active AND m.revoked_at IS NULL
+       AND m.user_id = ANY (private.person_logins(u.id)));
+END;
+$$;
+COMMENT ON FUNCTION private.support_address_signs_in(uuid, text) IS
+  'AL-1806: whether a person with access to this organization signs in with this address, with any login of theirs. Mail to an inbox is read by several people, and with a password mail one of them could sign in as that person. It says nothing about the account of anybody else.';
+REVOKE ALL ON FUNCTION private.support_address_signs_in(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.support_address_signs_in(uuid, text) TO tenant_guard;
+
 CREATE FUNCTION private.support_address_conflict(
   p_tenant_id uuid, p_setup_id uuid, p_inbox_id text, p_address text)
 RETURNS jsonb LANGUAGE plpgsql STABLE PARALLEL UNSAFE SET search_path = ''
@@ -211,6 +236,9 @@ BEGIN
                   AND pg_catalog.lower(t.address) = pg_catalog.lower(p_address)) THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'address_forwards');
     END IF;
+  END IF;
+  IF p_address IS NOT NULL AND private.support_address_signs_in(p_tenant_id, p_address) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'address_signs_in');
   END IF;
   SELECT m.inbox_id INTO v_inbox FROM private.support_route_matches(p_tenant_id, ARRAY[p_address]) AS m
    WHERE m.source <> 'domain_default' AND m.inbox_id IS DISTINCT FROM p_inbox_id
@@ -237,7 +265,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION private.support_address_conflict(uuid, uuid, text, text) IS
-  'AL-1806: why this setup cannot have this inbox or this address now, or NULL. Capital letters never make a second address, and a forwarding address is never the address that people write to.';
+  'AL-1806: why this setup cannot have this inbox or this address now, or NULL. Capital letters never make a second address, a forwarding address is never the address that people write to, and neither is an address with which somebody signs in here.';
 REVOKE ALL ON FUNCTION private.support_address_conflict(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.support_address_conflict(uuid, uuid, text, text) TO tenant_guard;
 

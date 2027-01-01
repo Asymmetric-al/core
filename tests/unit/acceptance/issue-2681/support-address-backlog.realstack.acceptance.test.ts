@@ -58,6 +58,7 @@ describe.skipIf(!ADMIN_URL)(
       save,
       register,
       activate,
+      cancel,
       olderMailFor,
       letIn,
       refusalOf,
@@ -150,6 +151,12 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
       return mail;
+    }
+
+    async function letInAfter(setup: SupportAddressSetup, names: string[]) {
+      await waitsForAPerson(names);
+
+      return await letIn(desk.admin, setup);
     }
 
     function withoutAnswerFor(mail: string) {
@@ -393,7 +400,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("once an administrator lets the older mail in", () => {
-      it("goes in when it names this address and no other place, whenever it arrived", async () => {
+      it("goes in when it names this address and no other inbox, whenever it arrived", async () => {
         const before = await waitsForAPerson([PUBLIC]);
         const setup = await forwards();
         const during = await waitsForAPerson([`Care <${PUBLIC}>`]);
@@ -418,13 +425,13 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await expect(releaseDueSupportMail(worker)).resolves.toStrictEqual({
-          asked: 3,
-          delivered: 3,
+          asked: 4,
+          delivered: 4,
           failed: 0,
           finished: true,
         });
 
-        for (const mail of [before, during, after]) {
+        for (const mail of [before, during, both, after]) {
           await expect(inboxOf(mail)).resolves.toMatchObject([
             { inbox: bare, linked: true },
           ]);
@@ -433,43 +440,119 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
-        for (const mail of [both, unrelated]) {
-          await expect(inboxOf(mail)).resolves.toStrictEqual([]);
-          await expect(reviewsOf(mail)).resolves.toMatchObject([
-            { status: "pending" },
-          ]);
-        }
+        await expect(inboxOf(unrelated)).resolves.toStrictEqual([]);
+        await expect(reviewsOf(unrelated)).resolves.toMatchObject([
+          { status: "pending" },
+        ]);
       });
 
-      it("stays with a person when it names two live addresses", async () => {
+      describe("and it names two live addresses", () => {
+        let other: string;
+        let care: SupportAddressSetup;
+        let gifts: SupportAddressSetup;
+
+        beforeEach(async () => {
+          other = await namedInbox(desk.tenant, "Gifts");
+          gifts = await goesLive(await forwards(other, GIFTS));
+          care = await goesLive(await forwards());
+        });
+
+        it.each(["care", "gifts"])(
+          "counts at both, and goes only to the first that lets it in (%s)",
+          async (name) => {
+            const [first, second, inbox] =
+              name === "care" ? [care, gifts, bare] : [gifts, care, other];
+
+            const both = await waitsForAPerson([PUBLIC, GIFTS]);
+
+            for (const setup of [first, second]) {
+              await expect(
+                olderMailFor(desk.admin, setup),
+              ).resolves.toMatchObject({ count: 1, onItsWay: 0 });
+            }
+
+            const seen = await olderMailFor(desk.admin, second);
+            await letIn(desk.admin, first);
+
+            await expect(
+              refusalOf(letIn(desk.admin, second, { seen })),
+            ).resolves.toMatchObject({ refusal: "older_mail_changed" });
+            await expect(
+              olderMailFor(desk.admin, second),
+            ).resolves.toMatchObject({ count: 0, onItsWay: 0 });
+
+            await waitsForAPerson([name === "care" ? GIFTS : PUBLIC]);
+            await letIn(desk.admin, second);
+            await expect(releaseDueSupportMail(worker)).resolves.toMatchObject({
+              asked: 2,
+              delivered: 2,
+            });
+            await expect(inboxOf(both)).resolves.toMatchObject([{ inbox }]);
+          },
+        );
+
+        it("goes to one of them when both let it in at the same moment", async () => {
+          const both = await waitsForAPerson([PUBLIC, GIFTS]);
+
+          const answers = await Promise.allSettled(
+            (
+              await Promise.all(
+                [care, gifts].map(async (setup) => ({
+                  setup,
+                  seen: await olderMailFor(desk.admin, setup),
+                })),
+              )
+            ).map(({ setup, seen }) => letIn(desk.admin, setup, { seen })),
+          );
+
+          expect(answers.map(({ status }) => status).toSorted()).toStrictEqual([
+            "fulfilled",
+            "rejected",
+          ]);
+
+          await releaseDueSupportMail(worker);
+          await expect(inboxOf(both)).resolves.toStrictEqual([
+            {
+              inbox: answers[0]?.status === "fulfilled" ? bare : other,
+              posted: expect.any(Date) as unknown,
+              linked: true,
+            },
+          ]);
+        });
+      });
+
+      it("keeps what one address let in out of the other inbox after a cancel", async () => {
         const other = await namedInbox(desk.tenant, "Gifts");
+        const gifts = await forwards(other, GIFTS);
+        const live = await goesLive(await forwards());
+        const care = await letInAfter(live, [PUBLIC]);
+        const both = await waitsForAPerson([PUBLIC, GIFTS]);
 
-        const gifts = await goesLive(await forwards(other, GIFTS));
-
-        const care = await goesLive(await forwards());
-        const both = await waits({ to: [PUBLIC, GIFTS] });
-        const alone = await waitsForAPerson([PUBLIC]);
-        const alsoAlone = await waitsForAPerson([GIFTS]);
+        await cancel(desk.admin, gifts);
+        await releaseDueSupportMail(worker);
+        await expect(inboxOf(both)).resolves.toStrictEqual([]);
+        await expect(olderMailFor(desk.admin, care)).resolves.toMatchObject({
+          count: 1,
+        });
 
         await letIn(desk.admin, care);
-        await letIn(desk.admin, gifts);
+        await releaseDueSupportMail(worker);
+        await expect(inboxOf(both)).resolves.toMatchObject([{ inbox: bare }]);
+      });
 
-        await expect(reviewsOf(both)).resolves.toStrictEqual([
-          {
-            status: "pending",
-            reason: "address_in_setup",
-            inboxes: [bare, other].toSorted(),
-          },
-        ]);
-        await expect(releaseDueSupportMail(worker)).resolves.toMatchObject({
-          asked: 2,
-          delivered: 2,
-        });
-        await expect(inboxOf(both)).resolves.toStrictEqual([]);
-        await expect(inboxOf(alone)).resolves.toMatchObject([{ inbox: bare }]);
-        await expect(inboxOf(alsoAlone)).resolves.toMatchObject([
-          { inbox: other },
-        ]);
+      it("counts mail that also names an address still in setup, before it goes in", async () => {
+        const other = await namedInbox(desk.tenant, "Gifts");
+        const gifts = await forwards(other, GIFTS);
+        const both = await waitsForAPerson([PUBLIC, GIFTS]);
+        const care = await goesLive(await forwards());
+        const seen = await olderMailFor(desk.admin, care);
+
+        expect(seen).toMatchObject({ count: 1 });
+        await letIn(desk.admin, care, { seen });
+        await cancel(desk.admin, gifts);
+        await releaseDueSupportMail(worker);
+
+        await expect(inboxOf(both)).resolves.toMatchObject([{ inbox: bare }]);
       });
 
       it("asks for each message once a run, also when one gets no answer", async () => {

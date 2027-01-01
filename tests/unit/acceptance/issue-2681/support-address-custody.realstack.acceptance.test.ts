@@ -188,6 +188,12 @@ describe.skipIf(!ADMIN_URL)(
         await expect(statusOf(mail)).resolves.toStrictEqual([
           { id: mail, state: "held", reason: "in_setup" },
         ]);
+
+        const [stored] = await rowsOf(
+          "SELECT to_jsonb(created_at + interval '336 hours') AS expires FROM public.email_inbound_messages WHERE id = $1",
+          [mail],
+        );
+
         await expect(heldMail()).resolves.toStrictEqual({
           allowed: true,
           count: 2,
@@ -199,9 +205,7 @@ describe.skipIf(!ADMIN_URL)(
               reason: "in_setup",
               count: 2,
               oldestAt: received.toISOString().replace("Z", "+00:00"),
-              expiresAt: new Date(received.getTime() + 336 * HOUR)
-                .toISOString()
-                .replace("Z", "+00:00"),
+              expiresAt: stored?.expires,
             },
           ],
         });
@@ -904,15 +908,22 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("after 14 days", () => {
+      const agedBy = (hours: number, ...mails: string[]) =>
+        db.query(
+          `UPDATE private.support_address_mail
+              SET expires_at = expires_at - make_interval(hours => $2) WHERE inbound_email_id = ANY ($1)`,
+          [mails, hours],
+        );
+
       it("empties mail that nobody could let in, and nothing else", async () => {
         await setUp();
 
         const [late, check, unread, open, delivered] = [
-          await arrives({ at: `care@${domain}`, received: ago(337) }),
-          await arrives({ at: `care@${domain}`, received: ago(337) }),
-          await arrives({ unclear: "not_read", received: ago(337) }),
-          await arrives({ at: `care@${domain}`, received: ago(335) }),
-          await arrives({ at: addressOf(desk.inbox), received: ago(337) }),
+          await arrives({ at: `care@${domain}` }),
+          await arrives({ at: `care@${domain}` }),
+          await arrives({ unclear: "not_read" }),
+          await arrives({ at: `care@${domain}` }),
+          await arrives({ at: addressOf(desk.inbox) }),
         ];
 
         await owners.isCheck(desk.tenant, check, "late");
@@ -920,6 +931,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const mail of [late, check, unread, open, delivered]) {
           await route(mail);
         }
+
+        await agedBy(337, late, check, unread, delivered);
+        await agedBy(335, open);
 
         await expect(expireSupportMail(worker)).resolves.toBe(3);
         await expect(expireSupportMail(worker)).resolves.toBe(0);
@@ -953,22 +967,82 @@ describe.skipIf(!ADMIN_URL)(
         await expect(heldMail()).resolves.toMatchObject({ count: 1 });
       });
 
-      it("counts from our own receipt when the time of arrival is not known", async () => {
-        await setUp();
+      it.each([true, false])(
+        "counts from the day Asym stored it, however long it was on its way (time of arrival known: %s)",
+        async (receiptKnown) => {
+          await setUp();
 
-        const mail = await arrives({
-          at: `care@${domain}`,
-          received: ago(400),
-          receiptKnown: false,
-        });
+          const mail = await arrives({
+            at: `care@${domain}`,
+            received: ago(400),
+            receiptKnown,
+          });
 
+          await route(mail);
+          await expect(expireSupportMail(worker)).resolves.toBe(0);
+          await agedBy(337, mail);
+          await expect(expireSupportMail(worker)).resolves.toBe(1);
+        },
+      );
+
+      it("lets mail in whose address has an inbox by now, instead of ending it", async () => {
+        const mail = await arrives({ at: `care@${domain}` });
         await route(mail);
+        await agedBy(400, mail);
+        await savedRoute("recipient", `care@${domain}`, desk.inbox);
+
         await expect(expireSupportMail(worker)).resolves.toBe(0);
+        await expect(releaseDueSupportMail(worker)).resolves.toMatchObject({
+          delivered: 1,
+        });
+        await expect(inboxOf(mail)).resolves.toMatchObject([
+          { inbox: desk.inbox },
+        ]);
+      });
+
+      it("ends mail of a paused organization too, and says why", async () => {
+        const mail = await arrives({ at: `care@${domain}` });
+        await route(mail);
+        await agedBy(337, mail);
+        await savedRoute("recipient", `care@${domain}`, desk.inbox);
         await db.query(
-          "UPDATE private.support_address_mail SET expires_at = now() WHERE inbound_email_id = $1",
-          [mail],
+          "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+          [desk.tenant],
         );
 
+        await expect(releaseDueSupportMail(worker)).resolves.toMatchObject({
+          asked: 0,
+        });
+        await expect(expireSupportMail(worker)).resolves.toBe(1);
+        await db.query(
+          "UPDATE public.tenants SET status = 'active' WHERE id = $1",
+          [desk.tenant],
+        );
+        await expect(statusOf(mail)).resolves.toStrictEqual([
+          { id: mail, state: "expired", reason: "organization_paused" },
+        ]);
+        await expect(inboxOf(mail)).resolves.toStrictEqual([]);
+      });
+
+      it("ends mail whose address does not count any more, also when that address is live", async () => {
+        const mail = await arrives({ at: `care@${domain}` });
+        await route(mail);
+        await agedBy(400, mail);
+        await savedRoute("recipient", `care@${domain}`, desk.inbox);
+        await owners.evidence(desk.tenant, mail, {
+          reason: "connection_changed",
+        });
+
+        await releaseDueSupportMail(worker);
+        await expect(statusOf(mail)).resolves.toStrictEqual([
+          { id: mail, state: "held", reason: "connection_changed" },
+        ]);
+        await expect(
+          rowsOf(
+            "SELECT receiving_address AS address FROM private.support_address_mail WHERE inbound_email_id = $1",
+            [mail],
+          ),
+        ).resolves.toStrictEqual([{ address: `care@${domain}` }]);
         await expect(expireSupportMail(worker)).resolves.toBe(1);
       });
 
@@ -987,31 +1061,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(first).toMatchObject({ count: 1 });
       });
 
-      it("lets nothing in once the time is up, even before it was emptied", async () => {
-        const signed = await arrives({
-          at: `care@${domain}`,
-          received: ago(337),
-        });
-
-        const older = await arrives({ to: [addressOf(desk.inbox)] });
-        await owners.isCheck(desk.tenant, older, "waiting", "ordinary_reply");
-
-        for (const mail of [signed, older]) {
-          await route(mail);
-        }
-
-        await savedRoute("recipient", `care@${domain}`, desk.inbox);
-        await owners.isCheck(desk.tenant, older, null);
-        await db.query(
-          "UPDATE private.support_address_mail SET expires_at = now() WHERE inbound_email_id = $1",
-          [older],
-        );
+      it("lets nothing in that came the older way once the time is up", async () => {
+        const mail = await arrives({ to: [addressOf(desk.inbox)] });
+        await owners.isCheck(desk.tenant, mail, "waiting", "ordinary_reply");
+        await route(mail);
+        await owners.isCheck(desk.tenant, mail, null);
+        await agedBy(337, mail);
         await releaseDueSupportMail(worker);
 
-        for (const mail of [signed, older]) {
-          await expect(route(mail)).resolves.toMatchObject({ status: "kept" });
-          await expect(inboxOf(mail)).resolves.toStrictEqual([]);
-        }
+        await expect(route(mail)).resolves.toMatchObject({ status: "kept" });
+        await expect(inboxOf(mail)).resolves.toStrictEqual([]);
       });
     });
 

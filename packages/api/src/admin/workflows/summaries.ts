@@ -16,6 +16,7 @@ import {
   summaryRows,
   loadInboundEmailOutcomes,
   projectInboundRoutingFailure,
+  SUPPORT_MAIL_LET_IN,
 } from "../../workflows/summaries";
 
 import type { WorkflowRunSummary } from "../../workflows/summaries";
@@ -93,6 +94,14 @@ const FINISHED_RUN_MARKERS = [
   },
   {
     workflowName: "email/inbound-email.process.requested",
+    code: SUPPORT_MAIL_LET_IN,
+    from: "action_required",
+    state: "on_hold",
+    reason:
+      "It names an address that an administrator sets up for Support. Once that address is live, an administrator can let this email in where the address is shown in the inbox settings.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
     code: "support_mail_setup_ended",
     state: "on_hold",
     reason: "The setup of its address was canceled. Set it up again.",
@@ -136,9 +145,17 @@ const FINISHED_RUN_MARKERS = [
   },
   {
     workflowName: "email/inbound-email.process.requested",
+    code: "support_mail_expired_paused",
+    state: "expired",
+    reason:
+      "Your organization was paused when its 14 days were over, so its text was deleted.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
     code: "support_mail_expired",
     state: "expired",
-    reason: "Nobody let it in within 14 days, so its text was deleted.",
+    reason:
+      "Support couldn’t deliver it within 14 days, so its text was deleted.",
   },
   {
     workflowName: "contributions/receipt-resend.requested",
@@ -157,15 +174,12 @@ const FINISHED_RUN_MARKERS = [
 ];
 
 function finishedRunMarker(summary: WorkflowRunSummary) {
-  if (summary.state === "processing") {
-    return FINISHED_RUN_MARKERS.find(
-      (marker) =>
-        marker.workflowName === summary.workflowName &&
-        marker.code === summary.lastErrorCode,
-    );
-  }
-
-  return null;
+  return FINISHED_RUN_MARKERS.find(
+    (marker) =>
+      summary.state === (marker.from ?? "processing") &&
+      marker.workflowName === summary.workflowName &&
+      marker.code === summary.lastErrorCode,
+  );
 }
 
 const workflowNotificationOverridesSchema = z.object({
@@ -354,7 +368,10 @@ async function readPage(
       const code = inbound.kept.get(run.subjectId);
 
       retained.push(
-        code && run.state === "processing" && !finishedRunMarker(run)
+        code &&
+          run.state ===
+            (code === SUPPORT_MAIL_LET_IN ? "action_required" : "processing") &&
+          !finishedRunMarker(run)
           ? { ...run, lastErrorCode: code }
           : run,
       );

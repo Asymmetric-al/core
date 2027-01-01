@@ -39,6 +39,7 @@ DROP TRIGGER support_message_was_released ON public.support_messages;
 DROP FUNCTION private.support_message_was_released();
 DROP FUNCTION private.support_held_mail(uuid);
 DROP FUNCTION private.support_mail_repeats(public.email_inbound_messages, text);
+DROP FUNCTION private.support_kept_address(private.support_address_mail);
 DROP FUNCTION private.support_address_inbox(uuid, text);
 DROP FUNCTION private.support_older_mail_inboxes(uuid, text[], timestamptz, text[]);
 DROP FUNCTION private.support_older_addresses(uuid);

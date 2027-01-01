@@ -455,6 +455,18 @@ describe("activating", () => {
     expect(screen.getByText(words)).toBeTruthy();
   });
 
+  it.each([
+    "Once it’s live, there is no way back: Changing this address, pausing it or taking it out of use isn’t possible here yet.",
+    "Everyone in this inbox can read the mail for this address, password and sign-in mail too. Don’t use an address that somebody signs in with anywhere.",
+  ])("says before the button: %s", async (words) => {
+    openReview();
+    await status(READY);
+
+    expect(
+      screen.getByText(words).compareDocumentPosition(button("Activate inbox")),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("activates exactly the version that was reviewed", async () => {
     const page = openReview(review({ setup: capturing({ revision: 7 }) }), {
       stored: ready({ setup: capturing({ revision: 7 }) }),

@@ -1,7 +1,8 @@
 -- AL-1806. Support keeps the mail it cannot place for certain: mail for an address that is still being set
 -- up, mail without one exact receiving address, and the test mail of a setup (REQ26-D25-R08, R09, R11, R16,
 -- R17, R30). Kept mail makes no conversation, contact or open review, and nobody reads its words. It goes
--- its way by itself once its address has an inbox. After 14 days its words are removed (REQ26-D19-R13).
+-- its way by itself once its address has an inbox. 14 days after Asym first stored it, its words are removed
+-- (REQ26-D19-R13), also while the organization is paused.
 -- Google asks to confirm a forwarding with a message of its own. Support keeps that one too, and only an
 -- administrator who sets the address up sees its code.
 --
@@ -92,7 +93,7 @@ CREATE TABLE private.support_address_mail (
   CHECK (emptied_at IS NOT NULL OR state <> 'expired')
 );
 COMMENT ON TABLE private.support_address_mail IS
-  'AL-1806: what became of a message that came through the signed address of an organization, or that is test mail of a setup. confirmation is the message with which a mail service asks to confirm a forwarding. The row never holds a word of the message. setup_id and generation are the setup its address belonged to when it was first judged. receipt says whose clock received_at is; expires_at is 14 days later and is never moved back.';
+  'AL-1806: what became of a message that came through the signed address of an organization, or that is test mail of a setup. confirmation is the message with which a mail service asks to confirm a forwarding. The row never holds a word of the message. setup_id and generation are the setup its address belonged to when it was first judged. receipt says whose clock received_at is. expires_at is 14 days after Asym first stored the message and never changes. receiving_address is never taken back: when the proof of it stops counting, only the reason changes.';
 CREATE INDEX support_address_mail_setup ON private.support_address_mail (tenant_id, setup_id);
 CREATE INDEX support_address_mail_waiting
   ON private.support_address_mail (tenant_id, receiving_address, received_at) WHERE state IN ('held', 'waiting');
@@ -117,14 +118,14 @@ AS $$
 BEGIN
   IF pg_catalog.to_regprocedure('private.mail_receiving_evidence(uuid, uuid)') IS NOT NULL THEN
     RETURN QUERY SELECT e.receiving_address, e.received_at, e.reason, e.sender_domain
-      FROM private.mail_receiving_evidence(p_tenant_id, p_inbound_email_id) AS e;
+      FROM private.mail_delivery_evidence(p_tenant_id, p_inbound_email_id) AS e;
   ELSE
     RETURN QUERY SELECT NULL::text, NULL::timestamptz, 'not_received_here'::text, NULL::text;
   END IF;
 END;
 $$;
 COMMENT ON FUNCTION private.support_mail_evidence(uuid, uuid) IS
-  'AL-1806: the one exact address a message reached, or why nobody can name it, and the proved domain of its sender, as the owner of the receiving connection tells it. not_received_here is mail that arrived the older way.';
+  'AL-1806: the one exact address a message reached, or why nobody can name it, and the proved domain of its sender, as the owner of the receiving connection tells it for a delivery: mail of an earlier Resend account of the same organization keeps its address. not_received_here is mail that arrived the older way.';
 REVOKE ALL ON FUNCTION private.support_mail_evidence(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.support_mail_evidence(uuid, uuid) TO tenant_guard;
 
@@ -183,11 +184,16 @@ BEGIN
   END IF;
   settled := COALESCE(pg_catalog.cardinality(inboxes), 0) > 0;
   IF NOT settled THEN
-    SELECT COALESCE(pg_catalog.array_agg(u.inbox_id ORDER BY u.inbox_id), ARRAY[]::text[]),
-           pg_catalog.count(*) = 1 AND COALESCE(pg_catalog.bool_and(
-             u.state = 'active' AND pg_catalog.lower(u.public_address) = ANY (p_names)
-             AND u.older_mail_until >= p_in_review_since), false)
-      INTO inboxes, settled
+    SELECT ARRAY[u.inbox_id] INTO inboxes
+      FROM private.support_address_setups AS u
+     CROSS JOIN LATERAL pg_catalog.unnest(u.older_mail_let_ins) AS l (span)
+     WHERE u.tenant_id = p_tenant_id AND u.state = 'active' AND pg_catalog.lower(u.public_address) = ANY (p_names)
+       AND pg_catalog.lower(l.span) >= p_in_review_since
+     ORDER BY pg_catalog.upper(l.span), u.id LIMIT 1;
+    settled := FOUND;
+  END IF;
+  IF NOT settled THEN
+    SELECT COALESCE(pg_catalog.array_agg(u.inbox_id ORDER BY u.inbox_id), ARRAY[]::text[]) INTO inboxes
       FROM private.support_address_setups AS u
      WHERE u.tenant_id = p_tenant_id AND u.state <> 'canceled' AND u.receiving_address IS NOT NULL
        AND ARRAY[pg_catalog.lower(u.public_address), pg_catalog.lower(u.receiving_address)] && p_names;
@@ -196,7 +202,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION private.support_older_mail_inboxes(uuid, text[], timestamptz, text[]) IS
-  'AL-1806: the inboxes for mail that arrived the older way and names an address of a setup, and whether that is settled. The older settings settle it for the addresses in p_older, which support_older_addresses gives. Else a person chooses, unless the mail names one live address and no other setup, and an administrator let in what was in review for it by then. p_in_review_since is NULL for mail without an open review. Always one row.';
+  'AL-1806: the inboxes for mail that arrived the older way and names an address of a setup, and whether that is settled. The older settings settle it for the addresses in p_older, which support_older_addresses gives. Else a person chooses: an administrator lets in what is in review for one live address that it names, and the earliest such decision counts. p_in_review_since is NULL for mail without an open review. Always one row.';
 REVOKE ALL ON FUNCTION private.support_older_mail_inboxes(uuid, text[], timestamptz, text[])
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.support_older_mail_inboxes(uuid, text[], timestamptz, text[]) TO tenant_guard;
@@ -232,6 +238,26 @@ COMMENT ON FUNCTION private.support_address_inbox(uuid, text) IS
   'AL-1806: the inbox for mail that reached exactly this address, or why it has to wait. A live setup of the public address decides first, then the older settings for it. Those read the address of an inbox in any capitals, so a live address does too. Until it is live, and for a forwarding address, only the exact address counts. Always one row.';
 REVOKE ALL ON FUNCTION private.support_address_inbox(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.support_address_inbox(uuid, text) TO tenant_guard;
+
+CREATE FUNCTION private.support_kept_address(p_mail private.support_address_mail)
+RETURNS text LANGUAGE plpgsql STABLE PARALLEL UNSAFE SET search_path = ''
+AS $$
+BEGIN
+  IF p_mail.state <> 'held' THEN
+    RETURN NULL;
+  ELSIF p_mail.reason IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown') THEN
+    RETURN p_mail.receiving_address;
+  ELSIF p_mail.receiving_address IS NOT NULL OR p_mail.reason = 'connection_changed' THEN
+    RETURN (SELECT e.receiving_address
+              FROM private.support_mail_evidence(p_mail.tenant_id, p_mail.inbound_email_id) AS e);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+COMMENT ON FUNCTION private.support_kept_address(private.support_address_mail) IS
+  'AL-1806: the address that decides about a held message now, or NULL. Where the last answer about its address was none, it is asked again: the same message can come in through the new account too.';
+REVOKE ALL ON FUNCTION private.support_kept_address(private.support_address_mail)
+  FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION private.support_mail_repeats(p_mail public.email_inbound_messages, p_inbox_id text)
 RETURNS text LANGUAGE sql STABLE PARALLEL UNSAFE SET search_path = ''
@@ -270,7 +296,9 @@ RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SET search_path = ''
 AS $$
   WITH places AS MATERIALIZED (
     SELECT c.receiving_address AS address,
-           CASE WHEN c.receiving_address IS NULL OR c.state = 'waiting' THEN c.reason END AS reason,
+           CASE WHEN c.receiving_address IS NULL OR c.state = 'waiting'
+                  OR c.reason NOT IN ('in_setup', 'several_inboxes', 'setup_ended', 'address_unknown')
+                THEN c.reason END AS reason,
            pg_catalog.count(*) AS messages, pg_catalog.min(c.received_at) AS oldest_at,
            pg_catalog.min(c.expires_at) AS expires_at
       FROM private.support_address_mail AS c
@@ -446,7 +474,7 @@ BEGIN
    WHERE c.tenant_id = p_tenant_id AND c.inbound_email_id = p_inbound_email_id
      FOR UPDATE;
   IF v_kept.state IN ('check', 'confirmation', 'repeat', 'expired')
-     OR v_kept.expires_at <= pg_catalog.clock_timestamp() + interval '1 minute' THEN
+     OR v_older AND v_kept.expires_at <= pg_catalog.clock_timestamp() + interval '1 minute' THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'kept', 'state', v_kept.state, 'reason', v_kept.reason);
   END IF;
 
@@ -508,17 +536,17 @@ BEGIN
       expires_at)
     SELECT p_tenant_id, p_inbound_email_id, CASE WHEN v_inbox IS NULL THEN v_state ELSE 'delivered' END, v_reason,
            v_evidence.receiving_address, t.setup_id, t.generation, w.received_at, w.receipt,
-           w.received_at + interval '336 hours'
+           v_mail.created_at + interval '336 hours'
       FROM (SELECT COALESCE(v_evidence.received_at, v_mail.created_at),
                    CASE WHEN v_evidence.received_at IS NULL THEN 'platform' ELSE 'provider' END) AS w (received_at, receipt)
       LEFT JOIN private.support_address_target(p_tenant_id, v_evidence.receiving_address) AS t ON true
     ON CONFLICT (tenant_id, inbound_email_id) DO UPDATE
-      SET state = excluded.state, reason = excluded.reason, receiving_address = excluded.receiving_address,
+      SET state = excluded.state, reason = excluded.reason,
+          receiving_address = COALESCE(excluded.receiving_address, c.receiving_address),
           setup_id = COALESCE(c.setup_id, excluded.setup_id),
           generation = COALESCE(c.generation, excluded.generation),
           received_at = LEAST(c.received_at, excluded.received_at),
           receipt = CASE WHEN excluded.received_at < c.received_at THEN excluded.receipt ELSE c.receipt END,
-          expires_at = LEAST(c.expires_at, excluded.expires_at),
           decided_at = pg_catalog.clock_timestamp();
   END IF;
 
@@ -704,16 +732,17 @@ CREATE FUNCTION public.support_mail_due(p_limit integer, p_asked uuid[])
 RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
   WITH waiting AS MATERIALIZED (
-    SELECT c.tenant_id, c.inbound_email_id, c.receiving_address, c.state,
+    SELECT c.tenant_id, c.inbound_email_id, private.support_kept_address(c) AS receiving_address, c.state,
            CASE c.state WHEN 'held' THEN c.received_at ELSE c.decided_at END AS turn
       FROM private.support_address_mail AS c
       JOIN public.tenants AS o ON o.id = c.tenant_id AND o.status = 'active'
-     WHERE c.expires_at > pg_catalog.clock_timestamp() + interval '1 minute'
-       AND (c.state = 'waiting' OR c.state = 'held' AND c.receiving_address IS NOT NULL)
+     WHERE (c.state = 'waiting' AND c.expires_at > pg_catalog.clock_timestamp() + interval '1 minute'
+            OR c.state = 'held' AND (c.receiving_address IS NOT NULL OR c.reason = 'connection_changed'))
        AND c.inbound_email_id <> ALL (COALESCE(p_asked, ARRAY[]::uuid[]))
   ), placed AS MATERIALIZED (
     SELECT a.tenant_id, a.receiving_address
-      FROM (SELECT DISTINCT w.tenant_id, w.receiving_address FROM waiting AS w WHERE w.state = 'held') AS a
+      FROM (SELECT DISTINCT w.tenant_id, w.receiving_address FROM waiting AS w
+             WHERE w.state = 'held' AND w.receiving_address IS NOT NULL) AS a
      CROSS JOIN LATERAL private.support_address_inbox(a.tenant_id, a.receiving_address) AS i
      WHERE i.inbox_id IS NOT NULL
   ), known AS MATERIALIZED (
@@ -741,7 +770,8 @@ AS $$
                          WHERE pg_catalog.strpos(t.text, a.address) > 0)
                 OR EXISTS (SELECT FROM private.support_address_setups AS u
                             WHERE u.tenant_id = r.tenant_id AND u.state = 'active'
-                              AND u.older_mail_until >= r.created_at
+                              AND pg_catalog.lower(
+                                    u.older_mail_let_ins[pg_catalog.cardinality(u.older_mail_let_ins)]) >= r.created_at
                               AND pg_catalog.strpos(t.text, pg_catalog.lower(u.public_address)) > 0))
          ORDER BY e.created_at, r.inbound_email_id) AS m
      CROSS JOIN LATERAL (
@@ -780,6 +810,11 @@ BEGIN
   FOR v_due IN
     SELECT c.tenant_id, c.inbound_email_id FROM private.support_address_mail AS c
      WHERE c.emptied_at IS NULL AND c.state <> 'delivered' AND c.expires_at <= pg_catalog.clock_timestamp()
+       AND NOT EXISTS (
+         SELECT FROM public.tenants AS o
+          CROSS JOIN LATERAL private.support_kept_address(c) AS a (address)
+          CROSS JOIN LATERAL private.support_address_inbox(c.tenant_id, a.address) AS i
+          WHERE o.id = c.tenant_id AND o.status = 'active' AND a.address IS NOT NULL AND i.inbox_id IS NOT NULL)
      ORDER BY c.expires_at, c.inbound_email_id LIMIT LEAST(GREATEST(p_limit, 1), 1000)
   LOOP
     PERFORM 1 FROM public.email_inbound_messages AS m
@@ -788,6 +823,9 @@ BEGIN
     CONTINUE WHEN NOT FOUND;
     UPDATE private.support_address_mail AS c
        SET state = CASE WHEN c.state IN ('held', 'waiting') THEN 'expired' ELSE c.state END,
+           reason = CASE WHEN c.state IN ('held', 'waiting') AND NOT EXISTS (
+                           SELECT FROM public.tenants AS o WHERE o.id = c.tenant_id AND o.status = 'active')
+                         THEN 'organization_paused' ELSE c.reason END,
            emptied_at = pg_catalog.clock_timestamp()
      WHERE c.tenant_id = v_due.tenant_id AND c.inbound_email_id = v_due.inbound_email_id
        AND c.emptied_at IS NULL AND c.state <> 'delivered';
@@ -805,7 +843,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION public.expire_support_mail(integer) IS
-  'Server command (AL-1806): removes the words of mail that Support kept for 14 days, at most 1,000 messages a run. The row stays and says so.';
+  'Server command (AL-1806): removes the words of mail that Support kept for 14 days, at most 1,000 messages a run. The row stays and says so. Mail whose address has an inbox by now is delivered instead. The limit is a promise about privacy, so it also holds while the organization is paused; the reason then is organization_paused.';
 REVOKE ALL ON FUNCTION public.expire_support_mail(integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.expire_support_mail(integer) TO service_role;
 

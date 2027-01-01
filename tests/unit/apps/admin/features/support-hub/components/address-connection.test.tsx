@@ -163,6 +163,7 @@ describe("what stands in the way", () => {
     ["inbox_has_address", "This inbox already has an address"],
     ["address_forwards", "This is a forwarding address"],
     ["address_unavailable", "This address can’t be used here"],
+    ["address_signs_in", "Somebody signs in with this address"],
   ] as const)("goes back to the address for %s", async (outcome, title) => {
     const { shown } = open(details({ obstacle: { outcome } }));
     await task(title);
