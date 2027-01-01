@@ -124,8 +124,23 @@ vi.mock(
       toggleAll: fixture.toggleAll,
       totalDocs: 14,
     }),
-    EditMany: ({ count }: { count: number }) => (
-      <button type="button">Edit {count}</button>
+    EditMany: ({
+      count,
+      ids,
+      selectAll,
+      where,
+    }: {
+      count: number;
+      ids: unknown[];
+      selectAll: boolean;
+      where?: JsonBodyObject;
+    }) => (
+      <button
+        type="button"
+        data-query={JSON.stringify({ ids, selectAll, where })}
+      >
+        Edit {count}
+      </button>
     ),
     PublishMany: () => <button type="button">Publish</button>,
     UnpublishMany: () => <button type="button">Unpublish</button>,
@@ -583,6 +598,25 @@ describe("NativeCollectionGrid", () => {
       within(bar).getByRole("button", { name: "Clear selection" }),
     );
     expect(fixture.toggleAll).toHaveBeenCalledWith();
+  });
+
+  it("gives the edit drawer selected IDs and both groups in a single filter", () => {
+    fixture.selected = new Map([[1, true]]);
+    const title = { title: { equals: "Year-End Giving" } };
+    const slug = { slug: { equals: "giving" } };
+
+    setup({
+      bulk: pagesBulk,
+      query: { page: 1, limit: 10, where: { and: [title], or: [slug] } },
+    });
+
+    const edit = screen.getByRole("button", { name: "Edit 1" });
+
+    expect(JSON.parse(edit.dataset.query ?? "{}")).toEqual({
+      ids: [1],
+      selectAll: false,
+      where: { and: [title, slug] },
+    });
   });
 
   it("offers Payload's bulk Edit only where its drawer cannot publish: never on a collection with drafts, until WP7 (fix round F2)", () => {

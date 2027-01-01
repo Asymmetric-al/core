@@ -268,6 +268,9 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     await signInAsAdmin(page);
     const stamp = `groups-${Date.now()}`;
     const match = `Both ${stamp}`;
+    const moved = `Moved ${stamp}`;
+    const changed = `Changed ${stamp}`;
+    const kept = `Kept ${stamp}`;
     const first = `First ${stamp}`;
     const second = `Second ${stamp}`;
     const ids: string[] = [];
@@ -285,7 +288,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     });
 
     try {
-      for (const title of [match, first, second]) {
+      for (const title of [match, moved, kept, first, second]) {
         const created = await page.request.post(api, {
           headers,
           data: { title, site, definition: newPublicForm("general_inquiry") },
@@ -296,9 +299,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       }
 
       const query = new URLSearchParams({
-        "where[and][0][id][in]": ids.slice(0, 2).join(","),
+        "where[and][0][id][in]": ids.slice(0, 4).join(","),
         "where[or][0][title][equals]": match,
         "where[or][1][title][equals]": second,
+        "where[or][2][title][equals]": moved,
+        "where[or][3][title][equals]": kept,
         sort: "title",
       });
 
@@ -314,12 +319,22 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       ).toHaveCount(0);
       await expect(
         page.locator('[data-slot="data-grid-panel-pagination"]'),
-      ).toContainText("1 - 1 of 1");
-      await page.getByRole("checkbox", { name: "Select all" }).check();
+      ).toContainText("1 - 3 of 3");
+      await page.getByRole("checkbox", { name: `Select ${match}` }).check();
+      await page.getByRole("checkbox", { name: `Select ${moved}` }).check();
       await page
         .locator("[data-web-studio-bulk-delete]")
         .getByRole("button", { name: "Delete" })
         .click();
+
+      await expect(page.getByText(/about to delete 2 forms/i)).toBeVisible();
+
+      const renamed = await page.request.patch(`${api}/${ids[1]}`, {
+        headers,
+        data: { title: changed },
+      });
+
+      expect(renamed.status()).toBe(200);
 
       const deleted = page.waitForResponse(
         (response) =>
@@ -336,7 +351,12 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       );
 
       const { docs } = remaining.parse(await result.json());
-      expect(docs.map((doc) => doc.title)).toEqual([first, second]);
+      expect(docs.map((doc) => doc.title)).toEqual([
+        changed,
+        first,
+        kept,
+        second,
+      ]);
     } finally {
       for (const id of ids) {
         await page.request.delete(`${api}/${id}`, { headers });

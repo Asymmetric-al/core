@@ -7,9 +7,11 @@ import {
   useListQuery,
   useSelection,
 } from "@payloadcms/ui";
+import { combineWhereConstraints } from "payload/shared";
 import { z } from "zod";
 
 import { isNumber, isString } from "../../../../../../lib/value-guards";
+import { separateFilterGroups } from "../../../../../cms/tenancy/filter-groups";
 import styles from "./grid-bulk-actions.module.css";
 
 import type { ClientCollectionConfig } from "payload";
@@ -68,7 +70,7 @@ export function GridBulkActions({
 }) {
   const { count, selectAll, selectedIDs, toggleAll } = useSelection();
   const { query } = useListQuery();
-  const where = query?.where ?? undefined;
+  const where = query?.where ? separateFilterGroups(query.where) : undefined;
   const search = isString(query?.search) ? query.search : undefined;
   const allAvailable = allAvailableSchema.safeParse(selectAll).success;
   const clearSelection = () => toggleAll();
@@ -76,6 +78,17 @@ export function GridBulkActions({
   const canDelete = Boolean(
     bulk.hasDeletePermission || bulk.hasTrashPermission,
   );
+
+  if (!allAvailable && selectedIDs.length === 0) {
+    return null;
+  }
+
+  const deleteByFilter = allAvailable || Boolean(where);
+
+  const deleteWhere =
+    allAvailable || !where
+      ? where
+      : combineWhereConstraints([{ id: { in: selectedIDs } }, where]);
 
   const shared = {
     collection: bulk.collection,
@@ -123,14 +136,14 @@ export function GridBulkActions({
             search={search}
             selections={{
               [bulk.collection.slug]: {
-                all: allAvailable,
-                ids: allAvailable ? [] : selectedIDs,
+                all: deleteByFilter,
+                ids: deleteByFilter ? [] : selectedIDs,
                 totalCount: allAvailable ? count : selectedIDs.length,
               },
             }}
             trash={Boolean(bulk.collection.trash)}
             viewType="list"
-            where={where}
+            where={deleteWhere}
           />
         </span>
       ) : null}
