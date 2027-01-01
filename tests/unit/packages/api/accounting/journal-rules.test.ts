@@ -143,7 +143,7 @@ describe("months and dates", () => {
     expect(journal.date).toBe("2027-12-09");
   });
 
-  it("dates each part on the last day of its own gifts", () => {
+  it("dates every part on the last day of the whole entry", () => {
     const { effects, funds } = manyFunds(150);
 
     const { journals } = compiled(
@@ -154,7 +154,7 @@ describe("months and dates", () => {
     );
 
     expect(journals.map(({ date }) => date)).toEqual([
-      "2027-12-05",
+      "2027-12-31",
       "2027-12-31",
     ]);
   });

@@ -217,6 +217,13 @@ export const activityJournals = (
 
   const parts = partsOf(funds, rules);
 
+  const date = shared
+    .flatMap(({ effect, lines }) =>
+      lines.length > 0 ? [effect.accountingDate] : [],
+    )
+    .sort(compareText)
+    .at(-1);
+
   return parts.flatMap((part, index): WrittenJournal[] => {
     const inPart = new Set(part.map(({ fundId }) => fundId));
 
@@ -225,11 +232,6 @@ export const activityJournals = (
     );
 
     const [first] = facts;
-
-    const date = facts
-      .map(({ accountingDate }) => accountingDate)
-      .sort(compareText)
-      .at(-1);
 
     if (first === undefined || date === undefined) {
       return [];
