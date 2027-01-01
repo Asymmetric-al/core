@@ -3,6 +3,7 @@ import type { MigrateUpArgs, MigrateDownArgs } from "@payloadcms/db-postgres";
 
 export async function up({ db }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`
+  SET LOCAL lock_timeout = '5s';
    CREATE TABLE "cms"."page_checkpoints" (
     "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
     "tenant" text NOT NULL,
@@ -27,6 +28,7 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
 
 export async function down({ db }: MigrateDownArgs): Promise<void> {
   await db.execute(sql`
+  SET LOCAL lock_timeout = '5s';
   LOCK TABLE cms.page_checkpoints IN ACCESS EXCLUSIVE MODE;
   DO $$ BEGIN
     IF EXISTS (SELECT FROM cms.page_checkpoints) THEN
