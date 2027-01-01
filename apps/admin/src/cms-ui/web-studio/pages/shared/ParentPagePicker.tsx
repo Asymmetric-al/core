@@ -16,6 +16,7 @@ import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { cn } from "@asym/ui/lib/utils";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { buildPageAddressMap } from "../../../../cms/page-address";
 import { evaluateParentChoices } from "./page-tree-model";
@@ -127,6 +128,13 @@ export function ParentPagePicker({
     return [
       ...container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
     ];
+  }
+
+  function showMore() {
+    const shown = optionButtons().length;
+
+    flushSync(() => setLimit(limit + PAGE_LIMIT));
+    optionButtons().at(shown)?.focus();
   }
 
   function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -344,7 +352,7 @@ export function ParentPagePicker({
               variant="ghost"
               size="sm"
               className="w-full"
-              onClick={() => setLimit((current) => current + PAGE_LIMIT)}
+              onClick={showMore}
             >
               Show more ({eligible.length - shownEligible.length} left)
             </Button>

@@ -561,6 +561,56 @@ describe("ParentPagePicker", () => {
 
     expect(onChange).toHaveBeenCalledWith(null);
   });
+
+  const nextFrame = () =>
+    act(async () => {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      });
+    });
+
+  it.each([150, 250])(
+    "puts the keyboard on the first new page each time a list of %i pages shows more",
+    async (length) => {
+      render(
+        <ParentPagePicker
+          id="parent-picker-long"
+          value={null}
+          pages={Array.from({ length }, (_, index) => {
+            const number = String(index).padStart(3, "0");
+
+            return {
+              id: `p-${number}`,
+              title: `Page ${number}`,
+              slug: `page-${number}`,
+              family: "standard",
+              parentPage: null,
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            };
+          })}
+          onChange={vi.fn<(value: string | null) => void>()}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Top level" }));
+
+      for (let first = 100; first < length; first += 100) {
+        const more = screen.getByRole("button", {
+          name: `Show more (${length - first} left)`,
+        });
+
+        act(() => more.focus());
+        await nextFrame();
+        fireEvent.click(more);
+        await nextFrame();
+        expect(document.activeElement?.textContent).toBe(
+          `Page ${first}/page-${first}`,
+        );
+      }
+
+      expect(screen.queryByRole("button", { name: /^Show more/ })).toBeNull();
+    },
+  );
 });
 
 describe("PageAddressControl", () => {
