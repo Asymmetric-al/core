@@ -10,7 +10,7 @@
  */
 import { isObject } from "../../helpers/workflow-values";
 import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
-import { DONOR_MOVE_DEPENDENTS } from "../issue-1133/field-files";
+import { DONOR_MOVE_DEPENDENTS, newestFirst } from "../issue-1133/field-files";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -79,16 +79,6 @@ const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
   .toSorted()
   .toReversed();
 
-const undoAndRedo = (newestFirst: readonly string[]) => ({
-  back: newestFirst
-    .map((file) => migrationBody(`supabase/migrations/rollback_${file}`))
-    .join("\n"),
-  forward: newestFirst
-    .toReversed()
-    .map((file) => migrationBody(`supabase/migrations/${file}`))
-    .join("\n"),
-});
-
 const swapImportRights = (from: string, to: string) => `
   DO $swap$
   BEGIN
@@ -106,31 +96,27 @@ const beneathImportRights = (sql: string) =>
     swapImportRights("import_test_wrapper", "before_import_test"),
   ].join("\n");
 
-const isAfterDonorMoves = (file: string) =>
-  DONOR_MOVE_DEPENDENTS.every((dependent) => file > dependent);
+const stepBody = (step: string, file = step) => {
+  const body = migrationBody(`supabase/migrations/${file}`);
 
-const dependentSteps = undoAndRedo(DONOR_MOVE_DEPENDENTS.toReversed());
-
-const withDonorMoveDependents = (newestFirst: readonly string[]) => {
-  const newer = undoAndRedo(newestFirst.filter(isAfterDonorMoves));
-
-  const older = undoAndRedo(
-    newestFirst.filter((file) => !isAfterDonorMoves(file)),
-  );
-
-  return {
-    back: [
-      newer.back,
-      beneathImportRights(dependentSteps.back),
-      older.back,
-    ].join("\n"),
-    forward: [
-      older.forward,
-      beneathImportRights(dependentSteps.forward),
-      newer.forward,
-    ].join("\n"),
-  };
+  return DONOR_MOVE_DEPENDENTS.includes(step)
+    ? beneathImportRights(body)
+    : body;
 };
+
+const undoAndRedo = (steps: readonly string[]) => ({
+  back: steps.map((step) => stepBody(step, `rollback_${step}`)).join("\n"),
+  forward: steps
+    .toReversed()
+    .map((step) => stepBody(step))
+    .join("\n"),
+});
+
+const isAfterDonorMoves = (file: string) =>
+  DONOR_MOVES_NEWEST_FIRST.every((move) => file > move);
+
+const withDonorMoveDependents = (steps: readonly string[]) =>
+  undoAndRedo(newestFirst(steps, DONOR_MOVE_DEPENDENTS));
 
 export const afterDonorMoves = withDonorMoveDependents(
   LATER_WORKFLOW_READERS_NEWEST_FIRST.filter(isAfterDonorMoves),
