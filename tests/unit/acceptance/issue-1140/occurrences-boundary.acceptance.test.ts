@@ -20,24 +20,24 @@ const LATE_REFUND =
 const CLOSE =
   "supabase/migrations/20270357366928_al1148_support_cycle_close.sql";
 
-const RECORDS = "supabase/migrations/20270357366921_al1217_field_records.sql";
+const RECORDS = "supabase/migrations/20270357366973_al1217_field_records.sql";
 
 const OPENING =
-  "supabase/migrations/20270357366922_al1218_opening_manifest.sql";
+  "supabase/migrations/20270357366974_al1218_opening_manifest.sql";
 
 const OPENING_WORKER_FUNDS =
-  "supabase/migrations/20270357366925_al1218_opening_worker_funds.sql";
+  "supabase/migrations/20270357366977_al1218_opening_worker_funds.sql";
 
 const START =
   "supabase/migrations/20270357366929_al1144_gifts_at_the_start.sql";
 
 const OPENING_SHADOW =
-  "supabase/migrations/20270357366926_al1219_opening_shadow.sql";
+  "supabase/migrations/20270357366978_al1219_opening_shadow.sql";
 
 const UPDATES = "supabase/migrations/20270357366791_al1139_support_updates.sql";
 
 const OPENING_RECORDS =
-  "supabase/migrations/20270357366927_al1217_opening_records.sql";
+  "supabase/migrations/20270357366979_al1217_opening_records.sql";
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";
@@ -115,7 +115,7 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
         ...(reads
           ? [
               "supabase/migrations/rollback_20270357366929_al1144_gifts_at_the_start.sql",
-              "supabase/migrations/rollback_20270357366925_al1218_opening_worker_funds.sql",
+              "supabase/migrations/rollback_20270357366977_al1218_opening_worker_funds.sql",
             ]
           : []),
       ]);

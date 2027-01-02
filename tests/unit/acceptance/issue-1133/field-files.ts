@@ -39,14 +39,14 @@ const TRANSACTIONAL_FILES = [
   "20270357366928_al1148_support_cycle_close.sql",
   "20270357366929_al1144_gifts_at_the_start.sql",
   "20270357366931_al1150_field_account_integrity.sql",
-  "20270357366921_al1217_field_records.sql",
-  "20270357366922_al1218_opening_manifest.sql",
-  "20270357366923_al1218_opening_withdrawal.sql",
-  "20270357366924_al1218_opening_setup.sql",
-  "20270357366925_al1218_opening_worker_funds.sql",
-  "20270357366926_al1219_opening_shadow.sql",
-  "20270357366927_al1217_opening_records.sql",
-  "20270357366928_al1150_integrity_records.sql",
+  "20270357366973_al1217_field_records.sql",
+  "20270357366974_al1218_opening_manifest.sql",
+  "20270357366975_al1218_opening_withdrawal.sql",
+  "20270357366976_al1218_opening_setup.sql",
+  "20270357366977_al1218_opening_worker_funds.sql",
+  "20270357366978_al1219_opening_shadow.sql",
+  "20270357366979_al1217_opening_records.sql",
+  "20270357366980_al1150_integrity_records.sql",
 ] as const;
 
 export const UNCLAIMED_MAIL_INDEX =

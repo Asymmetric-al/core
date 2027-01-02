@@ -34,7 +34,7 @@
 --
 -- Recovery. A second run stops at CREATE TYPE (42710) and changes nothing.
 -- SELECT to_regclass('private.field_records_purposes') IS NOT NULL;
--- Down: rollback_20270357366921_al1217_field_records.sql, before the first schedule or decision only.
+-- Down: rollback_20270357366973_al1217_field_records.sql, before the first schedule or decision only.
 -- Grants: docs/security/function-execute-grants/al-1217-field-records.md.
 
 BEGIN;

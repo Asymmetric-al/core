@@ -50,7 +50,7 @@
 | `private.staff_field_records_kind(uuid, uuid, text, timestamp with time zone)`                        | INVOKER  | `postgres` (owner)                      |
 | `authz.assignment_capabilities(uuid)`                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357366921_al1217_field_records.sql` adds two readers and four commands, each with its `public` wrapper. All six need `field_accounts.manage_records`, which `authz.assignment_capabilities(uuid)` now gives to finance staff and to tenant administrators; its owner and grants are unchanged. The four that write take the organization, the caller's membership, its grants and then one lock for the Legal Entity through `tenant_guard.lock_field_records`, recheck the right, ask for a fresh staff proof, and write once for each command ID.
+Migration `20270357366973_al1217_field_records.sql` adds two readers and four commands, each with its `public` wrapper. All six need `field_accounts.manage_records`, which `authz.assignment_capabilities(uuid)` now gives to finance staff and to tenant administrators; its owner and grants are unchanged. The four that write take the organization, the caller's membership, its grants and then one lock for the Legal Entity through `tenant_guard.lock_field_records`, recheck the right, ask for a fresh staff proof, and write once for each command ID.
 
 `public.read_field_records`, `public.read_field_record_list`, `public.save_field_records_period` and `public.record_field_record_results` carry `SET statement_timeout TO '60s'`, because each goes through every record of a kind, and an organization with many closed cycles can take longer than the 8 seconds that the `authenticated` role has.
 
@@ -64,7 +64,7 @@ The other two, `private.field_account_records_rules` and `private.field_account_
 
 No request role reads or writes the seven tables, the service role included. `tenant_guard` reads the kinds and the schedules and adds to the other five. Nothing in the six tables of facts is ever changed or removed, and triggers that stay on in replica mode refuse it for every role. Only a later migration adds a schedule. This one adds none.
 
-Migration `20270357366927_al1217_opening_records.sql` adds four kinds of record, with a function for each: the openings (AL-1218), their comparisons with Giving and the work on one (AL-1219), and the choices of who gets updates (AL-1139). It adds no schedule, right or grant. The four functions read tables that no request role reads. An amount that a comparison leaves out names a fund, so the comparison is also withheld for the worker of that fund.
+Migration `20270357366979_al1217_opening_records.sql` adds four kinds of record, with a function for each: the openings (AL-1218), their comparisons with Giving and the work on one (AL-1219), and the choices of who gets updates (AL-1139). It adds no schedule, right or grant. The four functions read tables that no request role reads. An amount that a comparison leaves out names a fund, so the comparison is also withheld for the worker of that fund.
 
 Audit rows carry IDs, versions, dates and counts, never a name and never the reference of a hold. `private.field_records_period_end`, `private.field_records_withheld`, `private.field_records_choice` and `private.field_records_obligation_subjects` have no `SET` clause, as `private.reimbursement_standing` has none, so the planner can put them into the calling query. Every name in them has its schema, and every caller sets an empty search path.
 

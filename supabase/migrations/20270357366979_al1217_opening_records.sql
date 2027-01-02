@@ -1,5 +1,5 @@
 -- AL-1217 (P21-84; D26, ADR-0115). The records of an opening (AL-1218), of its comparison with
--- Giving (AL-1219) and of who gets updates (AL-1139) under the schedules of 20270357366921.
+-- Giving (AL-1219) and of who gets updates (AL-1139) under the schedules of 20270357366973.
 --
 -- 1. opening_manifest: a package that finance prepared, or discarded, with its positions. Its
 --    period starts when the next version of its Legal Entity and currency replaces it.
@@ -11,7 +11,7 @@
 -- An opening and its comparisons are about the support assignments that the opening lists. A
 -- comparison also names the fund of each amount it leaves out, so it is about the worker of that
 -- fund too. An amount without a fund, or a fund without a worker, names nobody. An opening names
--- no fund of a worker (20270357366925).
+-- no fund of a worker (20270357366977).
 --
 -- Once a Legal Entity and currency have started (AL-1221), all their openings and comparisons
 -- stay: nothing says which of them that start used. After it there is no new comparison, so the
@@ -21,7 +21,7 @@
 --
 -- Recovery. A second run stops at the INSERT (23505) and changes nothing.
 -- SELECT EXISTS (SELECT 1 FROM private.field_records_purposes WHERE purpose = 'opening_manifest');
--- Down: rollback_20270357366927_al1217_opening_records.sql, before a schedule or a decision names
+-- Down: rollback_20270357366979_al1217_opening_records.sql, before a schedule or a decision names
 -- one of these kinds only.
 -- Grants: docs/security/function-execute-grants/al-1217-field-records.md.
 

@@ -1,21 +1,19 @@
--- AL-1218. The opening of Field Accounts tells nobody which worker a gift was for. Its
--- text named the fund of a worker by ID, so the review answered that ID, and the digest
--- of the text could confirm a guess. What was left out for workers is now one part for
--- each reason: how many, how much, and a digest of the gift lines. Funds that belong to
--- no worker are named as before.
---
--- An opening that was prepared before this file and left out a gift to the fund of a
--- worker has the earlier text. It no longer counts for a start (manifest_differs) until
--- Finance reviews and prepares it again.
---
--- Recovery. A second run writes the same text again and changes nothing else.
--- SELECT strpos(prosrc, 'w.missionary_id') > 0 FROM pg_proc
---  WHERE oid = 'private.field_account_opening_package'::REGPROC;
--- Down: rollback_20270357366925_al1218_opening_worker_funds.sql.
--- Grants: docs/security/function-execute-grants/al-1218-opening-manifest.md.
-
+-- Rollback of 20270357366977_al1218_opening_worker_funds.sql. Operator use only; the
+-- migration runner never applies it. It puts the earlier text back, which names the
+-- fund of a worker by ID in the opening and in the review. An opening that left out
+-- such a gift has to be reviewed and prepared again. Run it before the rollback of
+-- 20270357366976.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $order$
+BEGIN
+  IF to_regclass('private.field_account_starts') IS NOT NULL OR
+     to_regclass('private.field_account_opening_shadows') IS NOT NULL THEN
+    RAISE EXCEPTION 'Undo later Field Accounts migrations first. Repair started accounts forward.' USING ERRCODE = '23514';
+  END IF;
+END;
+$order$;
 
 CREATE OR REPLACE FUNCTION private.field_account_opening_package(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_through_date DATE,
@@ -70,13 +68,8 @@ BEGIN
   END IF;
 
   WITH facts AS MATERIALIZED (
-    -- A gift to a worker names no fund here: neither the answer nor the digest
-    -- of the text may tell which worker it was for.
-    SELECT f.family, f.fact_id, f.disposition, f.reason, f.amount_minor, f.happened_on,
-           CASE WHEN w.missionary_id IS NULL THEN f.fund_id END AS fund_id
-      FROM private.field_account_earlier_facts(
-             p_tenant_id, p_legal_entity_id, p_currency, p_through_date, time_zone) AS f
-      LEFT JOIN public.funds AS w ON w.tenant_id = p_tenant_id AND w.id = f.fund_id
+    SELECT * FROM private.field_account_earlier_facts(
+      p_tenant_id, p_legal_entity_id, p_currency, p_through_date, time_zone)
   )
   SELECT (
            SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(

@@ -1,7 +1,7 @@
--- Rollback of 20270357366923_al1218_opening_withdrawal.sql. Operator use only; the
+-- Rollback of 20270357366975_al1218_opening_withdrawal.sql. Operator use only; the
 -- migration runner never applies it. It puts the earlier text of the command back,
 -- with its fault: a withdrawal stops with 55000 over a connection that has not
--- prepared an opening. Run it before the rollback of 20270357366922.
+-- prepared an opening. Run it before the rollback of 20270357366974.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

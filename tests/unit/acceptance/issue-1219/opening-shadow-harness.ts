@@ -34,7 +34,7 @@ import {
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { addDonor } from "../issue-3702/native-books-harness";
 
-export const MIGRATION = "20270357366926_al1219_opening_shadow.sql";
+export const MIGRATION = "20270357366978_al1219_opening_shadow.sql";
 
 export const ZONE = "America/Chicago";
 

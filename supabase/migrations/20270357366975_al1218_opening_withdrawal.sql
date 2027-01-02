@@ -1,29 +1,18 @@
--- Rollback of 20270357366924_al1218_opening_setup.sql. Operator use only; the
--- migration runner never applies it. It drops the read of the page and puts the
--- earlier text of the command back. Prepared openings stay. Run it before the
--- rollback of 20270357366923.
+-- AL-1218. Repair: Finance can withdraw a prepared opening over any connection.
+-- Until now the command stopped with 55000 when its connection had not prepared
+-- an opening before, because it read a record that a withdrawal never fills.
+-- Nothing was written then. Its arguments, answers, owner and grants stay.
+--
+-- Recovery. A second run writes the same text again and changes nothing else.
+-- SELECT strpos(prosrc, 'v_boundary_at') > 0 FROM pg_proc
+--  WHERE oid = 'tenant_guard.save_field_account_opening'::REGPROC;
+-- Down: rollback_20270357366975_al1218_opening_withdrawal.sql.
+-- Grants: docs/security/function-execute-grants/al-1218-opening-manifest.md.
+
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-
-DO $order$
-BEGIN
-  IF to_regclass('private.field_account_starts') IS NOT NULL OR
-     (SELECT strpos(prosrc, 'w.missionary_id') > 0 FROM pg_proc WHERE oid = 'private.field_account_opening_package'::regproc) THEN
-    RAISE EXCEPTION 'Undo later Field Accounts migrations first. Repair started accounts forward.' USING ERRCODE = '23514';
-  END IF;
-END;
-$order$;
-
-ALTER FUNCTION public.save_field_account_opening(
-  UUID, UUID, TEXT, BIGINT, TEXT, DATE, TEXT, BOOLEAN, UUID, UUID
-) RESET statement_timeout;
-ALTER FUNCTION public.review_field_account_opening(UUID, UUID, TEXT, DATE)
-  RESET statement_timeout;
-DROP FUNCTION public.read_field_account_openings(UUID);
-
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
-DROP FUNCTION tenant_guard.read_field_account_openings(UUID);
 
 CREATE OR REPLACE FUNCTION tenant_guard.save_field_account_opening(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_expected_version BIGINT,

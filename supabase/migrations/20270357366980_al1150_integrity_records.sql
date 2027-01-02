@@ -1,5 +1,5 @@
 -- AL-1150 (D26, ADR-0115). The records of the account checks (20270357366919) under the
--- schedules of 20270357366921. It needs both files.
+-- schedules of 20270357366973. It needs both files.
 --
 -- 1. integrity_case: a problem that a check found, with all that was ever said of it. Its period
 --    starts when a later check has proved it solved. It stays in use until then, and also while a
@@ -17,7 +17,7 @@
 --
 -- Recovery. A second run stops at the INSERT (23505) and changes nothing.
 -- SELECT EXISTS (SELECT 1 FROM private.field_records_purposes WHERE purpose = 'integrity_case');
--- Down: rollback_20270357366928_al1150_integrity_records.sql, before a schedule or a decision names
+-- Down: rollback_20270357366980_al1150_integrity_records.sql, before a schedule or a decision names
 -- one of these kinds only.
 -- Grants: docs/security/function-execute-grants/al-1150-field-account-integrity.md.
 

@@ -1,4 +1,4 @@
--- Rollback of 20270357366921_al1217_field_records.sql. Operator use only; the migration
+-- Rollback of 20270357366973_al1217_field_records.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and after
 -- the application that calls its six commands is rolled back. It refuses once there is a
 -- reviewed schedule or a hold, and without a schedule there is no choice and no result. It

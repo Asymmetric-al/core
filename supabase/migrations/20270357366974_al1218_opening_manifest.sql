@@ -15,7 +15,7 @@
 --
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- SELECT to_regclass('private.field_account_opening_manifests') IS NOT NULL;
--- Down: rollback_20270357366922_al1218_opening_manifest.sql before use only.
+-- Down: rollback_20270357366974_al1218_opening_manifest.sql before use only.
 -- Grants: docs/security/function-execute-grants/al-1218-opening-manifest.md.
 
 BEGIN;

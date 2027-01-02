@@ -19,7 +19,7 @@ import type { peopleOrg } from "../issue-1133/people-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { role, staff } from "../issue-2681/wp8a-rest2a-harness";
 
-export const MIGRATION = "20270357366921_al1217_field_records.sql";
+export const MIGRATION = "20270357366973_al1217_field_records.sql";
 
 export const migration = (prefix = "", file = MIGRATION) =>
   readFileSync(`supabase/migrations/${prefix}${file}`, "utf-8")

@@ -1,4 +1,4 @@
--- Rollback of 20270357366927_al1217_opening_records.sql. Operator use only; the migration
+-- Rollback of 20270357366979_al1217_opening_records.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. The foreign
 -- keys refuse the DELETE (23503) once a reviewed schedule or a decision names one of these
 -- kinds; repair forward then.

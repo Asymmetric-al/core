@@ -19,7 +19,7 @@ const LINE = "      ('staff_finance', 'field_accounts.prepare_opening'),\n";
 
 const [MANIFEST, WITHDRAWAL, SETUP, WORKER_FUNDS] = MIGRATIONS;
 
-const LATER = "20270357366926_al1219_opening_shadow.sql";
+const LATER = "20270357366978_al1219_opening_shadow.sql";
 
 const SAVE =
   "function tenant_guard.save_field_account_opening(uuid,uuid,text,bigint,text,date,text,boolean,uuid,uuid)";

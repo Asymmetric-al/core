@@ -1,4 +1,4 @@
--- Rollback of 20270357366928_al1150_integrity_records.sql. Operator use only; the migration
+-- Rollback of 20270357366980_al1150_integrity_records.sql. Operator use only; the migration
 -- runner never applies it. Run it before the rollback of 20270357366919. The foreign keys refuse
 -- the DELETE (23503) once a reviewed schedule or a decision names one of these kinds; repair
 -- forward then.

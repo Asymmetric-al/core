@@ -1,4 +1,4 @@
--- Rollback of 20270357366922_al1218_opening_manifest.sql. Operator use only; the
+-- Rollback of 20270357366974_al1218_opening_manifest.sql. Operator use only; the
 -- migration runner never applies it. Run it before the rollback of any migration
 -- that was applied earlier, and after the application that calls its two commands
 -- is rolled back. It refuses once Finance has prepared an opening, and for a role

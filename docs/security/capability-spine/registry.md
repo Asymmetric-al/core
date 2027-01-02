@@ -232,14 +232,14 @@ neither asks for a fresh sign-in proof.
 AL-1217 added `field_accounts.manage_records` (read how long a Legal Entity's
 support and expense records are kept, choose a period its reviewed records
 schedule offers, place and release a hold, and record the results that are
-due), with `20270357366921_al1217_field_records.sql`. The same two subjects
+due), with `20270357366973_al1217_field_records.sql`. The same two subjects
 hold it. It opens no record: the list names each record by what the holder may
 already read, and a kind whose own page the holder cannot open shows its name
 alone, with no policy and no count. It adds no schedule, deletes nothing and
 moves no money.
 
 AL-1218 adds `field_accounts.prepare_opening` to the finance bundle, with
-`20270357366922_al1218_opening_manifest.sql`. Its holder can look at everything
+`20270357366974_al1218_opening_manifest.sql`. Its holder can look at everything
 that Core holds from before a chosen first day, prepare an opening in which every
 Field Account of a Legal Entity in scope stands at zero, and withdraw it again.
 AL-1219 uses the same right to compare a prepared opening with the real gifts.

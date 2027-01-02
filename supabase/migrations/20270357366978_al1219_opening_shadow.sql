@@ -12,7 +12,7 @@
 --
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- SELECT to_regclass('private.field_account_opening_shadows') IS NOT NULL;
--- Down: rollback_20270357366926_al1219_opening_shadow.sql before use only.
+-- Down: rollback_20270357366978_al1219_opening_shadow.sql before use only.
 -- Grants: docs/security/function-execute-grants/al-1219-opening-shadow.md.
 
 BEGIN;
