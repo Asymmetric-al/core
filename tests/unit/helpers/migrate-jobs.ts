@@ -1,5 +1,7 @@
 export const SEED_READY = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
 
+export const REHEARSAL_ENDED = `\${{ !cancelled() && (steps.bootstrap.outcome == 'success' || steps.bootstrap.outcome == 'failure') }}`;
+
 export const PROGRAM_SHARD_COUNT = 6;
 
 export const PROGRAM_SHARDS = [

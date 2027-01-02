@@ -4,15 +4,28 @@ import {
   followSchema,
   postSchema,
 } from "../../../../packages/database/collections/schemas/content";
-import { donorSchema } from "../../../../packages/database/collections/schemas/people";
+import {
+  donorSchema,
+  missionarySchema,
+} from "../../../../packages/database/collections/schemas/people";
 
-test("drops the legacy login from a donor projection", () => {
+test("drops the legacy logins from a donor projection", () => {
   const donor = donorSchema.partial().parse({
     id: "partner",
     missionary_id: "login",
+    profile_id: "login",
   });
 
   expect(donor).toEqual({ id: "partner" });
+});
+
+test("drops the legacy login from a worker projection", () => {
+  const worker = missionarySchema.partial().parse({
+    id: "worker",
+    profile_id: "login",
+  });
+
+  expect(worker).toEqual({ id: "worker" });
 });
 
 test.each(["worker", null])(

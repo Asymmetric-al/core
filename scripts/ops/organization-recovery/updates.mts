@@ -69,6 +69,21 @@ const COMMENTS_AWAY = `
    UNION
   SELECT reply.id FROM held AS reply JOIN away ON reply.parent_id = away.id`;
 
+export async function requireOrganization(
+  copy: Pick<Database, "rows">,
+  organization: string,
+) {
+  const [known] = await copy.rows(
+    z.object({ known: z.boolean() }),
+    "SELECT EXISTS (SELECT 1 FROM public.tenants WHERE id = $1) AS known",
+    [organization],
+  );
+
+  if (!known?.known) {
+    throw new Error("The copy has no such organization.");
+  }
+}
+
 export async function missingUpdates(
   copy: Database,
   live: Database,
@@ -81,15 +96,7 @@ export async function missingUpdates(
     [organization],
   );
 
-  const [known] = await copy.rows(
-    z.object({ known: z.boolean() }),
-    "SELECT EXISTS (SELECT 1 FROM public.tenants WHERE id = $1) AS known",
-    [organization],
-  );
-
-  if (!known?.known) {
-    throw new Error("The copy has no such organization.");
-  }
+  await requireOrganization(copy, organization);
 
   const now = await live.rows(
     z.object({
