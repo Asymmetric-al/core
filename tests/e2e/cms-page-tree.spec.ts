@@ -1000,7 +1000,15 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       });
 
       await expect(moveSearch).toBeFocused();
-      await page.keyboard.type(destinationTitle);
+      await moveSearch.fill(grandchildTitle);
+
+      const unavailable = page.getByRole("region", {
+        name: "Pages that can’t be chosen as a parent",
+      });
+
+      await expect(unavailable).toContainText(grandchildTitle);
+      await expect(unavailable).not.toContainText("more page");
+      await moveSearch.fill(destinationTitle);
       await expect(
         page.getByRole("option", { name: new RegExp(destinationTitle) }),
       ).toBeVisible();

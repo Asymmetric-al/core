@@ -1,3 +1,5 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+
 import {
   hasReservedPagePrefix,
   isReservedPublicPageSlug,
@@ -13,6 +15,7 @@ import {
 export type SitePageSummary = {
   id: string;
   title: string;
+  untitled?: true;
   slug: string;
   family: string;
   parentPage: string | null;
@@ -36,8 +39,8 @@ export type IneligibleParentOption = {
   reason: string;
 };
 
-const MAX_TREE_DEPTH = 10;
-const MAX_ADDRESS_LENGTH = 200;
+const MAX_TREE_DEPTH = budgetLimit("page.addressParts");
+const MAX_ADDRESS_LENGTH = budgetLimit("page.addressCharacters");
 
 function normalizeId(value: string | null | undefined): string | null {
   if (!value) {
@@ -207,13 +210,13 @@ function ineligibilityReason({
   const depth = depthOfAddress(address);
 
   if (depth + subtreeHeight > MAX_TREE_DEPTH) {
-    return "This would go deeper than 10 levels.";
+    return `This would go deeper than ${MAX_TREE_DEPTH} levels.`;
   }
 
   const parentLength = address.slice(1).length;
 
   if (parentLength + 1 + maxSubtreePathLength > MAX_ADDRESS_LENGTH) {
-    return "This would make the web address longer than 200 characters.";
+    return `This would make the web address longer than ${MAX_ADDRESS_LENGTH} characters.`;
   }
 
   return null;

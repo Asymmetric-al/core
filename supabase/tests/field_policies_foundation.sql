@@ -65,6 +65,7 @@ BEGIN
     RAISE EXCEPTION 'C4: the Party keys must be classified: %', bad; END IF;
   -- AL-2677: only the reviewed report output fields have no physical column.
   -- AL-2680 (WP7 4e part 1): nor have the public frames' three derived fields, nor (AL-2671 A4) the partner naming flag.
+  -- AL-2584: nor have the seven fields of the results file of an import.
   -- Both physical and derived fields retain all five surface and category checks.
   SELECT string_agg(DISTINCT p.record_type||'.'||p.field_key, ', ') INTO bad
     FROM public.field_policies p
@@ -76,6 +77,7 @@ BEGIN
       AND NOT (p.record_type='organization_website_hosts' AND p.field_key='host')
       AND NOT (p.record_type='support_hub_report_buckets' AND p.field_key IN ('id','tenant_id','key','label','value','secondary'))
       AND NOT (p.record_type='communication_timeline_staff' AND p.field_key IN ('id','tenant_id','kind','channel','occurred_at','outcome','stop_reason','complained'))
+      AND NOT (p.record_type='import_result_rows' AND p.field_key IN ('id','tenant_id','file_row','row_result','row_details','person_name','person_link'))
       AND NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema='public'
       AND c.table_name=p.record_type AND c.column_name=p.field_key);
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'C4: baseline rows name missing columns: %',bad; END IF;

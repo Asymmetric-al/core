@@ -3292,12 +3292,15 @@ describe("Security clearance in Members", () => {
     };
   }
 
-  function serve(load: () => Response, write: () => Response) {
+  function serve(
+    load: () => Response | Promise<Response>,
+    write: () => Response,
+  ) {
     const save = vi.fn(write);
     const read = vi.fn(load);
     fetchMock.mockImplementation(async (path, init) => {
       if (path === withAppBasePath(url)) {
-        return read();
+        return await read();
       }
 
       if (path === withAppBasePath(`${url}/roles`) && init?.method === "PUT") {
@@ -3382,6 +3385,82 @@ describe("Security clearance in Members", () => {
       holds: true,
       reason: "Annual access review",
     });
+  });
+
+  it.each([
+    [
+      "the roles load",
+      () => Response.json(status(true)),
+      "3 members with clearance through a role",
+    ],
+    [
+      "the roles fail to load",
+      () => Response.json({ error: "Unavailable" }, { status: 503 }),
+      "Couldn’t confirm the current roles. Reload security clearance before making a change.",
+    ],
+  ])(
+    "moves focus to the section heading after a save, while the roles are read again and once %s",
+    async (_outcome, answer, settled) => {
+      const reread = Promise.withResolvers<Response>();
+      let saved = false;
+
+      const { read } = serve(
+        () => (saved ? reread.promise : Response.json(status(false))),
+        () => {
+          saved = true;
+
+          return Response.json({
+            role: "staff:finance",
+            holds: true,
+            changed: true,
+            people: 3,
+          });
+        },
+      );
+
+      const page = show();
+
+      const opener = await page.findByRole("button", {
+        name: "Give clearance to Finance",
+      });
+
+      opener.focus();
+      fireEvent.click(opener);
+      const form = within(await page.findByRole("dialog"));
+      fireEvent.change(form.getByLabelText("Reason for this change"), {
+        target: { value: "Annual access review" },
+      });
+      fireEvent.click(form.getByRole("button", { name: "Give clearance" }));
+
+      await page.findByText("Checking roles…");
+      await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
+      const heading = page.getByRole("heading", { name: "Security clearance" });
+      await waitFor(() => expect(document.activeElement).toBe(heading));
+      expect(read).toHaveBeenCalledTimes(2);
+
+      reread.resolve(answer());
+      await page.findByText(settled);
+      expect(document.activeElement).toBe(heading);
+    },
+  );
+
+  it("returns focus to the role's button when the change is cancelled", async () => {
+    serve(
+      () => Response.json(status(false)),
+      () => Response.json({}),
+    );
+    const page = show();
+
+    const opener = await page.findByRole("button", {
+      name: "Give clearance to Finance",
+    });
+
+    opener.focus();
+    fireEvent.click(opener);
+    const form = within(await page.findByRole("dialog"));
+    fireEvent.click(form.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   it("hides the old controls after an uncertain result, then reads the roles before another change", async () => {

@@ -473,7 +473,11 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await choose(view, "Month", "All months");
     await choose(view, "Fund", "All funds");
     await choose(view, "Account", "All accounts");
-    await choose(view, "Where from", "From gifts, refunds, disputes and fees");
+    await choose(
+      view,
+      "Where from",
+      "From gifts, refunds, disputes, fees and payouts",
+    );
     await waitFor(() => {
       expect(read).toHaveBeenLastCalledWith(`${LIST}&origin=source_fact`);
     });
@@ -1189,6 +1193,7 @@ describe("AL-3702: one entry and its correction", () => {
       returnsEntryId: null,
       dispute: null,
       cost: null,
+      payout: null,
       dates: null,
       contributionId: "gift-one",
       releaseId: "release-one",
@@ -1400,6 +1405,83 @@ describe("AL-3702: one entry and its correction", () => {
     expect(changed.nextElementSibling?.textContent).toBe(
       "The payment processor changed this fee: from $3.20, already in your books, to $3.50.",
     );
+  });
+
+  const fromPayout = (
+    event: "payout_left" | "payout_arrived" | "payout_returned",
+    leftEntryId: string | null,
+  ) => ({
+    ...FROM_GIFT,
+    source: {
+      ...FROM_REFUND.source,
+      event,
+      giftEntryId: null,
+      returnsEntryId: null,
+      contributionId: null,
+      payout: { payoutId: "po_one", amount: 16_702, leftEntryId },
+    },
+  });
+
+  it.each([
+    [
+      "payout_left",
+      "payout that left your payment processor",
+      "Left your payment processor",
+    ],
+    [
+      "payout_arrived",
+      "payout that arrived at your bank",
+      "Arrived, says your payment processor",
+    ],
+    ["payout_returned", "payout that came back", "Came back"],
+  ] as const)(
+    "shows the entry of a step of a payout with its day, and leads to the payout (%s)",
+    async (event, name, day) => {
+      const posted = fromPayout(event, null);
+      answers.list = found({
+        entries: [{ ...listed, ...posted, entryId: SECOND }],
+      });
+      answers.entry = entry(posted);
+      const view = mount();
+      await view.findByText(new RegExp(`From a ${name} in release 3`, "u"));
+      fireEvent.click(
+        view.getByRole("button", { name: /^Open the entry of/u }),
+      );
+
+      const link = await view.findByRole("link", {
+        name: `A ${name} of $167.02`,
+      });
+
+      expect(link.getAttribute("href")).toContain("payout=po_one");
+      expect(link.parentElement?.textContent).toContain("posted by release 3");
+      expect(view.getByText(day).nextElementSibling?.textContent).toBe(
+        "January 20, 2026",
+      );
+      expect(view.queryByText("Money moved")).toBeNull();
+      expect(
+        view.queryByText(
+          "Its gift is from before your books opened, so it has no entry here.",
+        ),
+      ).toBeNull();
+      expect(view.getByText(ENTRY_REFUSED.entry_from_source)).toBeTruthy();
+      expect(
+        view.queryByRole("button", { name: "Open the entry of when it left" }),
+      ).toBeNull();
+    },
+  );
+
+  it("leads from the arrival of a payout to the entry of when it left", async () => {
+    answers.entry = entry(fromPayout("payout_arrived", SECOND));
+    const view = await opening();
+    await view.findByRole("button", { name: "Open the entry of when it left" });
+    answers.entry = entry({
+      ...fromPayout("payout_left", null),
+      entryId: SECOND,
+    });
+    click(view, "Open the entry of when it left");
+    await expect(
+      view.findByText("Left your payment processor"),
+    ).resolves.toBeTruthy();
   });
 
   it("says that the entry could not load, and loads it again on request", async () => {

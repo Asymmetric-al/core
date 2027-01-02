@@ -306,6 +306,24 @@ describe("on: the Web Studio document sends the name's generation", () => {
 describe("the release of an edit lock leaves with the page (AL-2671 FR-183)", () => {
   const LOCKS = "/web-studio/api/payload-locked-documents";
 
+  const callServer = async () =>
+    await window.fetch("/web-studio/collections/pages/1", {
+      method: "POST",
+      headers: { "next-action": "act1" },
+    });
+
+  const release = async () =>
+    await window.fetch(`${LOCKS}?where[user.value][equals]=1`, {
+      keepalive: true,
+      method: "DELETE",
+    });
+
+  const numbersSent = () =>
+    sent.map(({ headers }) => ({
+      call: headers.get("x-asym-web-studio-editor-call"),
+      left: headers.get("x-asym-web-studio-editor-left"),
+    }));
+
   beforeEach(() => {
     window.history.replaceState(null, "", "/web-studio/collections/pages/1");
   });
@@ -338,31 +356,40 @@ describe("the release of an edit lock leaves with the page (AL-2671 FR-183)", ()
 
   it("counts after every server function this page sent before it, so the server can tell them apart", async () => {
     await openStudio(7);
-
-    const callServer = async () =>
-      await window.fetch("/web-studio/collections/pages/1", {
-        method: "POST",
-        headers: { "next-action": "act1" },
-      });
-
     await callServer();
-    await window.fetch(`${LOCKS}?where[user.value][equals]=1`, {
-      keepalive: true,
-      method: "DELETE",
-    });
+    await release();
     await callServer();
 
-    const calls = sent.map(({ headers }) => ({
-      call: headers.get("x-asym-web-studio-editor-call"),
-      left: headers.get("x-asym-web-studio-editor-left"),
-    }));
-
+    const calls = numbersSent();
     const page = calls[0]?.call?.split(":")[0];
     expect(page).toMatch(/^[\da-f-]{36}$/);
     expect(calls).toEqual([
       { call: `${page}:1`, left: null },
       { call: null, left: `${page}:2` },
       { call: `${page}:3`, left: null },
+    ]);
+  });
+
+  it.each([
+    [
+      "places a server function a closing page still sends before its release",
+      false,
+      0,
+    ],
+    ["counts on for a page the browser may bring back", true, 3],
+  ])("%s", async (_case, persisted, order) => {
+    await openStudio(7);
+    await callServer();
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted }));
+    await release();
+    await callServer();
+
+    const calls = numbersSent();
+    const page = calls[0]?.call?.split(":")[0];
+    expect(calls).toEqual([
+      { call: `${page}:1`, left: null },
+      { call: null, left: `${page}:2` },
+      { call: `${page}:${order}`, left: null },
     ]);
   });
 

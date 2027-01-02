@@ -21,8 +21,8 @@ import {
 } from "@asym/ui/components/shadcn/dialog";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useEffect, useEffectEvent, useId, useState } from "react";
-import type { SubmitEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import type { RefObject, SubmitEvent } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
 
@@ -68,16 +68,19 @@ function countMembers(members: number) {
 function ChangeClearance({
   row,
   close,
+  focusAfterRefresh,
   refresh,
 }: {
   row: Role;
   close: () => void;
+  focusAfterRefresh: RefObject<HTMLElement | null>;
   refresh: (message: string) => void;
 }) {
   const id = useId();
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const refreshed = useRef(false);
   const holds = !row.holds;
   const confirm = holds ? "Give clearance" : "Remove clearance";
 
@@ -96,6 +99,11 @@ function ChangeClearance({
 
     setPending(true);
     setProblem(null);
+
+    const finish = (message: string) => {
+      refreshed.current = true;
+      refresh(message);
+    };
 
     try {
       const answer = await writeRoute(
@@ -116,14 +124,14 @@ function ChangeClearance({
         routeErrorText,
       );
 
-      refresh(
+      finish(
         answer.changed
           ? `Security clearance ${holds ? "given to" : "removed from"} ${labels[row.role]}.`
           : "That role already had this setting.",
       );
     } catch (error) {
       if (isUnknownOutcome(error)) {
-        refresh(
+        finish(
           "The change could not be confirmed. Check the current roles before trying again.",
         );
 
@@ -146,7 +154,12 @@ function ChangeClearance({
         }
       }}
     >
-      <DialogContent scrollable>
+      <DialogContent
+        scrollable
+        finalFocus={() =>
+          refreshed.current ? focusAfterRefresh.current : true
+        }
+      >
         <DialogHeader>
           <DialogTitle>{action(row)}</DialogTitle>
           <DialogDescription>
@@ -219,6 +232,7 @@ async function loadRoles(): Promise<Load> {
 
 export function SecurityClearanceSection() {
   const heading = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [editing, setEditing] = useState<Role | null>(null);
   const [notice, setNotice] = useState("");
@@ -238,7 +252,12 @@ export function SecurityClearanceSection() {
 
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
-      <h2 id={heading} className="text-lg font-semibold">
+      <h2
+        ref={headingRef}
+        id={heading}
+        tabIndex={-1}
+        className="text-lg font-semibold"
+      >
         Security clearance
       </h2>
       <p className="max-w-prose text-sm text-muted-foreground">
@@ -307,6 +326,7 @@ export function SecurityClearanceSection() {
         <ChangeClearance
           row={editing}
           close={() => setEditing(null)}
+          focusAfterRefresh={headingRef}
           refresh={(message) => runDetached(reload(message))}
         />
       ) : null}

@@ -9,7 +9,15 @@ import {
   integer,
 } from "fast-check";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import {
@@ -160,16 +168,19 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
 
   beforeAll(() => db.connect());
 
-  const clearCommitted = async () => {
+  afterEach(async () => {
+    if (committed.tenants.length === 0) {
+      return;
+    }
+
     await removeTenantsAndLogins(db, committed);
     assert.deepEqual(await leftovers(db, committed), {});
     committed.tenants.length = 0;
     committed.users.length = 0;
-  };
+  });
 
   afterAll(async () => {
     try {
-      await clearCommitted();
       assert.deepEqual((await foreignKeyOrphans(db)).orphans, []);
     } finally {
       await db.end();
@@ -177,8 +188,6 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
   });
 
   describe("what the database itself refuses, at commit, from its owner too", () => {
-    afterAll(clearCommitted);
-
     const planting = async (
       row: (books: Books) => Parameters<typeof plant>[2],
     ) => {
@@ -578,7 +587,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           plantLines(db, org.tenant, randomUUID(), extra),
         ).resolves.toMatchObject({
           ok: false,
-          message: "accounting_entry_closed",
+          code: "23503",
+          constraint: "accounting_entry_lines_entry_fk",
         });
 
         const { id, ok } = await plant(db, org, { lines });
@@ -595,7 +605,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
             [mode],
           );
           await expect(
-            plantLines(db, org.tenant, id, extra),
+            plantLines(db, org.tenant, id, extra, lines.length),
           ).resolves.toMatchObject({
             ok: false,
             message: "accounting_entry_closed",

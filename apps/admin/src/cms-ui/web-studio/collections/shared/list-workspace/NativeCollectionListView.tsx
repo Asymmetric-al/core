@@ -24,6 +24,7 @@ import { DocumentThumbnailSource } from "./document-thumbnail-source";
 import { getStudioListConfig } from "./list-config";
 import type { StudioListCollectionSlug } from "./list-config";
 import { NativeCollectionGrid } from "./NativeCollectionGrid";
+import type { NativeCollectionListSlots } from "./NativeCollectionGrid";
 import { PagePublicationContext, usePagePublication } from "./page-publication";
 import { resolveDocumentThumbnail } from "./payload-list-grid";
 import { Link } from "../../../routing";
@@ -45,6 +46,7 @@ export type NativeCollectionListViewProps = Omit<
   studioActions?: React.ReactNode;
   customContent?: React.ReactNode;
   thumbnail?: (doc: JsonBodyObject) => string | null;
+  listSlots?: NativeCollectionListSlots;
 };
 
 function StudioCollectionListView({
@@ -68,6 +70,7 @@ function StudioCollectionListView({
   studioActions,
   customContent,
   thumbnail,
+  listSlots,
 }: NativeCollectionListViewProps) {
   const recordsId = useId();
   const { data } = useListQuery();
@@ -217,21 +220,30 @@ function StudioCollectionListView({
                       <DocumentThumbnailSource.Provider
                         value={thumbnail ?? resolveDocumentThumbnail}
                       >
-                        <NativeCollectionGrid
-                          title={title}
-                          singularTitle={studioConfig.titleSingular}
-                          bulk={bulk}
-                          useAsTitle={useAsTitle}
-                          hasDrafts={studioConfig.hasDrafts}
-                          listPath={studioConfig.listPath}
-                          createHref={createHref}
-                          createLabel={studioConfig.createLabel}
-                          fields={collectionConfig?.fields ?? []}
-                          groupedTable={Table}
-                          groupedData={groupedData}
-                          trash={trash}
-                          trashEnabled={trashEnabled}
-                        />
+                        <div className="flex min-w-0 flex-col gap-3">
+                          {listSlots?.aboveGrid}
+                          <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
+                            {listSlots?.leadingPane}
+                            <div className="min-w-0 flex-1">
+                              <NativeCollectionGrid
+                                title={title}
+                                singularTitle={studioConfig.titleSingular}
+                                bulk={bulk}
+                                useAsTitle={useAsTitle}
+                                hasDrafts={studioConfig.hasDrafts}
+                                listPath={studioConfig.listPath}
+                                createHref={createHref}
+                                createLabel={studioConfig.createLabel}
+                                fields={collectionConfig?.fields ?? []}
+                                groupedTable={Table}
+                                groupedData={groupedData}
+                                trash={trash}
+                                trashEnabled={trashEnabled}
+                                listSlots={listSlots}
+                              />
+                            </div>
+                          </div>
+                        </div>
                       </DocumentThumbnailSource.Provider>
                     </PagePublicationContext.Provider>
                   )}
@@ -266,6 +278,7 @@ export function NativeCollectionListView(props: NativeCollectionListViewProps) {
       studioActions: _studioActions,
       customContent: _customContent,
       thumbnail: _thumbnail,
+      listSlots: _listSlots,
       Table = null,
       ...defaultProps
     } = props;

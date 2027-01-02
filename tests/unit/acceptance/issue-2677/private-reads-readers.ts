@@ -610,6 +610,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   check_bank_statement:
     "how the rows of a bank statement the caller gives compare with what is here, never a gift or whom it is for",
+  read_bank_evidence_changes:
+    "which bank rows a finished reconciliation lost or gained, with their dates, amounts and IDs, and who accepted the changes and why, never a gift or the bank’s description",
   read_bank_reconciliations:
     "which bank accounts a legal entity has, their accounts in its books, and the days and closing balances of their reconciliations, never a gift",
   read_bank_reconciliation:
@@ -640,16 +642,22 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "one entry of a legal entity's books, its accounts, funds and amounts, what each expense was for and in which region, who posted it, and the contribution ID and release when it comes from a gift, never a donor's name",
   read_accounting_fund_mapping:
     "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
+  read_accounting_close:
+    "what a legal entity still needs to close a month, including amounts, dates, IDs, counts and attestations, never a donor’s or a worker’s name",
   read_accounting_periods:
     "the months of a legal entity's books, which are closed, the shared costs each has still to divide by fund, account and region, and who closed or reopened each and why, never another balance or a gift",
+  read_payout_destinations:
+    "where the payment processor's payouts to a legal entity went, the newest one's amount and day, and the bank account a person said each is, never a gift or a donor",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_accounting_cost_review:
     "the payment processor's costs that can go into a legal entity's books and why the others can't, by date, amount and the processor's IDs, never a donor's name",
+  read_accounting_payout_review:
+    "the payment processor's payouts that can go into a legal entity's books and why the others can't, by date, amount and the processor's IDs, what each fund has in them, and the label and last digits of the bank account, never a donor's or a missionary's name",
   read_accounting_refund_review:
     "the refunds, failed refunds and steps of disputes that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, and which funds have a donor restriction left short, never a donor's or a worker's name",
   read_accounting_release:
-    "one release to a legal entity's books: its gifts, its refunds and disputes or the payment processor's costs, by date, amount and ID, the accounts and funds, the entry of each, who released it and why, never a donor's name",
+    "one release to a legal entity's books: its gifts, its refunds and disputes, the payment processor's costs or its payouts, by date, amount and ID, the accounts and funds, the entry of each, who released it and why, never a donor's name",
   read_accounting_release_review:
     "the gifts of one month that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, never a donor's name",
   read_accounting_releases:
@@ -682,10 +690,14 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "member names, email addresses and roles for the organization's staff",
   web_studio_menu_placements:
     "which menus show visitors a link to the selected page",
+  web_studio_menu_placements_v2:
+    "live menu links without page IDs, including labels the reader drops when a closed fund leaves an empty address",
+  web_studio_menu_preview:
+    "a website’s name, its live address and the links visitors would get from the menu an editor handed over",
   web_studio_organization_giving_fund:
     "whether visitors can give to the organization itself",
   web_studio_page_links:
-    "the live destinations for old addresses a publisher supplied and whether a live page still has the same parent",
+    "the live destinations for old addresses an editor supplied and whether a live page still has the same parent",
   web_studio_publish_hosts: "the organization's public web addresses",
   web_studio_release_fund_unavailable:
     "whether a page is about a fund that is closed or hidden",
@@ -743,6 +755,8 @@ export const CHANGES_SOMETHING = {
   cancel_recurring_staff: RECURRING,
   change_accounting_account:
     "adds, changes or retires an account of a legal entity's books in Asym",
+  hard_close_accounting_period:
+    "closes a month of a legal entity’s books for good and records what the person saw and confirmed",
   change_accounting_period:
     "soft closes or reopens a month of a legal entity's books in Asym",
   change_recurring_amount: RECURRING,
@@ -760,7 +774,7 @@ export const CHANGES_SOMETHING = {
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
   create_accounting_release:
-    "fixes which posted gifts, which refunds and steps of disputes, or which costs of the payment processor, of one month go into a legal entity's books and how, and posts one entry for each",
+    "fixes which posted gifts, which refunds and steps of disputes, or which costs or payouts of the payment processor, of one month go into a legal entity's books and how, and posts one entry for each",
   create_crm_table_named_view: "saves a personal CRM layout",
   create_field_support_assignment:
     "creates a support assignment and its field account",
@@ -804,8 +818,12 @@ export const CHANGES_SOMETHING = {
   keep_opening_file:
     "keeps a file that shows a balance a legal entity's books in Asym open with",
   import_bank_statement: "adds the rows of a bank statement",
+  link_payout_destination:
+    "says which bank account the payment processor's payouts to one destination go to",
   link_bank_ledger:
     "says which account of a legal entity's books a bank account is",
+  accept_bank_evidence_change:
+    "accepts a change to the bank evidence of a closed month and records the reason",
   save_bank_reconciliation:
     "keeps the days and balances of a bank statement a person reconciles",
   change_bank_matches:

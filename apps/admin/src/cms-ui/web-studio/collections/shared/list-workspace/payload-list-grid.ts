@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import {
   isBoolean,
   isJsonBodyArray,
@@ -50,6 +51,27 @@ const UNSORTABLE_FIELD_TYPES = new Set([
   "join",
   "ui",
 ]);
+
+const mostRows = budgetLimit("studio.listRows");
+
+const LIST_PAGE_SIZES = [
+  ...[10, 25, 50].filter((size) => size < mostRows),
+  mostRows,
+];
+
+export function listPageSizes(current?: number) {
+  if (
+    current === undefined ||
+    !Number.isSafeInteger(current) ||
+    current < 1 ||
+    current > mostRows ||
+    LIST_PAGE_SIZES.includes(current)
+  ) {
+    return LIST_PAGE_SIZES;
+  }
+
+  return [...LIST_PAGE_SIZES, current].sort((a, b) => a - b);
+}
 
 export function isDataColumn(column: PayloadListColumn): boolean {
   return !PAYLOAD_INTERNAL_COLUMNS.has(column.accessor);

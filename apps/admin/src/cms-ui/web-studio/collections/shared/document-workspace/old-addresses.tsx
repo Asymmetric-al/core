@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Dialog,
@@ -41,7 +42,7 @@ async function confirm(apiRoute: string, body: string, key: string) {
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
         body,
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(budgetLimit("address.requestTime")),
       },
     );
 
@@ -168,7 +169,7 @@ function ReviewRepair({
             id={field}
             value={path}
             disabled={locked}
-            maxLength={201}
+            maxLength={budgetLimit("page.addressCharacters") + 1}
             placeholder="/old-page"
             autoCapitalize="none"
             autoCorrect="off"
@@ -338,7 +339,9 @@ function History({
                 variant="outline"
                 disabled={!offset || loading}
                 focusableWhenDisabled
-                onClick={() => setOffset(offset - 20)}
+                onClick={() =>
+                  setOffset(offset - budgetLimit("address.historyRows"))
+                }
               >
                 Previous
               </Button>
@@ -347,7 +350,9 @@ function History({
                 variant="outline"
                 disabled={!shown.more || loading}
                 focusableWhenDisabled
-                onClick={() => setOffset(offset + 20)}
+                onClick={() =>
+                  setOffset(offset + budgetLimit("address.historyRows"))
+                }
               >
                 Next
               </Button>

@@ -31,8 +31,8 @@ const files = readdirSync(DIRECTORY).filter((name) =>
 );
 
 const LATER = [
-  "20270357366878_al2687_sealed_care_read_audit.sql",
-  "20270357366879_al2687_care_readers.sql",
+  "20270357366944_al2687_sealed_care_read_audit.sql",
+  "20270357366945_al2687_care_readers.sql",
 ];
 
 const sqlOf = (rollback: boolean) => {

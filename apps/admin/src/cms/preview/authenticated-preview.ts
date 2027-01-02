@@ -12,7 +12,7 @@ import type { WebStudioPreviewDocument } from "./serialize-published-page";
 
 export type { WebStudioPreviewDocument } from "./serialize-published-page";
 
-export const WEB_STUDIO_PREVIEW_COLLECTIONS = ["pages"] as const;
+export const WEB_STUDIO_PREVIEW_COLLECTIONS = ["pages", "navigation"] as const;
 
 export type WebStudioPreviewCollection =
   (typeof WEB_STUDIO_PREVIEW_COLLECTIONS)[number];
@@ -35,9 +35,9 @@ export function isWebStudioPreviewCollection(
 }
 
 export function getWebStudioPreviewCollectionLabel(
-  _collection: WebStudioPreviewCollection,
+  collection: WebStudioPreviewCollection,
 ) {
-  return "Page";
+  return collection === "navigation" ? "Menu" : "Page";
 }
 
 function hasBodyContent(root: JsonBodyValue) {
@@ -65,7 +65,7 @@ function hasBodyContent(root: JsonBodyValue) {
 export function buildWebStudioPreviewModel({
   doc,
 }: {
-  collection: WebStudioPreviewCollection;
+  collection: "pages";
   doc: WebStudioPreviewDocument;
 }): WebStudioPreviewModel {
   const page = serializePublishedPageLike(doc);

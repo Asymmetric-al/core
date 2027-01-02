@@ -169,6 +169,94 @@ describe.skipIf(!ADMIN_URL)(
       expect(reads.rowCount).toBe(0);
     });
 
+    it("refuses a reveal whose emergency grant runs out between the access check and the identity read", async () => {
+      const one = clearanceCalls(first, id);
+      const two = clearanceCalls(second, id);
+      const holder = await backendPid(observer);
+      await first.query("begin");
+
+      const grant = grantId(
+        await one.must(one.people.finance, one.emergency(id.pV)),
+      );
+
+      await first.query("commit");
+
+      const attempt = async (seconds: number) => {
+        await observer.query("begin");
+
+        try {
+          await observer.query(
+            "lock table private.party_restricted in access exclusive mode",
+          );
+          await second.query("begin");
+          await first.query("begin");
+          await first.query(
+            `update authz.identity_access_grants
+                set requested_at = requested_at - delta.shift,
+                    decided_at = decided_at - delta.shift,
+                    granted_at = granted_at - delta.shift,
+                    expires_at = expires_at - delta.shift
+               from (
+                 select expires_at - (pg_catalog.clock_timestamp() + pg_catalog.make_interval(secs => $2)) as shift
+                   from authz.identity_access_grants
+                  where id = $1
+               ) as delta
+              where id = $1`,
+            [grant, seconds],
+          );
+          await first.query("commit");
+
+          const opening = two.reveal(two.people.finance, id.pV);
+          let outcome: "waiting" | "settled" = "settled";
+
+          try {
+            outcome = await waitsOrSettles(observer, opening, waiter, holder);
+
+            if (outcome === "waiting") {
+              await observer.query(
+                `select pg_catalog.pg_sleep_until(expires_at + interval '50 milliseconds')
+                   from authz.identity_access_grants where id = $1`,
+                [grant],
+              );
+            }
+          } finally {
+            await observer.query("commit");
+          }
+
+          const late = await opening;
+          await second.query("commit");
+
+          return { outcome, late };
+        } catch (error) {
+          await first.query("rollback").catch(() => undefined);
+          await observer.query("rollback").catch(() => undefined);
+          await second.query("rollback").catch(() => undefined);
+          throw error;
+        }
+      };
+
+      let result: Awaited<ReturnType<typeof attempt>> | null = null;
+
+      for (const seconds of [3, 6, 12]) {
+        const tried = await attempt(seconds);
+
+        if (tried.outcome === "waiting") {
+          result = tried;
+          break;
+        }
+      }
+
+      expect(result?.outcome).toBe("waiting");
+      expect(result?.late.code).toBe("42501");
+
+      const reads = await observer.query(
+        "select 1 from private.sensitive_read_audit where grant_id=$1",
+        [grant],
+      );
+
+      expect(reads.rowCount).toBe(0);
+    });
+
     it("refuses a reveal that waited for the emergency grant to end and be reviewed", async () => {
       const one = clearanceCalls(first, id);
       const two = clearanceCalls(second, id);

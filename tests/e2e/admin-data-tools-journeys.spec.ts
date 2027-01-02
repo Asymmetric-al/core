@@ -284,7 +284,7 @@ test("lets a View holder follow an import and request access without opening row
 
   const file = manyPeople(150);
 
-  const expectFollowOnly = async () => {
+  const expectFollowOnly = async (withPeopleLink = false) => {
     await expect(
       words(
         page,
@@ -292,7 +292,11 @@ test("lets a View holder follow an import and request access without opening row
       ),
     ).toBeVisible();
     await expect(steps(page)).toHaveCount(0);
-    expect(await controls(page)).toEqual([...AROUND_IT, "Request access"]);
+    expect(await controls(page)).toEqual([
+      ...AROUND_IT,
+      "Request access",
+      ...(withPeopleLink ? ["View these people"] : []),
+    ]);
     expect(await valuesOn(page, file)).toEqual([]);
   };
 
@@ -334,7 +338,13 @@ test("lets a View holder follow an import and request access without opening row
   await own.become("view");
   await page.goto(address);
   await expect(words(page, "150 of 150 rows finished")).toBeVisible();
-  await expectFollowOnly();
+  await expectFollowOnly(true);
+  await expect(
+    main(page).getByRole("link", { name: "View these people" }),
+  ).toHaveAttribute(
+    "href",
+    `${tenantPath(TENANTS.demo, "/crm/people")}?import=${own.startedImport().id}`,
+  );
   await expect(button(page, "Show each row")).toHaveCount(0);
   await expect(main(page).getByText("Row 2", { exact: true })).toHaveCount(0);
 });

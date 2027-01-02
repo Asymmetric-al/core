@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import {
   hasReservedPagePrefix,
   isReservedPublicPageSlug,
@@ -20,6 +21,10 @@ import type {
   CollectionBeforeOperationHook,
   PayloadRequest,
 } from "payload";
+
+const PART_LIMIT = budgetLimit("page.addressPartCharacters");
+const PARTS_LIMIT = budgetLimit("page.addressParts");
+const ADDRESS_LIMIT = budgetLimit("page.addressCharacters");
 
 const PAGE_TREE_LOCKED_KEY = "webStudioPageTreeLockedId";
 
@@ -67,21 +72,22 @@ function validateAddressParts(
 ) {
   if (
     parts.some(
-      (part) => part.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(part),
+      (part) =>
+        part.length > PART_LIMIT || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(part),
     )
   ) {
     return {
       path: "slug",
-      message: `For “${title}”, use up to 80 lowercase letters, numbers and single hyphens.`,
+      message: `For “${title}”, use up to ${PART_LIMIT} lowercase letters, numbers and single hyphens.`,
     };
   }
 
   const slug = parts.join("/");
 
-  if (parts.length > 10 || slug.length > 200) {
+  if (parts.length > PARTS_LIMIT || slug.length > ADDRESS_LIMIT) {
     return {
       path: "slug",
-      message: `The address for “${title}” is too long. Use at most 10 parts and 200 characters in all.`,
+      message: `The address for “${title}” is too long. Use at most ${PARTS_LIMIT} parts and ${ADDRESS_LIMIT} characters in all.`,
     };
   }
 

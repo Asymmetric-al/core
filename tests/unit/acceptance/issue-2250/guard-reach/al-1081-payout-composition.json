@@ -7,7 +7,6 @@
     "private.keep_settlement_snapshot(uuid,uuid,text,text[],integer,timestamp with time zone) EXECUTE",
     "private.settlement_component_class(text,text) EXECUTE",
     "private.settlement_payout_bank_lines(uuid,uuid,text,bigint,date,text) EXECUTE",
-    "private.settlement_payout_composition(uuid,uuid,text,integer,text,integer) EXECUTE",
     "private.settlement_payout_entries(uuid,uuid,text,timestamp with time zone,text,integer) EXECUTE",
     "private.settlement_payout_listed(boolean,text,text) EXECUTE",
     "private.settlement_payout_problems(uuid,text,integer,text[]) EXECUTE",

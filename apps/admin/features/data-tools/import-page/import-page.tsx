@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { ImportName } from "./import-name";
 import { ImportSteps } from "./import-steps";
+import type { ImportRead } from "./import-turns";
 
 export function ImportPage({
   importId,
@@ -18,7 +19,7 @@ export function ImportPage({
   name: string | null;
   streamed?: ReactNode;
 }) {
-  const [view, setView] = useState<ImportAnswer>();
+  const [read, setRead] = useState<ImportRead>();
   const [hiddenId, setHiddenId] = useState<string>();
   const [newest, setNewest] = useState<Pick<ImportAnswer, "id" | "name">>();
   const isHidden = hidden || hiddenId === importId;
@@ -27,25 +28,29 @@ export function ImportPage({
     setNewest(undefined);
   }
 
-  const show = useCallback((next: ImportAnswer | undefined) => {
-    setView(next);
+  const show = useCallback((next: ImportRead | undefined) => {
+    setRead(next);
 
     if (next !== undefined) {
-      setHiddenId(next.hidden ? next.id : undefined);
-      setNewest({ id: next.id, name: next.name });
+      const { view } = next;
+      setHiddenId(view.hidden ? view.id : undefined);
+      setNewest({ id: view.id, name: view.name });
     }
   }, []);
 
   const shown =
-    view?.id === importId && view.hidden === hidden ? view : undefined;
+    read?.view.id === importId && read.view.hidden === hidden
+      ? read
+      : undefined;
 
   return (
     <section className="flex flex-col gap-4">
       <ImportName
         importId={importId}
         hidden={hidden}
+        isHidden={isHidden}
         name={isHidden ? null : (newest?.name ?? name)}
-        view={shown}
+        read={shown}
       />
       <ImportSteps
         importId={importId}

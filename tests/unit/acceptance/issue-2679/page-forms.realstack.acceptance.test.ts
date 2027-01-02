@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { newPublicForm } from "@asym/lib/cms/public-form";
+import { MISSING_FORM, newPublicForm } from "@asym/lib/cms/public-form";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -237,6 +237,11 @@ describe.skipIf(!ADMIN_URL)("Private website forms", () => {
       layout: [placement(form.id)],
     });
 
+    const previous = await s.admin.query<{ id: string }>(
+      "select id from cms._pages_v where parent_id=$1 and latest",
+      [page.id],
+    );
+
     const placements = `${address}/placements`;
 
     for (const asked of [
@@ -304,5 +309,21 @@ describe.skipIf(!ADMIN_URL)("Private website forms", () => {
 
     expect(changePurpose.status).toBe(400);
     expect((await s.restAs(ana, "DELETE", address)).status).toBe(200);
+
+    const restore = await s.restAs(
+      ana,
+      "POST",
+      `/web-studio/api/pages/versions/${previous.rows[0]?.id}?draft=true`,
+    );
+
+    expect(restore.status).toBe(400);
+    expect(JSON.stringify(restore.json)).toContain(MISSING_FORM);
+
+    const attempts = await s.admin.query(
+      "select id from cms.page_checkpoints where page_id=$1 and cause in ('before_restore','restored')",
+      [page.id],
+    );
+
+    expect(attempts.rows).toEqual([]);
   });
 });

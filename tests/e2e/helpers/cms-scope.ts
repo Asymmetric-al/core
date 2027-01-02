@@ -19,6 +19,7 @@ import { adminBaseURL, donorBaseURL } from "../base-urls";
 import { waitForEditableField } from "./auth-mail";
 import { classifyEditorStall } from "./cms-editor-stall";
 import { localLogin } from "./cms-local-login";
+import { expectScopeList } from "./cms-scope-read";
 import { lateInPlace } from "./late-parts";
 import { rawGet } from "./public-release";
 import {
@@ -154,13 +155,6 @@ export async function signInToStudio(page: Page, person: Person) {
   ).toBeVisible();
 }
 
-const list = z.object({
-  docs: z.array(
-    z.object({ id: z.guid(), tenant: z.guid(), site: z.guid().optional() }),
-  ),
-  totalDocs: z.number(),
-});
-
 const placements = z.object({ menus: z.array(z.object({ id: z.guid() })) });
 
 function readPlacements(
@@ -207,25 +201,16 @@ export async function expectOnlyScope(
 
     params.set("where[id][in]", allSites.map((site) => site[key]).join(","));
 
-    const response = await page.request.get(`${api}/${collection}?${params}`, {
-      headers: NO_IDLE_CONNECTION,
-      maxRedirects: 0,
-    });
-
-    expect(response.status()).toBe(200);
-    const result = list.parse(await response.json());
-    expect(result.totalDocs, collection).toBe(sites.length);
-
-    expect(result.docs, collection).toEqual(
-      expect.arrayContaining(
-        sites.map((site) => ({
-          id: site[key],
-          tenant: tenantId,
-          site: key === "pageId" ? site.siteId : undefined,
-        })),
-      ),
+    await expectScopeList(
+      page.request,
+      collection,
+      params,
+      sites.map((site) => ({
+        id: site[key],
+        tenant: tenantId,
+        site: key === "pageId" ? site.siteId : undefined,
+      })),
     );
-    expect(result.docs).toHaveLength(sites.length);
   }
 
   const menus = await readPlacements(page, selected);
@@ -249,18 +234,12 @@ export async function expectOnlyScope(
       "where[site][equals]": site.siteId,
     });
 
-    const response = await page.request.get(`${api}/pages?${params}`, {
-      headers: NO_IDLE_CONNECTION,
-      maxRedirects: 0,
-    });
-
-    expect(response.status()).toBe(200);
-    expect(list.parse(await response.json())).toEqual({
-      docs: inside
-        ? [{ id: site.pageId, site: site.siteId, tenant: tenantId }]
-        : [],
-      totalDocs: inside ? 1 : 0,
-    });
+    await expectScopeList(
+      page.request,
+      "pages",
+      params,
+      inside ? [{ id: site.pageId, site: site.siteId, tenant: tenantId }] : [],
+    );
   }
 }
 
@@ -806,34 +785,34 @@ export async function expectSameAbsence(
     );
   }
 
-  const search = (page: Page, summary: string) =>
-    page.request.get(
-      `${api}/pages?draft=true&depth=0&where[summary][equals]=${summary}`,
-      { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
-    );
+  const search = (summary: string) =>
+    new URLSearchParams({
+      draft: "true",
+      depth: "0",
+      "where[summary][equals]": summary,
+    });
 
-  const found = await search(owner, site.marker);
-  expect(found.status()).toBe(200);
-  expect(list.parse(await found.json()).docs.map((doc) => doc.id)).toEqual([
-    site.pageId,
+  await expectScopeList(owner.request, "pages", search(site.marker), [
+    { id: site.pageId, site: site.siteId, tenant: site.tenantId },
   ]);
 
+  const searchOutside = (summary: string) =>
+    donor
+      ? other.request.get(`${api}/pages?${search(summary)}`, {
+          headers: NO_IDLE_CONNECTION,
+          maxRedirects: 0,
+        })
+      : expectScopeList(other.request, "pages", search(summary), []);
+
   const searched = await refusal(
-    await search(other, site.marker),
+    await searchOutside(site.marker),
     site,
     donor ? 403 : 200,
   );
 
   expect(searched).toEqual(
-    await refusal(await search(other, missing), site, donor ? 403 : 200),
+    await refusal(await searchOutside(missing), site, donor ? 403 : 200),
   );
-
-  if (!donor) {
-    expect(list.parse(JSON.parse(searched.body))).toEqual({
-      docs: [],
-      totalDocs: 0,
-    });
-  }
 
   const latest = expectReceipt(site, title);
 

@@ -4,7 +4,10 @@ import { parseArgs } from "node:util";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { runCheck } from "./stored-file-copy/check.mts";
 import { runCopy } from "./stored-file-copy/copy.mts";
-import { STORED_FILE_KINDS } from "./stored-file-copy/kinds.mts";
+import {
+  STORED_FILE_KINDS,
+  assertSecondStoreBucket,
+} from "./stored-file-copy/kinds.mts";
 import { runRestore } from "./stored-file-copy/restore.mts";
 import { connectSnapshotSource } from "./stored-file-copy/snapshot.mts";
 import {
@@ -181,12 +184,7 @@ export async function runCli(
   assertNoOutsideProxy(env);
   const copyStorage = options.storage("copy");
   const copyBucket = options.required("copy-bucket");
-
-  if (STORED_FILE_KINDS.some((kind) => kind.bucket === copyBucket)) {
-    throw new Error(
-      `--copy-bucket must not be Core's own bucket ${copyBucket}.`,
-    );
-  }
+  assertSecondStoreBucket("--copy-bucket", copyBucket);
 
   const databaseUrl = options.fromEnv("database-url-env");
 

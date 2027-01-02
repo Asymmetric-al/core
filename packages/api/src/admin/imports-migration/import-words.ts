@@ -7,7 +7,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import type { ColumnLabel, ColumnMode, LeftOutReason } from "./column-labels";
-import { SUSPENDED_IMPORT } from "./data-tools-words";
+import { HELD_ROW_REFUSALS, SUSPENDED_IMPORT } from "./data-tools-words";
 import type { DataToolsKey } from "./data-tools-levels";
 import { NAME_LENGTH } from "./import-name";
 import type {
@@ -21,6 +21,7 @@ import type {
   ImportStatus,
   Problem,
   ProblemCode,
+  RowOutcome,
 } from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
@@ -96,6 +97,36 @@ export const REPLACE_WORDS = {
   askToContinue:
     "Ask a person who may replace values to go on with this import.",
 } as const;
+
+export const CLEAR_NOTES = {
+  confirmed: "This Clear is confirmed.",
+  matchesChanged:
+    "Your match choices changed after this Clear was confirmed. Confirm it again.",
+  changed:
+    "The number changed after this Clear was confirmed. Confirm it again.",
+  not_yours: "You can take this Clear back, but you can't confirm it.",
+  unchecked: "We couldn't check if you may clear values.",
+  notSaved: "This choice wasn't saved. Choose it again.",
+} as const;
+
+export const CLEAR_WORDS = {
+  name: "Clear",
+  hint: "“Clear” empties a field for the people in your file who have a value there. It doesn't use the column of your file.",
+  takeBack: "Don't clear",
+  goBack: "Go back",
+  saved: "Clear confirmed.",
+  nextCheck: "The next check shows how many stored values will be cleared.",
+  notHeld: "You don't have permission to clear stored values.",
+  chooseOrAsk:
+    "Choose “Don't clear” for these columns, or ask a person who may clear values to start this import.",
+  ask: "Ask a person who may clear values to start this import.",
+  askToContinue: "Ask a person who may clear values to go on with this import.",
+  notConfirmed: "A Clear isn't confirmed yet.",
+  confirmIt: "Confirm the Clear, or choose “Don't clear”.",
+} as const;
+
+export const clearNotUsed = (field: string): string =>
+  `This Clear isn't used, because another column fills ${field}.`;
 
 export const LEFT_OUT_WORDS: Readonly<
   Record<LeftOutReason | "empty" | "refused", string>
@@ -219,12 +250,69 @@ export const EXPIRED_ROW_WORDS = "Left out: not reviewed in time";
 
 export const HELD_REVIEW_WORDS = {
   title: "Held rows you can review",
-  note: "These rows match people you can open. A row you leave out changes nothing for its person, and you can't take that back.",
+  note: "Check that each row is about the person beside it. Choose each row to bring in under your name, or leave it out. You can't change a finished decision.",
   nothingLeft: "There are no more rows for you to review.",
   hidden: "Values are hidden. Switch Hide values off to review these rows.",
   notLoaded: "We couldn't load the rows you can review.",
   leftOut: "Left out by a reviewer",
+  reviewed: "Reviewed",
+  checking: "Checking rows…",
+  other: "Somebody is bringing in this row.",
+  leaving: "You can leave this page while rows are brought in.",
+  stop: "Stop bringing in rows",
+  stopping: "The current row may finish.",
+  changes: "Changes and notes",
+  limit: "Choose up to 100 rows at a time.",
 } as const;
+
+export const bringInChoice = (row: number) =>
+  `Bring in row ${row} for this person`;
+
+export const bringInCount = (rows: number) =>
+  rows === 1 ? "Bring in 1 row" : `Bring in ${rows} rows`;
+
+export const rowReplacements = (values: number) =>
+  values === 1
+    ? "Replaces 1 existing value."
+    : `Replaces ${values} existing values.`;
+
+export const replacesInReview = (values: number) =>
+  values === 1
+    ? "This will replace 1 existing value."
+    : `This will replace ${values} existing values.`;
+
+export const refusedInReview = (row: number) =>
+  `Row ${row} is still held. Ask someone who may replace values to bring it in.`;
+
+export const REVIEW_RETURNED = {
+  authority_lost: "You no longer have permission.",
+  person_unavailable: "You can't review this row now.",
+  organization_suspended: "Your ministry's access was suspended.",
+  not_switched_on: "This kind of import was switched off.",
+  replace_not_held:
+    "This row replaces a value. Ask a person who may replace values to bring it in.",
+  repeated_failure: "We couldn't finish this row. Try again.",
+  stopped_by_person:
+    "You stopped this review. Check the remaining rows before trying again.",
+  held_row_has_closed_column: [
+    HELD_ROW_REFUSALS.held_row_has_closed_column.reason,
+    HELD_ROW_REFUSALS.held_row_has_closed_column.nextStep,
+  ].join(" "),
+  held_row_cannot_be_used: [
+    HELD_ROW_REFUSALS.held_row_cannot_be_used.reason,
+    HELD_ROW_REFUSALS.held_row_cannot_be_used.nextStep,
+  ].join(" "),
+} as const;
+
+export const reviewProgressWords = (row: number) => ({
+  open: `Bringing in row ${row}…`,
+  held: `Row ${row} is still held.`,
+  saved: `Row ${row} is brought in.`,
+  partlyKept: `Row ${row} is brought in. Newer values in Asym stayed.`,
+  kept: `Row ${row} kept newer values in Asym.`,
+  unchanged: `Row ${row} made no changes.`,
+  incomplete: `Row ${row} isn't complete.`,
+});
 
 export const CLEARANCE_WORDS = {
   happened: "Nobody with Data Tools Manage access has clearance.",
@@ -290,7 +378,12 @@ export const ADDITION_WORDS = {
   replaces: "Replaces what is in Asym now.",
 } as const;
 
+export const cameFromRow = (row: number) =>
+  `This person came in from row ${row}.`;
+
 export const EMAIL_LEFT_OUT_WORDS = {
+  shared:
+    "Added without the email address, which another row in your file also has.",
   beforeChoice:
     "If you add this person as new, the email address stays with the person who has it now.",
   beforeGroupChoice:
@@ -316,6 +409,7 @@ export const MATCHED_BY_WORDS = {
 export const CHANGE_WORDS = {
   now: "Now",
   inYourFile: "In your file",
+  notUsed: "Not used",
   result: "Result",
 } as const;
 
@@ -323,6 +417,11 @@ export const CHECK_STOPPED_WORDS = {
   organization_suspended: {
     happened: SUSPENDED_IMPORT,
     nextStep: "Check the rows again.",
+  },
+  address_in_too_many_rows: {
+    happened: "More than 500 rows have the same email address.",
+    nextStep:
+      "Remove it from those rows in your file, or ignore the Email column. Then check the rows again.",
   },
   authority_lost: {
     happened: "The person who started this check no longer has permission.",
@@ -387,6 +486,11 @@ export const END_WORDS = {
     label: "Stop after this batch",
     note: SAVED_STAY,
   },
+} as const;
+
+export const CANCEL_TOO_LATE = {
+  happened: "This import has started saving rows.",
+  nextStep: "You can still stop it.",
 } as const;
 
 export const resumeNote = (remaining: number): string =>
@@ -480,6 +584,10 @@ export const REFUSAL_WORDS: Readonly<
     happened: "We couldn't write everything in this row.",
     nextStep: "Check this person in the People list.",
   },
+  same_person_in_file: {
+    happened: "This person came in from another row.",
+    nextStep: "Check the other row in Results.",
+  },
   fields_not_editable: {
     happened:
       "The person who confirmed this import can't edit the fields this row needs, so nothing was written.",
@@ -490,6 +598,31 @@ export const REFUSAL_WORDS: Readonly<
     nextStep: "Check this person in the People list.",
   },
 };
+
+const NOT_SAVED_IN_FILE =
+  "This row wasn't saved, or only a part of it was. Check it in a new import.";
+
+export const FILE_REASONS: Readonly<Record<RowReason, string>> = {
+  same_person_in_file:
+    "This person came in from another row. Check the other row in Results.",
+  value_not_accepted: "A value in this row can't be used.",
+  fields_not_editable:
+    "The person who confirmed this import can't edit the fields this row needs, so nothing was written.",
+  restriction_not_saved:
+    "This row wasn't saved, because we couldn't save that this person doesn't want to be contacted.",
+  changed_since_check: NOT_SAVED_IN_FILE,
+  restriction_partly_saved: NOT_SAVED_IN_FILE,
+  owner_refused: NOT_SAVED_IN_FILE,
+  email_taken: NOT_SAVED_IN_FILE,
+  row_unfinished: NOT_SAVED_IN_FILE,
+  nothing_written: NOT_SAVED_IN_FILE,
+};
+
+export const OPEN_ROW_REASONS = {
+  unsure:
+    "This row may have been saved, or a part of it. Check this person in the People list before you send the row again.",
+  stopped: "The import stopped before this row.",
+} as const;
 
 export const NOT_WRITTEN_WORDS = REFUSAL_WORDS.row_unfinished;
 
@@ -871,6 +1004,7 @@ export const REVIEW_WORDS = {
   whatChanged: "What changed since the last check",
   newCheck: "This import hasn't started. Your rows need a new check first.",
   saveFirst: "Save them there before you start this import.",
+  closeFirst: "Close your earlier choices before you start this import.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
@@ -884,9 +1018,14 @@ export const CORRECTION_WORDS = {
     "A colleague changed this import. You can copy your value and review the checked rows.",
   saveYours: "Save my value",
   dismissYours: "Dismiss my edit",
+  finishFirst: "Finish your unsaved edit first.",
   onlyThisGroup: "Only rows in this group.",
   everyDownloadGroup:
     "Includes rows that need fixing, were left out or are held for review.",
+  rowsAfterEnd:
+    "Includes rows that weren't saved, were left out or are held for review.",
+  goOnFirst: "Go on with this import to bring in the rows it didn't reach.",
+  sendAgain: "Send these rows in a new import.",
   downloadHolds:
     "The spreadsheet contains only file values and a reason for each row.",
   preparingDownload: "Preparing download…",
@@ -977,6 +1116,38 @@ export const RESULT_WORDS = {
   seeResults: "See the results below.",
   lookAgain: "Look again",
   duplicatesListed: "The list of possible duplicates is finished.",
+  viewPeople: "View these people",
+} as const;
+
+export const OUTCOME_TITLES = {
+  added: RESULT_WORDS.added,
+  not_added: RESULT_WORDS.notAdded,
+  filled_in: RESULT_WORDS.filledIn,
+  not_filled_in: RESULT_WORDS.notFilledIn,
+  kept: GROUP_WORDS.kept,
+} as const satisfies Readonly<Record<RowOutcome, string>>;
+
+export const RESULTS_DOWNLOAD_WORDS = {
+  title: "Download the results",
+  about: "The file lists the results you can export.",
+  which: "Which results?",
+  all: "All results",
+  excel: "Download for Excel",
+  csv: "Download as CSV",
+  preparing: "Preparing download…",
+  notDownloaded: "The results couldn't be downloaded.",
+  again: "Try the download again.",
+} as const;
+
+export const RESULTS_FILE_WORDS = {
+  sheet: "Import results",
+  row: "Row",
+  result: "Result",
+  details: "Details",
+  person: "Person",
+  link: "Link",
+  notComplete:
+    "We couldn't write everything in this row. Check this person in the People list.",
 } as const;
 
 export const ENDED_TITLES = {
@@ -1001,6 +1172,13 @@ export const PAGE_WORDS = {
   showsLatest:
     "This page now shows the latest version. Look at it before you go on.",
   saved: "Your change is saved. This page will show what comes next.",
+  maybeLost: "A change you made may not be saved.",
+  lookAgain: "Look at this import, and make the change again if it's missing.",
+  askPreparer:
+    "You can't prepare this import any more. If your change is missing, ask a person who prepares imports to make it.",
+  afterStart:
+    "This import has started. If your change is missing, make it on this page or on the saved record.",
+  goOn: "Go on with what is saved",
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
@@ -1436,22 +1614,22 @@ export const rowsNotWritten = (count: number): string =>
 export const wasNotWritten = (field: string): string =>
   `Not written: ${field}. The person who confirmed this import can't edit it.`;
 
-export function lostWhileWriting(
+function rowsBetween(firstRow: number, lastRow?: number | null): string {
+  if (lastRow === firstRow) {
+    return `in row ${whole(firstRow)}`;
+  }
+
+  return lastRow === null || lastRow === undefined
+    ? `from row ${whole(firstRow)} on`
+    : `from row ${whole(firstRow)} to row ${whole(lastRow)}`;
+}
+
+export const lostWhileWriting = (
   field: string,
   firstRow: number,
   lastRow?: number | null,
-): string {
-  if (lastRow === firstRow) {
-    return `Not written in row ${whole(firstRow)}: ${field}. The person importing this row couldn't edit this field.`;
-  }
-
-  const rows =
-    lastRow === null || lastRow === undefined
-      ? `from row ${whole(firstRow)} on`
-      : `from row ${whole(firstRow)} to row ${whole(lastRow)}`;
-
-  return `Not written ${rows}: ${field}. The person importing these rows couldn't edit this field.`;
-}
+): string =>
+  `Not written ${rowsBetween(firstRow, lastRow)}: ${field}. The person importing ${lastRow === firstRow ? "this row" : "these rows"} couldn't edit this field.`;
 
 export const columnSentence = (
   names: readonly string[],
@@ -1553,6 +1731,9 @@ export const peopleFit = (count: number): string =>
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
 
+export const valuesToClear = (field: string): string =>
+  `Stored values that will be cleared in ${field}`;
+
 export const valuesToChange = (field: string): string =>
   `Existing values that will change in ${field}`;
 
@@ -1605,12 +1786,17 @@ function momentIn(moment: Date, timeZone: string): string {
   return `${date}, ${time} ${zoneName(moment, timeZone)}`;
 }
 
+const ACCESS_TO: Readonly<Partial<Record<DataToolsKey, string>>> = {
+  "imports.replace_values": "replace existing values",
+  "imports.clear_values": "clear stored values",
+};
+
 export const accessEnds = (
   moment: Date,
   timeZone: string,
   key: DataToolsKey = "imports.run",
 ): string =>
-  `Your access to ${key === "imports.replace_values" ? "replace existing values" : "start imports"} ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
+  `Your access to ${ACCESS_TO[key] ?? "start imports"} ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
 
 export const waitingAfter = (
   {
@@ -1654,9 +1840,106 @@ export const startWords = (added: number, updated: number): string => {
 export const valuesWillChange = (count: number): string =>
   `${whole(count)} existing ${count === 1 ? "value" : "values"} will change`;
 
+const storedValues = (count: number) =>
+  `${whole(count)} stored ${count === 1 ? "value" : "values"}`;
+
+export const valuesWillBeCleared = (count: number): string =>
+  `${storedValues(count)} will be cleared`;
+
 export const startReplacing = (
   start: string,
   count: number,
   isUpTo: boolean,
 ): string =>
   `${start}: ${isUpTo && count > 0 ? "up to " : ""}${valuesWillChange(count)}`;
+
+export const emailLeftOut = (firstRow: number, lastRow: number | null) =>
+  `Email was left out ${rowsBetween(firstRow, lastRow)}.`;
+
+export const holderWithoutEmail = (holder: number) =>
+  `Comes in without the email address. It belongs to row ${holder}, where Email was left out.`;
+
+export const holderChosen = (row: number) =>
+  `Row ${row} keeps the email address.`;
+
+export const SHARED_ADDRESS_WORDS = {
+  changed: "Somebody changed this in the meantime.",
+
+  happened: "Several people in this file have the same email address.",
+  nextStep: "Choose who keeps it. The others come in without it.",
+  choose: "This person keeps the address",
+  change: "Give the address to this person",
+  explain: "The other people come in without it.",
+  hidden:
+    "This row shares an address with other rows. Ask a person who may edit Email.",
+  omitted: "Email was left out of this import.",
+  source: "The source names this person for the address.",
+  legacy_payer: "This person pays an active recurring gift.",
+  source_primary: "This is the source's main person.",
+  in_asym: "The email address stays with the person who has it now.",
+  related: "Show these rows",
+};
+
+export const separateRows = (row: number, relation: string) =>
+  relation === "same_source_id"
+    ? `Same source ID as row ${row}.`
+    : `This row goes with row ${row}.`;
+
+export const relatedWords = (row: number, relation: string) =>
+  ({
+    repeat: `This person comes in from row ${row}. Asym adds this person once.`,
+    same_source_id: `Same source ID as row ${row}. Asym adds or updates this person once.`,
+    same_person: `Same email address and first name as row ${row}. Asym adds this person once.`,
+    possible_duplicate: `May be the same person as row ${row}. Both come in, and staff can compare them afterwards.`,
+  })[relation] ?? "";
+
+export const householdWords = (row: number) =>
+  `Same household ID as row ${row}: likely spouses.`;
+
+export const relatedCount = (rows: number) =>
+  rows === 1
+    ? "1 row goes with another row of this file."
+    : `${rows} rows go with another row of this file.`;
+
+export function sharingWords(
+  row: number,
+  state: string,
+  first: number[],
+  rows: number,
+  holder: number | null,
+) {
+  if (state === "shares") {
+    return holder === null
+      ? SHARED_ADDRESS_WORDS.in_asym
+      : `Comes in without the email address. Row ${holder} keeps it.`;
+  }
+
+  const other = first.find((n) => n !== row);
+
+  if (state === "holds") {
+    return `Keeps the email address shared with row ${other}.`;
+  }
+
+  if (rows > first.length) {
+    return `${rows} rows have the same email address, including rows ${first.join(", ")}.`;
+  }
+
+  return `Rows ${first.slice(0, -1).join(", ")} and ${first.at(-1)} have the same email address.`;
+}
+
+export const startClearing = (
+  start: string,
+  count: number,
+  isUpTo: boolean,
+  alsoReplaces: boolean,
+): string =>
+  `${start}${alsoReplaces ? "," : ":"} ${isUpTo && count > 0 ? "up to " : ""}${valuesWillBeCleared(count)}`;
+
+export const clearValues = (count: number): string =>
+  `Clear ${storedValues(count)}`;
+
+export const clearQuestion = (count: number): string =>
+  `${clearValues(count)}?`;
+
+export const clearExplained = (field: string, count: number): string =>
+  `When this import starts, ${field} is emptied for ${count === 1 ? "1 person" : `${whole(count)} people`}. A value that changed in Asym since the check stays.`;

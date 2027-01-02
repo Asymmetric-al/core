@@ -141,12 +141,10 @@ function RequestAccess({
 function AccessStatus({
   current,
   worker,
-  showReveal,
   ...actions
 }: AccessActions & {
   current: IdentityAccess;
   worker: Worker;
-  showReveal: boolean;
 }) {
   const mine = current.own.filter((entry) => entry.party_id === worker.partyId);
   const grant = mine.find((entry) => entry.state === "granted");
@@ -164,9 +162,7 @@ function AccessStatus({
         </p>
       ) : null}
       {request ? <p>Waiting for review</p> : null}
-      {showReveal && (current.clearance || grant) ? (
-        <RevealDialog worker={worker} />
-      ) : null}
+      {current.clearance || grant ? <RevealDialog worker={worker} /> : null}
       {!current.clearance && !grant ? (
         <RequestAccess
           key={request?.id ?? "new"}
@@ -215,13 +211,7 @@ function AccessStatus({
   );
 }
 
-export function WorkerIdentityAccess({
-  worker,
-  showReveal,
-}: {
-  worker: Worker;
-  showReveal: boolean;
-}) {
+export function WorkerIdentityAccess({ worker }: { worker: Worker }) {
   const id = useId();
 
   const { current, failure, hide, notice, pending, run } = useIdentityAccess(
@@ -247,7 +237,6 @@ export function WorkerIdentityAccess({
         <AccessStatus
           current={current}
           worker={worker}
-          showReveal={showReveal}
           pending={pending}
           change={(send, message) => {
             run(send, message).catch(globalThis.reportError);

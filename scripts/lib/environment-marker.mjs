@@ -4,6 +4,11 @@
 // database reads the marker from its target first and refuses anything but
 // `disposable`. A database with no marker, including one that predates the
 // marker migration, counts as not disposable.
+import {
+  PRODUCTION_CANDIDATE_PROJECT_REF,
+  databaseProjectRef,
+  isProjectRef,
+} from "./database-project-ref.mjs";
 import { isLoopbackDatabaseUrl, runPsqlQuery } from "./psql.mjs";
 
 export const DISPOSABLE = "disposable";
@@ -80,6 +85,28 @@ export function readEnvironmentMarker({
   return kind === "" ? null : kind;
 }
 
+function productionCandidateProblem({
+  local,
+  projectRef,
+  productionCandidateRef,
+}) {
+  if (productionCandidateRef === null || local) {
+    return null;
+  }
+
+  if (!isProjectRef(productionCandidateRef)) {
+    return "the production candidate the repository names is not a valid Supabase project ref";
+  }
+
+  if (!isProjectRef(projectRef)) {
+    return "its Supabase project is unknown, so it cannot be told apart from the production candidate";
+  }
+
+  return projectRef === productionCandidateRef
+    ? "it is the production candidate, which is never reset or seeded, whatever its marker says (ADR-0226)"
+    : null;
+}
+
 /**
  * Throws unless `readKind()` returns `disposable`. A target whose marker
  * cannot be read is refused too. `where` names the target and `action` what
@@ -91,7 +118,20 @@ export function requireDisposableTarget({
   action = "reset or reseed",
   readKind,
   hint = "",
+  local = false,
+  projectRef = null,
+  productionCandidateRef = PRODUCTION_CANDIDATE_PROJECT_REF,
 }) {
+  const candidateProblem = productionCandidateProblem({
+    local,
+    projectRef,
+    productionCandidateRef,
+  });
+
+  if (candidateProblem !== null) {
+    throw new Error(`refusing to ${action} ${where}: ${candidateProblem}`);
+  }
+
   let kind;
 
   try {
@@ -123,16 +163,22 @@ export function requireDisposableDatabase({
   databaseUrl,
   action = "reset or reseed",
   psqlBin = process.env.PSQL_BIN?.trim() || "psql",
+  productionCandidateRef = PRODUCTION_CANDIDATE_PROJECT_REF,
 }) {
   if (!databaseUrl) {
     throw new Error(`refusing to ${action}: no database URL`);
   }
 
+  const local = isLoopbackDatabaseUrl(databaseUrl);
+
   return requireDisposableTarget({
     where: describeDatabase(databaseUrl),
     action,
     readKind: () => readEnvironmentMarker({ databaseUrl, psqlBin }),
-    hint: isLoopbackDatabaseUrl(databaseUrl) ? LOCAL_HINT : "",
+    hint: local ? LOCAL_HINT : "",
+    local,
+    projectRef: databaseProjectRef(databaseUrl),
+    productionCandidateRef,
   });
 }
 
