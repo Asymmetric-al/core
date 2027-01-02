@@ -81,15 +81,45 @@ For a completed publication, match the tenant and `intent_id` in the `site_relea
 
 When recording any operation as capacity evidence, include the exact build and its `CAPACITY_PROFILE.version` from `packages/lib/cms/capacity-profile.ts`. Keep the qualification attachment digest with the deployment evidence. During a rollout record the database version separately. A refusal or an unfinished operation has no release to look up. If the serving build is unknown, mark the application version unknown. The current profile and a later successful retry cannot establish which limits ran.
 
+## The version in the record of an operation
+
+Each operation in this table writes its version into the record it already keeps, in the same transaction. The side whose limits decide writes the number.
+
+| Operation                                                 | Record                                                                               | Field                      | Written by      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------- | --------------- |
+| Take a page or menu offline, by a person or a restriction | `public.audit_logs`, `site_release.withdrawn`                                        | `details.database_profile` | The database    |
+| Repair or replace an old address                          | `public.audit_logs`, `site_address.repaired`, `site_address.replaced`                | `details.database_profile` | The database    |
+| Take a picture offline                                    | `public.audit_logs`, `media_asset.contained`                                         | `details.database_profile` | The database    |
+| Create or rename a website                                | `public.audit_logs`, `site_created`, `site_identity_updated`                         | `details.database_profile` | The database    |
+| Create or change a project                                | `public.audit_logs`, `organization_fund_created`, `organization_fund_updated`        | `details.database_profile` | The database    |
+| Prepare a large move                                      | `private.site_branch_preparations`                                                   | `database_profile`         | The database    |
+| Upload a picture                                          | `private.cms_media_intakes`, when the upload starts and at each checked step         | `database_profile`         | The database    |
+| Prepare an uploaded picture                               | `private.cms_media_intakes`, for the latest attempt                                  | `app_profile`              | The application |
+| Purge deleted pictures                                    | `public.media_purge_runs`, when the run finishes                                     | `app_profile`              | The application |
+| Change folders                                            | `cms.library_folder_audit`                                                           | `app_profile`              | The application |
+| Remove old versions of a page or menu                     | `cms.publish_capacity_audit`, phase `history_cleaned`, only if something was removed | `app_profile`              | The application |
+
+A number is the version. In `database_profile`, 0 means that the version could not be read. The operation went on. An empty field means an older record, an earlier application or a purge that did not finish. Never fill in old records: nobody knows which limits ran.
+
+`/api/health/migrations` names the version of the running application as `release.capacityProfile`, only to a caller with the protection header. Visitors see no version.
+
+Saving a draft, ordering pages and removing old save receipts keep no version.
+
+To use a test run as proof of these records, run the suites on the exact commit against a local PostgreSQL. Only the guard at the top of a suite, which checks that it has a database, may be skipped. A suite without its database address skips everything and passes. Write down the date, the commit, both versions, the command and the number of skipped tests in `docs/ops/phase-evidence/`. The [run of 2 January 2027](../../ops/phase-evidence/2027-01-02_website-capacity-versions.md) is an example.
+
 ### Trace a publication attempt
 
-Apply Payload migration `20270101_000200_publish_capacity` before rolling out the publisher. An operator can read `cms.publish_capacity_audit` with the database owner role. The runtime can only append. Filter by `tenant` and `site_id`, then by `request_key` or `intent_id`. Use the resulting `attempt` IDs to retrieve every phase in order of `recorded_at`, including rows written before an intent existed. For a request without a key, start with the document ID and time.
+Apply Payload migrations `20270101_000200_publish_capacity` and `20270102_000100_operation_capacity` before rolling out the application. Without the second one, folder changes fail and old history stays. An operator can read `cms.publish_capacity_audit` with the database owner role. The runtime can only append. Filter by `tenant` and `site_id`, then by `request_key` or `intent_id`. Use the resulting `attempt` IDs to retrieve every phase in order of `recorded_at`, including rows written before an intent existed. Leave out rows with the phase `history_cleaned`. They record the removal of old versions and not a publication. For a request without a key, start with the document ID and time.
 
 Each authenticated, in-scope publication with valid input records `started` before publication checks, then `intent` before delivery if it opens an intent. Failure to record either step stops that attempt. A terminal row records `published`, `refused`, `replay` or `unknown`. A missing final row or an unknown outcome calls for checking the Core receipt. A failed final audit write leaves the publication result intact. Every retry has a separate attempt ID, including a replay of an earlier result.
 
 `build` holds the serving commit SHA or null if unavailable. `app_profile` comes from that process. `database_profile` samples the release column default at each event. For the version actually stamped on a release, use the release itself. Keep earlier attempts when a later build succeeds. Rollback refuses to drop recorded evidence.
 
 ### Take the migration back
+
+If people cannot take a page offline and the error names `fill_database_profile`, run `rollback_20270357366969_al1416_operation_capacity.sql` first. It removes only the triggers and their function. It never refuses, keeps every recorded version, and the migration can run again later. Until then, new records name no version of the database.
+
+Keep the Payload migration `20270102_000100_operation_capacity` when you put an earlier application back. The earlier application works with it. Going back is refused once a folder change or a removal has recorded its version.
 
 `rollback_20270357366903_al1416_capacity_profile.sql` works only until the first release records a version. After that it refuses and changes nothing, because the version is written once and exists nowhere else. It also refuses a role that may not see every release.
 
@@ -106,5 +136,19 @@ The profile describes three sizes of organization: `minimum`, `typical` and `mea
 A yes needs a result from production for every entry, with its target, date, commit, environment, command and number of samples. Each entry is one measurement. For example, the number of pictures, their bytes and their pixels are three entries, and one result cannot fill two of them. A local measurement can help to choose a limit. It never counts as a result for a size.
 
 The visitor limits for loading, response and layout shift are fixed by the D33 contract, for phones and for computers. A profile can set a stricter target. A weaker target, or a result over the fixed limit, never counts as support. These results need field data from real visits, which task 9.3 covers.
+
+### What is still missing
+
+| What is missing                                                           | Who can supply it                                                         |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| The workload of each size, with its distribution, its growth and its date | The product owner, with the design partners                               |
+| A target for each outcome                                                 | The product owner                                                         |
+| Production results for each entry                                         | Whoever may run the hosted environment (task 9.1 of `add-web-studio-cms`) |
+| Loading, response and layout shift from real visits                       | The field measurements of task 9.3                                        |
+| The cost of one unit of work                                              | The qualification of the hosting provider in task 9.2                     |
+
+Two targets are decided and not yet in the list: the public search in `openspec/contracts/web-studio-cms.md` and the 15 ms to find the website of an address in `openspec/contracts/multi-site-management.md`. The types in the profile have no field yet for a distribution or for growth.
+
+When these numbers exist, they need a new version, its fingerprint and a migration. Follow [Change a number](#change-a-number). Never fill a gap with an estimate.
 
 See [the local measurements for page size](../../ops/phase-evidence/2026-12-29_website-capacity.md) for how the content limits were chosen.

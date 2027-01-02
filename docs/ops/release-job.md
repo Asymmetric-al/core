@@ -831,8 +831,8 @@ ceiling are unchanged, and #2308 pins the file's bytes.
 
 The route is public and uncached. Any caller gets the status alone, with its
 `200` or `503`. The detail (the Supabase project ref the app reads, the
-environment marker, the heads, the commit, the built `release.serveUnderPaths` and the deployment ID from
-`VERCEL_DEPLOYMENT_ID`) goes only to a caller whose
+environment marker, the heads, the commit, the built `release.serveUnderPaths`, the version of the website limits in
+`release.capacityProfile` and the deployment ID from `VERCEL_DEPLOYMENT_ID`) goes only to a caller whose
 `x-vercel-protection-bypass` header equals the deployment's
 `VERCEL_AUTOMATION_BYPASS_SECRET`, the system variable Vercel sets at build and
 run time once the project has a Protection Bypass for Automation secret. The

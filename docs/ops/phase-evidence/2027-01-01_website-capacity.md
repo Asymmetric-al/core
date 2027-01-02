@@ -8,7 +8,9 @@ entry.
 
 These are observations from one run on a shared Linux Intel Core i9-14900K,
 PostgreSQL 17.11 with ICU en-US and JIT off, Node 24.22.3 and Vitest 5.0.5.
-The last migration was `20270357366968`. The run used capacity profile 2. See the
+The last migration was `20270357366968`. The run used capacity profile 2. The
+commit was not recorded, so this note cannot prove which version ran: two earlier
+migrations had already set versions 3 and 4. See the
 [earlier single-page measurement](2026-12-29_website-capacity.md).
 
 ## Publication
