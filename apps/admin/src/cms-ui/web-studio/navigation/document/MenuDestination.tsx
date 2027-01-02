@@ -150,7 +150,8 @@ export function MenuDestination({
     isMissing && !unavailable && pages.isError && !pages.isFetching;
 
   const loading = isMissing && !unavailable && !failed;
-  const unavailableId = `${id}-unavailable`;
+  const unchecked = Boolean(current) && pages.hasFailedAfterRefusal;
+  const problemId = `${id}-problem`;
   const warning = link.page ? pageWarning(publication, link.page) : null;
   const visited = link.page ? publication.paths?.[link.page] : null;
 
@@ -243,7 +244,9 @@ export function MenuDestination({
                     type="button"
                     variant="outline"
                     disabled={disabled || !site}
-                    aria-describedby={unavailable ? unavailableId : undefined}
+                    aria-describedby={
+                      unavailable || unchecked ? problemId : undefined
+                    }
                   >
                     {link.page ? "Change page" : "Choose a page"}
                   </Button>
@@ -280,9 +283,15 @@ export function MenuDestination({
           {!site && <p>Choose a website first.</p>}
           {loading && <p>Loading the page’s title and address…</p>}
           {unavailable && (
-            <p id={unavailableId} className="text-destructive">
+            <p id={problemId} className="text-destructive">
               This page is unavailable on this website. Choose another page or
               remove this link.
+            </p>
+          )}
+          {unchecked && (
+            <p id={problemId}>
+              We couldn’t check whether this page is still there. Choose “Change
+              page” to try again.
             </p>
           )}
           {failed && (
