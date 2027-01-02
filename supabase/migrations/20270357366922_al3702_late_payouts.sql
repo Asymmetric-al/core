@@ -7,16 +7,16 @@
 -- The earlier revision and its evidence remain immutable.
 --
 -- Recovery. Failure rolls back the transaction. Check this before retrying.
--- SELECT to_regtype('private.undo_20270357366897_before_20270357366896') IS NOT NULL;
+-- SELECT to_regtype('private.undo_20270357366922_before_20270357366921') IS NOT NULL;
 -- A second run fails on the existing domain (42710). Until evidence or a release
--- needs the new rule, undo with rollback_20270357366897_al3702_late_payouts.sql before 896.
+-- needs the new rule, undo with rollback_20270357366922_al3702_late_payouts.sql before 921.
 -- After that, repair forward.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE DOMAIN private.undo_20270357366897_before_20270357366896 AS private.undo_20270357366896_before_20270357366895;
-REVOKE ALL ON DOMAIN private.undo_20270357366897_before_20270357366896 FROM PUBLIC;
+CREATE DOMAIN private.undo_20270357366922_before_20270357366921 AS private.undo_20270357366921_before_20270357366895;
+REVOKE ALL ON DOMAIN private.undo_20270357366922_before_20270357366921 FROM PUBLIC;
 
 ALTER TABLE private.processor_payouts ADD COLUMN open_read_until TIMESTAMPTZ;
 COMMENT ON COLUMN private.processor_payouts.open_read_until IS

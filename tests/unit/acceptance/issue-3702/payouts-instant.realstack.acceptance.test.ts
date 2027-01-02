@@ -46,7 +46,7 @@ import { faultsIn } from "./restore-check-harness";
 
 const LATER = dayIn(-1, 24);
 const LAST = dayIn(-1, 26);
-const UNDO = "rollback_20270357366896_al3702_instant_payouts.sql";
+const UNDO = "rollback_20270357366921_al3702_instant_payouts.sql";
 
 async function recorded(db: Client, org: Books, payout: string) {
   await role(db, null);

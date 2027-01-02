@@ -1,4 +1,4 @@
--- Rollback of 20270357366897_al3702_late_payouts.sql. Operator use only, before undoing 896.
+-- Rollback of 20270357366922_al3702_late_payouts.sql. Operator use only, before undoing 921.
 -- Never lose evidence or invalidate releases that need the new rule.
 
 BEGIN;
@@ -140,6 +140,6 @@ END;
 $$;
 
 ALTER TABLE private.processor_payouts DROP COLUMN open_read_until;
-DROP DOMAIN private.undo_20270357366897_before_20270357366896;
+DROP DOMAIN private.undo_20270357366922_before_20270357366921;
 
 COMMIT;

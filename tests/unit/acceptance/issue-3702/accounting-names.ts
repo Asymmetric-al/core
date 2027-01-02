@@ -1,8 +1,8 @@
 const ACCOUNTING_NAME = new RegExp(
   [
     "accounting",
-    "^undo_20270357366896_before_20270357366895$",
-    "^undo_20270357366897_before_20270357366896$",
+    "^undo_20270357366921_before_20270357366895$",
+    "^undo_20270357366922_before_20270357366921$",
     "(?:^|_)native_(?!updated_at)",
     "(?:^|_)books(?:_|$)",
     "(?:^|_)bank_",

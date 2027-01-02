@@ -493,7 +493,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           await expect(
             attempt(
               db,
-              sqlOf("rollback_20270357366896_al3702_instant_payouts.sql"),
+              sqlOf("rollback_20270357366921_al3702_instant_payouts.sql"),
             ),
           ).resolves.toMatchObject({ ok: false, code: "23514" });
         }),
