@@ -591,9 +591,25 @@ function ScopedPublishControls({
       return;
     }
 
+    const earlier = priorQuestion.current;
+
+    const repeatsWithdrawal =
+      request.saved.withdrawal &&
+      earlier?.withdrawal === true &&
+      earlier.requestKey === request.saved.requestKey;
+
     const command = {
       ...request,
-      saved: { ...request.saved, time: Date.now() },
+      saved: {
+        ...request.saved,
+        ...(repeatsWithdrawal && {
+          earlierReplacements: [
+            earlier.replacementReleaseId ?? null,
+            ...(earlier.earlierReplacements ?? []),
+          ],
+        }),
+        time: Date.now(),
+      },
     };
 
     submitting.current = true;
@@ -606,13 +622,6 @@ function ScopedPublishControls({
     setWithdrawError(null);
     setNotice("");
     announce("");
-
-    const earlier = priorQuestion.current;
-
-    const repeatsWithdrawal =
-      command.saved.withdrawal &&
-      earlier?.withdrawal === true &&
-      earlier.requestKey === command.saved.requestKey;
 
     const result = await submitConfirmation(target, command, signal, {
       retry: Boolean(uncertain) || repeatsWithdrawal,

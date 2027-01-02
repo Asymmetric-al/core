@@ -13,6 +13,7 @@ const question = z.strictObject({
   requestKey: z.guid(),
   withdrawal: z.boolean(),
   replacementReleaseId: z.guid().optional(),
+  earlierReplacements: z.array(z.guid().nullable()).optional(),
   time: z.number(),
 });
 
@@ -183,17 +184,29 @@ export async function checkConfirmation(
     return unknownOutcome;
   }
 
-  const result = await post(
-    target.apiRoute,
-    "publish-result",
-    JSON.stringify({
-      siteId: target.siteId,
-      requestKey: saved.requestKey,
-      withdrawal: saved.withdrawal,
-      replacementReleaseId: saved.replacementReleaseId,
-    }),
-    signal,
-  );
+  const wanted = saved.replacementReleaseId ?? null;
+  const replacements = new Set([wanted, ...(saved.earlierReplacements ?? [])]);
+  let checked = wanted;
+  let result: Awaited<ReturnType<typeof post>> = null;
+
+  for (const replacement of replacements) {
+    checked = replacement;
+    result = await post(
+      target.apiRoute,
+      "publish-result",
+      JSON.stringify({
+        siteId: target.siteId,
+        requestKey: saved.requestKey,
+        withdrawal: saved.withdrawal,
+        replacementReleaseId: replacement ?? undefined,
+      }),
+      signal,
+    );
+
+    if (result?.status !== 409) {
+      break;
+    }
+  }
 
   if (!result || result.status === 404 || result.status === 503) {
     return unknownOutcome;
@@ -237,11 +250,19 @@ export async function checkConfirmation(
       return unknownOutcome;
     }
 
+    if (read.data.replaced) {
+      return {
+        kind: "confirmed",
+        message: "Withdrawn. A newer version was published afterwards.",
+      };
+    }
+
     return {
       kind: "confirmed",
-      message: read.data.replaced
-        ? "Withdrawn. A newer version was published afterwards."
-        : "Withdrawn",
+      message:
+        checked === wanted
+          ? "Withdrawn"
+          : "Withdrawn. Your earlier request was the one that worked, so your last choice for visitors wasn't used.",
     };
   }
 

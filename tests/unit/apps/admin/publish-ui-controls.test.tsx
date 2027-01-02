@@ -1768,6 +1768,112 @@ describe("Web Studio publish recovery", () => {
     },
   );
 
+  it.each(["Try again", "Check again", "a reload"])(
+    "finds the first withdrawal through %s after two with other destinations got only busy replies",
+    async (way) => {
+      const { page, confirm } = await pickPageForWithdrawal();
+      fireEvent.click(page);
+      vi.useFakeTimers();
+      await cancelUnanswered(confirm);
+      expect(questionKey()).toContain(VER_ID);
+
+      const asked: unknown[] = [];
+      let online = false;
+
+      fetchMock.mockImplementation(async (url, init) => {
+        const { pathname } = new URL(
+          z.string().parse(url),
+          window.location.href,
+        );
+
+        if (pathname.endsWith("/withdraw")) {
+          return Response.json({ code: "busy" }, { status: 409 });
+        }
+
+        if (!pathname.endsWith("/publish-result")) {
+          return Response.json({
+            pages: [{ releaseId: NAV_ID, title: "New guide", path: "/new" }],
+          });
+        }
+
+        const { replacementReleaseId } = z
+          .object({ replacementReleaseId: z.string().optional() })
+          .parse(JSON.parse(z.string().parse(init?.body)));
+
+        asked.push(replacementReleaseId);
+
+        if (replacementReleaseId !== VER_ID) {
+          return Response.json(
+            { error: "Review the chosen destination again." },
+            { status: 409 },
+          );
+        }
+
+        if (!online) {
+          throw new TypeError("offline");
+        }
+
+        return Response.json({
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+          replaced: false,
+        });
+      });
+
+      const press = async (name: string | RegExp, delay = 500) => {
+        fireEvent.click(screen.getByRole("button", { name }));
+        await tick(delay);
+      };
+
+      const withdrawAgain = async (destination?: RegExp) => {
+        await press("Withdraw");
+        fireEvent.change(screen.getByLabelText("Reason"), {
+          target: { value: "Urgent change" },
+        });
+
+        if (destination) {
+          fireEvent.click(screen.getByRole("checkbox"));
+          await tick(500);
+          await press(destination);
+        }
+
+        await press("Withdraw now", 5500);
+        expect(screen.getAllByText(noAnswer.withdraw).length).toBeGreaterThan(
+          0,
+        );
+      };
+
+      await withdrawAgain();
+      expect(asked.splice(0)).toEqual([undefined, VER_ID]);
+      await press("Cancel");
+      await withdrawAgain(/New guide/);
+      expect(asked.splice(0)).toEqual([NAV_ID, undefined, VER_ID]);
+
+      online = true;
+
+      if (way === "a reload") {
+        cleanup();
+        render(editor("first", ASSET_ID));
+        await tick(500);
+      } else {
+        if (way === "Check again") {
+          await press("Cancel");
+        }
+
+        await press(way, 5500);
+      }
+
+      expect(asked).toEqual([NAV_ID, undefined, VER_ID]);
+      expect(
+        screen.getAllByText(
+          "Withdrawn. Your earlier request was the one that worked, so your last choice for visitors wasn't used.",
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(/couldn't match this confirmation/)).toBeNull();
+      expect(window.sessionStorage).toHaveLength(0);
+    },
+  );
+
   it("keeps focus as the live version changes beside Check again", async () => {
     const { button, rerender } = await start();
     await cancelUnanswered(button);
