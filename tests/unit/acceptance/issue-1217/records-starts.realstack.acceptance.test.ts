@@ -58,6 +58,7 @@ import {
   statesAfter,
   takingPart,
   timeOf,
+  utcMoment,
 } from "./records-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -240,8 +241,8 @@ describe.skipIf(!ADMIN_URL)(
           currency: string;
           assessment: string;
         }>(
-          `SELECT to_jsonb(effective_from + interval '2 milliseconds') AS currency,
-                to_jsonb(effective_from + interval '3 milliseconds') AS assessment
+          `SELECT ${utcMoment("effective_from + interval '2 milliseconds'")} AS currency,
+                ${utcMoment("effective_from + interval '3 milliseconds'")} AS assessment
            FROM private.field_account_default_currencies WHERE tenant_id = $1 AND version = 1`,
           [org.tenant],
         );
@@ -256,7 +257,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const { rows: links } = await db.query<{ id: string; at: string }>(
-          `SELECT id, to_jsonb(recorded_at) AS at FROM private.field_support_sources
+          `SELECT id, ${utcMoment("recorded_at")} AS at FROM private.field_support_sources
           WHERE tenant_id = $1 ORDER BY version`,
           [org.tenant],
         );
@@ -269,7 +270,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const { rows: choices } = await db.query<{ at: string }>(
-          `SELECT to_jsonb(effective_at) AS at FROM private.field_account_publications
+          `SELECT ${utcMoment("effective_at")} AS at FROM private.field_account_publications
           WHERE tenant_id = $1 ORDER BY version`,
           [org.tenant],
         );
@@ -316,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const { rows } = await db.query(
-          `SELECT to_jsonb(closed_at) AS at FROM private.field_account_closes
+          `SELECT ${utcMoment("closed_at")} AS at FROM private.field_account_closes
             WHERE tenant_id = $1 ORDER BY number`,
           [org.tenant],
         );
@@ -395,7 +396,7 @@ describe.skipIf(!ADMIN_URL)(
         await chosenOn(db, org, 2, "monthly", monthStart(2));
 
         const { rows } = await db.query<{ at: string }>(
-          `SELECT to_jsonb(recorded_at) AS at FROM private.field_account_cadences
+          `SELECT ${utcMoment("recorded_at")} AS at FROM private.field_account_cadences
             WHERE tenant_id = $1 AND version = 2`,
           [org.tenant],
         );

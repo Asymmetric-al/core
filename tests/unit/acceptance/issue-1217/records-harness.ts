@@ -184,6 +184,10 @@ export async function statesAfter(
   );
 }
 
+export function utcMoment(expression: string) {
+  return `((to_jsonb((${expression}) AT TIME ZONE 'UTC') #>> '{}') || '+00:00')`;
+}
+
 export async function timeOf(
   db: Database,
   table: string,
@@ -194,7 +198,7 @@ export async function timeOf(
   await role(db, null);
 
   const { rows } = await db.query(
-    `SELECT to_jsonb(${time}) AS at FROM ${table} WHERE ${column} = $1`,
+    `SELECT ${utcMoment(time)} AS at FROM ${table} WHERE ${column} = $1`,
     [id],
   );
 
