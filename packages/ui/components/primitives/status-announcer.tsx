@@ -8,6 +8,7 @@ const DELIVERY_DELAY_MS = 100;
 const OPEN_MODAL = 'dialog[open][aria-modal="true"]:not([aria-hidden="true"])';
 
 interface StatusMessage {
+  page: Document;
   message: string;
   signal: AbortSignal | undefined;
   onSpoken: (() => void) | undefined;
@@ -29,8 +30,7 @@ function placeRegion(page: Document) {
   return region;
 }
 
-function speak({ message, signal, onSpoken }: StatusMessage) {
-  const page = document;
+function speak({ page, message, signal, onSpoken }: StatusMessage) {
   const text = page.createTextNode(message);
   placeRegion(page)?.replaceChildren();
 
@@ -103,7 +103,7 @@ export function useStatusAnnouncer(): AnnounceStatus {
       return;
     }
 
-    last.current = { message, signal, onSpoken };
+    last.current = { page: document, message, signal, onSpoken };
 
     if (message) {
       queueMessage(last.current);

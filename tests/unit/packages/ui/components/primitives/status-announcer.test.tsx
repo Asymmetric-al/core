@@ -86,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   cleanup();
   await pass(60_000);
   observer?.disconnect();
@@ -201,6 +202,20 @@ describe("useStatusAnnouncer (one shared polite live region)", () => {
     again.abort();
     expect(politeRegions()[0]?.textContent).toBe("Finished");
     expect(politeRegions()).toHaveLength(1);
+  });
+
+  it("speaks a waiting status on the page it was said on, even when that page is gone by its turn", async () => {
+    const page = document;
+    const { result } = renderHook(useStatusAnnouncer);
+    result.current("Saved");
+    result.current("Published");
+    observer?.disconnect();
+    vi.stubGlobal("document", undefined);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(page.querySelector('[data-ui-sdk-announcer=""]')?.textContent).toBe(
+      "Published",
+    );
   });
 
   it("stands in the open modal window before it speaks there, and on the page again afterwards", async () => {
