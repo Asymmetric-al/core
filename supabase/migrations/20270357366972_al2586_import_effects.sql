@@ -433,6 +433,8 @@ CREATE OR REPLACE FUNCTION tenant_guard.record_import_outcomes(p_tenant_id uuid,
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
+ SET jit TO 'off'
+ SET enable_sort TO 'off'
 AS $function$
 DECLARE
   v_held record;
@@ -481,16 +483,21 @@ BEGIN
     RAISE EXCEPTION 'imports: the outcomes are not a list' USING ERRCODE = '22023';
   END IF;
 
+  -- Each row of the plan is looked up by its own number. The planner would rather read through the whole
+  -- import, twice for each chunk, when most imports are small.
   SELECT pg_catalog.count(*)
     INTO v_planned
     FROM pg_catalog.jsonb_to_recordset(p_outcomes) AS g (row_number integer, outcome text, reason_code text, added_record_id uuid)
-    JOIN public.imports_migration_staged_rows AS s
-      ON s.tenant_id = v_import.tenant_id
-     AND s.environment = v_import.environment
-     AND s.import_id = v_import.id
-     AND s.plan_revision = v_import.plan_revision
-     AND s.row_number = g.row_number
-     AND (NOT s.omitted_at_confirmation OR (
+   CROSS JOIN LATERAL (
+      SELECT p.planned, p.changes, p.omitted_at_confirmation, p.position
+        FROM public.imports_migration_staged_rows AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.plan_revision = v_import.plan_revision
+         AND p.row_number BETWEEN g.row_number AND g.row_number
+       ORDER BY p.row_number LIMIT 1) AS s
+   WHERE (NOT s.omitted_at_confirmation OR (
           g.outcome IN ('not_added', 'not_filled_in') AND g.reason_code = 'changed_since_check'
           AND g.added_record_id IS NULL))
      AND CASE s.planned
@@ -509,11 +516,13 @@ BEGIN
     SELECT FROM pg_catalog.jsonb_to_recordset(p_outcomes) AS g (row_number integer, outcome text, left_out_fields jsonb)
      WHERE g.left_out_fields IS NOT NULL
        AND (g.left_out_fields = '["email"]'::jsonb AND (g.outcome = 'added' OR
-            (g.outcome IN ('filled_in', 'kept') AND EXISTS (
-              SELECT FROM public.imports_migration_staged_rows AS s
-               WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
-                 AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
-                 AND s.row_number = g.row_number AND s.address_role = 'shares')))) IS NOT TRUE) THEN
+            (g.outcome IN ('filled_in', 'kept') AND (
+              SELECT p.address_role
+                FROM public.imports_migration_staged_rows AS p
+               WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
+                 AND p.import_id = v_import.id AND p.plan_revision = v_import.plan_revision
+                 AND p.row_number BETWEEN g.row_number AND g.row_number
+               ORDER BY p.row_number LIMIT 1) = 'shares'))) IS NOT TRUE) THEN
     RAISE EXCEPTION 'imports: unexpected fields left out by the row' USING ERRCODE = '22023';
   END IF;
 
@@ -522,12 +531,15 @@ BEGIN
     SELECT
       FROM pg_catalog.jsonb_to_recordset(p_outcomes)
              AS g (row_number integer, outcome text, reason_code text, saved_with_kept boolean, changed boolean)
-      JOIN public.imports_migration_staged_rows AS s
-        ON s.tenant_id = v_import.tenant_id
-       AND s.environment = v_import.environment
-       AND s.import_id = v_import.id
-       AND s.plan_revision = v_import.plan_revision
-       AND s.row_number = g.row_number
+     CROSS JOIN LATERAL (
+      SELECT p.planned, p.record_id
+        FROM public.imports_migration_staged_rows AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.plan_revision = v_import.plan_revision
+         AND p.row_number BETWEEN g.row_number AND g.row_number
+       ORDER BY p.row_number LIMIT 1) AS s
      WHERE g.changed
        AND (s.planned <> 'new'
             AND s.record_id IS NOT NULL
@@ -567,12 +579,15 @@ BEGIN
       FROM pg_catalog.jsonb_to_recordset(p_outcomes)
              AS g (row_number integer, outcome text, reason_code text, added_record_id uuid, saved_with_kept boolean,
                    left_out_fields jsonb, changed boolean, effects jsonb)
-      JOIN public.imports_migration_staged_rows AS s
-        ON s.tenant_id = v_import.tenant_id
-       AND s.environment = v_import.environment
-       AND s.import_id = v_import.id
-       AND s.plan_revision = v_import.plan_revision
-       AND s.row_number = g.row_number
+     CROSS JOIN LATERAL (
+      SELECT p.record_id
+        FROM public.imports_migration_staged_rows AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.plan_revision = v_import.plan_revision
+         AND p.row_number BETWEEN g.row_number AND g.row_number
+       ORDER BY p.row_number LIMIT 1) AS s
       LEFT JOIN public.crm_person_receipts AS r
         ON g.outcome IN ('added', 'not_added')
        AND r.tenant_id = v_import.tenant_id
@@ -594,19 +609,22 @@ BEGIN
          pg_catalog.count(*) FILTER (WHERE r.outcome NOT IN ('not_added', 'not_filled_in')
                                         AND r.reason_code IS NOT NULL) AS incomplete,
          coalesce(pg_catalog.sum(r.captured_effects), 0) AS effects,
-         pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+         pg_catalog.jsonb_object_agg(r.row_number, pg_catalog.jsonb_build_object(
            'row_number', r.row_number, 'outcome', r.outcome, 'reason_code', r.reason_code,
            'saved_with_kept', r.saved_with_kept, 'record_id', coalesce(r.added_record_id, s.record_id),
            'changes', s.changes, 'changed', r.changed_record_id IS NOT NULL,
            'restores', s.reason_code = 'archived_by_import' AND s.decision = 'use_match')) AS stored
     INTO v_new
     FROM recorded AS r
-    JOIN public.imports_migration_staged_rows AS s
-      ON s.tenant_id = v_import.tenant_id
-     AND s.environment = v_import.environment
-     AND s.import_id = v_import.id
-     AND s.plan_revision = v_import.plan_revision
-     AND s.row_number = r.row_number;
+   CROSS JOIN LATERAL (
+      SELECT p.planned, p.record_id, p.changes, p.reason_code, p.decision
+        FROM public.imports_migration_staged_rows AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.plan_revision = v_import.plan_revision
+         AND p.row_number BETWEEN r.row_number AND r.row_number
+       ORDER BY p.row_number LIMIT 1) AS s;
 
   IF v_new.found > 0 THEN
     v_open := v_import.new_count + coalesce(v_import.update_count, 0)
@@ -628,8 +646,8 @@ BEGIN
                              'part', 'person', 'kind', 'person_created', 'record_id', r.item -> 'record_id')))
                   ELSE r.item || pg_catalog.jsonb_build_object('effects', g.item -> 'effects') END ORDER BY g.place)
            FROM pg_catalog.jsonb_array_elements(p_outcomes) WITH ORDINALITY AS g (item, place)
-           JOIN pg_catalog.jsonb_array_elements(v_new.stored) AS r (item)
-             ON (r.item ->> 'row_number')::integer = (g.item ->> 'row_number')::integer),
+          CROSS JOIN LATERAL (SELECT v_new.stored -> (g.item ->> 'row_number')::integer::text) AS r (item)
+          WHERE r.item IS NOT NULL),
          'import', coalesce(v_import.resumed_by, v_import.confirmed_by)) <> v_new.effects THEN
       RAISE EXCEPTION 'imports: the stored effects are not the counted ones' USING ERRCODE = '55000';
     END IF;

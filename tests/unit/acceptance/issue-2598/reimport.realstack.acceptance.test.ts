@@ -509,6 +509,55 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("stores what became of each row by its own number, also beside many small imports", async () => {
+        const { world, file } = await opened();
+        await file.importedBefore();
+
+        const { id } = await file.plan(
+          FILE.map((row) => ({ ...row, employer: "North" })),
+        );
+
+        const answers: unknown[] = [];
+        const read: number[] = [];
+
+        await file.run(
+          id,
+          [],
+          watching(world, "record_import_outcomes", async (args) => {
+            const outcomes = outcomeRows.parse(args.p_outcomes);
+
+            await withCopies(
+              id,
+              2,
+              2000,
+              async () => {
+                await besideManySmallImports(db, ROWS);
+                await db.query(
+                  "set local plan_cache_mode = 'force_generic_plan'",
+                );
+
+                const [answer, reads] = await withReads(
+                  db,
+                  ROWS,
+                  async () =>
+                    await service("record_import_outcomes", {
+                      ...args,
+                      p_outcomes: outcomes.slice(1),
+                    })(db),
+                );
+
+                answers.push(answer);
+                read.push(reads);
+              },
+              `jsonb_build_object('file_source_id', 'D-9' || n)`,
+            );
+          }),
+        );
+
+        expect(answers).toMatchObject([{ data: { outcome: "recorded" } }]);
+        expect(Math.max(...read)).toBeLessThan(200);
+      });
+
       it("stores nobody as restored whom the decision isn't about", async () => {
         const { world, file } = await opened();
 
