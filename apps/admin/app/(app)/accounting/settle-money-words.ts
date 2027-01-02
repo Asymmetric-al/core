@@ -174,7 +174,7 @@ const WHY: Record<Exclude<MoneyKind, "movement">, BothWays> = {
   loss: always(PASSED_ON_WHY),
   unposted: {
     out: "Nobody had posted this payment when your books opened. Your opening balances still have it, but its money has gone back since.",
-    back: "Nobody had posted this payment when your books opened. Its money came back since, and your opening balances don’t have that.",
+    back: "Nobody had posted this payment when your books opened. Your opening balances show that the payment processor owed you this money. It has now paid you back.",
   },
 };
 
@@ -198,6 +198,23 @@ function whyNoGift({
   return `${NO_GIFT}${called}${gift}`;
 }
 
+function clearsOpening({
+  kind,
+  belongsTo,
+}: Pick<MoneyToDecide, "kind" | "belongsTo">) {
+  return kind === "unposted" && belongsTo === null;
+}
+
+export function confirmationWords(money: MoneyToDecide) {
+  if (clearsOpening(money)) {
+    return "Your opening balances show that the payment processor owed you this money. This entry clears that amount.";
+  }
+
+  return money.amount < 0
+    ? "Asym reverses the entry that put this money into your books."
+    : "Asym reverses the entry that took this money out of your books.";
+}
+
 export function whyItWaits(
   {
     kind,
@@ -211,6 +228,10 @@ export function whyItWaits(
   dayName: (day: string) => string,
 ) {
   if (confirm) {
+    if (clearsOpening({ kind, belongsTo })) {
+      return WHY.unposted.back;
+    }
+
     return "The money moved back. Asym knows where it goes, so you only confirm it.";
   }
 

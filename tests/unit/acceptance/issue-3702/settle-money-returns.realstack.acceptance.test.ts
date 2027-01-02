@@ -639,9 +639,22 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await expect(waitingMoney(db, org)).resolves.toStrictEqual([
         ["unposted", -10_000, null],
       ]);
+      await db.query("SAVEPOINT before_loss");
+      await bookedAsCost(db, org, null);
       await told("won", LATER);
       await expect(decidedBy(db, org)).resolves.toMatchObject([
-        { kind: "unposted", amount: 10_000, confirm: true, roles: [] },
+        { kind: "unposted", confirm: true, belongs_to: { amount: -10_000 } },
+      ]);
+      await db.query("ROLLBACK TO before_loss");
+      await told("won", LATER);
+      await expect(decidedBy(db, org)).resolves.toMatchObject([
+        {
+          kind: "unposted",
+          amount: 10_000,
+          confirm: true,
+          belongs_to: null,
+          roles: [],
+        },
       ]);
       await expect(
         findingOf(db, org, month(-2), "ended_disputes"),

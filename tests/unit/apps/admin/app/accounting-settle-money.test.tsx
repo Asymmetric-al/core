@@ -956,6 +956,50 @@ describe("AL-3702: money at the payment processor that no gift explains", () => 
     ]);
   });
 
+  it.each([
+    [
+      { kind: "movement", class: "topup", amount: -4000 },
+      "Asym reverses the entry that put this money into your books.",
+    ],
+    [
+      { kind: "unposted", amount: 4000 },
+      "Your opening balances show that the payment processor owed you this money. This entry clears that amount.",
+    ],
+    [
+      {
+        kind: "unposted",
+        amount: 4000,
+        belongsTo: {
+          entryId: "entry-one",
+          entryDate: "2026-03-02",
+          amount: -4000,
+        },
+      },
+      "Asym reverses the entry that took this money out of your books.",
+    ],
+  ] as const)("explains the confirmation for %j", async (change, words) => {
+    answers.list = listed({
+      decide: waitingFor({ ...EXCESS, ...change, confirm: true, roles: [] }),
+    });
+    const view = await shown();
+    expect(says(view)).not.toContain("Asym can’t tell what it was.");
+    expect(
+      says(view).includes(
+        "Nobody had posted this payment when your books opened.",
+      ),
+    ).toBe(change.kind === "unposted" && !("belongsTo" in change));
+    click(view, /^Confirm/u);
+    const form = await view.findByRole("form", { name: /^Confirm:/u });
+    expect(form.textContent).toContain(words);
+    expect(
+      within(form).getByLabelText(
+        change.amount < 0
+          ? "How do you know it was taken back?"
+          : "How do you know it came back?",
+      ),
+    ).toBeTruthy();
+  });
+
   it("only asks why for money that came back, and posts the way back", async () => {
     answers.list = listed({
       decide: waitingFor({
@@ -981,7 +1025,7 @@ describe("AL-3702: money at the payment processor that no gift explains", () => 
     click(view, /^Confirm/u);
     await view.findByRole("form", { name: /^Confirm: Failed refund/u });
     expect(view.queryByRole("combobox")).toBeNull();
-    write(view, HOW, LETTER);
+    write(view, "How do you know it came back?", LETTER);
     click(view, "Check it");
     await seen(view, "Check what moved back");
     expect(asked.mock.lastCall?.[0].money).toStrictEqual({

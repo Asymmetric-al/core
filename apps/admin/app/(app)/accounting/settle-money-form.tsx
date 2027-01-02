@@ -35,6 +35,7 @@ import {
   NO_ACCOUNT,
   PAYOUT_COUNTED,
   answersFor,
+  confirmationWords,
   moneyRefusalWords,
   moneySize,
   settledName,
@@ -315,8 +316,12 @@ const ConfirmForm = ({
   <ChangeForm<Asked>
     id={id}
     title={`Confirm: ${waitingName(money)}, ${moneySize(money)}`}
-    description="Asym posts the entry the other way round that took this money out of your books."
-    reasonLabel={HOW_DO_YOU_KNOW}
+    description={confirmationWords(money)}
+    reasonLabel={
+      money.amount < 0
+        ? "How do you know it was taken back?"
+        : "How do you know it came back?"
+    }
     reasonDescription={REASON_NOTE}
     submitLabel="Check it"
     pendingLabel="Checking…"

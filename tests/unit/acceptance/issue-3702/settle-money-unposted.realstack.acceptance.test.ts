@@ -527,6 +527,9 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await expect(waitingMoney(db, org)).resolves.toStrictEqual([
         ["unposted", 5000, null],
       ]);
+      await expect(decidedBy(db, org)).resolves.toMatchObject([
+        { confirm: true, belongs_to: { amount: -5000 } },
+      ]);
       await settledMoney(db, org, confirming(await onlyMoney(db, org)));
       await expect(standing(db, org, "expense")).resolves.toStrictEqual({});
       await expect(atTheEndOf(db, org, FIRST)).resolves.toStrictEqual(CLEAR);

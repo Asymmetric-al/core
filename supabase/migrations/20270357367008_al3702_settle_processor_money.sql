@@ -5253,7 +5253,10 @@ BEGIN
              f.component_id IS NULL
              OR f.lines IS NOT NULL AND NOT f.lines @> '[{"fund_id": null}]') AS fund_is_fixed,
            f.state = 'returns' OR f.kind = 'unposted' AND f.amount > 0 AS confirm, f.funds,
-           f.belongs_to, CASE WHEN f.other_first THEN 'decide_the_other_first' END AS problem,
+           -- Distinguish a booked loss from the receivable still in the opening balances.
+           CASE WHEN f.kind = 'unposted' AND f.state = 'returns' THEN f.settled_ids[1]
+                ELSE f.belongs_to END AS belongs_to,
+           CASE WHEN f.other_first THEN 'decide_the_other_first' END AS problem,
            -- Money of a dispute that the provider owes for left already when it was opened.
            private.accounting_movement_in_the_way(
              v_by_hand -> COALESCE(

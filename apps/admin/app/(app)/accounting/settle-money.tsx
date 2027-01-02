@@ -396,8 +396,8 @@ function MoneyReview({
             {WAITING_TITLE}
           </h3>
           <p className="text-sm text-muted-foreground">
-            Your payment processor took or added this money, and Asym can’t tell
-            what it was. Your team says it, and your books keep the reason.
+            Your payment processor took or added this money. Review each amount
+            and record the reason for your decision.
           </p>
           {found ? <WhoDecides found={found} waitsId={waitsId} /> : null}
         </div>
