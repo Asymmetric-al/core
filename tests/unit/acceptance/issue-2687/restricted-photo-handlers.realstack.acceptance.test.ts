@@ -303,11 +303,14 @@ describe.skipIf(!ADMIN_URL)(
       await signIn("admin");
 
       const response = await reveal(
-        new NextRequest("https://core.example.test/api/admin/x", {
-          method: "POST",
-          headers: { ...scoped("admin"), "content-type": "application/json" },
-          body: JSON.stringify({ reason: "Visa paperwork" }),
-        }),
+        new NextRequest(
+          "https://core.example.test/api/admin/x?includePhoto=1",
+          {
+            method: "POST",
+            headers: { ...scoped("admin"), "content-type": "application/json" },
+            body: JSON.stringify({ reason: "Visa paperwork" }),
+          },
+        ),
         { params: Promise.resolve({ partyId: id.pK }) },
       );
 
@@ -477,6 +480,90 @@ describe.skipIf(!ADMIN_URL)(
       expect(removed.status).toBe(200);
       await refused("admin", second);
       await expect(photoId()).resolves.toBeNull();
+    });
+
+    it("keeps the four-key reveal answer unless the caller asks for the photo, and refuses bad flags without recording a read", async () => {
+      const asset = await uploaded();
+      await signIn("admin");
+
+      const legacy = await reveal(
+        new NextRequest("https://core.example.test/api/admin/x", {
+          method: "POST",
+          headers: { ...scoped("admin"), "content-type": "application/json" },
+          body: JSON.stringify({ reason: "Visa paperwork" }),
+        }),
+        { params: Promise.resolve({ partyId: id.pK }) },
+      );
+
+      expect(legacy.status).toBe(200);
+      const legacyBody = readRow(await legacy.json());
+      expect(Object.keys(legacyBody).toSorted()).toEqual([
+        "legal_name",
+        "party_id",
+        "precise_location",
+        "real_country",
+      ]);
+
+      const withPhoto = await reveal(
+        new NextRequest(
+          "https://core.example.test/api/admin/x?includePhoto=1",
+          {
+            method: "POST",
+            headers: { ...scoped("admin"), "content-type": "application/json" },
+            body: JSON.stringify({ reason: "Visa paperwork" }),
+          },
+        ),
+        { params: Promise.resolve({ partyId: id.pK }) },
+      );
+
+      expect(withPhoto.status).toBe(200);
+      expect(readRow(await withPhoto.json())).toMatchObject({
+        ...IDENTITY,
+        real_photo_asset_id: asset,
+      });
+
+      const beforeBad = readInteger(
+        readColumn(
+          (
+            await db.query(
+              "select count(*)::int as n from private.sensitive_read_audit where origin = 'reveal_worker_identity'",
+            )
+          ).rows[0],
+          "n",
+        ),
+      );
+
+      for (const query of [
+        "?includePhoto=0",
+        "?includePhoto=1&includePhoto=1",
+      ]) {
+        const bad = await reveal(
+          new NextRequest(`https://core.example.test/api/admin/x${query}`, {
+            method: "POST",
+            headers: {
+              ...scoped("admin"),
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ reason: "Visa paperwork" }),
+          }),
+          { params: Promise.resolve({ partyId: id.pK }) },
+        );
+
+        expect(bad.status, query).toBe(422);
+      }
+
+      expect(
+        readInteger(
+          readColumn(
+            (
+              await db.query(
+                "select count(*)::int as n from private.sensitive_read_audit where origin = 'reveal_worker_identity'",
+              )
+            ).rows[0],
+            "n",
+          ),
+        ),
+      ).toBe(beforeBad);
     });
 
     it("lets nobody without Restrict publication set a photo", async () => {

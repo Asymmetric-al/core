@@ -1,6 +1,9 @@
 "use client";
 
-import { identityAnswerSchema } from "@asym/api/admin/worker-clearance/contract";
+import {
+  identityAnswerSchema,
+  identityWithPhotoAnswerSchema,
+} from "@asym/api/admin/worker-clearance/contract";
 import { membershipInvitationListSchema } from "@asym/api/admin/members/invitation-answer";
 import type { MembershipInvitationSummary } from "@asym/api/admin/members/invitation-answer";
 import {
@@ -436,14 +439,19 @@ export type OpenedIdentity = RevealedIdentity & {
   realPhotoAssetId: string | null;
 };
 
+const openedIdentitySchema = z.union([
+  identityWithPhotoAnswerSchema,
+  identityAnswerSchema,
+]);
+
 export async function revealWorkerIdentity(
   partyId: string,
   reason: string,
 ): Promise<OpenedIdentity> {
   const identity = await postJson(
-    `/api/admin/worker-clearance/workers/${encodeURIComponent(partyId)}/reveal`,
+    `/api/admin/worker-clearance/workers/${encodeURIComponent(partyId)}/reveal?includePhoto=1`,
     { reason },
-    identityAnswerSchema.refine((answer) => answer.party_id === partyId),
+    openedIdentitySchema.refine((answer) => answer.party_id === partyId),
     OUTCOME_UNKNOWN_TEXT,
     clearanceRefusal,
   );
@@ -452,7 +460,8 @@ export async function revealWorkerIdentity(
     legalName: identity.legal_name,
     realCountry: identity.real_country,
     preciseLocation: identity.precise_location,
-    realPhotoAssetId: identity.real_photo_asset_id,
+    realPhotoAssetId:
+      "real_photo_asset_id" in identity ? identity.real_photo_asset_id : null,
   };
 }
 

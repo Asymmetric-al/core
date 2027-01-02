@@ -6,6 +6,7 @@ import {
   emergencyBodySchema,
   identityAccessAnswerSchema,
   identityAnswerSchema,
+  identityWithPhotoAnswerSchema,
   revealBodySchema,
   reviewBodySchema,
   startedEmergencySchema,
@@ -54,9 +55,22 @@ export const POST_REVEAL = withOperation<PartyRoute>(
       return notFound();
     }
 
+    const photoFlags = request.nextUrl.searchParams.getAll("includePhoto");
+
+    if (
+      photoFlags.length > 1 ||
+      (photoFlags.length === 1 && photoFlags[0] !== "1")
+    ) {
+      return invalid("Choose whether to include the photo.");
+    }
+
     const input = await bodyOf(request, revealBodySchema);
 
-    return input.ok
+    if (!input.ok) {
+      return input.response;
+    }
+
+    return photoFlags[0] === "1"
       ? await answerWith(
           "reveal",
           sessionClient.rpc("reveal_worker_identity_with_photo", {
@@ -64,10 +78,19 @@ export const POST_REVEAL = withOperation<PartyRoute>(
             p_party_id: partyId,
             p_reason: input.body.reason,
           }),
-          identityAnswerSchema,
+          identityWithPhotoAnswerSchema,
           { failure: "Couldn’t open this worker’s legal name." },
         )
-      : input.response;
+      : await answerWith(
+          "reveal",
+          sessionClient.rpc("reveal_worker_identity", {
+            p_tenant_id: auth.tenantId,
+            p_party_id: partyId,
+            p_reason: input.body.reason,
+          }),
+          identityAnswerSchema,
+          { failure: "Couldn’t open this worker’s legal name." },
+        );
   },
   STAFF,
 );

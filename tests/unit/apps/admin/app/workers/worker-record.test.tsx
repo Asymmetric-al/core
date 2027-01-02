@@ -510,7 +510,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   it("the reveal shows the three values in a block Sentry Replay never records, never in the query cache, and gone from the page and the cache once hidden, closed or unmounted", async () => {
     postReply = (path) =>
-      path.endsWith("/reveal")
+      path.endsWith("/reveal?includePhoto=1")
         ? {
             status: 200,
             body: {
@@ -2195,7 +2195,7 @@ describe("Access to a worker’s protected identity", () => {
     ],
   ])("a refused reveal shows %s", async (_what, body, message) => {
     postReply = (path) =>
-      path.endsWith("/reveal")
+      path.endsWith("/reveal?includePhoto=1")
         ? { status: 403, body }
         : { status: 500, body: {} };
     show();
@@ -2320,7 +2320,8 @@ describe("Access to a worker’s protected identity", () => {
 
       if (
         init?.method === "POST" &&
-        path === `/api/admin/worker-clearance/workers/${current.partyId}/reveal`
+        path ===
+          `/api/admin/worker-clearance/workers/${current.partyId}/reveal?includePhoto=1`
       ) {
         opened += 1;
 
@@ -2331,7 +2332,6 @@ describe("Access to a worker’s protected identity", () => {
             legal_name: SECRET,
             real_country: null,
             precise_location: null,
-            real_photo_asset_id: null,
           },
         });
       }
