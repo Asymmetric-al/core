@@ -71,6 +71,7 @@
   "tests/unit/acceptance/issue-3702/dispute-books-orders.realstack.acceptance.test.ts": 71,
   "tests/unit/acceptance/issue-3702/dispute-books-size.realstack.acceptance.test.ts": 32,
   "tests/unit/acceptance/issue-3702/dispute-history-upgrade.realstack.acceptance.test.ts": 40,
+  "tests/unit/acceptance/issue-3702/hard-close-size.realstack.acceptance.test.ts": 82,
   "tests/unit/acceptance/issue-3702/missionary-gifts-races.realstack.acceptance.test.ts": 43,
   "tests/unit/acceptance/issue-3702/native-books-start.realstack.acceptance.test.ts": 33,
   "tests/unit/acceptance/issue-3702/payouts-by-balance-later.realstack.acceptance.test.ts": 51,

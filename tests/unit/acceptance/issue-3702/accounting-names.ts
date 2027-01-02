@@ -6,6 +6,7 @@ const ACCOUNTING_NAME = new RegExp(
     "(?:^|_)bank_",
     "(?:^|_)shadow_",
     "board_designation",
+    "\\bclose_(?:bank_accounts|books_check|designations|due_releases|earlier_periods|ended_disputes|errors|expenses|gift_changes|gifts|outside_record|payouts|period|provider_messages|release_evidence|released_too_much|releases_due|restrictions_short|shared_costs|subledgers)\\b",
     "correction_(?:answer|causes|policy|preview)",
     "fund_transfer",
     "opening_(?:file|package)",
@@ -18,6 +19,7 @@ const ACCOUNTING_NAME = new RegExp(
     "(?:^|_)settlement_(?!(?:at|currency|required)(?:_|$))",
     "quickbooks",
     "xero",
+    "year_end_exception",
   ].join("|"),
   "u",
 );

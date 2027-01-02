@@ -605,6 +605,18 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       ordinal: null,
       open_item_id: rows.get("private.bank_reconciliation_open_items")?.id,
     }),
+    "private.bank_evidence_exceptions": ({ rows, marker }) => ({
+      sequence: 1,
+      revision: 1,
+      changes: JSON.stringify([
+        {
+          change: "gone",
+          observation_id: rows.get("private.bank_evidence_observations")
+            ?.observation_id,
+        },
+      ]),
+      reason: `${marker} accepted the change`,
+    }),
     "private.bank_reconciliation_events": ({ marker, cents }) => {
       const content = JSON.stringify({
         note: `${marker} finished work`,
@@ -730,6 +742,20 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         last_entry_id: entry,
         entry_count: 1,
         findings: "[]",
+      };
+    },
+    "private.accounting_closes": ({ marker, year }) => {
+      const content = JSON.stringify({ note: `${marker} closed the month` });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        sequence: 1,
+        period_start: `${year}-01-01`,
+        entry_count: 1,
+        entries_sha256: hexDigest(),
+        chain_sha256: hexDigest(),
+        content,
+        content_sha256: digest,
       };
     },
     "private.accounting_connection_attempts": () => ({
@@ -1159,6 +1185,26 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "public.donation_saga_outbox": ({ rows }) => ({
       donor_id: rows.get("public.donors")?.id,
+    }),
+    "private.person_erasures": ({ rows, staff: actor }) => ({
+      party_id: rows.get("erased person")?.id,
+      actor_id: actor.user,
+      request_key: randomUUID(),
+      outcome: { outcome: "erased" },
+    }),
+    "private.erased_parties": ({ rows }) => ({
+      party_id: rows.get("erased person")?.id,
+      erasure_id: rows.get("private.person_erasures")?.id,
+    }),
+    "private.identity_obligations": ({ side, donor }) => ({
+      kind: "remove_images",
+      cause: "erasure",
+      cause_id: randomUUID(),
+      user_id: donor.user,
+      bucket: "private-files",
+      target: `avatars/${side.tenant}/${donor.user}/`,
+      lease: randomUUID(),
+      lease_until: minutesFromNow(30),
     }),
     "public.account_claim_requests": ({ marker, donor }) => ({
       email: `${marker.toLowerCase()}-claim@example.test`,
@@ -2036,6 +2082,17 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     }),
   ],
   ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
+  [
+    "erased person",
+    "public.parties",
+    () => ({
+      display_name: "Erased",
+      party_kind: "person",
+      party_kind_source: "staff",
+      security_level: "standard",
+      security_level_source: "manual",
+    }),
+  ],
   [
     "duplicate partner party",
     "public.parties",
@@ -3382,6 +3439,17 @@ async function seedOrganization(
   );
 
   organization.rows.set("former address", { path: formerPath });
+  const images = seededRow(organization, "private.identity_obligations");
+  await db.query(
+    "INSERT INTO storage.objects (id, bucket_id, name, created_at) VALUES ($1, $2, $3, $4)",
+    [
+      randomUUID(),
+      images.bucket,
+      `${readText(images.target)}${marker}.png`,
+      images.owed_at,
+    ],
+  );
+
   await db.query(
     `INSERT INTO private.site_page_addresses (tenant_id, site_id, locale, path_key, path, page_id, reach)
       SELECT tenant_id, site_id, locale, sha256(convert_to(path,'UTF8')), path, doc_id, reach

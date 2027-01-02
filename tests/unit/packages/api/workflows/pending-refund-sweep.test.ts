@@ -74,6 +74,7 @@ const sweep = (
 ) => sweepAgedPendingContributionRefunds(input, store);
 
 const dispatchRecoveryScan = createDispatchRecoveryScan({
+  recoverIdentity: async () => undefined,
   trimCredentials: async () => 0,
   recoverMail: async () => ({
     resumed: 0,
