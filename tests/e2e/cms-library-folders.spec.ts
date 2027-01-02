@@ -84,6 +84,7 @@ test.describe("@cms Content Library folders in the browser", () => {
 
     const newFolder = column.getByRole("button", { name: "New folder" });
 
+    await expect(newFolder).toBeEnabled();
     await newFolder.focus();
     await page.keyboard.press("Enter");
 
@@ -154,6 +155,7 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(move).toBeDisabled();
     await filter.clear();
     await expect(place).toBeChecked();
+    await expect(move).toBeEnabled();
     await move.focus();
     await page.keyboard.press("Enter");
     await expect(picker).toHaveCount(0);
@@ -179,9 +181,12 @@ test.describe("@cms Content Library folders in the browser", () => {
     const single = page.getByRole("dialog", { name: "Move to folder" });
 
     await expect(single.getByText("Current")).toBeVisible();
+    const moveOne = single.getByRole("button", { name: "Move", exact: true });
+
     await single.getByRole("radio", { name: spring }).focus();
     await page.keyboard.press("Space");
-    await single.getByRole("button", { name: "Move", exact: true }).focus();
+    await expect(moveOne).toBeEnabled();
+    await moveOne.focus();
     await page.keyboard.press("Enter");
     await expect(resultLine(page)).toHaveText(`Moved 1 item to “${spring}”.`);
     await expect(resultLine(page)).toBeFocused();

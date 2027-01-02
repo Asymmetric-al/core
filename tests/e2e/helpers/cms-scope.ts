@@ -979,7 +979,13 @@ export async function expectNoCarryOver(
   page: Page,
   fromSite: Site,
   title: string,
+  boundary: "organization" | "website" = "organization",
 ) {
+  const excluded =
+    boundary === "organization"
+      ? [title, fromSite.marker, fromSite.pageId]
+      : [title, fromSite.menuId, fromSite.pageId];
+
   await expect(page.getByText(title)).toHaveCount(0);
 
   const card = page.getByRole("region", { name: "Your documents" });
@@ -1006,7 +1012,7 @@ export async function expectNoCarryOver(
   const recentRendered = await page.content();
 
   for (const rendered of [pinnedRendered, recentRendered]) {
-    for (const forbidden of [title, fromSite.marker, fromSite.pageId]) {
+    for (const forbidden of excluded) {
       expect(rendered).not.toContain(forbidden);
     }
   }
@@ -1030,7 +1036,7 @@ export async function expectNoCarryOver(
     expect(preference.status(), key).toBe(200);
     const text = await preference.text();
 
-    for (const forbidden of [title, fromSite.marker, fromSite.pageId]) {
+    for (const forbidden of excluded) {
       expect(text, key).not.toContain(forbidden);
     }
   }
@@ -1044,6 +1050,7 @@ export async function expectNoCarryOver(
 
   expect(browserStorage).not.toContain(title);
   expect(browserStorage).not.toContain(fromSite.pageId);
+  expect(browserStorage).not.toContain(fromSite.menuId);
 }
 
 export async function expectStalePublish(

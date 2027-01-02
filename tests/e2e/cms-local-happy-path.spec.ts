@@ -17,6 +17,15 @@ import { z } from "zod";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { waitForHydratedControl } from "./helpers/auth-mail";
+import { releaseOrigin } from "./helpers/public-release";
+import type { JsonBodyObject } from "../../apps/admin/lib/value-guards";
+import { budgetLimit } from "../../packages/lib/cms/capacity-profile";
+import { requireValue } from "./helpers/require-value";
+import {
+  documentTurns,
+  newestPageTitle,
+  storedMenus,
+} from "./helpers/web-studio-records";
 import { localLogin } from "./helpers/cms-local-login";
 import { pairedMenuJourney } from "./helpers/cms-menu-release";
 import {
@@ -27,6 +36,7 @@ import {
   siteOf,
   writeHeaders,
 } from "./helpers/web-studio";
+import { editingAnswer, takeOverEditing } from "./helpers/web-studio-editing";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
 const tenantHeaders = {
@@ -801,6 +811,227 @@ async function visitorPicture(
     await visitor.close();
     await withdrawPublishedPage(page, edit, true);
   }
+}
+
+const publicOrigin = releaseOrigin("give-hope-demo.localhost");
+
+const pageEditor = (id: string) =>
+  `${adminBaseURL}/web-studio/collections/pages/${id}`;
+
+const studioButton = (scope: Page | Locator, name: string) =>
+  scope.getByRole("button", { name, exact: true });
+
+async function publishDraft(page: Page) {
+  const trigger = studioButton(page, "Publish");
+  await expect(trigger).toBeEnabled();
+  await trigger.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Publish page" });
+  await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+
+  const confirm = studioButton(dialog, "Publish now");
+  await expect(confirm).toBeEnabled();
+
+  const published = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      r.url().endsWith("/web-studio/publish"),
+  );
+
+  await confirm.press("Enter");
+  const response = await published;
+  expect(response.status(), await response.text()).toBe(200);
+  await expect(dialog).toBeHidden();
+  await expect(studioButton(page, "Withdraw")).toBeVisible();
+}
+
+async function livePage(page: Page, title: string) {
+  const id = await createDraftPage(page, adminBaseURL, title);
+  await page.goto(pageEditor(id));
+  await publishDraft(page);
+
+  return id;
+}
+
+async function addPublishedChildren(parent: string) {
+  const db = pictureDatabase();
+
+  try {
+    await db.connect();
+
+    const children = await db.query<{ doc_id: string }>(
+      `
+      with intents as (
+        insert into public.publish_intents
+          (tenant_id,site_id,requested_by,assignment_id,resolved_reach,locale,page_doc_id,page_version_id,page_path,
+           expected_page_head_revision,subject_kind,status,expires_at,fulfilled_at,fulfil_digest)
+        select r.tenant_id,r.site_id,r.published_by,r.published_by_assignment_id,'listed',r.locale,
+               gen_random_uuid(),gen_random_uuid(),h.path||'/page-'||n,0,'standard','fulfilled',
+               now()+interval '5 minutes',now(),repeat('a',64)
+        from public.site_release_heads h join public.site_releases r on r.id=h.release_id
+        cross join generate_series(1,251) n
+        where h.doc_id=$1 and h.doc_kind='page' and h.status='live' returning *
+      ), releases as (
+        insert into public.site_releases
+          (tenant_id,site_id,intent_id,doc_kind,doc_id,doc_version_id,doc_updated_at,locale,path,subject_kind,
+           referenced_worker_ids,referenced_fund_ids,reach,content_digest,body,published_by,published_by_assignment_id)
+        select tenant_id,site_id,id,'page',page_doc_id,page_version_id,now(),locale,page_path,subject_kind,
+               '{}','{}','listed',repeat('b',64),jsonb_build_object('title','Field letter '||split_part(page_path,'-',-1),
+               'family','standard','path',page_path,'slug',substr(page_path,2),'blocks','[]'::jsonb),
+               requested_by,assignment_id from intents returning *
+      )
+      insert into public.site_release_heads(tenant_id,site_id,doc_kind,doc_id,locale,path,release_id,status)
+        select tenant_id,site_id,doc_kind,doc_id,locale,path,id,'live' from releases returning doc_id`,
+      [parent],
+    );
+
+    expect(children.rows).toHaveLength(251);
+
+    return children.rows.map((row) => row.doc_id);
+  } finally {
+    await db.end();
+  }
+}
+
+async function checkMovedLetter(visitor: Page, before: string, after: string) {
+  const response = await visitor.goto(publicOrigin + before);
+  expect(response?.status()).toBe(200);
+  await expect(visitor).toHaveURL(publicOrigin + after);
+  const previous = response?.request().redirectedFrom();
+  expect(previous?.url()).toBe(publicOrigin + before);
+  expect(previous?.redirectedFrom()).toBeNull();
+  expect((await previous?.response())?.status()).toBe(308);
+
+  const letter = visitor.getByRole("heading", {
+    name: "Field letter 199",
+    level: 1,
+  });
+
+  await expect(letter).toBeVisible();
+  const direct = await visitor.goto(publicOrigin + after);
+  expect(direct?.status()).toBe(200);
+  expect(direct?.request().redirectedFrom()).toBeNull();
+  await expect(letter).toBeVisible();
+}
+
+async function openVisitorMenu(
+  visitor: Page,
+  navigation: Locator,
+  width: number,
+) {
+  if (width === 390) {
+    const trigger = studioButton(navigation, "Open menu");
+    await waitForHydratedControl(trigger);
+    await trigger.press("Enter");
+
+    return visitor.getByRole("dialog", { name: "Main navigation" });
+  }
+
+  return navigation;
+}
+
+async function menuFixtures(page: Page) {
+  const site = await siteOf(page, adminBaseURL);
+
+  const readMainMenu = async () => {
+    const menu = (await storedMenus(site)).find(
+      (item) => item.purpose === "primary",
+    );
+
+    return requireValue(menu, "main menu");
+  };
+
+  const mainMenu = await readMainMenu();
+
+  const headers = {
+    ...(await writeHeaders(page, adminBaseURL)),
+    ...NO_IDLE_CONNECTION,
+  };
+
+  const replaceItems = async (items: object[]) => {
+    const response = await page.request.patch(
+      `${adminBaseURL}/web-studio/api/navigation/${mainMenu.id}`,
+      {
+        headers,
+        data: { items, updatedAt: (await readMainMenu()).updatedAt },
+      },
+    );
+
+    expect(response.status(), await response.text()).toBe(200);
+  };
+
+  const api = `${adminBaseURL}/web-studio/api/web-studio`;
+
+  const state = async (docKind: "page" | "navigation", docId: string) => {
+    const response = await page.request.get(`${api}/heads`, {
+      headers: NO_IDLE_CONNECTION,
+      params: { siteId: site, docKind, docId, locale: "en" },
+    });
+
+    expect(response.status(), await response.text()).toBe(200);
+
+    const body: unknown = await response.json();
+
+    return body;
+  };
+
+  const publishFixture = async (name: string) => {
+    const docId = await createDraftPage(page, adminBaseURL, name);
+
+    const saved = z
+      .object({
+        latestVersionId: z.guid(),
+        latestVersionUpdatedAt: z.string(),
+      })
+      .parse(await state("page", docId));
+
+    const reply = await page.request.post(`${api}/publish`, {
+      headers,
+      data: {
+        siteId: site,
+        locale: "en",
+        reach: "listed",
+        page: {
+          docId,
+          versionId: saved.latestVersionId,
+          versionUpdatedAt: saved.latestVersionUpdatedAt,
+        },
+      },
+    });
+
+    expect(reply.status(), await reply.text()).toBe(200);
+
+    return docId;
+  };
+
+  const withdraw = async (
+    docKind: "page" | "navigation",
+    docId: string,
+    published = true,
+  ) => {
+    if (!published) {
+      return;
+    }
+
+    const { head } = z
+      .object({ head: z.object({ releaseId: z.guid() }) })
+      .parse(await state(docKind, docId));
+
+    const reply = await page.request.post(`${api}/withdraw`, {
+      headers,
+      data: {
+        siteId: site,
+        docKind,
+        docId,
+        locale: "en",
+        reason: "The outreach ended",
+        expectedReleaseId: head.releaseId,
+      },
+    });
+
+    expect(reply.status(), await reply.text()).toBe(200);
+  };
+
+  return { mainMenu, publishFixture, replaceItems, withdraw };
 }
 
 test.use({ trace: "off" });
@@ -2872,4 +3103,467 @@ test.describe("@cms-local strict local CMS happy path", () => {
       expect(restored).toBeUndefined();
     }
   });
+
+  test("a publisher resumes a large move after signing out and publishes all 252 addresses once", async ({
+    page,
+    browser,
+  }) => {
+    await signInToStudio(page);
+    const stamp = Date.now();
+    const before = `reports-${stamp}`;
+    const after = `letters-${stamp}`;
+    const id = await livePage(page, `Reports ${stamp}`);
+    const children = await addPublishedChildren(id);
+    const visitor = await browser.newPage();
+
+    try {
+      const saved = page.waitForResponse((r) => isSaveOf(r.request(), id));
+      await page.getByRole("textbox", { name: "Address part" }).fill(after);
+      await page.getByRole("button", { name: /^Save Draft$/i }).press("Enter");
+      expect((await saved).status()).toBe(200);
+      await expect(
+        page.getByRole("button", { name: /^Save Draft$/i }),
+      ).toBeDisabled();
+      const trigger = studioButton(page, "Publish");
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+
+      const search = dialog.getByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      await trigger.press("Enter");
+      await expect(
+        dialog.getByText("All pages are ready to publish."),
+      ).toBeVisible();
+      await search.fill("page-1");
+      await expect(
+        dialog.getByText("Showing 1–100 of 111 pages"),
+      ).toBeVisible();
+
+      const position = page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/prepare-branch") &&
+          z.object({ offset: z.int() }).parse(r.request().postDataJSON())
+            .offset === 100,
+      );
+
+      await studioButton(dialog, "Next").press("Enter");
+      expect((await position).status()).toBe(200);
+      await expect(
+        dialog.getByText("Showing 101–111 of 111 pages"),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await page.getByRole("button", { name: /account menu/ }).press("Enter");
+      await page.getByRole("menuitem", { name: "Log out" }).press("Enter");
+      await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/);
+      await page.waitForLoadState("load");
+      await signInToStudio(page, `/web-studio/collections/pages/${id}`);
+      await trigger.press("Enter");
+      await expect(search).toHaveValue("page-1");
+      await expect(
+        dialog.getByText("Showing 101–111 of 111 pages"),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("link", { name: "Field letter 199", exact: true }),
+      ).toBeVisible();
+      await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+      const confirmations: number[] = [];
+
+      page.on("response", (r) => {
+        if (
+          r.request().method() === "POST" &&
+          r.url().endsWith("/web-studio/publish")
+        ) {
+          confirmations.push(r.status());
+        }
+      });
+
+      await studioButton(dialog, "Publish and change 252 addresses").press(
+        "Enter",
+      );
+      await expect(dialog).toBeHidden();
+      expect(confirmations).toEqual([200]);
+      await checkMovedLetter(
+        visitor,
+        `/${before}/page-199`,
+        `/${after}/page-199`,
+      );
+    } finally {
+      await visitor.close();
+      const db = pictureDatabase();
+
+      try {
+        await db.connect();
+        await db.query(
+          "delete from public.site_release_heads where doc_id=any($1::uuid[])",
+          [children],
+        );
+      } finally {
+        await db.end();
+      }
+
+      await withdrawPublishedPage(page, pageEditor(id), true);
+      await deleteDocument(page, adminBaseURL, "pages", id);
+    }
+  });
+
+  if (!process.env.CI) {
+    test("an editor recovers an acknowledged draft in another browser and restores a private version without changing the public page @manual", async ({
+      page,
+      browser,
+      playwright,
+      launchOptions,
+      channel,
+      headless,
+    }) => {
+      const stamp = Date.now();
+      const first = `Original ${stamp}`;
+      const live = `Published ${stamp}`;
+      const privateTitle = `Private ${stamp}`;
+      const offline = `Offline ${stamp}`;
+      const title = (tab: Page) => tab.getByRole("textbox", { name: /^Title/ });
+
+      const session = await playwright.chromium.launch({
+        ...launchOptions,
+        channel,
+        headless,
+      });
+
+      const save = async (tab: Page, id: string, value: string) => {
+        const reply = tab.waitForResponse((r) => isSaveOf(r.request(), id));
+        await title(tab).fill(value);
+        await expect(
+          tab.getByRole("button", { name: /^Save Draft$/i }),
+        ).toBeEnabled();
+        await title(tab).press("ControlOrMeta+s");
+        const response = await reply;
+        expect(response.status(), await response.text()).toBe(200);
+        await expect(
+          tab.getByRole("button", { name: /^Save Draft$/i }),
+        ).toBeDisabled();
+        await expect(title(tab)).toHaveValue(value);
+      };
+
+      const create = async () => {
+        try {
+          const editor = await session.newPage();
+          await signInToStudio(editor);
+          const id = await createDraftPage(editor, adminBaseURL, first);
+
+          const prepared = await editor.request.patch(
+            `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+            {
+              headers: {
+                ...(await writeHeaders(editor, adminBaseURL)),
+                ...NO_IDLE_CONNECTION,
+              },
+              data: { title: live },
+            },
+          );
+
+          expect(prepared.status(), await prepared.text()).toBe(200);
+          await editor.goto(pageEditor(id));
+          await expect(title(editor)).toHaveValue(live);
+          await publishDraft(editor);
+          await title(editor).fill(`Typing ${stamp}`);
+          await expect.poll(() => documentTurns("pages", id)).toBe(1);
+          await save(editor, id, privateTitle);
+          await expect.poll(() => newestPageTitle(id)).toBe(privateTitle);
+          await editor.context().setOffline(true);
+
+          return id;
+        } finally {
+          await session.close();
+        }
+      };
+
+      const id = await create();
+      const visitor = await browser.newPage();
+
+      const checkLive = async () => {
+        const answer = await visitor.goto(`${publicOrigin}/original-${stamp}`);
+        expect(answer?.status()).toBe(200);
+        await expect(visitor.getByRole("heading", { level: 1 })).toHaveText(
+          live,
+        );
+      };
+
+      try {
+        await checkLive();
+        await signInToStudio(page, `/web-studio/collections/pages/${id}`);
+        await expect(title(page)).toHaveValue(privateTitle);
+        await expect(title(page)).not.toBeEditable();
+        await takeOverEditing(page, "page");
+        await expect(title(page)).toBeEditable();
+        await page
+          .getByRole("navigation", { name: "Document views" })
+          .getByRole("link", { name: /^Versions/ })
+          .press("Enter");
+        await page
+          .getByRole("link", { name: new RegExp(`^Compare ${first},`) })
+          .press("Enter");
+
+        const version = (heading: string) =>
+          page
+            .locator("section")
+            .filter({
+              has: page.getByRole("heading", { name: heading, exact: true }),
+            })
+            .last();
+
+        await expect(version("Selected version")).toContainText(first);
+        await expect(version("Current draft")).toContainText(privateTitle);
+        await studioButton(page, "Restore as a new draft").press("Enter");
+        const whoEdits = editingAnswer(page, "GET");
+        await studioButton(page.getByRole("dialog"), "Confirm").press("Enter");
+        await expect(page).toHaveURL(pageEditor(id));
+        await whoEdits;
+        await expect(title(page)).toHaveValue(first);
+        await expect(title(page)).toBeEditable();
+        await checkLive();
+        await expect(
+          page.locator('[data-lexical-editor="true"]').first(),
+        ).toBeVisible();
+        await page.context().setOffline(true);
+
+        try {
+          await title(page).fill(offline);
+          await title(page).press("ControlOrMeta+s");
+          await expect(editorBadge(page)).toHaveText("Save unconfirmed");
+          await expect(title(page)).toHaveValue(offline);
+        } finally {
+          await page.context().setOffline(false);
+        }
+
+        await expect(page.locator('[data-ui-sdk-announcer=""]')).toHaveText(
+          "Your changes are saved.",
+        );
+        await page.reload();
+        await expect(title(page)).toHaveValue(offline);
+        await checkLive();
+      } finally {
+        await visitor.close();
+        await withdrawPublishedPage(page, pageEditor(id), true);
+        await deleteDocument(page, adminBaseURL, "pages", id);
+      }
+    });
+  }
+
+  test("a publisher repairs a refused page in the editor and a visitor reads the corrected text", async ({
+    page,
+    browser,
+  }) => {
+    await signInToStudio(page);
+    const stamp = Date.now();
+    const words = `Supplies for the school ${stamp}`;
+    const id = await createDraftPage(page, adminBaseURL, `Supplies ${stamp}`);
+    const visitor = await browser.newPage();
+    const base = { direction: "ltr", format: "", indent: 0, version: 1 };
+
+    let node: JsonBodyObject = {
+      type: "text",
+      text: words,
+      detail: 0,
+      format: 0,
+      mode: "normal",
+      style: "",
+      version: 1,
+    };
+
+    const levels = Math.floor(budgetLimit("page.textDepth") / 2);
+
+    for (let level = 0; level < levels; level += 1) {
+      const item = { ...base, type: "listitem", value: 1, children: [node] };
+      node = {
+        ...base,
+        type: "list",
+        listType: "bullet",
+        tag: "ul",
+        start: 1,
+        children: [item],
+      };
+    }
+
+    let published = false;
+
+    try {
+      const draft = await page.request.patch(
+        `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+        {
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
+          data: {
+            content: { root: { ...base, type: "root", children: [node] } },
+            legacyContentFallback: true,
+          },
+        },
+      );
+
+      expect(draft.status(), await draft.text()).toBe(200);
+      await page.goto(pageEditor(id));
+      await studioButton(page, "Publish").press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+      await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+
+      const failed = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.url().endsWith("/web-studio/publish"),
+      );
+
+      await studioButton(dialog, "Publish now").press("Enter");
+      expect((await failed).status()).toBe(400);
+      await expect(
+        page
+          .getByText(
+            "The body text has too many lists inside each other to publish. Move some of them out a level.",
+            { exact: true },
+          )
+          .first(),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      const address = `${publicOrigin}/supplies-${stamp}`;
+      expect((await visitor.goto(address))?.status()).toBe(404);
+      const editor = page.getByRole("textbox", { name: "Body text" });
+      await expect(editor.getByRole("list")).toHaveCount(levels);
+      await editor.focus();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.press("Control+Shift+Home");
+      await expect
+        .poll(() => page.evaluate(() => window.getSelection()?.toString()))
+        .toBe(words);
+      await page.keyboard.press("ArrowLeft");
+      const saved = page.waitForResponse((r) => isSaveOf(r.request(), id));
+      await page.keyboard.press("Backspace");
+      await expect(editor.getByRole("list")).toHaveCount(levels - 1);
+      expect((await saved).status()).toBe(200);
+      await expect(editorBadge(page)).toHaveText("Autosaved draft");
+      await publishDraft(page);
+      published = true;
+      expect((await visitor.goto(address))?.status()).toBe(200);
+      await expect(visitor.getByRole("article")).toContainText(words);
+    } finally {
+      await visitor.close();
+      await withdrawPublishedPage(page, pageEditor(id), published);
+      await deleteDocument(page, adminBaseURL, "pages", id);
+    }
+  });
+
+  if (!process.env.CI) {
+    test("a publisher adds a page to the public menu by keyboard at 390 and 1440 pixels @manual", async ({
+      page,
+      browser,
+    }) => {
+      await signInToStudio(page);
+
+      const { mainMenu, publishFixture, replaceItems, withdraw } =
+        await menuFixtures(page);
+
+      const stamp = Date.now();
+      const title = `Newsletters ${stamp}`;
+      const home = await publishFixture("Home");
+      const id = await publishFixture(title);
+      const visitor = await browser.newPage();
+      const editor = `${adminBaseURL}/web-studio/collections/navigation/${mainMenu.id}`;
+      const path = `/newsletters-${stamp}`;
+      let published = false;
+
+      const publishAtWidth = async (width: number) => {
+        await replaceItems([
+          {
+            kind: "link",
+            label: "Our work",
+            href: "https://mission.example/work",
+          },
+        ]);
+        await page.setViewportSize({ width, height: 960 });
+        await visitor.setViewportSize({ width, height: 960 });
+        await page.goto(pageEditor(id));
+        await page
+          .getByRole("link", {
+            name: "Add to a menu — Main menu",
+            exact: true,
+          })
+          .press("Enter");
+        await expect(page).toHaveURL(editor);
+
+        const label = page
+          .getByRole("group", { name: "Menu items", exact: true })
+          .getByRole("textbox", { name: "Label", exact: true })
+          .last();
+
+        await expect(label).toBeFocused();
+        await expect(label).toHaveValue(title);
+
+        const save = page.waitForResponse(
+          (r) =>
+            r.request().method() === "PATCH" &&
+            new URL(r.url()).pathname ===
+              `/web-studio/api/navigation/${mainMenu.id}`,
+        );
+
+        await studioButton(page, "Save").press("Enter");
+        expect((await save).status()).toBe(200);
+        await expect(studioButton(page, "Save")).toBeDisabled();
+        await page
+          .getByRole("link", { name: `Back to “${title}”` })
+          .press("Enter");
+        await expect(page).toHaveURL(pageEditor(id));
+
+        const show = page.getByRole("link", {
+          name: "Show in the menu — Main menu",
+          exact: true,
+        });
+
+        await expect(show).toBeFocused();
+        await show.press("Enter");
+        await expect(label).toBeFocused();
+        await studioButton(page, "Publish").press("Enter");
+
+        const dialog = page.getByRole("dialog", {
+          name: "Publish navigation",
+        });
+
+        const confirm = studioButton(dialog, "Publish now");
+        await expect(confirm).toBeEnabled();
+        await confirm.press("Enter");
+        await expect(dialog).toBeHidden();
+        await expect(studioButton(page, "Withdraw")).toBeVisible();
+        published = true;
+        expect((await visitor.goto(publicOrigin))?.status()).toBe(200);
+
+        const navigation = visitor.getByRole("navigation", {
+          name: "Main navigation",
+        });
+
+        const menu = await openVisitorMenu(visitor, navigation, width);
+        const link = menu.getByRole("link", { name: title, exact: true });
+
+        await expect(link).toBeVisible();
+        await expect(link).toHaveAttribute("href", path);
+        await withdraw("navigation", mainMenu.id);
+        published = false;
+      };
+
+      try {
+        await test.step("Post the menu link at 390px", () =>
+          publishAtWidth(390));
+
+        await test.step("Post the menu link at 1440px", () =>
+          publishAtWidth(1440));
+      } finally {
+        await visitor.close();
+        await withdraw("navigation", mainMenu.id, published);
+        await replaceItems(mainMenu.items);
+        await withdraw("page", id);
+        await deleteDocument(page, adminBaseURL, "pages", id);
+        await withdraw("page", home);
+        await deleteDocument(page, adminBaseURL, "pages", home);
+      }
+    });
+  }
 });

@@ -156,7 +156,6 @@ export function FolderListHeader() {
       <div
         ref={result.ref}
         role="status"
-        aria-live="polite"
         tabIndex={-1}
         data-folder-status-region=""
         className={cn(
@@ -166,7 +165,9 @@ export function FolderListHeader() {
             : "border bg-muted/40 px-3 py-2 text-sm text-foreground",
         )}
       >
-        {result.text}
+        <span aria-live="polite" aria-atomic="true">
+          {result.text}
+        </span>
       </div>
     </div>
   );

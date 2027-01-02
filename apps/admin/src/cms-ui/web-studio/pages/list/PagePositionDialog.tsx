@@ -84,9 +84,11 @@ export function PagePositionDialog({
         />
         <div className="flex min-w-0 flex-col gap-1">
           <p role="status" className="text-sm text-muted-foreground">
-            {choices.length === 0
-              ? "No matching titles or draft addresses"
-              : `${choices.length} ${choices.length === 1 ? "page" : "pages"} found`}
+            <span aria-live="polite" aria-atomic="true">
+              {choices.length === 0
+                ? "No matching titles or draft addresses"
+                : `${choices.length} ${choices.length === 1 ? "page" : "pages"} found`}
+            </span>
           </p>
           {choices.slice(0, limit).map((sibling, offset) => (
             <Button

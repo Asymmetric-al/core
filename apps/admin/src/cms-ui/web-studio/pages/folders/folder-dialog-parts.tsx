@@ -109,11 +109,14 @@ export function FolderCommandMessages({
           </AlertDescription>
         </Alert>
       ) : null}
-      <div role="status" className="text-sm text-foreground empty:sr-only">
-        {sentences.map((sentence) => (
-          <p key={sentence}>{sentence}</p>
-        ))}
-      </div>
+      <p
+        role="status"
+        className="text-sm text-foreground has-[>:empty]:sr-only"
+      >
+        <span aria-live="polite" aria-atomic="true">
+          {sentences.join(" ")}
+        </span>
+      </p>
     </>
   );
 }

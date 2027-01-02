@@ -8,7 +8,14 @@ import {
   within,
 } from "@testing-library/react";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import { afterEach, beforeEach, expect, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  expect,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import CheckInPage from "../../../../apps/missionary/app/check-in/page-client";
@@ -327,7 +334,8 @@ export function delayEntryRefresh() {
 
 export function listenToStatus() {
   const spoken = Array.of<string>();
-  const region = screen.getByRole("status");
+  const region = document.querySelector('[data-ui-sdk-announcer=""]');
+  assert(region);
 
   const listener = new MutationObserver(() => {
     const heard = region.textContent;

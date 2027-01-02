@@ -25,6 +25,7 @@ import StrictCmsReporter, {
 } from "../../../scripts/cms/lib/strict-reporter.mjs";
 import {
   checkCaseResults,
+  manualCases,
   requiredCases,
   runStrictCases,
 } from "../../../scripts/cms/lib/strict-cases.mjs";
@@ -56,6 +57,7 @@ function makeTempDir() {
 }
 
 const settings = {
+  CI: "1",
   PAYLOAD_DATABASE_URI: db,
   SUPABASE_DB_URL: db,
   NEXT_PUBLIC_SUPABASE_URL: "http://localhost:3900",
@@ -371,6 +373,8 @@ function readDeclaredTestTitles(filePath: string) {
 }
 
 test("requiredCases matches every test title declared in both strict CMS spec files", () => {
+  const listed = [...requiredCases, ...manualCases];
+
   const declared = [scopeFile, happyFile].flatMap((file) =>
     readDeclaredTestTitles(path.join("tests", "e2e", file)).map((title) => ({
       file,
@@ -378,10 +382,13 @@ test("requiredCases matches every test title declared in both strict CMS spec fi
     })),
   );
 
-  expect(declared).toHaveLength(requiredCases.length);
+  expect(declared).toHaveLength(listed.length);
+  expect(declared.filter(({ title }) => title.includes("@manual"))).toEqual(
+    manualCases.map(({ file, name }) => ({ file, title: name })),
+  );
 
   for (const { file, title } of declared) {
-    const matches = requiredCases.filter(
+    const matches = listed.filter(
       (entry) =>
         entry.file === file &&
         (file === scopeFile
@@ -392,7 +399,7 @@ test("requiredCases matches every test title declared in both strict CMS spec fi
     expect(matches, `${file} — ${title}`).toHaveLength(1);
   }
 
-  for (const entry of requiredCases) {
+  for (const entry of listed) {
     const matches = declared.filter(
       (item) =>
         item.file === entry.file &&
@@ -563,6 +570,29 @@ test("runStrictCases prints second loads on success and fails closed on missing,
     },
   });
 
+  const local = [
+    ...allPassed,
+    ...manualCases.map(({ file, name }) => ({
+      file,
+      title: name,
+      project: "auth-mail-admin",
+      status: "passed",
+      reloads: 0,
+    })),
+  ];
+
+  expect(() => checkCaseResults(local)).toThrow("unlisted");
+  expect(() => checkCaseResults(allPassed, true)).toThrow(
+    "missing or filtered",
+  );
+
+  const extended = runStrictCases({ ...settings, CI: undefined }, [], {
+    run: (_args: string[], childEnv: StrictRunEnv) => {
+      recordWithReporter(local, childEnv);
+    },
+  });
+
+  expect(extended).toEqual({ passed: local.length, reloads: 0 });
   expect(ok).toEqual({ passed: requiredCases.length, reloads: 1 });
   expect(logSpy).toHaveBeenCalledWith(
     `[ok] ${requiredCases.length} required CMS cases passed once (1 second loads).`,

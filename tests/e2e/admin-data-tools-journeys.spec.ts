@@ -551,7 +551,9 @@ for (const width of [1280, 768, 390]) {
     await expect(nameField(page)).toHaveCount(0);
     await expect(button(page, "Rename import")).toBeFocused();
     await expect(
-      page.getByRole("status").filter({ hasText: "The new name is saved." }),
+      page
+        .locator('[data-ui-sdk-announcer=""]')
+        .filter({ hasText: "The new name is saved." }),
     ).toHaveCount(1);
     await expect(
       main(page).getByText(/^Renamed by Grace Field, \d+ \w+ \d{4}, /),

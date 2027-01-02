@@ -1,7 +1,19 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
+import { z } from "zod";
 
+import {
+  changeDestination,
+  createLink,
+} from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/menu-editor";
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import {
   readColumn,
@@ -214,6 +226,169 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
         });
         await expect(menuRow(menu.id)).resolves.toEqual(kept);
       });
+
+      type SaveMenu = () => ReturnType<CmsStack["restAs"]>;
+
+      async function blockedSaves() {
+        const waiting = await s.admin.query(
+          `with recursive blocked(pid) as (
+             select pg_backend_pid()
+             union
+             select l.pid from pg_locks l join blocked b on b.pid = any(pg_blocking_pids(l.pid))
+              where not l.granted
+           )
+           select pid from blocked where pid <> pg_backend_pid()`,
+        );
+
+        return waiting.rowCount;
+      }
+
+      async function saveTogether(id: string, add: SaveMenu, rename: SaveMenu) {
+        await s.admin.query("begin");
+        await s.admin.query(
+          "select id from cms.navigation where id=$1 for update",
+          [id],
+        );
+        const replies = Promise.all([add(), rename()]);
+
+        try {
+          await expect
+            .poll(blockedSaves, { interval: 20, timeout: 5000 })
+            .toBe(2);
+        } finally {
+          await s.admin.query("rollback");
+          await replies;
+        }
+
+        return await replies;
+      }
+
+      it.each(["page first", "menu first", "together"] as const)(
+        "AL-1357: Add to a menu and a direct rename save one draft, %s",
+        async (order) => {
+          const site = await s.site(A);
+          const editor = { ...ana, selectedWebsite: site.id };
+          const page = await s.page(A, site.id, { title: "Letters" });
+
+          const visitPage = await s.page(A, site.id, { title: "Visit us" });
+
+          const visit = {
+            id: randomUUID(),
+            kind: "link",
+            label: "Visit us",
+            page: visitPage.id,
+          };
+
+          const menu = await s.navigation(A, site.id, [visit]);
+
+          const readDraft = async () =>
+            await s.actor.actorPreviewMenu(await s.reqFor(editor), menu.id);
+
+          const revision = z.object({ id: z.string(), updatedAt: z.string() });
+          const direct = await readDraft();
+          const opened = revision.parse(direct);
+
+          expect(direct).toMatchObject({ id: menu.id, items: [visit] });
+
+          const shortcut = await s.restAs(
+            editor,
+            "GET",
+            `/web-studio/api/web-studio/menu-placements?siteId=${site.id}&pageId=${page.id}&menuId=${menu.id}`,
+          );
+
+          expect(shortcut.status, JSON.stringify(shortcut.json)).toBe(200);
+          expect(shortcut.json).toMatchObject({
+            page: { id: page.id, title: "Letters" },
+            menus: [{ id: menu.id, updatedAt: opened.updatedAt, draft: false }],
+          });
+
+          const target = z
+            .object({
+              page: z.object({ id: z.string(), title: z.string() }),
+              menus: z.tuple([revision]),
+            })
+            .parse(shortcut.json);
+
+          const added = changeDestination(createLink(randomUUID()), {
+            page: target.page,
+          });
+
+          const pageKey = randomUUID();
+          const menuKey = randomUUID();
+
+          onTestFinished(async () => {
+            await s.admin.query(
+              "delete from cms.save_receipts where tenant=$1 and document_id=$2",
+              [A, menu.id],
+            );
+          });
+
+          const saveMenu = (
+            from: typeof opened,
+            key: string,
+            items: JsonBodyObject[],
+          ) =>
+            s.restAs(
+              editor,
+              "PATCH",
+              `/web-studio/api/navigation/${from.id}?depth=0`,
+              { items },
+              {
+                headers: {
+                  [LOADED_AT]: from.updatedAt,
+                  "x-asym-web-studio-save-key": key,
+                },
+              },
+            );
+
+          const add = () => saveMenu(target.menus[0], pageKey, [visit, added]);
+
+          const rename = () =>
+            saveMenu(opened, menuKey, [{ ...visit, label: "Start" }]);
+
+          const [first, second] =
+            order === "menu first" ? [rename, add] : [add, rename];
+
+          const [one, two] =
+            order === "together"
+              ? await saveTogether(menu.id, add, rename)
+              : ([await first(), await second()] as const);
+
+          const secondWon = order === "together" && two.status === 200;
+          const [winner, loser] = secondWon ? [two, one] : [one, two];
+          const pageWon = order !== "menu first" && !secondWon;
+
+          expect([winner.status, loser.status]).toEqual([200, 409]);
+          const savedAt = savedAtOf(winner);
+          expect(savedAt).not.toBe(opened.updatedAt);
+          expectStale(loser, {
+            collection: "navigation",
+            id: menu.id,
+            loadedAt: opened.updatedAt,
+            savedAt,
+          });
+
+          const stored = await readDraft();
+          expect(stored).toMatchObject({
+            updatedAt: savedAt,
+            items: pageWon
+              ? [visit, { id: added.id, label: "Letters", page: page.id }]
+              : [{ ...visit, label: "Start" }],
+          });
+          expect(stored?.items).toEqual(
+            readColumn(winner.json, "doc", "items"),
+          );
+
+          const receipts = await s.admin.query(
+            "select save_key from cms.save_receipts where tenant=$1 and document_id=$2",
+            [A, menu.id],
+          );
+
+          expect(receipts.rows).toEqual([
+            { save_key: pageWon ? pageKey : menuKey },
+          ]);
+        },
+      );
 
       describe("a media item, which keeps no versions", () => {
         const mediaRow = async (id: string) => {

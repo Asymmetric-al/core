@@ -21,6 +21,7 @@ function placeRegion(page: Document) {
   prepareAnnouncements(page);
   const region = page.querySelector('[data-ui-sdk-announcer=""]');
   const place = [...page.querySelectorAll(OPEN_MODAL)].at(-1) ?? page.body;
+  region?.removeAttribute("role");
 
   if (region && region.parentElement !== place) {
     region.replaceChildren();

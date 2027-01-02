@@ -106,6 +106,18 @@ export async function documentLocks(
   return rows.length;
 }
 
+export async function documentTurns(
+  collection: "navigation" | "pages",
+  id: string,
+) {
+  const rows = await readRows(
+    "select from cms.payload_kv where key = $1",
+    `studio-lease:${collection}:${id}`,
+  );
+
+  return rows.length;
+}
+
 export async function newestPageTitle(id: string) {
   const rows = await readRows(
     "select version_title as title from cms._pages_v where parent_id = $1 and latest",

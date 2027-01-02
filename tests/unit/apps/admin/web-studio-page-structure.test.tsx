@@ -3277,8 +3277,11 @@ describe("PageStructureList", () => {
     const input = dialog.getByRole("searchbox");
     fireEvent.change(input, { target: { value: "Page 100" } });
     expect(dialog.getByRole("status").textContent).toBe("1 page found");
+    const count = dialog.getByText("1 page found");
+    expect(count.getAttribute("aria-live")).toBe("polite");
     fireEvent.change(input, { target: { value: "Page" } });
     expect(dialog.getByRole("status").textContent).toBe("101 pages found");
+    expect(dialog.getByText("101 pages found")).toBe(count);
     const more = dialog.getByRole("button", { name: "Show more pages" });
     more.focus();
     fireEvent.click(more);

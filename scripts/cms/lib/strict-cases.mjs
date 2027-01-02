@@ -20,6 +20,10 @@ export const requiredCases = [
     file: scopeFile,
     name: "staff edit, publish, switch organizations and lose access",
   },
+  {
+    file: scopeFile,
+    name: "a signed-in editor can stay with unsaved words or leave them behind on a website switch",
+  },
   ...[
     "copies a live page into an article draft",
     "bodyless browser deletes",
@@ -38,8 +42,15 @@ export const requiredCases = [
     "a publisher qualifies an uploaded picture",
     "an editor uploads an image",
     "moves a published page branch through the real review dialog",
+    "a publisher resumes a large move after signing out",
+    "a publisher repairs a refused page in the editor and a visitor reads the corrected text",
   ].map((name) => ({ name, file: happyFile })),
 ];
+
+export const manualCases = [
+  "an editor recovers an acknowledged draft in another browser and restores a private version without changing the public page @manual",
+  "a publisher adds a page to the public menu by keyboard at 390 and 1440 pixels @manual",
+].map((name) => ({ name, file: happyFile }));
 
 const caseResult = z.object({
   file: z.string(),
@@ -63,7 +74,11 @@ function matchesRequiredCase(row, required) {
   );
 }
 
-export function checkCaseResults(input) {
+export function checkCaseResults(input, includeManual = false) {
+  const expectedCases = includeManual
+    ? [...requiredCases, ...manualCases]
+    : requiredCases;
+
   const results = z.array(caseResult).parse(input);
 
   for (const row of results) {
@@ -76,7 +91,7 @@ export function checkCaseResults(input) {
 
   const unlisted = results.filter(
     (row) =>
-      !requiredCases.some((required) => matchesRequiredCase(row, required)),
+      !expectedCases.some((required) => matchesRequiredCase(row, required)),
   );
 
   if (unlisted.length > 0) {
@@ -85,11 +100,11 @@ export function checkCaseResults(input) {
       .join(", ");
 
     throw new Error(
-      `Strict CMS saw unlisted case result(s): ${names}. Add each case to requiredCases.`,
+      `Strict CMS saw unlisted case result(s): ${names}. Register each case in the strict CMS list.`,
     );
   }
 
-  for (const required of requiredCases) {
+  for (const required of expectedCases) {
     const matches = results.filter((row) => matchesRequiredCase(row, required));
 
     if (matches.length !== 1) {
@@ -99,9 +114,9 @@ export function checkCaseResults(input) {
     }
   }
 
-  if (results.length !== requiredCases.length) {
+  if (results.length !== expectedCases.length) {
     throw new Error(
-      `Strict CMS expected ${requiredCases.length} case results, found ${results.length}.`,
+      `Strict CMS expected ${expectedCases.length} case results, found ${results.length}.`,
     );
   }
 
@@ -116,7 +131,11 @@ export function checkCaseResults(input) {
   return { passed: results.length, reloads };
 }
 
-export function readCaseResultsFile(file, expectedRunId) {
+export function readCaseResultsFile(
+  file,
+  expectedRunId,
+  includeManual = false,
+) {
   if (!existsSync(file)) {
     throw new Error(`Strict CMS result file is missing (${file}).`);
   }
@@ -145,7 +164,7 @@ export function readCaseResultsFile(file, expectedRunId) {
     );
   }
 
-  return checkCaseResults(report.cases);
+  return checkCaseResults(report.cases, includeManual);
 }
 
 function runPlaywrightCommand(playArgs, playEnv) {
@@ -177,7 +196,7 @@ export function runStrictCases(env, args, { run = runPlaywrightCommand } = {}) {
       },
     );
 
-    const summary = readCaseResultsFile(file, runId);
+    const summary = readCaseResultsFile(file, runId, !env.CI);
 
     console.log(
       `[ok] ${summary.passed} required CMS cases passed once (${summary.reloads} second loads).`,

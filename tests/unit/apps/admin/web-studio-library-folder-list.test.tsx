@@ -318,6 +318,9 @@ describe("the folder column", () => {
     openLibrary(campaignLibrary());
 
     await waitFor(() => folderButton("Campaign"));
+    const spoken = resultLine().firstElementChild;
+
+    expect(spoken?.getAttribute("aria-live")).toBe("polite");
     fireEvent.click(folderButton("Campaign"));
     await chooseFromMenu("Folder actions for Campaign", "New subfolder");
     fireEvent.change(await screen.findByLabelText("Name"), {
@@ -327,6 +330,7 @@ describe("the folder column", () => {
     await waitFor(() =>
       expect(resultLine().textContent).toBe("Created folder “Autumn”."),
     );
+    expect(screen.getByText("Created folder “Autumn”.")).toBe(spoken);
     expect(folderButton("Autumn")).toBeTruthy();
 
     fireEvent.click(folderButton("All content"));
