@@ -101,6 +101,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "preview_fund_transfer",
   "preview_named_entry",
   "preview_restriction_release",
+  "preview_settled_money",
   "preview_settled_payout",
   "read_accounting_book_check",
   "read_accounting_books",
@@ -129,6 +130,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "read_bank_reconciliations",
   "read_finished_bank_reconciliation",
   "read_fund_loans",
+  "read_money_to_settle",
   "read_named_entry_choices",
   "read_opening_package",
   "read_payout",
@@ -139,6 +141,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "save_bank_reconciliation",
   "settle_bank_reconciliation",
   "settle_payout",
+  "settle_processor_money",
 ];
 
 export const TOUCHES_ANOTHER_DIGEST = new Set([
@@ -790,6 +793,29 @@ export function callsFor(
       name: "link_bank_ledger",
       args: linking(org, bank, books.bank.id, 1),
       expected: "link_is_used",
+    },
+    {
+      name: "read_money_to_settle",
+      args: place,
+      expected: '"outcome":"found"',
+    },
+    {
+      name: "preview_settled_money",
+      args: {
+        ...place,
+        p_money: { money_id: randomUUID(), confirm: true },
+      },
+      expected: "not_found",
+    },
+    {
+      name: "settle_processor_money",
+      args: {
+        ...command(),
+        p_money: { money_id: randomUUID(), confirm: true },
+        p_review_sha256: "0".repeat(64),
+        p_reason: "The provider's letter says what it was.",
+      },
+      expected: "not_found",
     },
     {
       name: "preview_settled_payout",
