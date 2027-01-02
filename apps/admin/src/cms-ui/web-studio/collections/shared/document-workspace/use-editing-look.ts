@@ -1,4 +1,4 @@
-import { useAllFormFields, useFormModified } from "@payloadcms/ui";
+import { useAllFormFields, useFormModified, useRouter } from "@payloadcms/ui";
 import {
   focusManager,
   queryOptions,
@@ -8,6 +8,7 @@ import {
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
+import { isSavedLater } from "../../../../../cms/stale-document";
 import { lookAtEditing } from "../../../shell/web-studio-editing";
 import { holdsOtherValues } from "./use-autosave-retry";
 
@@ -43,19 +44,23 @@ export const useIsAskingWhoEdits = (
 
 export function useEditingLook({
   edited,
+  isOpening,
   isTaking,
   loaded,
   savesByItself,
 }: {
   edited: EditedDocument;
+  isOpening: boolean;
   isTaking: boolean;
   loaded: LoadedSave | null;
   savesByItself: boolean;
 }) {
   const isHeld = loaded?.isHeld ?? false;
   const loadedAt = loaded?.loadedAt ?? null;
+  const savedAt = loaded?.editing?.savedAt;
   const question = editingQuery(edited, loaded);
   const client = useQueryClient();
+  const router = useRouter();
 
   const { errorUpdateCount, refetch } = useQuery({
     ...question,
@@ -76,6 +81,18 @@ export function useEditingLook({
     () => focusManager.subscribe((isBack) => runDetached(askAnew(isBack))),
     [],
   );
+
+  useEffect(() => {
+    if (!isOpening) {
+      return;
+    }
+
+    if (isSavedLater(savedAt, loadedAt)) {
+      router.refresh();
+    } else {
+      runDetached(refetch());
+    }
+  }, [isOpening, loadedAt, refetch, router, savedAt]);
 
   const [fields] = useAllFormFields();
   const modified = useFormModified();

@@ -40,6 +40,7 @@ import {
 } from "../../../shell/web-studio-loaded-save";
 import { KEEP_THEN_RELOAD } from "../../../shell/web-studio-save-message";
 import { runWithin } from "../../../shell/web-studio-save-request";
+import { useAreFieldsOpen } from "./held-document";
 import { useEditingLook } from "./use-editing-look";
 
 import type { Editing } from "../../../../../cms/editor-calls";
@@ -170,27 +171,38 @@ export function EditingNotice({
   });
 
   const isTaking = attempt.busy !== null;
-  const hasFailed = useEditingLook({ edited, isTaking, loaded, savesByItself });
-
   const name = DOCUMENT_NAMES[edited.collection];
   const key = loadedSaveKey(edited.collection, edited.id);
   const isHeld = loaded?.isHeld ?? false;
   const editing = loaded?.editing ?? null;
   const state = editing?.state ?? loaded?.heldBy ?? "another";
-  const isSettled = editing !== null || hasFailed || state !== "another";
   const isFree = state === "mine" || state === "nobody";
 
-  const isNewer = isNewerDraft(editing?.savedAt, loaded, hasWords);
+  const isOpening =
+    isHeld &&
+    isFree &&
+    !hasWords &&
+    !isInDrawer &&
+    !isTaking &&
+    Boolean(loaded?.opensByItself);
+
+  const hasFailed = useEditingLook({
+    edited,
+    isOpening,
+    isTaking,
+    loaded,
+    savesByItself,
+  });
+
+  const isSettled = editing !== null || hasFailed || state !== "another";
+
+  const isNewer =
+    !isSending && isNewerDraft(editing?.savedAt, loaded, hasWords);
 
   const mustReload = state === "gone" || ((hasWords || isInDrawer) && isNewer);
 
   const mustSayNewer =
-    isNewer &&
-    hasWords &&
-    !isHeld &&
-    !isSending &&
-    !savesByItself &&
-    !loaded?.conflict;
+    isNewer && hasWords && !isHeld && !savesByItself && !loaded?.conflict;
 
   const canTakeOver = Boolean(hasSavePermission) && !mustReload;
   const who = whoEdits(state, editing?.email, name);
@@ -205,8 +217,11 @@ export function EditingNotice({
 
   const text = `${who} ${more}`.trim();
 
+  const areFieldsOpen = useAreFieldsOpen();
+
   const frame = useFocusHandoff(
     () =>
+      areFieldsOpen &&
       !isTaking &&
       focusOn(formRef.current?.querySelector<HTMLElement>(FIRST_FIELD)),
   );
@@ -215,8 +230,12 @@ export function EditingNotice({
     const controller = new AbortController();
     leaving.current = controller;
 
-    return () => controller.abort();
-  }, []);
+    return () => {
+      controller.abort();
+      said.current = "";
+      announce("");
+    };
+  }, [announce]);
 
   useEffect(() => {
     const follow = ({ target }: FocusEvent) => {
@@ -262,13 +281,14 @@ export function EditingNotice({
 
     if (
       hasKeyboard.current &&
+      !isOpening &&
       (focusIsLost() || formRef.current?.contains(document.activeElement))
     ) {
       focusOn(notice.current);
     } else {
       announce(text);
     }
-  }, [announce, formRef, isHeld, isSettled, isTaking, name, text]);
+  }, [announce, formRef, isHeld, isOpening, isSettled, isTaking, name, text]);
 
   if (!isHeld || !place) {
     return null;

@@ -601,10 +601,12 @@ withdrawing keep working while somebody else edits, with the saved draft.
 Reading alone does not keep a document. The lock ends when the person leaves, or
 five minutes after their last change. On an image or page form each save ends it
 too, and the next change starts it again. Once it has ended, a tab that was
-waiting says that nobody else is editing and offers **Continue editing**. On a
-page or menu your own second tab has to take over too. Images and page forms
-count all your tabs as one, so there only a save from an older version is
-refused.
+waiting says that nobody else is editing and offers **Continue editing**. If the
+other person finishes while you are opening the document, or while you are on
+another screen of Web Studio, it opens for you by itself, with the newest saved
+draft. On a page or menu your own second tab has to take over too. Images and
+page forms count all your tabs as one, so there only a save from an older
+version is refused.
 
 If a Delete gets no answer within 30 seconds, Web Studio says that it doesn’t
 know yet whether the page, menu, image or page form was deleted. Unsaved text

@@ -18,7 +18,9 @@ import {
   connectEditing,
   fieldIn,
   KIND,
+  KINDS,
   looks,
+  ME,
   notices,
   noticeText,
   openDocument,
@@ -27,6 +29,7 @@ import {
   press,
   river,
   save,
+  saveButton,
   saves,
   watchReload,
 } from "./web-studio-takeover";
@@ -229,6 +232,51 @@ describe("my own saves", () => {
       expect(conflict()).toBeUndefined();
       expect(saves(collection)).toHaveLength(1);
       expect(asksBeforeUnload()).toBe(false);
+    },
+  );
+
+  it.each(
+    KINDS.flatMap(
+      (collection) =>
+        [
+          [collection, "somebody else"],
+          [collection, "my own tab"],
+        ] as const,
+    ),
+  )(
+    "are no newer version of the %s when %s takes over before their answer",
+    async (collection, who) => {
+      const { text } = KIND[collection];
+      await openDocument(collection);
+      editing.meet("PATCH", `/api/${collection}/`, async (serve) => {
+        const answer = serve();
+        await wait(8000);
+
+        return answer;
+      });
+      type(text, "My words");
+      await pass(700);
+
+      if (collection !== "pages") {
+        fireEvent.click(saveButton());
+      }
+
+      await pass(2300);
+      expect(stored(collection)).toBe("My words");
+
+      if (who === "somebody else") {
+        river(collection).takesOver();
+      } else {
+        editing.somebody(ME, collection, DOC, "second-tab").takesOver();
+      }
+
+      comeBackToTab();
+      await pass(1000);
+      expect(noticeText() ?? "").not.toContain("A newer version was saved");
+      await pass(8000);
+      expect(noticeText() ?? "").not.toContain("A newer version was saved");
+      expect(asksBeforeUnload()).toBe(false);
+      expect(field(text).value).toBe("My words");
     },
   );
 });

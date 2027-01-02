@@ -15,6 +15,13 @@ const changeNothing = () => undefined;
 
 export const useIsHeld = () => use(Editor)?.isHeld ?? false;
 
+export function useAreFieldsOpen() {
+  const editor = use(Editor);
+  const { config } = useConfig();
+
+  return !editor || config === editor.config;
+}
+
 function withReadOnlyFields(
   config: ClientConfig,
   collection: string,

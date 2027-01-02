@@ -45,6 +45,7 @@ export type LoadedSave = {
   readonly heard: number;
   readonly heldBy: Holder | "gone";
   readonly isHeld: boolean;
+  readonly opensByItself: boolean;
   readonly refusals: number;
   readonly original?: Data | null;
   readonly loadedAt: string | null;
@@ -63,6 +64,7 @@ const NEVER_LOADED: LoadedSave = {
   heard: 0,
   heldBy: "another",
   isHeld: false,
+  opensByItself: false,
   refusals: 0,
   loadedAt: null,
   owner: null,
@@ -145,12 +147,19 @@ export function noteEditing(
     return current?.editing ?? null;
   }
 
+  const opensByItself = current.opensByItself && !isElsewhere(editing);
+
+  const staysHeld =
+    current.isHeld &&
+    (!opensByItself || isSavedLater(editing.savedAt, current.loadedAt));
+
   keepTurn(key, editing);
   publish(key, {
     ...current,
     editing,
     heard: question,
-    isHeld: (current.heard > 0 && current.isHeld) || isElsewhere(editing),
+    isHeld: isElsewhere(editing) || staysHeld,
+    opensByItself,
   });
 
   return editing;
@@ -166,6 +175,7 @@ export function refuseEditing(key: string, heldBy: Holder, holds = true): void {
       heard: numberQuestion(),
       heldBy: holds ? heldBy : current.heldBy,
       isHeld: holds || current.isHeld,
+      opensByItself: !holds && current.opensByItself,
       refusals: current.refusals + 1,
     });
   }
@@ -181,6 +191,7 @@ export function noteGone(key: string, question: number): void {
       heard: question,
       heldBy: "gone",
       isHeld: true,
+      opensByItself: false,
     });
   }
 }
@@ -304,7 +315,12 @@ function openLoadedSave(
   publish(key, {
     ...(isSameForm
       ? current
-      : { ...NEVER_LOADED, ...hold, isHeld: hold !== null }),
+      : {
+          ...NEVER_LOADED,
+          ...hold,
+          isHeld: hold !== null,
+          opensByItself: hold !== null,
+        }),
     conflict: null,
     original,
     loadedAt: savedAt,
