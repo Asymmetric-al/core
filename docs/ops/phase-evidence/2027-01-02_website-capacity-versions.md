@@ -9,13 +9,13 @@ no version.
 
 | Fact | Value |
 | --- | --- |
-| Commit | `fe368401b5e940a190992f7cddce596cca772e46` |
+| Commit | `c24d7f30c27aba1aba5d0cbdf2b2cc15802c05e8` |
 | Version of the application | 4 |
 | Version of the database | 4 |
 | Last Supabase migration | `20270357366969` |
 | Last Payload migration | `20270102_000100_operation_capacity` |
 | Software | PostgreSQL 17.11, Node 24.22.3, Vitest 5.0.5 |
-| Result | 11 files, 316 tests passed, 0 failed, 11 skipped |
+| Result | 11 files, 317 tests passed, 0 failed, 11 skipped |
 
 The 11 skipped tests are the guards at the top of each file. They run only when
 the database address is missing.
@@ -29,7 +29,7 @@ the database address is missing.
 | `issue-2679/media-custody` | 23 |
 | `issue-2679/media-purge` | 20 |
 | `issue-2679/service-command-matrix` | 23 |
-| `issue-2680/address-repairs` | 37 |
+| `issue-2680/address-repairs` | 38 |
 | `issue-2680/capacity-profile` | 75 |
 | `issue-2680/large-moves` | 17 |
 | `issue-2680/restriction-preview` | 50 |

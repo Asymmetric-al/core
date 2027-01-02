@@ -1,45 +1,59 @@
 # Moving 2,000 published pages on a local database
 
-On 1 January 2027 a publisher moved a parent with 2,000 picture pages from
+On 2 January 2027 a publisher moved a parent with 2,000 picture pages from
 `/about` to `/work`. A concurrent reader saw either zero or all 2,001 new
 addresses. After the change, each of the 2,000 pages had its new breadcrumb,
 picture, release and address history. Replaying the confirmation left one audit
 entry.
 
-These are observations from one run on a shared Linux Intel Core i9-14900K,
-PostgreSQL 17.11 with ICU en-US and JIT off, Node 24.22.3 and Vitest 5.0.5.
-The last migration was `20270357366968`. The run used capacity profile 2. The
-commit was not recorded, so this note cannot prove which version ran: two earlier
-migrations had already set versions 3 and 4. See the
+| Fact | Value |
+| --- | --- |
+| Commit | `c24d7f30c27aba1aba5d0cbdf2b2cc15802c05e8` |
+| Version of the limits | 4 in the application, 4 in the database |
+| Last Supabase migration | `20270357366969` |
+| Software | PostgreSQL 17.11 with ICU en-US and JIT off, Node 24.22.3, Vitest 5.0.5 |
+| Computer | Shared Linux computer, Intel Core i9-14900K |
+
+The case ran three times, each time in a fresh process. Other work kept the
+computer busy: its load was between 16 and 22 on 30 processors. Such a load
+makes every step slower.
+
+A first run on 1 January activated the move in 1,218 ms; its commit was not
+recorded. Since then a check that keeps erased people off the website runs
+twice for each page. In two trial runs without that check the activation took
+1,351 and 2,487 ms. See also the
 [earlier single-page measurement](2026-12-29_website-capacity.md).
 
 ## Publication
 
-| Operation | Elapsed milliseconds |
-| --- | ---: |
-| First review | 306 |
-| Prepare pages 1–250 | 611 |
-| 251–500 | 177 |
-| 501–750 | 179 |
-| 751–1,000 | 181 |
-| 1,001–1,250 | 181 |
-| 1,251–1,500 | 183 |
-| 1,501–1,750 | 247 |
-| 1,751–2,000 | 181 |
-| Request confirmation | 30 |
-| Activate through commit | 1,218 |
+Elapsed milliseconds:
+
+| Operation | Run 1 | Run 2 | Run 3 |
+| --- | ---: | ---: | ---: |
+| First review | 803 | 417 | 449 |
+| Prepare pages 1–250 | 1,349 | 963 | 781 |
+| 251–500 | 227 | 247 | 333 |
+| 501–750 | 237 | 293 | 274 |
+| 751–1,000 | 230 | 221 | 400 |
+| 1,001–1,250 | 423 | 222 | 282 |
+| 1,251–1,500 | 499 | 252 | 339 |
+| 1,501–1,750 | 1,100 | 537 | 346 |
+| 1,751–2,000 | 1,062 | 288 | 251 |
+| Request confirmation | 32 | 32 | 38 |
+| Activate through commit | 5,162 | 3,623 | 2,426 |
 
 The client timed each preparation transaction, including its role setup and
 commit. The replay of batch one and the intervening review are excluded.
-Activation includes 1,216 ms for fulfilment, the reader's check before commit
-and a commit that rounded to 0 ms.
+Activation includes the fulfilment, the reader's check before the commit and the
+commit itself, which took 1 ms. One database process did the first
+batch and the activation. It used 3,230 to 6,540 ms of processor time.
 
-The Node worker's peak resident memory was 87,092 KiB before preparation and
-112,292 KiB by commit. The three PostgreSQL processes reached 111,452 KiB
-(fixture and later batches), 92,792 KiB (first batch and activation) and
-64,192 KiB (reader). These are process high-water marks including shared
-pages. Adding them would double-count memory. They include test work and
-cannot establish a production memory limit.
+The highest memory in the three runs: the Node worker reached 103,028 KiB
+before preparation and 214,752 KiB by commit. The three PostgreSQL
+processes reached 152,584 KiB (fixture and later batches), 102,012 KiB
+(first batch and activation) and 70,492 KiB (reader). These are process
+high-water marks including shared pages. Adding them would double-count memory.
+They include test work and cannot establish a production memory limit.
 
 ## One visit after activation
 
