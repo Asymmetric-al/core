@@ -44,7 +44,10 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
-import { fixtureSessionId } from "../shared/provider-session";
+import {
+  createProviderSession,
+  fixtureSessionId,
+} from "../shared/provider-session";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -331,11 +334,13 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           await db.query("savepoint operator_session");
 
           try {
+            const sessionId = await createProviderSession(db, people[person]);
             await db.query("set local role authenticated");
             await db.query(
               "select set_config('request.jwt.claims', $1, true)",
               [
                 JSON.stringify({
+                  session_id: sessionId,
                   role: "authenticated",
                   sub: people[person],
                   aal,

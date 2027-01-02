@@ -1268,6 +1268,7 @@ describe("received mail inside the half-hourly scan", () => {
         requireClient: () => client,
         scan: async () => dispatch,
         recoverChunks: async () => chunks,
+        recoverIdentity: async () => undefined,
         sweep: async () => refunds,
         requestSweeps: async () => ({ requested: 0, failed: 0 }),
         requestWaiting: async () => ({ requested: 0, failed: 0 }),

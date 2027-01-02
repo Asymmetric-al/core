@@ -976,6 +976,66 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     );
   });
 
+  it.each([
+    [undefined, undefined],
+    [undefined, 0],
+    [0, undefined],
+  ])(
+    "leaves month changes unknown for revisions %s and %s",
+    async (report, lines) => {
+      answers.report = reading({ periodRevision: report });
+      answers.lines = json({
+        page: { ...REFUND_LINES, periodRevision: lines },
+      });
+      const view = show(ACTIVITIES);
+      openFigure(await tableOf(view, /^Activities/u), /4900 Refunds, total$/u);
+      const details = within(await view.findByRole("dialog"));
+      await details.findByText(/^2 lines/u);
+      expect(
+        details.getByText(
+          "Asym can’t tell whether a month was closed or reopened",
+        ),
+      ).toBeTruthy();
+      expect(details.queryByText("A month was closed or reopened")).toBeNull();
+    },
+  );
+
+  it("can compare two month revisions of zero", async () => {
+    answers.report = reading({ periodRevision: 0 });
+    answers.lines = json({ page: { ...REFUND_LINES, periodRevision: 0 } });
+    const view = show(ACTIVITIES);
+    openFigure(await tableOf(view, /^Activities/u), /4900 Refunds, total$/u);
+    const details = within(await view.findByRole("dialog"));
+    await details.findByText(/^2 lines/u);
+    expect(details.queryByText(/month was closed or reopened/u)).toBeNull();
+  });
+
+  it("tells an open report when a month was closed or reopened after it was read", async () => {
+    const view = show(ACTIVITIES);
+    const table = await tableOf(view, /^Activities/u);
+    openFigure(table, /4900 Refunds, total$/u);
+    const same = await view.findByRole("dialog");
+    await within(same).findByText(/^2 lines/u);
+    expect(
+      within(same).queryByText("A month was closed or reopened"),
+    ).toBeNull();
+    cleanup();
+    client.clear();
+
+    answers.lines = json({ page: { ...REFUND_LINES, periodRevision: 5 } });
+    const again = show(ACTIVITIES);
+    openFigure(await tableOf(again, /^Activities/u), /4900 Refunds, total$/u);
+    const lines = await again.findByRole("dialog");
+    await within(lines).findByText("A month was closed or reopened");
+    const reads = askedFor("/reports").length;
+    fireEvent.click(
+      within(lines).getByRole("button", { name: "Read the report again" }),
+    );
+    await waitFor(() => {
+      expect(askedFor("/reports")).toHaveLength(reads + 1);
+    });
+  });
+
   it("says so when the lines don’t add up, or the books changed under the report", async () => {
     answers.lines = json({ page: { ...REFUND_LINES, debitCents: 4900 } });
     const view = show(ACTIVITIES);
