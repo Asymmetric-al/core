@@ -4,6 +4,10 @@ import { z } from "zod";
 import { CORE_SUFFIXES } from "../../../../packages/auth/core-names";
 import { REFUSAL_PROBES } from "../../../../packages/api/src/domains/website-refusals";
 import {
+  accessTokenOfCookies,
+  sessionCookiePolicy,
+} from "../../../../packages/database/session-cookie";
+import {
   CORE_NAME_SUFFIXES,
   SITE_REFUSALS,
 } from "../../../../scripts/release/domain-release-check.mjs";
@@ -31,6 +35,16 @@ import {
 import type { Overrides } from "./support/domain-check-servers";
 
 const CREDENTIALS = { email: EMAIL, password: PASSWORD };
+
+const SESSION_SETTING_ROUTES = [
+  "GET /forgot-password/callback",
+  "GET /auth/link/release-check",
+  "GET /auth/hand-off",
+  "POST /api/auth/sign-in-code",
+  "POST /api/auth/sign-in-link",
+  "POST /api/auth/registration",
+  "POST /api/auth/signout",
+];
 
 const COOKIE = { "set-cookie": "sb-refreshed-auth-token=leaked-value; Path=/" };
 
@@ -126,6 +140,15 @@ describe("AL-2676 domain release check: what passes", () => {
     expect(
       cookies.some((cookie) => cookie?.includes("sb-access-token=probe")),
     ).toBe(true);
+
+    const withCookies = site.asked.filter(({ headers }) => headers.cookie);
+
+    expect(withCookies).toHaveLength(SITE_REFUSALS.length + 1);
+    expect(
+      withCookies.every(({ headers }) =>
+        headers.cookie?.split("; ").includes("__Host-asym-session=probe"),
+      ),
+    ).toBe(true);
     expect(JSON.stringify(site.asked)).not.toContain(SESSION_VALUE);
     expect(JSON.stringify(site.asked)).not.toContain(PASSWORD);
   });
@@ -151,8 +174,11 @@ describe("AL-2676 domain release check: what passes", () => {
         "GET /admin",
         "GET /missionary",
         "GET /web-studio",
+        ...SESSION_SETTING_ROUTES,
       ]),
     );
+    expect(new Set(asked).size).toBe(asked.length);
+    expect(asked.some((line) => line.includes("/checkout"))).toBe(false);
     expect(CORE_NAME_SUFFIXES).toEqual(CORE_SUFFIXES);
   });
 });
@@ -248,6 +274,42 @@ describe("AL-2676 domain release check: Core's own names", () => {
     expect(donor.asked.at(-1)?.path).toBe("/api/auth/signout");
   });
 
+  it("says the test session may still be open when the sign-in answer was lost, and not when sign-in was never asked", async () => {
+    await expect(
+      failuresOf(
+        { donor: { "POST /api/auth/sign-in": "hang" } },
+        { timeoutMs: 300 },
+      ),
+    ).resolves.toEqual([
+      "sign-in: /api/auth/sign-in gave no answer; the test session may still be open on the server, so check the test account and end its sessions",
+    ]);
+
+    const { donor, options } = await servers();
+    const startedAt = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(startedAt);
+
+    const verdict = await checkDomains({
+      ...options,
+      credentials: CREDENTIALS,
+      request: async (input: URL | RequestInfo, init?: RequestInit) => {
+        const response = await fetch(input, init);
+
+        if (urlOf(input) === `${options.coreUrls.donor}/login`) {
+          now.mockReturnValue(startedAt + 60 * 60_000);
+        }
+
+        return response;
+      },
+    }).finally(() => {
+      now.mockRestore();
+    });
+
+    expect(verdict.signIn.failures).toEqual([
+      "sign-in: /api/auth/sign-in was not asked: the time budget was spent",
+    ]);
+    expect(JSON.stringify(donor.asked)).not.toContain(PASSWORD);
+  });
+
   it("fails when the session it opened could not be ended", async () => {
     await expect(
       failuresOf({
@@ -322,6 +384,19 @@ describe("AL-2676 domain release check: the organization-owned website (item 61)
           failuresOf({ site: { [route]: answer } }),
         ).resolves.toEqual([`website: ${route} ${reason}`]);
       }
+    },
+  );
+
+  it.each([
+    "GET /forgot-password/callback",
+    "GET /auth/hand-off",
+    "POST /api/auth/sign-in-code",
+  ])(
+    "fails when the website answers %s with a page and a session cookie",
+    async (route) => {
+      await expect(
+        failuresOf({ site: { [route]: html(COOKIE) } }),
+      ).resolves.toEqual([`website: ${route} answered HTTP 200`]);
     },
   );
 
@@ -428,6 +503,64 @@ describe("AL-2676 domain release check: what it refuses to send", () => {
     }
   });
 
+  it.each([
+    `/privacy?token=${PASSWORD}`,
+    `/privacy#${PASSWORD}`,
+    "/privacy?",
+    "/privacy#",
+  ])(
+    "refuses the public path %s, which carries a query or a fragment, without repeating it",
+    async (sitePath) => {
+      const message = await attempt({
+        siteUrl: "https://www.hope-missions.org",
+        coreUrls,
+        sitePath,
+      });
+
+      expect(message).toMatch(/^The public path must/);
+      expect(message).not.toContain("/privacy");
+      expect(message).not.toContain(PASSWORD);
+    },
+  );
+
+  it("stops when a project ref is given and any app's bypass value is missing, because that app's database would go unread", async () => {
+    const options = {
+      siteUrl: "https://www.hope-missions.org",
+      coreUrls,
+      projectRef: PROJECT_REF,
+    };
+
+    await expect(attempt(options)).resolves.toMatch(
+      /^RELEASE_SUPABASE_PROJECT_REF needs .* missing for admin, donor, missionary\. Nothing was asked\.$/,
+    );
+
+    const message = await attempt({
+      ...options,
+      bypassSecrets: { admin: "bypass-admin", missionary: "bypass-missionary" },
+    });
+
+    expect(message).toMatch(/missing for donor\. Nothing was asked\.$/);
+    expect(message).not.toContain("bypass-");
+  });
+
+  it("refuses a malformed project ref, which would reach a cookie header, without repeating it", async () => {
+    const message = await attempt({
+      siteUrl: "https://www.hope-missions.org",
+      coreUrls,
+      bypassSecrets: {
+        admin: "bypass-admin",
+        donor: "bypass-donor",
+        missionary: "bypass-missionary",
+      },
+      projectRef: `x=1; ${PASSWORD}`,
+    });
+
+    expect(message).toMatch(
+      /^RELEASE_SUPABASE_PROJECT_REF is not a valid Supabase project ref/,
+    );
+    expect(message).not.toContain(PASSWORD);
+  });
+
   it("refuses to send a protection value over plain http, even on loopback", async () => {
     const { options } = await servers();
 
@@ -462,7 +595,17 @@ describe("AL-2676 domain release check: the release command", () => {
     RELEASE_CHECK_SIGN_IN_PASSWORD: PASSWORD,
   };
 
-  function hosted({ serveUnderPaths = false, detail = true } = {}) {
+  interface Hosted {
+    serveUnderPaths?: boolean;
+    detail?: boolean;
+    cmsPool?: string | null;
+  }
+
+  function hosted({
+    serveUnderPaths = false,
+    detail = true,
+    cmsPool = "runtime",
+  }: Hosted = {}) {
     return vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
       const url = new URL(urlOf(input));
       const headers = new Headers(init?.headers);
@@ -495,6 +638,8 @@ describe("AL-2676 domain release check: the release command", () => {
                 status: "ok",
                 release: { commit: RELEASE_SHA, serveUnderPaths },
                 database: { supabaseProjectRef: PROJECT_REF },
+                ...(url.hostname.startsWith("admin.") &&
+                  cmsPool !== null && { cmsPool }),
               }
             : { status: "ok" },
         );
@@ -571,6 +716,96 @@ describe("AL-2676 domain release check: the release command", () => {
     for (const secret of [EMAIL, PASSWORD, SESSION_VALUE, "bypass-"]) {
       expect(printed).not.toContain(secret);
     }
+  });
+
+  it.each([
+    [
+      "refused",
+      "reports that Payload's database pool was refused: it does not run as cms_runtime",
+    ],
+    ["unchecked", "reports Payload's database pool as unchecked"],
+    ["unavailable", "reports Payload's database pool as unavailable"],
+    ["leaked-value", "carries an unknown verdict on Payload's database pool"],
+    [null, "carries no verdict on Payload's database pool"],
+  ])(
+    "fails on admin alone when its Payload pool verdict is %s",
+    async (cmsPool, reason) => {
+      const error: unknown = await runCli(
+        ["check-domains", "--site-url", SITE],
+        BYPASS_ENV,
+        () => {},
+        { request: hosted({ cmsPool }) },
+      ).catch((error_: unknown) => error_);
+
+      assert(error instanceof Error);
+      expect(error.message).toBe(
+        `The domain release check failed: admin: /api/health/migrations ${reason}.`,
+      );
+    },
+  );
+
+  it("sends the website the project's own session cookie, holding a made-up expired session the app can read", async () => {
+    const request = hosted();
+
+    await runCli(
+      ["check-domains", "--site-url", SITE],
+      { ...BYPASS_ENV, RELEASE_SUPABASE_PROJECT_REF: PROJECT_REF },
+      () => {},
+      { request },
+    );
+
+    const policy = sessionCookiePolicy(
+      { protocol: "https:", host: new URL(SITE).host },
+      { url: `https://${PROJECT_REF}.supabase.co`, env: {} },
+    );
+
+    assert(policy);
+    expect(policy.name).toBe(`__Host-sb-${PROJECT_REF}-auth-token`);
+
+    const sent = request.mock.calls.flatMap(([input, init]) => {
+      const cookie = new Headers(init?.headers).get("cookie");
+
+      return urlOf(input).startsWith(SITE) && cookie !== null ? [cookie] : [];
+    });
+
+    expect(sent).toHaveLength(SITE_REFUSALS.length + 1);
+
+    for (const header of sent) {
+      const cookies = header.split("; ").map((pair) => {
+        const index = pair.indexOf("=");
+
+        return { name: pair.slice(0, index), value: pair.slice(index + 1) };
+      });
+
+      expect(cookies).toContainEqual({
+        name: "__Host-asym-session",
+        value: "probe",
+      });
+
+      const token = accessTokenOfCookies(policy, cookies);
+
+      const claims: unknown = JSON.parse(
+        Buffer.from(token?.split(".")[1] ?? "", "base64url").toString(),
+      );
+
+      expect(z.object({ exp: z.number() }).parse(claims).exp).toBeLessThan(
+        Date.now() / 1000,
+      );
+    }
+  });
+
+  it("stops before asking anything when the project ref is set without the bypass values", async () => {
+    const request = hosted();
+
+    await expect(
+      runCli(
+        ["check-domains", "--site-url", SITE],
+        { RELEASE_SUPABASE_PROJECT_REF: PROJECT_REF },
+        () => {},
+        { request },
+      ),
+    ).rejects.toThrow(/^RELEASE_SUPABASE_PROJECT_REF needs/);
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("fails when a health answer does not accept its bypass value or reads another database", async () => {

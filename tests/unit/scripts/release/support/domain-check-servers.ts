@@ -20,6 +20,7 @@ interface CheckOptions {
   credentials?: { email: string; password?: string };
   requireSignIn?: boolean;
   sha?: string;
+  projectRef?: string;
   allowLoopback?: boolean;
   request?: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>;
   timeoutMs?: number;

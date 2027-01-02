@@ -4,6 +4,7 @@ import {
   isRefused,
   REFUSAL_PROBES,
 } from "../../packages/api/src/domains/website-refusals.ts";
+import { CMS_POOL_VERDICTS } from "../../packages/api/src/health/release-contract.mjs";
 
 export const CHECK_BUDGET_MS = 3 * 60_000;
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -20,20 +21,60 @@ export const SITE_REFUSALS = Object.freeze([
   ...REFUSAL_PROBES,
   { method: "GET", path: "/register" },
   { method: "GET", path: "/forgot-password" },
+  { method: "GET", path: "/forgot-password/callback" },
+  { method: "GET", path: "/auth/link/release-check" },
+  { method: "GET", path: "/auth/hand-off" },
   { method: "GET", path: "/api/auth/session" },
+  { method: "POST", path: "/api/auth/sign-in-code" },
+  { method: "POST", path: "/api/auth/sign-in-link" },
+  { method: "POST", path: "/api/auth/registration" },
+  { method: "POST", path: "/api/auth/signout" },
   { method: "GET", path: "/admin" },
   { method: "GET", path: "/missionary" },
   { method: "GET", path: "/web-studio" },
 ]);
 
-const SESSION_COOKIES = [
+const PROBE_COOKIES = [
   "sb-access-token=probe",
   "sb-probe-auth-token=probe",
   "asym-session=probe",
   "__Host-asym-session=probe",
-].join("; ");
+];
+
+const encoded = (value) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+
+function expiredSession() {
+  const expiresAt = Math.floor(Date.now() / 1000) - 24 * 60 * 60;
+
+  const accessToken = [
+    encoded({ alg: "HS256", typ: "JWT" }),
+    encoded({ sub: "probe", session_id: "probe", exp: expiresAt }),
+    "probe",
+  ].join(".");
+
+  const session = encoded({
+    access_token: accessToken,
+    refresh_token: "probe",
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: expiresAt,
+    user: { id: "probe" },
+  });
+
+  return `base64-${session}`;
+}
+
+const sessionCookies = (projectRef) =>
+  [
+    ...PROBE_COOKIES,
+    ...(projectRef
+      ? [`__Host-sb-${projectRef}-auth-token=${expiredSession()}`]
+      : []),
+  ].join("; ");
 
 const SHA = /^[a-f0-9]{40}$/;
+const PROJECT_REF = /^[a-z0-9]{20}$/;
 const NOT_PUBLIC_SUFFIXES = ["localhost", "local", "internal", "vercel.app"];
 
 const isUnder = (host, suffix) =>
@@ -95,14 +136,17 @@ function assertInputs({
   bypassSecrets,
   credentials,
   requireSignIn,
+  sha,
+  projectRef,
 }) {
   if (
     !sitePath.startsWith("/") ||
+    /[?#]/.test(sitePath) ||
     !URL.canParse(sitePath, site) ||
     new URL(sitePath, site).origin !== site.origin
   ) {
     throw new Error(
-      "The public path must start with / and stay on the test website. Nothing was asked.",
+      "The public path must start with /, stay on the test website and carry no query (?) or fragment (#). Nothing was asked.",
     );
   }
 
@@ -112,6 +156,24 @@ function assertInputs({
         `The protection value is sent only over https; ${base.origin} is not. Nothing was asked.`,
       );
     }
+  }
+
+  if (sha && !SHA.test(sha)) {
+    throw new Error("RELEASE_SHA is not a full commit SHA. Nothing was asked.");
+  }
+
+  if (projectRef && !PROJECT_REF.test(projectRef)) {
+    throw new Error(
+      "RELEASE_SUPABASE_PROJECT_REF is not a valid Supabase project ref. Nothing was asked.",
+    );
+  }
+
+  const unread = Object.keys(core).filter((app) => !bypassSecrets[app]);
+
+  if (projectRef && unread.length > 0) {
+    throw new Error(
+      `RELEASE_SUPABASE_PROJECT_REF needs every app's VERCEL_<APP>_AUTOMATION_BYPASS_SECRET, because an app names its database only to that value; missing for ${unread.join(", ")}. Nothing was asked.`,
+    );
   }
 
   const given = [credentials?.email, credentials?.password].filter(Boolean);
@@ -158,7 +220,7 @@ function createAsker({ request, timeoutMs, deadline }) {
         problem: null,
       };
     } catch {
-      return { problem: "gave no answer" };
+      return { problem: "gave no answer", answerLost: true };
     }
   };
 }
@@ -233,7 +295,25 @@ function refusalProblem(answer, base) {
     : "omitted Cache-Control: no-store";
 }
 
-function migrationProblem(answer, { base, bypassSecret, expected }) {
+function cmsPoolProblem(verdict) {
+  if (verdict === "runtime") {
+    return null;
+  }
+
+  if (verdict === undefined || verdict === null) {
+    return "carries no verdict on Payload's database pool";
+  }
+
+  if (!CMS_POOL_VERDICTS.includes(verdict)) {
+    return "carries an unknown verdict on Payload's database pool";
+  }
+
+  return verdict === "refused"
+    ? "reports that Payload's database pool was refused: it does not run as cms_runtime"
+    : `reports Payload's database pool as ${verdict}`;
+}
+
+function migrationProblem(answer, { app, base, bypassSecret, expected }) {
   const problem = statusProblem(answer, 200, base);
 
   if (problem) {
@@ -262,10 +342,14 @@ function migrationProblem(answer, { base, bypassSecret, expected }) {
     return "reports another serve-under-paths state";
   }
 
-  return expected.projectRef &&
+  if (
+    expected.projectRef &&
     body.database?.supabaseProjectRef !== expected.projectRef
-    ? "reads another database"
-    : null;
+  ) {
+    return "reads another database";
+  }
+
+  return app === "admin" ? cmsPoolProblem(body.cmsPool) : null;
 }
 
 function healthProblem(answer, { app, base, expected }) {
@@ -306,6 +390,7 @@ async function checkHealth({
   const problems = {
     "/api/health": healthProblem(health, { app, base, expected }),
     "/api/health/migrations": migrationProblem(migrations, {
+      app,
       base,
       bypassSecret,
       expected,
@@ -362,7 +447,11 @@ async function proveSignIn({ ask, base, credentials }) {
   const refused = statusProblem(signedIn, 200, base);
 
   if (refused) {
-    failures.push(`sign-in: /api/auth/sign-in ${refused}`);
+    const mayBeOpen = signedIn.answerLost
+      ? "; the test session may still be open on the server, so check the test account and end its sessions"
+      : "";
+
+    failures.push(`sign-in: /api/auth/sign-in ${refused}${mayBeOpen}`);
   } else if (jsonOf(signedIn)?.ok !== true) {
     failures.push("sign-in: /api/auth/sign-in did not report ok");
   } else if (jar.size === 0) {
@@ -430,7 +519,9 @@ async function checkSignIn({ ask, base, credentials }) {
   };
 }
 
-async function checkWebsite({ ask, site, sitePath }) {
+async function checkWebsite({ ask, site, sitePath, projectRef }) {
+  const cookie = sessionCookies(projectRef);
+
   const page = async (label, headers) => {
     const answer = await ask(site, sitePath, { headers });
 
@@ -445,7 +536,7 @@ async function checkWebsite({ ask, site, sitePath }) {
     const answer = await ask(site, path, {
       method,
       headers: {
-        cookie: SESSION_COOKIES,
+        cookie,
         ...(method === "POST" && { "content-type": "application/json" }),
       },
       ...(method === "POST" && { body: "{}" }),
@@ -458,7 +549,7 @@ async function checkWebsite({ ask, site, sitePath }) {
 
   const found = await Promise.all([
     page("", {}),
-    page(" with session cookies", { cookie: SESSION_COOKIES }),
+    page(" with session cookies", { cookie }),
     ...SITE_REFUSALS.map(refusal),
   ]);
 
@@ -503,11 +594,9 @@ export async function runDomainReleaseCheck(options) {
     bypassSecrets,
     credentials,
     requireSignIn,
+    sha,
+    projectRef,
   });
-
-  if (sha && !SHA.test(sha)) {
-    throw new Error("RELEASE_SHA is not a full commit SHA. Nothing was asked.");
-  }
 
   const ask = createAsker({
     request,
@@ -533,7 +622,7 @@ export async function runDomainReleaseCheck(options) {
       base: core.donor,
       credentials: signsIn ? credentials : null,
     }),
-    checkWebsite({ ask, site, sitePath }),
+    checkWebsite({ ask, site, sitePath, projectRef }),
   ]);
 
   const failures = [
