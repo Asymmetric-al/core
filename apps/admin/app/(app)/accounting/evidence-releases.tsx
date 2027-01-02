@@ -7,7 +7,7 @@ import type {
 } from "@asym/api/admin/accounting/evidence-review-answer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { Fragment, useId, useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { focusSoon } from "./books-form";
@@ -47,6 +47,7 @@ export function useEvidencePlace() {
 }
 
 export interface EvidenceWords {
+  sectionId: string;
   title: string;
   about: string;
   names: EvidenceNames;
@@ -123,7 +124,6 @@ export function EvidenceReleases<Review extends Shown>({
   above?: ReactNode;
   children: (review: Review, step: EvidenceStep) => ReactNode;
 }) {
-  const headingId = useId();
   const nameOf = useMonthName();
   const { pending } = change.sending;
   const { names } = words;
@@ -162,10 +162,10 @@ export function EvidenceReleases<Review extends Shown>({
   };
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+    <section aria-labelledby={words.sectionId} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2
-          id={headingId}
+          id={words.sectionId}
           ref={heading}
           tabIndex={-1}
           className="text-lg font-semibold tracking-tight outline-none"

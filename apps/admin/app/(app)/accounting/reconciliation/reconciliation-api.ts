@@ -1,5 +1,6 @@
 import {
   RECONCILIATION_BLOCKED,
+  bankEvidenceAnswerSchema,
   bankLedgerLinkedSchema,
   finishedReconciliationAnswerSchema,
   reconciliationAnswerSchema,
@@ -136,6 +137,22 @@ export async function loadFinished(
   );
 }
 
+export const loadEvidence = async (
+  reconciliationId: string,
+  signal?: AbortSignal,
+) =>
+  foundIn(
+    await readRoute(
+      () =>
+        ownApiFetch(
+          `${ROUTE}/evidence?${new URLSearchParams({ reconciliationId })}`,
+          { signal },
+        ),
+      bankEvidenceAnswerSchema,
+      { refused: "What changed couldn’t be read.", unread: UNREAD },
+    ),
+  );
+
 interface Entity {
   legalEntityId: string;
 }
@@ -247,4 +264,19 @@ export async function changeReconciliation(
     revision,
     matchesUndone,
   };
+}
+
+export interface AcceptanceAsked extends Entity {
+  reconciliationId: string;
+  expectedRevision: number;
+  changesSha256: string;
+  reason: string;
+}
+
+export async function acceptEvidence(body: AcceptanceAsked, commandId: string) {
+  await writeRoute(
+    () => post("evidence", { ...body, commandId }),
+    reconciliationChangedSchema,
+    { ...WORDS, refused: "The change wasn’t accepted." },
+  );
 }

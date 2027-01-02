@@ -33,6 +33,7 @@ import {
 import { TickBox, focusSoon } from "./books-form";
 import { ChangeForm } from "./change-form";
 import { ReadingFailed } from "./reading-failed";
+import { SECTIONS } from "./section-ids";
 import {
   useBookCheck,
   useBookHold,
@@ -417,7 +418,7 @@ function WasMissing({ check }: { check: BookCheck }) {
 const UNREAD = "Whether these books need a check couldn’t be read";
 
 export function BookCheckSection() {
-  const headingId = useId();
+  const headingId = SECTIONS.bookCheck;
   const heading = useRef<HTMLHeadingElement>(null);
   const { check, failed, retry } = useBookCheck();
   const [holds, setHolds] = useState({ now: false, count: 0 });

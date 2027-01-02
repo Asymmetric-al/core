@@ -20322,6 +20322,19 @@ export type Database = {
         Args: { p_donation_id: string | null };
         Returns: Json;
       };
+      accept_bank_evidence_change: {
+        Args: {
+          p_changes_sha256: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_reconciliation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       accept_membership_invitation: {
         Args: { p_selector: string | null; p_verifier: string | null };
         Returns: Json;
@@ -23851,6 +23864,20 @@ export type Database = {
         };
         Returns: Json;
       };
+      hard_close_accounting_period: {
+        Args: {
+          p_attestation: Json | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+          p_view_sha256: string | null;
+        };
+        Returns: Json;
+      };
       has_eve_policy_permission: {
         Args: {
           p_actor_role: string | null;
@@ -26488,6 +26515,14 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_close: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_accounting_connection: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -26650,6 +26685,14 @@ export type Database = {
           p_statement_id: string | null;
           p_tenant_id: string;
           p_with_earlier: boolean | null;
+        };
+        Returns: Json;
+      };
+      read_bank_evidence_changes: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_reconciliation_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

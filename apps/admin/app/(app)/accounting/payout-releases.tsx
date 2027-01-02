@@ -11,6 +11,7 @@ import {
   stepsCounted,
 } from "./payout-release-words";
 import { PayoutReviewSteps } from "./payout-review";
+import { SECTIONS } from "./section-ids";
 import {
   usePayoutRelease,
   usePayoutReview,
@@ -18,6 +19,7 @@ import {
 } from "./use-releases";
 
 const WORDS: EvidenceWords = {
+  sectionId: SECTIONS.payouts,
   title: "Payouts to your bank",
   about:
     "A payout has two steps: it leaves your payment processor, and it arrives at your bank. If it comes back, that’s a third step. Check the steps of a month here, then release them.",

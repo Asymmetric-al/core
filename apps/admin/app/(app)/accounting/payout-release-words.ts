@@ -102,7 +102,7 @@ export function payoutsInWords(steps: readonly Moved[]) {
   });
 }
 
-const WAITS: Record<
+export const PAYOUT_WAITS: Record<
   Exclude<PayoutWait, "bank_balance_reconciled">,
   LeftOutWords
 > = {
@@ -200,8 +200,8 @@ export const LATE_PAYOUT_WORDS: Record<LatePayout, LeftOutWords> = {
 
 const isWait = (
   reason: ReviewedPayout["reason"],
-): reason is keyof typeof WAITS =>
-  reason !== null && Object.hasOwn(WAITS, reason);
+): reason is keyof typeof PAYOUT_WAITS =>
+  reason !== null && Object.hasOwn(PAYOUT_WAITS, reason);
 
 const SHARED: Record<BalanceRule, (held: string) => string> = {
   shared: (held) =>
@@ -222,14 +222,14 @@ const ofABalance = (reason: PayoutWait, held: number | null) => {
     return {
       title:
         "Not everything your payment processor held for you when this payout left is in your books yet",
-      who: WAITS.movements_waiting.who,
+      who: PAYOUT_WAITS.movements_waiting.who,
     };
   }
 
   return reason === "balance_differs" && held !== null
     ? {
-        title: `${WAITS.balance_differs.title}: ${inDollars(held)} then`,
-        who: WAITS.balance_differs.who,
+        title: `${PAYOUT_WAITS.balance_differs.title}: ${inDollars(held)} then`,
+        who: PAYOUT_WAITS.balance_differs.who,
       }
     : null;
 };
@@ -256,7 +256,8 @@ export function waitInWords(
   }
 
   return (
-    (byBalance ? ofABalance(reason, byBalance.held) : null) ?? WAITS[reason]
+    (byBalance ? ofABalance(reason, byBalance.held) : null) ??
+    PAYOUT_WAITS[reason]
   );
 }
 
