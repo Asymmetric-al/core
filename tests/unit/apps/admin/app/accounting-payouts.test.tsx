@@ -471,6 +471,27 @@ describe("AL-1080: the payouts page", () => {
     );
   });
 
+  it("says which steps of the payout are in the books, with their days", async () => {
+    answers.payout = opened({
+      inBooks: {
+        opening: null,
+        steps: [
+          {
+            event: "payout_left",
+            entryId: "entry-1",
+            entryDate: "2026-03-12",
+            byHand: false,
+          },
+        ],
+      },
+    });
+    const view = show(ONE);
+    await parts(view);
+    expect(fact(view, "Books")).toBe(
+      "Payout left your payment processor: March 12, 2026.",
+    );
+  });
+
   it("doesn’t take an older server’s silence for a fee check", async () => {
     const view = show(ONE);
     await parts(view);

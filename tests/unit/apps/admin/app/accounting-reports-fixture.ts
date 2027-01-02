@@ -178,6 +178,7 @@ export const GAPS: ReportGaps = {
   giftsNotReleased: 3,
   giftsChanged: 1,
   termsNotDecided: 2,
+  placedGiftsNotDecided: 4,
   giftsWithoutTerms: 1,
   sharedCostMonths: 1,
   feesNotReleased: 2,

@@ -127,19 +127,21 @@ export function ChangeForm<Change>({
           problems={now}
         />
       ) : null}
-      {renderFields?.(problemOf)}
-      <TextField
-        id={reasonId}
-        required
-        label={reasonLabel}
-        description={reasonDescription}
-        value={reason}
-        onChange={setReason}
-        problem={problemOf(reasonId)}
-        multiline
-        autoFocus={renderFields === undefined}
-      />
-      {renderQuestion?.(problemOf)}
+      <div inert={pending} className="contents">
+        {renderFields?.(problemOf)}
+        <TextField
+          id={reasonId}
+          required
+          label={reasonLabel}
+          description={reasonDescription}
+          value={reason}
+          onChange={setReason}
+          problem={problemOf(reasonId)}
+          multiline
+          autoFocus={renderFields === undefined}
+        />
+        {renderQuestion?.(problemOf)}
+      </div>
       {missing ? null : children}
       <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         {held ? null : (

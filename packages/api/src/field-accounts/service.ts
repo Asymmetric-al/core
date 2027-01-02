@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { integrityCaseOperations } from "./checks/operations";
+import { integrityChecks } from "./checks/worker";
+import { supportCycleOperations } from "./cycles/operations";
 import { giftRecovery } from "./gift-recovery";
 import { supportUpdateOperations } from "./support-updates/operations";
 import { publicationOperations } from "./publication/operations";
@@ -219,6 +222,8 @@ export function createFieldAccountOperationsService(
     ...expenseProgramOperations(context, database),
     ...expenseClaimOperations(context, database),
     ...reimbursementOperations(context, database),
+    ...supportCycleOperations(context, database),
+    ...integrityCaseOperations(context, database),
 
     async getDoorway(input: Json): Promise<FieldAccountsDoorwayResult> {
       const scope = scopeSchema.safeParse(input);
@@ -491,7 +496,11 @@ export function createFieldAccountOperationsService(
   };
 }
 
-createFieldAccountOperationsService.forWorker = giftRecovery;
+createFieldAccountOperationsService.forWorker = (
+  call: Parameters<typeof giftRecovery>[0] &
+    Parameters<typeof integrityChecks>[0],
+  hasTime?: () => boolean,
+) => ({ ...giftRecovery(call, hasTime), ...integrityChecks(call) });
 
 export type FieldAccountOperationsService = ReturnType<
   typeof createFieldAccountOperationsService

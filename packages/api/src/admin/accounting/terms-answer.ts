@@ -45,7 +45,7 @@ export const termsKeySchema = z
 export const restrictionKeySchema = z
   .string()
   .regex(
-    /^(?:(?:fund:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:)?(?:missionary:)?(?:no_words_saved|[0-9a-f]{64})|opening:[1-9]\d{0,8})$/u,
+    /^(?:(?:fund:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:)?(?:missionary:)?(?:no_words_saved|[0-9a-f]{64}|line:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})|opening:[1-9]\d{0,8})$/u,
   );
 
 export const termsChoicesWithEndSchema = z.object({
@@ -96,7 +96,7 @@ export const TERMS_REFUSED: Record<TermsRefusal, string> = {
 export const TERMS_CHANGED =
   "These terms were already decided, so this decision wasn’t saved. Check what it says now.";
 
-const waitingSchema = z.object({
+export const waitingSchema = z.object({
   currency: z.string().length(3),
   gifts: z.number().int().positive(),
   amount: z.number().int().positive(),

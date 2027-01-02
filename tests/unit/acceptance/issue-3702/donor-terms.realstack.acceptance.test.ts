@@ -277,33 +277,12 @@ describe.skipIf(!ADMIN_URL)(
 
       it.each([
         [
-          "a split that review changed",
-          `jsonb_set(purpose_snapshot,'{allocation,state}','"changed_in_review"')`,
-        ],
-        [
-          "a purpose that staff chose",
-          `jsonb_set(purpose_snapshot,'{allocation,state}','"chosen_by_staff"')`,
-        ],
-        ["no saved purpose", "null"],
-        [
           "a fund that was a missionary's when the donor gave",
           `jsonb_set(purpose_snapshot,'{identity,fund_kind}','"missionary"')`,
         ],
         [
           "a missionary the donor gave for",
           `jsonb_set(purpose_snapshot,'{identity,missionary_id}','"b0000000-0000-4000-8000-000000000001"')`,
-        ],
-        [
-          "a payment that staff divided",
-          `jsonb_set(purpose_snapshot,'{monthly_signup_terms}','{"state":"allocated_by_staff"}')`,
-        ],
-        [
-          "a line of the sign-up that is not known",
-          `jsonb_set(purpose_snapshot,'{monthly_signup_terms}','{"state":"line_not_identified"}')`,
-        ],
-        [
-          "a sign-up that was not found",
-          `jsonb_set(purpose_snapshot,'{monthly_signup_terms}','{"state":"terms_version_not_found"}')`,
         ],
       ])(
         "keeps a gift with %s waiting, counted by itself, whatever is decided",
@@ -322,6 +301,59 @@ describe.skipIf(!ADMIN_URL)(
               sets: [{ terms_key: NO_WORDS, waiting: usd(1, 1050) }],
               other_waiting: usd(1, 2550),
             });
+          }),
+      );
+
+      it.each([
+        [
+          "a split that review changed",
+          `jsonb_set(purpose_snapshot,'{allocation,state}','"changed_in_review"')`,
+        ],
+        [
+          "a purpose that staff chose",
+          `jsonb_set(purpose_snapshot,'{allocation,state}','"chosen_by_staff"')`,
+        ],
+        ["no saved purpose", "null"],
+        [
+          "a payment that staff divided",
+          `jsonb_set(purpose_snapshot,'{monthly_signup_terms}','{"state":"allocated_by_staff"}')`,
+        ],
+        [
+          "a line of the sign-up that is not known",
+          `jsonb_set(purpose_snapshot,'{monthly_signup_terms}','{"state":"line_not_identified"}')`,
+        ],
+        [
+          "a sign-up that was not found",
+          `jsonb_set(purpose_snapshot,'{monthly_signup_terms}','{"state":"terms_version_not_found"}')`,
+        ],
+      ])(
+        "takes no answer to the words of a Fund for a gift with %s, and asks for one of its own",
+        (_, value) =>
+          inTx(db, async () => {
+            const world = await kit.books();
+            const quiet = await kit.fund(world, { note: null });
+            await kit.gift(world, [{ fund: quiet, amount: 1050 }]);
+            const gift = await kit.gift(world, [{ fund: quiet, amount: 2550 }]);
+            await kit.changeLines(gift, value);
+            await decide(db, world, { fund: quiet, key: NO_WORDS });
+            await expect(kit.lineTerms(gift, world.tenant)).resolves.toEqual([
+              OPEN,
+            ]);
+            await expect(termsOf(db, world)).resolves.toMatchObject({
+              sets: [{ terms_key: NO_WORDS, waiting: usd(1, 1050) }],
+              other_waiting: [],
+            });
+            expect(
+              (
+                await decide(db, world, {
+                  fund: quiet,
+                  key: `line:${await kit.lineId(gift, 1)}`,
+                })
+              ).data,
+            ).toMatchObject(APPLIED);
+            await expect(kit.lineTerms(gift, world.tenant)).resolves.toEqual([
+              answers("without_donor_restrictions", "unconditional", "own"),
+            ]);
           }),
       );
 
@@ -1064,20 +1096,26 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
+          "private.accounting_decisions_unproven",
           "private.accounting_gift_kind",
           "private.accounting_gift_line_terms",
+          "private.accounting_line_decision_key",
+          "private.accounting_placed_gifts",
           "private.accounting_refund_release_complete",
           "private.accounting_release_complete",
           "private.accounting_report_gaps",
           "private.accounting_terms_line",
           "private.accounting_terms_not_decided",
           "private.accounting_terms_sets",
+          "private.native_decisions_hold",
           "private.native_restriction_ends",
           "private.native_restriction_is_known",
           "public.decide_accounting_donor_terms",
           "public.read_accounting_donor_terms",
           "tenant_guard.decide_accounting_donor_terms",
+          "tenant_guard.decide_accounting_placed_gifts",
           "tenant_guard.read_accounting_donor_terms",
+          "tenant_guard.read_accounting_placed_gifts",
         ]);
 
         const { rows: locks } = await db.query<{ source: string }>(

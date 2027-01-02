@@ -87,6 +87,12 @@ export const LARGE_TABLES = Object.freeze({
     "two or more rows per occurrence under a Field Account, its two sides, never changed",
   "private.field_account_coverage":
     "one or more rows per occurrence under a Field Account, the facts of Giving it counts",
+  "private.field_account_ingestion":
+    "one row per occurrence under a Field Account once a close has looked at it, its place in the order of arrival, never changed",
+  "private.field_account_close_items":
+    "one row per occurrence that a support cycle covered, kept for good and never changed",
+  "private.field_account_close_lines":
+    "one row per Field Account in every closed support cycle, kept for good and never changed",
   "public.contribution_dating_facts":
     "one row per posted gift and per date correction, kept with the ledger",
   "public.gift_receipt_facts":

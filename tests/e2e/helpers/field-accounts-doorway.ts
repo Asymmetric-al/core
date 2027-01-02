@@ -6,6 +6,7 @@ import type { Browser, Locator, Page } from "@playwright/test";
 
 import { authMailPorts } from "../../../scripts/e2e/auth-mail-ports.mjs";
 import { readAuthMailEnv } from "./auth-mail";
+import { waitForMotionToEnd } from "./overlay";
 import { DEMO, signIn, withOwner } from "./request-scope-reads";
 import type { Person } from "./request-scope-reads";
 
@@ -31,6 +32,16 @@ export const OWN_EXPENSES = "/api/missionary/expenses";
 export const NOT_STARTED = "Field Accounts haven’t started yet";
 
 export const TABLES = [
+  "field_account_assessment_determinations",
+  "field_account_close_items",
+  "field_account_close_lines",
+  "field_account_closes",
+  "field_account_cadences",
+  "field_account_ingestion",
+  "field_account_provider_dates",
+  "field_account_entries",
+  "field_account_coverage",
+  "field_account_occurrences",
   "reimbursement_payment_coverage",
   "external_payment_occurrences",
   "reimbursement_handoff_coverage",
@@ -434,6 +445,8 @@ export async function expectFitsAndAccessible(page: Page, scope = "main") {
     width: window.width,
     height: Math.max(window.height, pageHeight),
   });
+
+  await waitForMotionToEnd(page.locator("html"));
 
   const { violations } = await new AxeBuilder({ page })
     .include(scope)

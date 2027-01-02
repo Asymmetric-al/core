@@ -80,7 +80,10 @@ export type ChargeOptions = {
   start?: number;
   reason?: string;
   pi?: string;
+  at?: number;
 };
+
+export type AdoptionOptions = { at?: number; reason?: string };
 
 export function monthlyKit(db: Client) {
   const kit = ledgerKit(db);
@@ -321,6 +324,7 @@ export function monthlyKit(db: Client) {
 
     const stored = await storeEvent(db, gift.side, {
       type: "invoice.paid",
+      created: options.at,
       payload: (event) => ({ ...event, data: { object } }),
     });
 
@@ -360,6 +364,7 @@ export function monthlyKit(db: Client) {
     caseId: unknown,
     cents: number[],
     order = gift.lines.map((_, index) => index),
+    reason = "Checked with the donor",
   ) {
     const answer = readCommand(
       (
@@ -376,7 +381,7 @@ export function monthlyKit(db: Client) {
                 amount_cents: cents[index],
               })),
             ),
-            "Checked with the donor",
+            reason,
           ],
         )
       ).rows[0],
@@ -527,9 +532,15 @@ export function monthlyKit(db: Client) {
     );
   }
 
-  async function adoptParked(side: Side, who: Staff, fund: string) {
+  async function adoptParked(
+    side: Side,
+    who: Staff,
+    fund: string,
+    { at, reason = "Reviewed payment evidence" }: AdoptionOptions = {},
+  ) {
     const stored = await storeEvent(db, side, {
       pi: sid("pi"),
+      created: at,
       amount: 2500,
       received: 2500,
       metadata: {},
@@ -547,10 +558,11 @@ export function monthlyKit(db: Client) {
         await asCaller(
           db,
           who,
-          "select public.resolve_parked_provider_work('event_case',$1,0,'adopt','Reviewed payment evidence',true,null,$2::jsonb) as r",
+          "select public.resolve_parked_provider_work('event_case',$1,0,'adopt',$3,true,null,$2::jsonb) as r",
           [
             readRowId(parked.rows[0]),
             JSON.stringify([{ fund_id: fund, amount: 2500 }]),
+            reason,
           ],
         )
       ).rows[0],

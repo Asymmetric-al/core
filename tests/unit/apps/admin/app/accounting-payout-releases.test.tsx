@@ -171,7 +171,7 @@ afterEach(() => {
 const mount = () =>
   render(
     <QueryClientProvider client={client}>
-      <PayoutReleases legalEntityId={ENTITY} />
+      <PayoutReleases legalEntityId={ENTITY} funds={[]} canManage />
     </QueryClientProvider>,
   );
 
@@ -246,7 +246,7 @@ describe("AL-3702: the review of the payouts", () => {
       "Payout left your payment processor$167.02February 14, 2026. See this payout",
     );
     expect(there).toContain(
-      "Payout arrived at your bank$167.02February 16, 2026, Checking (ends in 4242). See this payout",
+      "Payout arrived at your bank$167.02Expected February 16, 2026, Checking (ends in 4242). See this payout",
     );
 
     for (const part of [
@@ -328,12 +328,61 @@ describe("AL-3702: the review of the payouts", () => {
     });
     const [part, all, withAList] = wordsOf(await show());
     expect(part).toContain(
-      "Your payment processor doesn’t say which gifts are in this payout. It held $291.30 for you in your books then, so each fund that had money there gives its part of it.",
+      "Your books show $291.30 at the payment processor. This payout takes part of that balance. Each fund with a positive balance contributes in proportion to its share.",
     );
     expect(all).toContain(
       "This payout takes everything your payment processor held for you in your books then, so each fund gives exactly what it had there.",
     );
     expect(withAList).not.toContain("held");
+  });
+
+  it("distinguishes the expected day from the day in the books", async () => {
+    answers.destinations = destined({ destinations: [LINKED] });
+    answers.review = reviewed({
+      openingDate: "2026-02-01",
+      months: [{ monthStart: "2026-02-01", state: "open", payouts: 1 }],
+      payouts: [
+        arrived(1, 16_702, {
+          happenedOn: "2026-01-31",
+          accountingDate: "2026-02-01",
+          fromTheOpening: 16_702,
+        }),
+      ],
+    });
+    const [payout] = wordsOf(await show());
+    expect(payout).toContain(
+      "Expected January 31, 2026. In your books February 1, 2026",
+    );
+  });
+
+  it("says how the books treat a payout that came back after the opening", async () => {
+    answers.review = reviewed({
+      ...NOTHING_IN,
+      payouts: [
+        waiting(1, "payout_crosses_the_opening", { event: "payout_returned" }),
+      ],
+    });
+    const [payout] = wordsOf(await show(), "Payouts that wait");
+    expect(payout).toContain(
+      "Asym counts this payout as in your bank before your books opened, but it came back after that",
+    );
+  });
+
+  it("asks for the bank statement when an arrival could be on either side of the opening", async () => {
+    answers.review = reviewed({
+      ...NOTHING_IN,
+      payouts: [
+        waiting(1, "payout_arrival_unclear", { event: "payout_arrived" }),
+      ],
+    });
+    const [uncertain] = wordsOf(await show(), "Payouts that wait");
+
+    expect(uncertain).toContain(
+      "Asym can’t tell whether this payout reached your bank before your books opened",
+    );
+    expect(uncertain).toContain(
+      "Check the deposit date on your bank statement against your opening balances.",
+    );
   });
 
   it("says what a payout that names no gifts waits for", async () => {
@@ -347,11 +396,15 @@ describe("AL-3702: the review of the payouts", () => {
           byBalance: { held: null, rule: null },
           waits: [{ reason: "payout_not_released", count: 1, amount: -15_000 }],
         }),
+        waiting(3, "later_payout_booked", {
+          byBalance: { held: null, rule: null },
+          waits: [{ reason: "cost_not_released", count: 1, amount: -100 }],
+        }),
       ],
     });
-    const [differs, before] = wordsOf(await show(), "Payouts that wait");
+    const [differs, before, older] = wordsOf(await show(), "Payouts that wait");
     expect(differs).toContain(
-      "This payout isn’t what your books say your payment processor held for you: $251.30 then.",
+      "This payout doesn’t match the amount available. Your books show a total of $251.30 at the payment processor.",
     );
     expect(differs).toContain(
       "Check the payout amount against the processor’s records.",
@@ -361,6 +414,33 @@ describe("AL-3702: the review of the payouts", () => {
     );
     expect(before).toContain(
       "1 earlier payout step isn’t released yet, -$150.00. Your team releases payouts here.",
+    );
+    expect(older).toContain(
+      "A payout that left later is already in your books. Asym worked out that one without this one, so it can’t tell any more which funds this money came from.",
+    );
+    expect(older).toContain("1 fee isn’t released yet, -$1.00.");
+  });
+
+  it("names the gift whose Fund is missing at the opening", async () => {
+    answers.review = reviewed({
+      ...NOTHING_IN,
+      payouts: [
+        waiting(1, "movements_waiting", {
+          waits: [
+            {
+              reason: "opening_gift_unknown",
+              gift: "txn_opening",
+              count: 1,
+              amount: 6000,
+            },
+          ],
+        }),
+      ],
+    });
+    const [item] = wordsOf(await show(), "Payouts that wait");
+    expect(item).toContain("txn_opening");
+    expect(item).toContain(
+      "Check the gift in Giving against your opening balances.",
     );
   });
 
@@ -905,11 +985,12 @@ describe("AL-3702: a release of payouts in the list", () => {
         left: { payouts: 2, amount: 20_000 },
         arrived: { payouts: 1, amount: 16_702 },
         returned: { payouts: 1, amount: 3298 },
+        takenBack: { payouts: 1, amount: 4400 },
       },
     });
     const view = await list();
     expect(says(view)).toContain(
-      "2 payouts left your payment processor, $200.00; 1 payout arrived at your bank, $167.02; 1 payout came back, $32.98",
+      "2 payouts left your payment processor, $200.00; 1 payout arrived at your bank, $167.02; 1 payout came back, $32.98; 1 payout step taken back, $44.00",
     );
     expect(says(view)).not.toContain("$350.00");
   });
@@ -923,7 +1004,7 @@ describe("AL-3702: a release of payouts in the list", () => {
       "Payout left your payment processor: $167.02, January 31, 2026, in the books February 1, 2026",
     );
     expect(says(view)).toContain(
-      "Payout arrived at your bank: $167.02, February 2, 2026",
+      "Payout arrived at your bank: $167.02, expected February 2, 2026",
     );
     expect(
       view.getByText("Rules and funds:").nextElementSibling?.textContent,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useEffectEvent } from "react";
 import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
@@ -71,10 +72,26 @@ const RULES: ChangeRules<CloseAsked, AccountingPeriods> = {
     saved: "The month was closed for good",
   }),
   overtaken: PERIODS_CHANGED,
+  finalWords: (stored) =>
+    stored === null
+      ? "Your earlier request went through."
+      : `Your earlier request went through. What you said you checked: “${stored.reason}”`,
 };
 
 export const useCloseChange = (
   shown: AccountingPeriods,
   heading: RefObject<HTMLHeadingElement | null>,
   close: () => void,
-) => useChange(RULES, shown, heading, close);
+) => {
+  const change = useChange(RULES, shown, heading, close);
+  const { stored } = change.sending;
+  const settle = useEffectEvent(() => change.sending.onStored(true));
+
+  useEffect(() => {
+    if (stored !== null) {
+      settle();
+    }
+  }, [stored]);
+
+  return change;
+};

@@ -168,6 +168,29 @@ evidence. Publication of this record does not complete those qualification tasks
 - It moves no money. Asym calls no provider, and a record says only that finance
   attests to the payment.
 
+### 2026-12-29: Closing a support cycle (AL-1148, AL-1149)
+
+- `field_accounts.close_cycles` (the finance sub-role) reads the review of a
+  support cycle and what closed cycles say, and closes the cycle, for the Legal
+  Entities in scope. Administrators do not hold it.
+- How often cycles close is one choice for the whole organization. Making it
+  needs the same right and every Legal Entity with Field Accounts in scope.
+- The right changes no balance and holds back no gift. It closes no books and
+  no accounting period: those keep the `accounting.*` rights.
+
+### 2026-12-30: Checking the Field Accounts (AL-1150)
+
+- `field_accounts.view_integrity` (the finance sub-role) reads what Asym's checks
+  of the Field Accounts found, for the Legal Entities in scope: each problem, the
+  accounts it affects and what was done about it. Administrators do not hold it.
+- `field_accounts.repair_integrity` has a gift that a check found missing counted.
+  It is separate because Phase 12 grants viewing a case and each repair apart.
+  Finance staff hold both today.
+- The right to repair is not enough by itself: nothing is added while the opening
+  balance is in doubt, and only a later check closes the case.
+- Nobody enters an amount with either right. Neither moves money, changes a closed
+  cycle or holds back a gift.
+
 ## Related contracts
 
 - [Amended Phase 3 PRD](../prds/sitestacker-parity/phase-03-minimum-permission-role-scoped-projection-foundation.md)

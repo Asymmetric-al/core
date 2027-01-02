@@ -91,7 +91,14 @@ const NEXT_MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
   ...newestFirst(
-    booksFilesFrom("20270357366804_al1091_refunds.sql"),
+    booksFilesFrom("20270357366772_al3702_dispute_above_balance.sql"),
+    [
+      "20270357352690_al3702_donor_terms.sql",
+      "20270357366140_al3702_missionary_gifts.sql",
+      "20270357366770_al3702_dispute_program_fund.sql",
+      "20270357366771_al3702_books_locks_and_speed.sql",
+      "20270357366784_al695_missionary_words.sql",
+    ],
     filesFrom("20270357366785_al1144_live_balance.sql"),
   ),
   "20270357366768_al1184_expense_program.sql",

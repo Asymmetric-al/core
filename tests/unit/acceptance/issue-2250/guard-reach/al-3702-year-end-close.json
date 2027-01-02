@@ -6,7 +6,6 @@
     "private.accept_bank_evidence(tenant_guard.command_context,uuid,date,text,uuid,uuid) EXECUTE",
     "private.bank_evidence_accepted(uuid,uuid) EXECUTE",
     "private.bank_evidence_change_list(uuid,uuid,uuid) EXECUTE",
-    "private.close_bank_account_states(uuid,uuid,bigint,date) EXECUTE",
     "private.close_year_end_exception(uuid,uuid) EXECUTE"
   ]
 }

@@ -1,4 +1,5 @@
 export const ACCOUNTING_NAME_LOOKUPS = {
+  "private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer)": 2,
   "private.bank_evidence_page(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)": 1,
   "private.native_book_check_shown(text,integer)": 1,
   "tenant_guard.read_accounting_book_changes(uuid,uuid)": 1,

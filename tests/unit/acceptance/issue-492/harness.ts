@@ -65,6 +65,12 @@ export const FIELD_ACCOUNTS = [
 export const FIELD_ACCOUNT_PEOPLE = ["field_accounts.manage_people"];
 export const PUBLICATION = ["field_accounts.manage_publication"];
 
+export const SUPPORT_CYCLES = [
+  "field_accounts.close_cycles",
+  "field_accounts.view_integrity",
+  "field_accounts.repair_integrity",
+];
+
 export const EXPENSES = [
   "expenses.manage_program",
   "expenses.activate_program",
@@ -103,6 +109,7 @@ export const ALL = [
   ...FIELD_ACCOUNTS,
   ...FIELD_ACCOUNT_PEOPLE,
   ...PUBLICATION,
+  ...SUPPORT_CYCLES,
   ...EXPENSES,
   ...MISSIONARY,
   ...REPLY_ADDRESSES,
@@ -134,6 +141,7 @@ export const BUNDLES = {
     ...FIELD_ACCOUNTS,
     ...FIELD_ACCOUNT_PEOPLE,
     ...PUBLICATION,
+    ...SUPPORT_CYCLES,
     ...EXPENSES,
   ],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],

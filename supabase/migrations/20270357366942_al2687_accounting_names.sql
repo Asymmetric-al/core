@@ -11,11 +11,13 @@
 --    This is the rule of the CRM notes (private.crm_note_author_names). Every other login
 --    keeps the name it has today. Outside the organization's own command it returns
 --    nothing.
--- 2. The 22 functions below ask it instead of private.profile_display_name(...), in 26
+-- 2. The 23 functions below ask it instead of private.profile_display_name(...), in 28
 --    places. Three of them came with the check after a restore (AL-3702) and a change of
---    books (AL-1051), and read_bank_evidence_changes(...) with the close of a year
---    (AL-3702). private.native_book_check_shown(...) is not told the organization, so it
---    asks for the one of the command. Nothing else in them changes: each must have the
+--    books (AL-1051), read_bank_evidence_changes(...) with the close of a year (AL-3702),
+--    and private.accounting_placed_gifts(...) with the gifts that staff placed (AL-3702):
+--    who took a payment in or changed its split, and who decided about it.
+--    private.native_book_check_shown(...) is not told the organization, so it asks for
+--    the one of the command. Nothing else in them changes: each must have the
 --    exact body and number of lookups, and only the start of the call is replaced.
 --    CREATE OR REPLACE keeps each owner, grant, setting and comment. It runs as the owner
 --    of each function, so tenant_guard may create in its schema until the last block ends.
@@ -24,12 +26,14 @@
 -- fields, and private.profile_display_name(...), which care and the agents also use.
 -- tenant_guard.read_expense_program(...), read_submitted_expenses(...) and
 -- read_reimbursements(...) already name a protected member this way, by any login of
--- theirs (AL-1184, AL-1185, AL-1212). Names of workers' funds were never shown in these
+-- theirs (AL-1184, AL-1185, AL-1212). So does
+-- private.field_account_close_summary(...), who closed a support cycle (AL-1148), with its
+-- own lookup, because Field Accounts never ask Accounting. Names of workers' funds were never shown in these
 -- readers.
 --
 -- Running release: the names stay text or null, so its code reads the same answers.
 --
--- Locks. Catalog locks on the 22 functions, bounded by lock_timeout = '5s'. No table.
+-- Locks. Catalog locks on the 23 functions, bounded by lock_timeout = '5s'. No table.
 --
 -- Recovery. This file runs in one transaction. A second run stops at CREATE FUNCTION
 -- with SQLSTATE 42723 (duplicate_function) and changes nothing. The check is true only
@@ -83,26 +87,27 @@ DECLARE
 BEGIN
   FOR v_reader IN
     SELECT * FROM (VALUES
+      ('private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer)', 'c694ac68b26baf383b749c9f064d77f2'),
       ('private.bank_evidence_page(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', '878844e3b8b2e40bd3a33a81d1dee3ad'),
       ('private.native_book_check_shown(text,integer)', '4e86aba49b29f8f575ca43c18af0f0bb'),
       ('tenant_guard.read_accounting_book_changes(uuid,uuid)', '4e90c714a344629b690d86ad3aff40f8'),
       ('tenant_guard.read_accounting_book_check(uuid,uuid)', '06f663588d94b149be48f3ace520950d'),
       ('tenant_guard.read_accounting_books(uuid,uuid)', 'caef125f7fc8d14fddb5abc6c82b87be'),
-      ('tenant_guard.read_accounting_chart(uuid,uuid)', 'dbd471471a50c05c7bc48c27cd216413'),
+      ('tenant_guard.read_accounting_chart(uuid,uuid)', '7541441909a9041663fc22a81716f4fe'),
       ('tenant_guard.read_accounting_connection(uuid,uuid)', 'c51303401439c7a7f4affe0c2a56f947'),
-      ('tenant_guard.read_accounting_donor_terms(uuid,uuid)', 'f2f5e26ee07127d0043625bb4a8967bb'),
+      ('tenant_guard.read_accounting_donor_terms(uuid,uuid)', '0aed4881af37616fd64334f3a3fba317'),
       ('tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)', '7d039ef729a541e8005f4ec04b847495'),
       ('tenant_guard.read_accounting_entry(uuid,uuid,uuid)', '67339f5bfff3a6314174dbb31f1a0b1b'),
       ('tenant_guard.read_accounting_fund_mapping(uuid,uuid)', '43fb7abdc768c96b0e43fb400c54100d'),
       ('tenant_guard.read_accounting_periods(uuid,uuid)', '677ceb4da56165d4f91bf450bd4214d6'),
       ('tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)', '78856a2be4e59f957a7105f3dcd8f94c'),
-      ('tenant_guard.read_accounting_release(uuid,uuid,uuid)', 'fa47954a9fd060f4ed0e0e37c458f21c'),
+      ('tenant_guard.read_accounting_release(uuid,uuid,uuid)', '72ddb4e8d9ba438ea42e939cbcf9593b'),
       ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', '14785ad5e6198e693a6b68b3306e6166'),
       ('tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)', 'a96c9368f78ba75cb331761a265ad99f'),
       ('tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', 'fc9e984450e696b0173a473a367f5e66'),
       ('tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)', '4ddf3b6bd6bad09814563c987dd22583'),
-      ('tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)', '3aa936af6fb0486e7ecab3ec21f149a6'),
-      ('tenant_guard.read_bank_reconciliations(uuid,uuid)', 'eded5e985c569df99d283ac957c67f62'),
+      ('tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)', 'e2a2b3fab16024ea98250ebcad8ce589'),
+      ('tenant_guard.read_bank_reconciliations(uuid,uuid)', 'f85a199cbc195c076940dd273d05d84e'),
       ('tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)', '8c4d03321c8d6bdada4c5a5b84d68b55'),
       ('tenant_guard.read_opening_package(uuid,uuid,bigint)', 'f79782f2a6b18d1d45e4ed3131ce4812')
     ) AS r (signature, body)
@@ -125,6 +130,7 @@ DECLARE
 BEGIN
   FOR v_reader IN
     SELECT * FROM (VALUES
+      ('private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer)', 2, 'p_tenant_id'),
       ('private.bank_evidence_page(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', 1, 'p_tenant_id'),
       ('private.native_book_check_shown(text,integer)', 1, '(SELECT tenant_guard.current_tenant_id())')
     ) AS r (signature, times, tenant)

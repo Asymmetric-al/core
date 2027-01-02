@@ -18,6 +18,8 @@ type Command = (
 
 const TODAY = "2026-12-29";
 
+const REVIEWED = "0".repeat(64);
+
 const SOURCES = path.resolve(
   import.meta.dirname,
   "../../../../packages/api/src/field-accounts",
@@ -292,6 +294,38 @@ const COMMANDS: [string, string, Command][] = [
           gift: { inApp: true, email: false },
           giftReversal: { inApp: true, email: false },
         },
+        commandId,
+      }),
+  ],
+  [
+    "choose how often a cycle closes",
+    "choose_field_account_cadence",
+    (service, commandId) =>
+      service.chooseSupportCadence({
+        cadence: "biweekly",
+        expectedVersion: 0,
+        commandId,
+      }),
+  ],
+  [
+    "close a cycle",
+    "close_field_account_cycle",
+    (service, commandId) =>
+      service.closeSupportCycle({
+        legalEntityId: randomUUID(),
+        currency: "usd",
+        number: 1,
+        reviewedSha256: REVIEWED,
+        commandId,
+      }),
+  ],
+  [
+    "add a missing gift to its accounts",
+    "repair_field_account_integrity_case",
+    (service, commandId) =>
+      service.repairIntegrityCase({
+        caseId: randomUUID(),
+        expectedVersion: 1,
         commandId,
       }),
   ],

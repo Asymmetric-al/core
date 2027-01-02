@@ -337,6 +337,50 @@ async function recoverGifts(rpc: MoneyScheduleRpc) {
   }
 }
 
+const ACCOUNT_CHECKS_BUDGET_MS = 120_000;
+const ACCOUNT_CHECK_DEADLINE_MS = 55_000;
+const LOGGED_CASES = 20;
+
+async function checkFieldAccounts(rpc: MoneyScheduleRpc) {
+  const deadline = performance.now() + ACCOUNT_CHECKS_BUDGET_MS;
+  const remaining = () => deadline - performance.now();
+
+  const worker = createFieldAccountOperationsService.forWorker(
+    boundedScheduleRpc(rpc, remaining),
+  );
+
+  try {
+    const { opened, failures, left } = await worker.checkDueAccounts(
+      () => remaining() >= ACCOUNT_CHECK_DEADLINE_MS,
+    );
+
+    if (opened.length > 0) {
+      console.error("[money-schedule] field_account_cases_opened", {
+        opened: opened.length,
+        cases: opened.slice(0, LOGGED_CASES),
+      });
+    }
+
+    if (failures.length > 0) {
+      console.error("[money-schedule] field_account_check_failed", {
+        failures: failures.length,
+        codes: [...new Set(failures)],
+      });
+    }
+
+    if (left > 0) {
+      console.error("[money-schedule] field_account_checks_left", { left });
+    }
+  } catch {
+    console.error("[money-schedule] field_account_checks_unfinished");
+  }
+}
+
+async function keepFieldAccounts(rpc: MoneyScheduleRpc) {
+  await recoverGifts(rpc);
+  await checkFieldAccounts(rpc);
+}
+
 async function runWithAdminClient() {
   const rpc = scheduleRpc();
 
@@ -349,7 +393,7 @@ async function runWithAdminClient() {
       recurringAdapter,
       postingBudgetMs: AUTO_POSTING_BUDGET_MS,
     }),
-    recoverGifts(rpc),
+    keepFieldAccounts(rpc),
   ]);
 
   return result;
