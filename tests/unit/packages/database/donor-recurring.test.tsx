@@ -169,6 +169,53 @@ test.each([
   },
 );
 
+const endingGifts = z.array(
+  z.object({
+    group_id: z.uuid(),
+    status: z.string(),
+    ctrl_state: z.string(),
+    line_end: z.string().nullable(),
+  }),
+);
+
+function EndingGift() {
+  const query = useDonorRecurring("current", (rows) => endingGifts.parse(rows));
+
+  return <p>{query.data?.[0] ? String(query.data[0].line_end) : ""}</p>;
+}
+
+test.each([
+  { state: "requested", requests: 2 },
+  { state: "postponed", requests: 1 },
+  { state: null, requests: 1 },
+])(
+  "polls a gift with an ending line only while the provider is asked ($state)",
+  async ({ state, requests }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    const gift = {
+      group_id: group,
+      status: "active",
+      ctrl_state: "managed",
+      line_end: state,
+    };
+
+    const send = vi.fn(async () =>
+      Response.json({ commitments: [gift], nextCursor: null }),
+    );
+
+    vi.stubGlobal("fetch", send);
+
+    render(<EndingGift />, { wrapper: QueryProvider });
+    await expect(screen.findByText(String(state))).resolves.toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(send).toHaveBeenCalledTimes(requests);
+  },
+);
+
 const monthlyStops = z.array(
   z.object({
     group_id: z.uuid(),

@@ -49,6 +49,7 @@ type MonthlyGift = {
   skip?: { state: string } | null;
   pause?: { state: string; confirming?: boolean } | null;
   date_change?: { state: string } | null;
+  line_end?: string | null;
   restarted_as?: { state: string }[];
 };
 
@@ -79,6 +80,7 @@ function awaitingProvider(gift: MonthlyGift) {
       gift.card_change === "pending" ||
       gift.skip?.state === "requested" ||
       gift.date_change?.state === "requested" ||
+      gift.line_end === "requested" ||
       gift.pause?.state === "requested" ||
       gift.pause?.confirming === true ||
       gift.pause?.state === "resume_requested")

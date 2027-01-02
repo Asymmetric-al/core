@@ -26,8 +26,10 @@ import {
 } from "./al813-skip-harness";
 import type { Gift } from "./al813-skip-harness";
 import {
+  addLine,
   changed,
   epochs,
+  fundOf,
   lastDatesPass,
   lineOf,
   opId,
@@ -439,6 +441,65 @@ describe.skipIf(!ADMIN_URL)("AL-812: the end of a line is not lost", () => {
         const { gift } = await refusedEnd();
         await changed(db, gift, "last_date", { date: null, revision: 2 });
         await expect(states(gift)).resolves.toEqual(closed);
+      }));
+
+    it("closes when the last date moves to a later gift", () =>
+      inTx(db, async () => {
+        const { gift, op, who } = await refusedEnd();
+        await changed(db, gift, "last_date", {
+          date: gift.following,
+          revision: 2,
+        });
+
+        await expect(states(gift)).resolves.toEqual(closed);
+        await expect(readAttention(db, who)).resolves.toEqual([]);
+        await expect(opsOf(db, gift)).resolves.toMatchObject([
+          { id: op, status: "queued", last_error: null, waits: true },
+        ]);
+      }));
+
+    it("stays while another line is overdue", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const fund = await fundOf(db, gift.side);
+        const third = await addLine(db, gift, 2000, fund);
+        await changed(db, gift, "end", { line: third.id });
+        const op = await endOne(gift, 2);
+        await send(db, op, providerRefuses);
+        await changed(db, gift, "last_date", {
+          date: gift.following,
+          revision: 3,
+        });
+
+        await expect(states(gift)).resolves.toEqual([
+          { task: "open", completed: false, item: "open" },
+        ]);
+      }));
+
+    it("stays while the outcome is unknown", () =>
+      inTx(db, async () => {
+        const { gift, op } = await refusedEnd();
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_provider_ops SET unknown_out=true WHERE id=$1",
+          [op],
+        );
+        await rowsOf(
+          db,
+          `INSERT INTO public.recurring_line_terms
+             (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,last_date,by_kind)
+           SELECT tenant_id,group_id,line_id,9,9,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,$2,'donor'
+             FROM public.recurring_line_terms WHERE line_id=$1 AND version_num=1`,
+          [lineOf(gift, 0).id, gift.following],
+        );
+        await rowsOf(db, "SELECT private.schedule_recurring_line_end($1,$2)", [
+          gift.side.tenant,
+          gift.cohort,
+        ]);
+
+        await expect(states(gift)).resolves.toEqual([
+          { task: "open", completed: false, item: "open" },
+        ]);
       }));
 
     it("closes when the donor stops the whole gift", () =>

@@ -3341,12 +3341,13 @@ END;
 $function$;
 
 DROP FUNCTION private.recurring_date_change(uuid, uuid);
+DROP FUNCTION private.confirm_recurring_next_date(uuid, uuid);
 DROP FUNCTION private.change_recurring_schedule(uuid, uuid, uuid, uuid, text, uuid, uuid, uuid, date, date, integer, text);
 DROP FUNCTION private.add_recurring_epoch(uuid, uuid, date, date, integer, date);
 DROP FUNCTION private.recurring_change_plan(uuid, uuid, uuid, text, uuid, uuid, uuid, date);
 DROP FUNCTION private.postpone_recurring_line_end(uuid, uuid, text, boolean);
 DROP FUNCTION private.schedule_recurring_line_end(uuid, uuid);
-DROP FUNCTION private.add_recurring_terms(uuid, uuid, uuid, date, uuid, date, bigint, text, text);
+DROP FUNCTION private.add_recurring_terms(uuid, uuid, uuid, date, uuid, date, bigint, text, text, timestamptz);
 DROP FUNCTION private.recurring_fee_for(uuid, uuid, bigint);
 DROP FUNCTION private.recurring_running_lines(uuid, uuid);
 DROP FUNCTION private.recurring_line_label(uuid, uuid, uuid);

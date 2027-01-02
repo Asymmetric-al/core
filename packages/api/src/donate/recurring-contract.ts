@@ -375,6 +375,7 @@ export const VerifiedDonorCommitment = commitment.extend({
       state: z.enum(["requested", "uncertain", "failed"]),
     })
     .nullish(),
+  line_end: z.enum(["requested", "postponed"]).nullish(),
   can_request_stop: z.boolean().optional(),
   card_change: z
     .enum(["pending", "succeeded", "failed", "uncertain"])
@@ -443,6 +444,7 @@ export const StaffCommitment = commitment.extend({
       paid_cents: z.int().nonnegative(),
       fee_cover: z.union([StaffAllocation, z.literal("unverified")]).nullish(),
       currency,
+      lines: z.array(line).nullish(),
     }),
   ),
 });

@@ -557,14 +557,14 @@ function AmountField({
 
 function AdoptCaseForm({
   caseId,
-  commitment,
+  caseLines,
   currency,
   fee,
   paidCents,
   onIssue,
 }: {
   caseId: string;
-  commitment: StaffCommitmentRow;
+  caseLines: StaffCommitmentRow["lines"];
   currency: string;
   fee: z.infer<typeof StaffAllocation> | null;
   paidCents: number;
@@ -573,7 +573,7 @@ function AdoptCaseForm({
   const queryClient = useQueryClient();
   const errorId = useId();
   const [amountError, setAmountError] = useState<string | null>(null);
-  const destinations = commitment.lines.filter((line) => !line.is_fee_cover);
+  const destinations = caseLines.filter((line) => !line.is_fee_cover);
   const balance = paidCents - (fee?.amount_cents ?? 0);
   const single = destinations.length === 1;
 
@@ -589,7 +589,7 @@ function AdoptCaseForm({
     }
 
     const amounts = result.recorded_lines.map((item) => {
-      const line = commitment.lines.find(
+      const line = caseLines.find(
         (candidate) => candidate.line_id === item.line_id,
       );
 
@@ -994,6 +994,16 @@ function CommitmentCard({
         {commitment.cases.map((invoiceCase) => {
           const fee = invoiceFee(commitment, invoiceCase);
 
+          const caseLines = invoiceCase.lines ?? null;
+
+          const adoptable =
+            canAdopt &&
+            fee !== "unverified" &&
+            commitment.ctrl_state !== "quarantined" &&
+            invoiceCase.kind !== "retry_fired_anyway" &&
+            invoiceCase.paid_cents > 0 &&
+            moneyCurrency(invoiceCase.currency) !== null;
+
           return (
             <div key={invoiceCase.case_id} className="flex flex-col gap-3">
               <p className="text-sm text-foreground">
@@ -1016,15 +1026,16 @@ function CommitmentCard({
                   payment.
                 </p>
               ) : null}
-              {canAdopt &&
-              fee !== "unverified" &&
-              commitment.ctrl_state !== "quarantined" &&
-              invoiceCase.kind !== "retry_fired_anyway" &&
-              invoiceCase.paid_cents > 0 &&
-              moneyCurrency(invoiceCase.currency) ? (
+              {adoptable && caseLines === null ? (
+                <p className="text-sm text-muted-foreground">
+                  The destinations of this payment could not be read. Reload
+                  this page before you adopt it.
+                </p>
+              ) : null}
+              {adoptable && caseLines !== null ? (
                 <AdoptCaseForm
                   caseId={invoiceCase.case_id}
-                  commitment={commitment}
+                  caseLines={caseLines}
                   currency={invoiceCase.currency}
                   fee={fee}
                   paidCents={invoiceCase.paid_cents}

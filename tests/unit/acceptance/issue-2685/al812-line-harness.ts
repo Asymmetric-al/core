@@ -131,35 +131,28 @@ export async function fundOf(
   return readRowId(row);
 }
 
-export async function addFeeLine(db: Client, gift: Gift, cents: number) {
+export async function addLine(
+  db: Client,
+  gift: Gift,
+  cents: number,
+  fund: string,
+  isFee = false,
+) {
   const id = randomUUID();
   const item = `si_${id.slice(0, 8)}`;
   const { tenant, entity } = gift.side;
 
-  const [fund] = await rowsOf(
-    db,
-    "INSERT INTO public.funds(tenant_id,legal_entity_id,name,system_purpose) VALUES ($1,$2,'Fee cover','fee_cover') RETURNING id",
-    [tenant, entity],
-  );
-
-  const reserved = readRowId(fund);
-
-  await rowsOf(
-    db,
-    "UPDATE public.recurring_groups SET cover_fees=true WHERE id=$1",
-    [gift.group],
-  );
   await rowsOf(
     db,
     `INSERT INTO public.recurring_lines(tenant_id,id,group_id,legal_entity_id,line_num,fund_id,is_fee_cover,status)
-     VALUES ($1,$2,$3,$4,3,$5,true,'active')`,
-    [tenant, id, gift.group, entity, reserved],
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'active')`,
+    [tenant, id, gift.group, entity, gift.lines.length + 1, fund, isFee],
   );
   await rowsOf(
     db,
     `INSERT INTO public.recurring_line_terms(tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind)
-     VALUES ($1,$2,$3,1,1,$4,true,$5,(now() at time zone 'UTC')::date-40,'intake')`,
-    [tenant, gift.group, id, reserved, cents],
+     VALUES ($1,$2,$3,1,1,$4,$5,$6,(now() at time zone 'UTC')::date-40,'intake')`,
+    [tenant, gift.group, id, fund, isFee, cents],
   );
   await rowsOf(
     db,
@@ -168,10 +161,28 @@ export async function addFeeLine(db: Client, gift: Gift, cents: number) {
     [tenant, gift.leg, id, item, cents],
   );
 
-  const fee = { id, item, cents };
-  gift.lines.push(fee);
+  const line = { id, item, cents };
+  gift.lines.push(line);
 
-  return fee;
+  return line;
+}
+
+export async function addFeeLine(db: Client, gift: Gift, cents: number) {
+  const { tenant, entity } = gift.side;
+
+  const [fund] = await rowsOf(
+    db,
+    "INSERT INTO public.funds(tenant_id,legal_entity_id,name,system_purpose) VALUES ($1,$2,'Fee cover','fee_cover') RETURNING id",
+    [tenant, entity],
+  );
+
+  await rowsOf(
+    db,
+    "UPDATE public.recurring_groups SET cover_fees=true WHERE id=$1",
+    [gift.group],
+  );
+
+  return await addLine(db, gift, cents, readRowId(fund), true);
 }
 
 export async function pay(

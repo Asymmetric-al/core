@@ -881,7 +881,7 @@ describe.skipIf(!ADMIN_URL)("AL-812 and AL-813: donor line controls", () => {
 
     it("keeps to the month end when the new day is the 31st", () =>
       inTx(db, async () => {
-        const gift = await skippableGift(db);
+        const gift = await skippableGift(db, { anchorDay: 1 });
         const [year, month] = gift.next.split("-").map(Number);
 
         const end = giftDay(

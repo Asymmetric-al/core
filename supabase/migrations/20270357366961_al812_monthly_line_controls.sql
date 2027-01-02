@@ -19,11 +19,14 @@
 -- 4. change_next_date moves the whole gift with a trial end and no proration.
 --    The new schedule epoch is written when the provider has confirmed it, so
 --    a refused request changes no date. Each epoch holds the dates until a
---    later one takes effect.
+--    later one takes effect. An invoice for the new date can arrive before the
+--    provider's answer. It confirms the date itself, so its gift goes where the
+--    donor last chose.
 -- 5. Every change has a preview. The preview and the command ask the same plan,
 --    and the command also takes the revision and the next date the donor saw.
 -- 6. A fund cannot close while the last payment for it, from a line that has
---    moved away, is not settled.
+--    moved away or ended, is not settled. A line that the provider confirmed as
+--    ended does not hold its fund open for the rest of the gift.
 --
 -- The replaced functions keep their signatures, owners and grants, and the lists
 -- only gain keys. No row is rewritten: the new columns have no default. The
@@ -190,10 +193,12 @@ $$;
 
 -- Add a revision of the terms. p_line names the changed line, whose last date
 -- becomes p_last. A sibling gets a row only when its newest one holds an amount
--- that was never confirmed, or is not in force on p_effective yet.
+-- that was never confirmed, or is not in force on p_effective yet. p_asked is
+-- when the donor asked, if that was earlier: an invoice takes only the terms
+-- that were known when it was raised.
 CREATE FUNCTION private.add_recurring_terms(
   p_tenant uuid, p_group uuid, p_user_id uuid, p_effective date, p_line uuid, p_last date, p_fee bigint,
-  p_key_digest text, p_req_digest text
+  p_key_digest text, p_req_digest text, p_asked timestamptz
 )
 RETURNS integer LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
@@ -204,11 +209,12 @@ BEGIN
     FROM public.recurring_line_terms AS t WHERE t.tenant_id = p_tenant AND t.group_id = p_group;
   INSERT INTO public.recurring_line_terms
     (tenant_id, group_id, line_id, term_rev, version_num, fund_id, missionary_id, is_fee_cover, amount_cents,
-     effective_date, last_date, by_kind, by_user_id, key_digest, req_digest)
+     effective_date, last_date, by_kind, by_user_id, key_digest, req_digest, created_at)
   SELECT p_tenant, p_group, r.line_id, v_rev, r.version_num + 1, r.fund_id, r.missionary_id, r.is_fee_cover,
          CASE WHEN r.is_fee_cover THEN COALESCE(p_fee, r.active_cents) ELSE r.active_cents END,
          p_effective, CASE WHEN r.line_id = p_line THEN p_last ELSE r.last_date END, 'donor', p_user_id,
-         CASE WHEN r.line_id = p_line THEN p_key_digest END, CASE WHEN r.line_id = p_line THEN p_req_digest END
+         CASE WHEN r.line_id = p_line THEN p_key_digest END, CASE WHEN r.line_id = p_line THEN p_req_digest END,
+         COALESCE(p_asked, pg_catalog.now())
     FROM private.recurring_running_lines(p_tenant, p_group) AS r
    WHERE r.line_id = p_line OR r.term_cents <> r.active_cents OR r.effective_date > p_effective
       OR (r.is_fee_cover AND p_fee <> r.active_cents);
@@ -254,7 +260,11 @@ BEGIN
   IF v_op IS NULL THEN
     RETURN private.queue_recurring_system_op(p_tenant, p_cohort, 'end_lines', '{}'::jsonb, v_at);
   END IF;
-  UPDATE public.recurring_provider_ops AS o SET next_at = v_at, updated_at = pg_catalog.clock_timestamp()
+  -- Once no line is overdue, a known refusal is over and its follow-up closes.
+  UPDATE public.recurring_provider_ops AS o
+     SET next_at = v_at, updated_at = pg_catalog.clock_timestamp(),
+         last_error = CASE WHEN o.unknown_out OR v_last < COALESCE(private.recurring_next_date(p_tenant, p_cohort), 'infinity'::date)
+                           THEN o.last_error END
    WHERE o.tenant_id = p_tenant AND o.id = v_op;
   RETURN v_op;
 END;
@@ -413,8 +423,17 @@ BEGIN
       INTO v_final, v_rest, v_left
       FROM (SELECT r.active_cents, CASE WHEN r.line_id = p_line THEN v_last ELSE r.last_date END AS last_date
               FROM private.recurring_running_lines(p_tenant, p_group) AS r WHERE NOT r.is_fee_cover) AS x;
-    IF v_last IS NOT NULL AND p_action <> 'destination' AND v_left > 0
-       AND v_rest + private.recurring_fee_for(p_tenant, p_group, v_rest) < 50 THEN
+    -- After every last date, of this line or another, what is left is charged.
+    IF v_last IS NOT NULL AND p_action <> 'destination' AND EXISTS (
+      WITH ends AS (
+        SELECT r.active_cents, CASE WHEN r.line_id = p_line THEN v_last ELSE r.last_date END AS last_date
+          FROM private.recurring_running_lines(p_tenant, p_group) AS r WHERE NOT r.is_fee_cover
+      )
+      SELECT FROM (SELECT DISTINCT n.last_date FROM ends AS n WHERE n.last_date IS NOT NULL) AS b
+       CROSS JOIN LATERAL (
+         SELECT pg_catalog.sum(n.active_cents)::bigint AS cents
+           FROM ends AS n WHERE n.last_date IS NULL OR n.last_date > b.last_date) AS rest
+       WHERE rest.cents + private.recurring_fee_for(p_tenant, p_group, rest.cents) < 50) THEN
       RAISE EXCEPTION 'recurring_rest_too_small' USING ERRCODE = '22023';
     END IF;
   END IF;
@@ -457,6 +476,33 @@ AS $$
     FROM public.recurring_schedule_epochs AS e
    WHERE e.tenant_id = p_tenant AND e.cohort_id = p_cohort
    ORDER BY e.epoch_num DESC LIMIT 1;
+$$;
+
+-- The provider has moved the gift: write the schedule and the terms that follow.
+-- The caller holds the cohort's lock and marks the operation as linked.
+CREATE FUNCTION private.confirm_recurring_next_date(p_tenant uuid, p_op uuid)
+RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  op public.recurring_provider_ops;
+  v_old date;
+  v_new date;
+  v_final date;
+BEGIN
+  SELECT o.* INTO STRICT op FROM public.recurring_provider_ops AS o WHERE o.tenant_id = p_tenant AND o.id = p_op;
+  v_old := (op.req_params #>> '{change,next_date}')::date;
+  v_new := (op.req_params #>> '{change,date}')::date;
+  SELECT e.final_date INTO STRICT v_final FROM public.recurring_schedule_epochs AS e
+   WHERE e.tenant_id = p_tenant AND e.cohort_id = op.cohort_id ORDER BY e.epoch_num DESC LIMIT 1;
+  PERFORM private.add_recurring_epoch(p_tenant, op.cohort_id, LEAST(v_old, v_new), v_new,
+    EXTRACT(DAY FROM v_new)::integer, v_final);
+  -- Terms that were to start on the old date start with the earlier gift.
+  IF EXISTS (SELECT FROM private.recurring_running_lines(p_tenant, op.group_id) AS r WHERE r.effective_date > v_new) THEN
+    PERFORM private.add_recurring_terms(p_tenant, op.group_id, (op.req_params ->> 'user_id')::uuid, v_new,
+      NULL, NULL, NULL, NULL, NULL, op.created_at);
+  END IF;
+  PERFORM private.schedule_recurring_line_end(p_tenant, op.cohort_id);
+END;
 $$;
 
 CREATE FUNCTION private.change_recurring_schedule(
@@ -539,7 +585,7 @@ BEGIN
       UPDATE public.recurring_lines AS l SET fund_id = p_fund, missionary_id = p_missionary, updated_at = pg_catalog.now()
        WHERE l.tenant_id = p_tenant AND l.id = p_line;
     END IF;
-    PERFORM private.add_recurring_terms(p_tenant, p_group, p_user_id, p_next, p_line, (v_plan ->> 'last_date')::date, NULL, v_key, v_digest);
+    PERFORM private.add_recurring_terms(p_tenant, p_group, p_user_id, p_next, p_line, (v_plan ->> 'last_date')::date, NULL, v_key, v_digest, NULL);
     IF p_action <> 'destination' THEN
       SELECT e.final_date INTO STRICT v_old_final FROM public.recurring_schedule_epochs AS e
        WHERE e.tenant_id = p_tenant AND e.cohort_id = c.id ORDER BY e.epoch_num DESC LIMIT 1;
@@ -795,6 +841,14 @@ AS $function$
     'card_fee_offered',private.checkout_card_fee(p_tenant)->>'choice'<>'off','amount_cents',lines.total,'lines',lines.items,
     'giving_tz',e.giving_tz,'anchor_date',e.started_on,'anchor_day',e.anchor_day,'final_date',e.final_date,
     'date_change',dates.change,
+    -- The end of a line that is due: asked now, or put off until the next day.
+    'line_end',(SELECT CASE WHEN o.status='queued' AND o.last_error IS NOT NULL AND o.next_at>now() THEN 'postponed' ELSE 'requested' END
+      FROM public.recurring_provider_ops o
+      WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind='end_lines' AND o.status IN ('queued','sending','retry_wait')
+        AND g.commitment_status IN ('active','past_due')
+        AND EXISTS (SELECT FROM private.recurring_running_lines(p_tenant,g.id) r
+                     WHERE NOT r.is_fee_cover AND r.last_date<coalesce(private.recurring_next_date(p_tenant,c.id),'infinity'::date))
+      ORDER BY o.cohort_seq DESC LIMIT 1),
     'next_date',skips.facts->'next_date','following_date',skips.facts->'following_date',
     'skip',skips.facts->'skip','skipped_dates',skips.facts->'skipped_dates','paused_dates',skips.facts->'paused_dates',
     'pause',skips.facts->'pause',
@@ -1452,6 +1506,16 @@ BEGIN
       ON o.tenant_id = c.tenant_id AND o.cohort_id = c.id AND o.group_id = g.id
      AND o.request_kind = 'create_subscription'
     WHERE r.tenant_id = OLD.tenant_id AND r.fund_id = OLD.id
+      -- A line that the provider confirmed as ended is settled below.
+      AND NOT (r.status = 'ended'
+        AND NOT EXISTS (
+          SELECT FROM public.recurring_item_bindings b
+           WHERE b.tenant_id = r.tenant_id AND b.line_id = r.id AND b.is_current)
+        AND NOT EXISTS (
+          SELECT FROM public.recurring_provider_ops x
+           WHERE x.tenant_id = r.tenant_id AND x.group_id = r.group_id AND x.request_kind = 'end_lines'
+             AND (x.unknown_out OR x.status IN ('queued', 'sending', 'retry_wait', 'parked'))
+             AND x.req_params -> 'remove' @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('line_id', r.id))))
       AND (
         g.commitment_status NOT IN ('cancelled', 'not_started')
         OR o.unknown_out OR o.status IN ('queued', 'sending', 'retry_wait', 'parked')
@@ -1471,6 +1535,22 @@ BEGIN
       )
   ) THEN
     RAISE EXCEPTION 'This fund is still open. Contact the donors about their monthly gifts and confirm that future charges have stopped before closing it.'
+      USING ERRCODE = '23514';
+  END IF;
+  -- An ended line is charged no more, whatever the rest of the gift does. Only
+  -- an unpaid invoice that charged it, or that is not the one Core expected,
+  -- can still bring money for this fund.
+  IF EXISTS (
+    SELECT FROM public.recurring_lines r
+      JOIN public.recurring_invoices i ON i.tenant_id = r.tenant_id AND i.group_id = r.group_id
+      LEFT JOIN public.recurring_occurrences o ON o.tenant_id = i.tenant_id AND o.id = i.occurrence_id
+     WHERE r.tenant_id = OLD.tenant_id AND r.fund_id = OLD.id AND r.status = 'ended'
+       AND i.invoice_status IN ('draft', 'open', 'payment_failed') AND i.due_cents > i.paid_cents
+       AND (i.due_cents IS DISTINCT FROM o.expected_cents OR EXISTS (
+         SELECT FROM private.recurring_terms_due(r.tenant_id, r.group_id, o.term_rev, o.scheduled_date) AS d
+          WHERE d.line_id = r.id AND d.fund_id = OLD.id))
+  ) THEN
+    RAISE EXCEPTION 'Part of a monthly gift for this fund has ended, but its last payment is not settled. Try again when it is.'
       USING ERRCODE = '23514';
   END IF;
   -- A line that now gives elsewhere can still owe this fund a gift: one that is
@@ -1501,11 +1581,12 @@ REVOKE ALL ON FUNCTION private.recurring_lines_at(uuid, uuid, integer) FROM PUBL
 REVOKE ALL ON FUNCTION private.recurring_line_label(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_running_lines(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_fee_for(uuid, uuid, bigint) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-REVOKE ALL ON FUNCTION private.add_recurring_terms(uuid, uuid, uuid, date, uuid, date, bigint, text, text) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.add_recurring_terms(uuid, uuid, uuid, date, uuid, date, bigint, text, text, timestamptz) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.schedule_recurring_line_end(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.postpone_recurring_line_end(uuid, uuid, text, boolean) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_change_plan(uuid, uuid, uuid, text, uuid, uuid, uuid, date) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.add_recurring_epoch(uuid, uuid, date, date, integer, date) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.confirm_recurring_next_date(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.change_recurring_schedule(uuid, uuid, uuid, uuid, text, uuid, uuid, uuid, date, date, integer, text) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_date_change(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_terms_due(uuid, uuid, integer, date) TO tenant_guard;
@@ -1513,11 +1594,12 @@ GRANT EXECUTE ON FUNCTION private.recurring_lines_at(uuid, uuid, integer) TO ten
 GRANT EXECUTE ON FUNCTION private.recurring_line_label(uuid, uuid, uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_running_lines(uuid, uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_fee_for(uuid, uuid, bigint) TO tenant_guard;
-GRANT EXECUTE ON FUNCTION private.add_recurring_terms(uuid, uuid, uuid, date, uuid, date, bigint, text, text) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.add_recurring_terms(uuid, uuid, uuid, date, uuid, date, bigint, text, text, timestamptz) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.schedule_recurring_line_end(uuid, uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.postpone_recurring_line_end(uuid, uuid, text, boolean) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_change_plan(uuid, uuid, uuid, text, uuid, uuid, uuid, date) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.add_recurring_epoch(uuid, uuid, date, date, integer, date) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.confirm_recurring_next_date(uuid, uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.change_recurring_schedule(uuid, uuid, uuid, uuid, text, uuid, uuid, uuid, date, date, integer, text) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_date_change(uuid, uuid) TO tenant_guard;
 
@@ -1700,8 +1782,8 @@ BEGIN
 END $$;
 
 -- Staff see the follow-up of an end that could not be sent in Needs Attention.
--- It closes by itself when that operation is done or given up, and when the
--- whole gift ends.
+-- It closes by itself when that operation is done or given up, when its error is
+-- cleared because no line is overdue any more, and when the whole gift ends.
 CREATE FUNCTION private.recurring_line_task_changed()
 RETURNS trigger LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
@@ -1734,9 +1816,10 @@ $$;
 REVOKE ALL ON FUNCTION private.recurring_line_task_changed() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE TRIGGER recurring_line_task_op
-AFTER UPDATE OF status ON public.recurring_provider_ops
-FOR EACH ROW WHEN (NEW.request_kind = 'end_lines' AND OLD.status IS DISTINCT FROM NEW.status
-  AND NEW.status IN ('linked', 'abandoned'))
+AFTER UPDATE OF status, last_error ON public.recurring_provider_ops
+FOR EACH ROW WHEN (NEW.request_kind = 'end_lines'
+  AND ((OLD.status IS DISTINCT FROM NEW.status AND NEW.status IN ('linked', 'abandoned'))
+    OR (NEW.status IN ('queued', 'retry_wait') AND OLD.last_error IS NOT NULL AND NEW.last_error IS NULL)))
 EXECUTE FUNCTION private.recurring_line_task_changed();
 CREATE TRIGGER recurring_line_task_group
 AFTER UPDATE OF commitment_status ON public.recurring_groups
@@ -1996,6 +2079,7 @@ DECLARE
   v_paused boolean;
   v_held uuid;
   v_missed date;
+  v_moved uuid;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_outcome := 'recorded';
@@ -2191,6 +2275,34 @@ BEGIN
        ORDER BY e.epoch_num DESC
        LIMIT 1;
       v_date := (COALESCE(v_ps, v_at) AT TIME ZONE COALESCE(v_tz, 'UTC'))::date;
+
+      -- A renewal on the date the donor asked for, which the schedule does not
+      -- have yet, is the provider's own proof that the move was made. Confirm
+      -- it first: this gift takes the terms that were to start on the old date.
+      -- A report that comes later finds the operation linked.
+      IF v_reason = 'subscription_cycle' AND leg.is_current THEN
+        SELECT m.id
+          INTO v_moved
+          FROM public.recurring_provider_ops AS m
+         WHERE m.tenant_id = p_tenant_id
+           AND m.cohort_id = c.id
+           AND m.request_kind = 'change_next_date'
+           AND m.sent_at IS NOT NULL
+           AND m.status IN ('sending', 'retry_wait', 'parked', 'dead_letter')
+           AND (m.req_params #>> '{change,date}')::date = v_date
+           AND NOT EXISTS (SELECT FROM private.recurring_gift_dates(p_tenant_id, c.id, v_date, v_date))
+         ORDER BY m.cohort_seq DESC
+         LIMIT 1
+           FOR NO KEY UPDATE;
+        IF v_moved IS NOT NULL THEN
+          PERFORM private.confirm_recurring_next_date(p_tenant_id, v_moved);
+          UPDATE public.recurring_provider_ops AS m
+             SET status = 'linked', unknown_out = false, lease_at = NULL, park_reason = NULL, parked_at = NULL,
+                 last_error = NULL, obj_id = m.req_params ->> 'sub_id', res_payload = '{}'::jsonb,
+                 updated_at = pg_catalog.clock_timestamp()
+           WHERE m.tenant_id = p_tenant_id AND m.id = v_moved;
+        END IF;
+      END IF;
 
       SELECT t.epoch_id, t.term_rev, t.expected_cents
         INTO STRICT v_epoch, v_rev, v_expected
@@ -3076,12 +3188,38 @@ BEGIN
              'paid_cents', k.paid_cents,
              'fee_cover', CASE WHEN p.cover_fees THEN
                COALESCE((e.processing_outcome -> 'fee_cover') - 'fund_id', '"unverified"'::jsonb) END,
-             'currency', k.currency
+             'currency', k.currency,
+             'lines', frozen.items
            ) ORDER BY k.created_at, k.id) AS items
       FROM public.recurring_invoice_cases AS k
       JOIN public.recurring_invoices AS i ON i.tenant_id = k.tenant_id AND i.id = k.inv_row_id
       JOIN "picked" AS p ON p.id = i.group_id
       LEFT JOIN public.stripe_connect_events AS e ON e.tenant_id = k.tenant_id AND e.id = k.event_id
+      -- What adoption records: the targets of the invoice's own revision, for
+      -- the lines that had not ended when it was raised.
+      CROSS JOIN LATERAL (
+        SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                 'line_id', l.id,
+                 'label', COALESCE(f.name,
+                   CASE WHEN wp.security_level IN ('standard', 'sensitive') THEN wp.display_name
+                        ELSE wp.public_alias END, 'Monthly gift'),
+                 'amount_cents', t.amount_cents,
+                 'is_fee_cover', l.is_fee_cover
+               ) ORDER BY l.line_num) AS items
+          FROM private.recurring_lines_at(v_ctx.tenant_id, i.group_id, i.term_rev) AS l
+          JOIN public.recurring_lines AS r ON r.tenant_id = v_ctx.tenant_id AND r.id = l.id
+           AND (r.status <> 'ended' OR r.updated_at > COALESCE(i.period_start, i.created_at))
+         CROSS JOIN LATERAL (
+           SELECT x.amount_cents
+             FROM public.recurring_line_terms AS x
+            WHERE x.tenant_id = v_ctx.tenant_id AND x.group_id = i.group_id AND x.line_id = l.id
+            ORDER BY (x.term_rev <= i.term_rev) IS TRUE DESC,
+                     CASE WHEN x.term_rev <= i.term_rev THEN x.term_rev END DESC NULLS LAST, x.term_rev
+            LIMIT 1) AS t
+          LEFT JOIN public.funds AS f ON f.tenant_id = v_ctx.tenant_id AND f.id = l.fund_id
+          LEFT JOIN public.missionaries AS w ON w.tenant_id = v_ctx.tenant_id AND w.id = l.missionary_id
+          LEFT JOIN public.parties AS wp ON wp.tenant_id = w.tenant_id AND wp.id = w.party_id
+      ) AS frozen
      WHERE k.tenant_id = v_ctx.tenant_id
        AND k.resolved_at IS NULL
      GROUP BY i.group_id
@@ -3844,7 +3982,6 @@ DECLARE
   card record;
   hold boolean;
   seen record;
-  moved record;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   obj := p_res->>'providerObjectId';
@@ -3993,16 +4130,7 @@ BEGIN
       END IF;
     ELSIF op.request_kind='change_next_date' THEN
       -- The schedule follows the provider, so a refused request changes no date.
-      SELECT (op.req_params#>>'{change,next_date}')::date AS old_date,(op.req_params#>>'{change,date}')::date AS new_date,e.final_date
-        INTO STRICT moved FROM public.recurring_schedule_epochs e
-       WHERE e.tenant_id=p_tenant_id AND e.cohort_id=op.cohort_id ORDER BY e.epoch_num DESC LIMIT 1;
-      PERFORM private.add_recurring_epoch(p_tenant_id,op.cohort_id,least(moved.old_date,moved.new_date),moved.new_date,
-        extract(day FROM moved.new_date)::integer,moved.final_date);
-      -- Terms that were to start on the old date start with the earlier gift.
-      IF EXISTS (SELECT FROM private.recurring_running_lines(p_tenant_id,op.group_id) r WHERE r.effective_date>moved.new_date) THEN
-        PERFORM private.add_recurring_terms(p_tenant_id,op.group_id,(op.req_params->>'user_id')::uuid,moved.new_date,NULL,NULL,NULL,NULL,NULL);
-      END IF;
-      PERFORM private.schedule_recurring_line_end(p_tenant_id,op.cohort_id);
+      PERFORM private.confirm_recurring_next_date(p_tenant_id,p_op);
     ELSIF op.request_kind='end_lines' THEN
       UPDATE public.recurring_item_bindings b SET is_current=false,updated_at=ts
         FROM pg_catalog.jsonb_array_elements(op.req_params->'remove') x
@@ -4026,7 +4154,7 @@ BEGIN
       END IF;
       IF touched>0 THEN
         PERFORM private.add_recurring_terms(p_tenant_id,op.group_id,NULL,private.recurring_next_date(p_tenant_id,op.cohort_id),
-          NULL,NULL,NULL,NULL,NULL);
+          NULL,NULL,NULL,NULL,NULL,NULL);
       END IF;
       PERFORM private.schedule_recurring_line_end(p_tenant_id,op.cohort_id);
     ELSIF op.request_kind='set_payment_method' THEN

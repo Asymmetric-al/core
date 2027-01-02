@@ -4,8 +4,9 @@
   ],
   "entries": [
     "private.add_recurring_epoch(uuid,uuid,date,date,integer,date) EXECUTE",
-    "private.add_recurring_terms(uuid,uuid,uuid,date,uuid,date,bigint,text,text) EXECUTE",
+    "private.add_recurring_terms(uuid,uuid,uuid,date,uuid,date,bigint,text,text,timestamp with time zone) EXECUTE",
     "private.change_recurring_schedule(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,date,date,integer,text) EXECUTE",
+    "private.confirm_recurring_next_date(uuid,uuid) EXECUTE",
     "private.postpone_recurring_line_end(uuid,uuid,text,boolean) EXECUTE",
     "private.recurring_change_plan(uuid,uuid,uuid,text,uuid,uuid,uuid,date) EXECUTE",
     "private.recurring_date_change(uuid,uuid) EXECUTE",
