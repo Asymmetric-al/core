@@ -1,0 +1,37 @@
+export const READ_DEADLINE_MS = 3000;
+
+const STALL_TOLERANCE_MS = 25;
+
+const STALL_GRACE_MS = 500;
+
+export async function withinReadDeadline<T>(
+  read: (signal: AbortSignal) => PromiseLike<T>,
+  timeoutMs = READ_DEADLINE_MS,
+): Promise<T | null> {
+  const controller = new AbortController();
+  const startedAt = performance.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timedOut = new Promise<null>((resolve) => {
+    const giveUp = () => {
+      controller.abort();
+      resolve(null);
+    };
+
+    timer = setTimeout(() => {
+      const lateMs = performance.now() - startedAt - timeoutMs;
+
+      if (lateMs > STALL_TOLERANCE_MS) {
+        timer = setTimeout(giveUp, STALL_GRACE_MS);
+      } else {
+        giveUp();
+      }
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([read(controller.signal), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
