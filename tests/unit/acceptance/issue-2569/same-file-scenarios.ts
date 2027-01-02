@@ -726,11 +726,12 @@ export function describeSameFile(
     };
 
     it.each([
-      ["with a source ID", "3"],
-      ["without a source ID", ""],
+      ["with a source ID", "3", 2],
+      ["without a source ID", "", 2],
+      ["that keeps the address", "3", 4],
     ])(
       "reopens the set when the decision on a row %s changes who comes in",
-      async (_, sourceId) => {
+      async (_, sourceId, holder) => {
         const found = await prepared(
           [...address, `Cia,Li,x@e.org,${sourceId}`],
           withAnotherFirstName(4),
@@ -750,7 +751,7 @@ export function describeSameFile(
 
         const first = saved(await decide("add_as_new", null));
         expect(first.plan?.groups.needs_decision).toBe(3);
-        const settled = saved(await choose(found, 2));
+        const settled = saved(await choose(found, holder));
         expect(settled.plan?.new).toBe(3);
         const changed = saved(await decide("leave_out", first.revision));
         expect(changed.plan?.groups).toMatchObject({
