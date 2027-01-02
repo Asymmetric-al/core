@@ -655,6 +655,11 @@ BEGIN
   END IF;
 
   PERFORM tenant_guard.lock_country_risk(p_ctx);
+  -- A role switch may have committed while this command waited for the policy lock.
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('security_clearance_roles:' || p_ctx.tenant_id::TEXT, 0)
+  );
+  PERFORM tenant_guard.require_security_clearance(p_ctx);
 
   v_digest := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
     pg_catalog.jsonb_build_object(
@@ -839,6 +844,9 @@ DECLARE
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_staff(v_ctx);
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
+  );
   PERFORM tenant_guard.require_security_clearance(v_ctx);
 
   RETURN pg_catalog.jsonb_build_object(
@@ -987,6 +995,9 @@ DECLARE
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_staff(v_ctx);
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
+  );
   PERFORM tenant_guard.require_security_clearance(v_ctx);
 
   v_reason := private.normalize_safety_text(p_reason);
@@ -1130,6 +1141,7 @@ DECLARE
   v_reason TEXT;
   v_evidence TEXT;
   v_level TEXT;
+  v_found BOOLEAN;
   v_held BOOLEAN;
   v_consent_id UUID;
   v_result JSONB;
@@ -1159,7 +1171,13 @@ BEGIN
    WHERE p.tenant_id = v_ctx.tenant_id AND p.id = p_party_id
      AND EXISTS (SELECT 1 FROM public.missionaries AS m WHERE m.tenant_id = p.tenant_id AND m.party_id = p.id)
      FOR UPDATE OF p;
-  IF NOT FOUND THEN
+  v_found := FOUND;
+  -- A role switch may have committed while this command waited for the policy or worker lock.
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
+  );
+  PERFORM tenant_guard.require_security_clearance(v_ctx);
+  IF NOT v_found THEN
     RAISE EXCEPTION 'No worker with that id in this organization' USING ERRCODE = 'P0002';
   END IF;
   IF v_level IS DISTINCT FROM p_expected_level THEN
@@ -1215,6 +1233,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_note TEXT;
   v_review RECORD;
+  v_found BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_staff(v_ctx);
@@ -1229,7 +1248,13 @@ BEGIN
     FROM private.country_risk_reviews AS v
    WHERE v.tenant_id = v_ctx.tenant_id AND v.id = p_review_id
      FOR UPDATE;
-  IF NOT FOUND THEN
+  v_found := FOUND;
+  -- A role switch may have committed while this command waited for the policy or review lock.
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
+  );
+  PERFORM tenant_guard.require_security_clearance(v_ctx);
+  IF NOT v_found THEN
     RAISE EXCEPTION 'No review with that id' USING ERRCODE = 'P0002';
   END IF;
   IF v_review.closed_at IS NOT NULL THEN
