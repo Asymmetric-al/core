@@ -210,10 +210,14 @@ export function createRequests() {
       form.pending = null;
 
       if (response.status === 413 && command.text !== text) {
-        form.problem = form.created && CORRECTING;
-        notify();
-        form.pending = await commandFor(request, text, form.created);
-        continue;
+        const shorter = await commandFor(request, text, form.created);
+
+        if (submission.isOpen?.() !== false) {
+          form.problem = form.created && CORRECTING;
+          form.pending = shorter;
+          notify();
+          continue;
+        }
       }
 
       if (form.created && !response.ok) {

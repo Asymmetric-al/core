@@ -22,6 +22,11 @@ const success = () =>
 
 function editor() {
   const creates = createRequests();
+  let open = true;
+
+  const leave = () => {
+    open = false;
+  };
 
   const calls: {
     key: string | null;
@@ -62,7 +67,7 @@ function editor() {
       body: multipart ? form : body,
     });
 
-    return creates.send({ request, scope, deliver });
+    return creates.send({ request, scope, deliver, isOpen: () => open });
   };
 
   const loseAll = async (destination = url) => {
@@ -76,7 +81,7 @@ function editor() {
     });
   };
 
-  return { creates, calls, answer, submit, loseAll };
+  return { creates, calls, answer, submit, leave, loseAll };
 }
 
 describe("Web Studio create requests", () => {
@@ -661,6 +666,34 @@ describe("Web Studio create requests", () => {
       });
       expect(calls.at(-1)?.key).not.toBe(calls[before]?.key);
       expect(creates.paused("/navigation")).toBeNull();
+    },
+  );
+
+  it.each(["POST", "PATCH"])(
+    "sends no shorter words once the person has left the form of the lost %s",
+    async (method) => {
+      const { answer, calls, submit, leave, loseAll } = editor();
+
+      if (method === "PATCH") {
+        await loseAll();
+        answer.mockResolvedValueOnce(success());
+      }
+
+      answer.mockRejectedValue(new Error("Lost reply"));
+      const sending = submit("a".repeat(4096));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await sending).status).toBe(503);
+      const before = calls.length;
+
+      answer.mockReset().mockImplementation(async () => {
+        leave();
+
+        return new Response(null, { status: 413 });
+      });
+
+      expect((await submit("Short")).status).toBe(413);
+      expect(calls).toHaveLength(before + 1);
+      expect(calls.at(-1)?.key).toBe(calls[before - 1]?.key);
     },
   );
 
