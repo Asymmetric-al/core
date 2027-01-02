@@ -88,4 +88,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the facts behind the ledger", () => {
       { unattributed: true, exact: true, unmatched: true },
     ]);
   });
+
+  it("normalizes journal names without conflating distinct journals", async () => {
+    const { rows } = await db.query(
+      `SELECT private.accounting_journal_key(E'  Ａpril\\t  Gifts ') = 'april gifts' AS normalized,
+              private.accounting_journal_key('April gifts') <> private.accounting_journal_key('April grant') AS distinct_names`,
+    );
+
+    expect(rows).toEqual([{ normalized: true, distinct_names: true }]);
+  });
 });

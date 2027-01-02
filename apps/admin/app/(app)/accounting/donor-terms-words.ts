@@ -144,25 +144,25 @@ export const scopeInWords = (
     ? `${fund}: gifts toward missionaries`
     : `${fund}: gifts to the fund itself`;
 
+type TermsScope = Pick<DonorTermsSet, "towardMissionaries" | "wordsState">;
+
 export const askedInWords = (
-  { towardMissionaries }: DonorTermsSet,
+  { towardMissionaries }: TermsScope,
   fund: string,
 ) =>
   towardMissionaries
     ? `How should your books treat gifts toward missionaries that go into ${fund}?`
     : `How should your books treat gifts to ${fund}?`;
 
-export const withoutWords = ({
-  towardMissionaries,
-  wordsState,
-}: DonorTermsSet) => towardMissionaries && wordsState === "none_saved";
+export const withoutWords = ({ towardMissionaries, wordsState }: TermsScope) =>
+  towardMissionaries && wordsState === "none_saved";
 
-export const helpInWords = (question: Question, set: DonorTermsSet) =>
+export const helpInWords = (question: Question, set: TermsScope) =>
   question === "donorRestriction" && withoutWords(set)
     ? "Asym has no record of any words shown to these donors, so go by what your organization told its donors. The money is restricted only if that limits what it’s for, or when you can use it. Choosing a missionary is a wish, and a wish isn’t a restriction."
     : QUESTION_WORDS[question].help;
 
-export function coverageInWords(set: DonorTermsSet, fund: string) {
+export function coverageInWords(set: TermsScope, fund: string) {
   const other = "Some of these gifts may still wait for another reason.";
 
   if (withoutWords(set)) {
@@ -189,10 +189,7 @@ export interface FormWords {
   same: string;
 }
 
-export const termsFormWords = (
-  set: DonorTermsSet,
-  fund: string,
-): FormWords => ({
+export const termsFormWords = (set: TermsScope, fund: string): FormWords => ({
   asked: askedInWords(set, fund),
   help: (question) => helpInWords(question, set),
   restriction: ANSWER_WORDS.donorRestriction,
@@ -210,7 +207,7 @@ export function shownInWords({
   }
 
   if (supportCondition === "conditional") {
-    return "Your books show these gifts as money you owe, not as income, until the condition is met. Asym can’t record yet that it was met.";
+    return "Your books show these gifts as money you owe, not as income, until the condition is met. When it’s met, record that on the entry of the gift.";
   }
 
   switch (donorRestriction) {

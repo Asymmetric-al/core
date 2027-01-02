@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { neighbourOf } from "../issue-1086/bank-evidence-harness";
+import { FEES_MIGRATION } from "../issue-1099/fees-harness";
 import { readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -21,6 +22,7 @@ import {
   begun,
   callReconciliation,
   deskOn,
+  plainDesk,
   kept,
   lastDay,
   linking,
@@ -307,11 +309,12 @@ describe.skipIf(!ADMIN_URL)(
       it("goes back only while no bank account is linked, and leaves nothing behind", async () => {
         const down = sqlOf(`rollback_${RECONCILIATION_MIGRATION}`);
 
-        const newer = undoing(
-          filesFrom("20270357366840_al3702_restore_check.sql"),
-        );
+        const later = filesFrom("20270357366840_al3702_restore_check.sql");
+        const fees = later.indexOf(FEES_MIGRATION);
 
-        await atDesk(async () => {
+        await inTx(db, async () => {
+          await db.query(undoing(later.slice(fees)).map(sqlOf).join("\n"));
+          await plainDesk(db);
           await role(db, null);
           await expect(attempt(db, down)).resolves.toMatchObject({
             ok: false,
@@ -321,7 +324,7 @@ describe.skipIf(!ADMIN_URL)(
             `ALTER TABLE private.accounting_book_checks DISABLE TRIGGER USER;
            DELETE FROM private.accounting_book_checks;`,
           );
-          await db.query(newer.map(sqlOf).join("\n"));
+          await db.query(undoing(later.slice(0, fees)).map(sqlOf).join("\n"));
           await db.query("SAVEPOINT linked");
           await expect(db.query(down)).rejects.toMatchObject({ code: "23514" });
           await db.query("ROLLBACK TO SAVEPOINT linked");

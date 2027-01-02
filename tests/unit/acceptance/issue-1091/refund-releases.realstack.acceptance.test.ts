@@ -11,6 +11,7 @@ import {
 } from "../../../../packages/api/src/admin/accounting/reports-figures";
 import {
   LINES,
+  TERMS_OWNER,
   UNITS,
   copyWithTermsOwner,
 } from "../issue-1041/accounting-effects-harness";
@@ -28,6 +29,7 @@ import {
   FIRST_OPEN,
   confirmCorrections,
 } from "../issue-1090/correction-policy-harness";
+import { FEES_MIGRATION } from "../issue-1099/fees-harness";
 import { readRow, readText } from "../issue-2681/postgres-result";
 import { attempt } from "../issue-2681/wp8a-p2r1a-harness";
 import {
@@ -48,6 +50,7 @@ import {
   reportOf,
   reportsServiceFor,
 } from "../issue-3702/accounting-reports-harness";
+import { filesFrom, undoing } from "../issue-3702/books-files";
 import { addFund } from "../issue-3702/chart-of-accounts-harness";
 import {
   NO_WORDS_TO_MISSIONARIES,
@@ -61,7 +64,7 @@ import {
 } from "../issue-3702/missionary-gifts-harness";
 import { confirmNativePolicy } from "../issue-3702/native-books-harness";
 import { changeOfGift } from "../issue-3702/openings-harness";
-import { released } from "../issue-3702/posted-gifts-harness";
+import { released, sqlOf } from "../issue-3702/posted-gifts-harness";
 import {
   approvedAt,
   askRefunds,
@@ -389,12 +392,13 @@ describe.skipIf(!ADMIN_URL)("AL-1091: a release of refunds", () => {
 
     it("asks for the newest gift rules before it books a refund, and gifts go on under the older ones", () =>
       inTx(db, async () => {
-        const { org, gift } = await underThirdRules(db, async () => {
-          const books = await refundBooks(db);
-
-          return { org: books, gift: await booked(db, books, GIVEN) };
-        });
-
+        const later = filesFrom(FEES_MIGRATION);
+        await role(db, null);
+        await db.query(undoing(later).map(sqlOf).join("\n"));
+        const org = await underThirdRules(db, () => refundBooks(db));
+        await role(db, null);
+        await db.query([...later.map(sqlOf), TERMS_OWNER].join("\n"));
+        const gift = await booked(db, org, GIVEN);
         await refunded(db, org, gift, 3000, REFUNDED);
         await giftOn(db, org, dayIn(-1, 5));
         await released(db, org, {}, month(-1));

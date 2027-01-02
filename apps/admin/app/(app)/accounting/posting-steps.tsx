@@ -18,11 +18,15 @@ import { useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { isNotAllowed } from "./accounting-api";
+import { inDollars } from "./amounts";
+import { WaitsForCheck } from "./book-check";
+import { LOAN_RULE_ID, SECTIONS } from "./section-ids";
 import { focusSoon } from "./books-form";
 import { NOT_ALLOWED } from "./books-words";
 import { CHANGE_NOTHING, KIND_WORDS, refusalWords } from "./entries-words";
 import { EntryLines } from "./entry-lines";
 import { Day } from "./moment";
+import { useBookHold } from "./use-book-check";
 import { unansweredPostings, usePosting } from "./use-entries";
 
 import type { Attempts, Sending } from "./use-change";
@@ -58,6 +62,8 @@ export interface CheckedStep<Asked, Preview> {
 export interface ShownRefusal {
   key: string;
   words: string;
+  entryId?: string | null;
+  entryName?: string;
 }
 
 const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
@@ -65,10 +71,12 @@ const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
 function CheckedCard({
   title,
   refusals,
+  onOpen,
   children,
 }: {
   title: string;
   refusals: readonly ShownRefusal[];
+  onOpen: ((entryId: string) => void) | undefined;
   children: ReactNode;
 }) {
   const headingId = useId();
@@ -97,8 +105,23 @@ function CheckedCard({
           <AlertTitle>This can’t be posted yet</AlertTitle>
           <AlertDescription>
             <ul className="flex list-disc flex-col gap-1 pl-5">
-              {refusals.map(({ key, words }) => (
-                <li key={key}>{words}</li>
+              {refusals.map(({ key, words, entryId, entryName }) => (
+                <li key={key}>
+                  <span>{words}</span>
+                  {entryId && onOpen ? (
+                    <>
+                      {" "}
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="inline"
+                        onClick={() => onOpen(entryId)}
+                      >
+                        Open {entryName ?? "that entry"}
+                      </Button>
+                    </>
+                  ) : null}
+                </li>
               ))}
             </ul>
           </AlertDescription>
@@ -109,10 +132,15 @@ function CheckedCard({
   );
 }
 
-function CheckedEntry({
+export function CheckedEntry({
   asked,
   preview,
-}: Pick<CheckedStep<AskedWords, EntryPreview>, "asked" | "preview">) {
+  children,
+}: {
+  asked: AskedWords;
+  preview: Pick<EntryPreview, "lines" | "funds">;
+  children?: ReactNode;
+}) {
   return (
     <>
       <div className="flex flex-col gap-0.5 text-sm">
@@ -128,7 +156,10 @@ function CheckedEntry({
           </p>
         ) : null}
       </div>
-      {preview.lines.length > 0 ? <EntryLines {...preview} /> : null}
+      {children}
+      {preview.lines.length > 0 ? (
+        <EntryLines lines={preview.lines} funds={preview.funds} />
+      ) : null}
     </>
   );
 }
@@ -142,6 +173,7 @@ interface StepsOf<Asked, Preview, Body, Posted> {
   unanswered?: Attempts<Body>;
   onPosted: (posted: Posted) => void | Promise<void>;
   onCancel: () => void;
+  onOpen?: (entryId: string) => void;
 }
 
 export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
@@ -157,9 +189,10 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
   renderForm,
   renderChecked,
   onCancel,
+  onOpen,
 }: StepsOf<Asked, Preview, Body, Posted> & {
   changesAt: string;
-  refusalsOf: (preview: Preview) => readonly ShownRefusal[];
+  refusalsOf: (preview: Preview, asked: Asked) => readonly ShownRefusal[];
   renderForm: (
     sending: Sending<Asked>,
     problem: ReactNode,
@@ -168,6 +201,8 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
   renderChecked: (step: CheckedStep<Asked, Preview>) => ReactNode;
 }) {
   const formBox = useRef<HTMLDivElement>(null);
+  const held = useBookHold() !== null;
+  const waitsId = useId();
   const [ownUnanswered] = useState(unansweredPostings<Body>);
 
   const posting = usePosting(
@@ -252,7 +287,8 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
         <CheckedCard
           key={checked.key}
           title={words.checked}
-          refusals={stale ? [] : refusalsOf(checked.preview)}
+          refusals={stale ? [] : refusalsOf(checked.preview, checked.asked)}
+          onOpen={onOpen}
         >
           {renderChecked({
             asked: checked.asked,
@@ -269,6 +305,7 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
           ) : null}
           {posting.problem}
           {checkProblem}
+          <WaitsForCheck id={waitsId} />
           <div className="flex flex-wrap gap-2">
             {retryCheck ? (
               <Button
@@ -284,8 +321,9 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
             {!retryCheck && sha256 !== null ? (
               <Button
                 type="button"
-                disabled={busy}
+                disabled={busy || held}
                 focusableWhenDisabled
+                aria-describedby={held ? waitsId : undefined}
                 onClick={() =>
                   posting.sending.send(bodyOf(checked.asked, sha256))
                 }
@@ -316,6 +354,38 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
   );
 }
 
+function LoanNotes({ preview }: { preview: EntryPreview }) {
+  return (
+    <>
+      {preview.refusals.length === 0 &&
+      preview.restrictedAmountCents === null ? (
+        <p>The amount donors restricted is unknown.</p>
+      ) : null}
+      {preview.refusals.length === 0 &&
+      preview.restrictedAmountCents !== null &&
+      preview.restrictedAmountCents !== undefined &&
+      preview.restrictedAmountCents > 0 ? (
+        <p>
+          Donors restricted {inDollars(preview.restrictedAmountCents)} of this
+          loan. The lending fund must still use that money as its donors asked.
+        </p>
+      ) : null}
+      {preview.refusals.some(({ reason }) => reason === "loans_not_decided") ? (
+        <a className="underline" href={`#${LOAN_RULE_ID}`}>
+          Check the rule for loans between funds
+        </a>
+      ) : null}
+      {preview.refusals.some(
+        ({ reason }) => reason === "loan_release_needed",
+      ) ? (
+        <a className="underline" href={`#${SECTIONS.restrictions}`}>
+          Review donor restrictions
+        </a>
+      ) : null}
+    </>
+  );
+}
+
 export function PostingSteps<Asked extends AskedWords, Body>({
   id,
   renderForm,
@@ -336,6 +406,8 @@ export function PostingSteps<Asked extends AskedWords, Body>({
         preview.refusals.map((refusal) => ({
           key: `${refusal.reason}-${refusal.line}-${refusal.fundId}-${refusal.reconciled?.bankAccount}`,
           words: refusalWords(refusal, preview),
+          entryId: refusal.entryId,
+          entryName: refusal.reference,
         }))
       }
       renderForm={(sending, problem, last) =>
@@ -346,7 +418,9 @@ export function PostingSteps<Asked extends AskedWords, Body>({
         )
       }
       renderChecked={({ asked, preview }) => (
-        <CheckedEntry asked={asked} preview={preview} />
+        <CheckedEntry asked={asked} preview={preview}>
+          <LoanNotes preview={preview} />
+        </CheckedEntry>
       )}
     />
   );

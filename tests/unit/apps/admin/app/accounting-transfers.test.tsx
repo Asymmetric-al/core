@@ -5,6 +5,7 @@ import {
   configure,
   fireEvent,
   render,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,6 +51,7 @@ const fundOf = (fundId: string, name: string, isActive = true) => ({
   name,
   restrictionClass: "purpose_restricted" as const,
   isActive,
+  holdsAddedFees: false,
 });
 
 const chart: AccountingChart = {
@@ -254,6 +256,29 @@ const restrictionsWith = (extra: Partial<Restriction> = {}) =>
   json({ state: "found", restrictions: listOf({ ...wells, ...extra }) });
 
 const usual = {
+  loans: json({
+    state: "found",
+    legalEntityId: ENTITY,
+    openingEntryId: null,
+    unpaired: [],
+    suggestions: [],
+    loans: [
+      {
+        loanId: MOVE,
+        lenderId: WATER,
+        lender: "Clean water",
+        borrowerId: RELIEF,
+        borrower: "Relief",
+        dueOn: "2026-05-31",
+        late: true,
+        lentCents: 50_000,
+        paidCents: 20_000,
+        openCents: 30_000,
+        entryIds: [MOVE],
+        fromOpening: false,
+      },
+    ],
+  }),
   restrictions: restrictionsWith(),
   terms: termsWith(
     setOf(WATER, "Clean water", WELLS, "Wells in the north"),
@@ -275,6 +300,10 @@ const bodySchema = z.looseObject({
   transfer: askedTransferSchema,
 });
 
+const matchedSchema = z.looseObject({ commandId: z.uuid() });
+
+const matched = vi.fn<(pair: z.infer<typeof matchedSchema>) => void>();
+
 const sent = vi.fn<(path: string, body: z.infer<typeof bodySchema>) => void>();
 
 let client: QueryClient;
@@ -282,6 +311,10 @@ let client: QueryClient;
 configure({ asyncUtilTimeout: 10_000 });
 
 const reading = (url: string) => {
+  if (url.startsWith(ROUTE)) {
+    return answers.loans();
+  }
+
   if (url.startsWith("/api/admin/accounting/restrictions")) {
     return answers.restrictions();
   }
@@ -306,8 +339,15 @@ const reading = (url: string) => {
 beforeEach(() => {
   Object.assign(answers, usual);
   sent.mockReset();
+  matched.mockReset();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") {
+      matched(matchedSchema.parse(JSON.parse(z.string().parse(init.body))));
+
+      return json({ outcome: "applied", loanId: MOVE })();
+    }
+
     if (init?.method !== "POST") {
       return reading(url);
     }
@@ -337,7 +377,7 @@ const mount = (
 
   return render(
     <QueryClientProvider client={client}>
-      <Shown chart={shown} canManage={canManage} />
+      <Shown chart={shown} canManage={canManage} canDecide={false} />
     </QueryClientProvider>,
   );
 };
@@ -380,6 +420,19 @@ const TICK = /I compared what the donors of both funds asked for/u;
 const MOVE_WELLS =
   "Move to another fund from Clean water, Gifts to the fund: Wells in the north";
 
+const lending = async () => {
+  const view = mount("entries");
+  await view.findByText(WHY);
+  click(view, "Move money between funds");
+  await pick(view, "How should the money move?", "As a loan");
+  await pick(view, "From fund", "Clean water");
+  await pick(view, "To fund", "Relief");
+  type(view, "Amount to move", "500");
+  type(view, REASON, WHY);
+
+  return view;
+};
+
 const movingWells = async (name: string | RegExp = MOVE_WELLS) => {
   const view = mount("restrictions");
   await view.findByText("Wells in the north");
@@ -404,6 +457,411 @@ const asked = {
 };
 
 describe("AL-3702: moving money to another fund", () => {
+  it.each([true, false])(
+    "matches balances in the opening without a new transfer (suggested %s)",
+    async (suggested) => {
+      const pair = { lenderId: WATER, borrowerId: RELIEF, amountCents: 30_000 };
+      answers.loans = json({
+        state: "found",
+        legalEntityId: ENTITY,
+        openingEntryId: MOVE,
+        loans: [],
+        unpaired: [
+          {
+            side: "lender",
+            fundId: WATER,
+            name: "Clean water",
+            amountCents: 30_000,
+          },
+          {
+            side: "borrower",
+            fundId: RELIEF,
+            name: "Relief",
+            amountCents: 30_000,
+          },
+        ],
+        suggestions: suggested ? [pair] : [],
+      });
+      const view = mount("entries");
+      await view.findByText("Loans still to match in the opening");
+
+      expect(view.getByText(/A match can’t be undone/u)).toBeTruthy();
+
+      if (suggested) {
+        click(view, "Match $300.00 from Clean water to Relief");
+      } else {
+        await pick(view, "Fund that lent", "Clean water");
+        await pick(view, "Fund that borrowed", "Relief");
+        type(view, "Amount to match", "300");
+        click(view, "Match loan");
+      }
+
+      await vi.waitFor(() =>
+        expect(matched.mock.calls[0]?.[0]).toMatchObject({
+          ...pair,
+          legalEntityId: ENTITY,
+          openingEntryId: MOVE,
+        }),
+      );
+      expect(sent).not.toHaveBeenCalled();
+    },
+  );
+
+  const openingLoan = (loanId: string) => ({
+    loanId,
+    lenderId: WATER,
+    lender: "Clean water",
+    borrowerId: RELIEF,
+    borrower: "Relief",
+    dueOn: null,
+    late: false,
+    lentCents: 20_000,
+    paidCents: 0,
+    openCents: 20_000,
+    entryIds: [],
+    fromOpening: true,
+  });
+
+  const openingList = (
+    lent: number,
+    borrowed: number,
+    loans: ReturnType<typeof openingLoan>[],
+  ) =>
+    json({
+      state: "found",
+      legalEntityId: ENTITY,
+      openingEntryId: MOVE,
+      loans,
+      suggestions: [],
+      unpaired: [
+        ...(lent
+          ? [
+              {
+                fundId: WATER,
+                name: "Clean water",
+                side: "lender",
+                amountCents: lent,
+              },
+            ]
+          : []),
+        ...(borrowed
+          ? [
+              {
+                fundId: RELIEF,
+                name: "Relief",
+                side: "borrower",
+                amountCents: borrowed,
+              },
+            ]
+          : []),
+      ],
+    });
+
+  const matchHalf = async (view: View) => {
+    await pick(view, "Fund that lent", "Clean water");
+    await pick(view, "Fund that borrowed", "Relief");
+    type(view, "Amount to match", "200");
+    click(view, "Match loan");
+  };
+
+  it("matches two equal parts once each and recognizes the refreshed list", async () => {
+    const commands = new Set<string>();
+
+    const refreshed = () => {
+      const amountCents = 40_000 - commands.size * 20_000;
+      answers.loans = openingList(amountCents, amountCents, []);
+    };
+
+    refreshed();
+    matched.mockImplementation(({ commandId }) => {
+      commands.add(commandId);
+      refreshed();
+    });
+    const view = mount("entries");
+    await view.findByText("Loans still to match in the opening");
+
+    await matchHalf(view);
+    await view.findByText("Clean water lent $200.00");
+    await vi.waitFor(() =>
+      expect(view.getByLabelText("Amount to match")).toHaveProperty(
+        "value",
+        "",
+      ),
+    );
+    expect.soft(view.queryByText(/couldn’t load the change/u)).toBeNull();
+    await matchHalf(view);
+    await vi.waitFor(() => expect(matched).toHaveBeenCalledTimes(2));
+    expect(commands.size).toBe(2);
+    await view.findByText("No loans between funds yet.");
+  });
+
+  it("recognizes a lost answer once and takes focus back to the loan list after the last match", async () => {
+    answers.loans = openingList(40_000, 40_000, []);
+    matched
+      .mockImplementationOnce(() => {
+        answers.loans = openingList(20_000, 20_000, [openingLoan(BANK)]);
+        throw new TypeError("Failed to fetch");
+      })
+      .mockImplementationOnce(() => {
+        answers.loans = openingList(0, 0, [
+          openingLoan(BANK),
+          openingLoan(MOVE),
+        ]);
+      });
+
+    const view = mount("entries");
+    await view.findByText("Loans still to match in the opening");
+    await matchHalf(view);
+    await view.findByText("Clean water lent $200.00");
+    await vi.waitFor(() =>
+      expect(view.getByLabelText("Amount to match")).toHaveProperty(
+        "value",
+        "",
+      ),
+    );
+    await view.findByText("Loan matched");
+    await matchHalf(view);
+    await vi.waitFor(() =>
+      expect(view.queryByLabelText("Amount to match")).toBeNull(),
+    );
+    expect(matched).toHaveBeenCalledTimes(2);
+    expect(matched.mock.calls[1]?.[0].commandId).not.toBe(
+      matched.mock.calls[0]?.[0].commandId,
+    );
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByRole("heading", { name: "Loans between funds" }),
+      ),
+    );
+    await view.findByText("Loan matched");
+  });
+
+  it("recognizes a new loan through concurrent matches and never flashes the stale list warning", async () => {
+    const existing = openingLoan(WATER);
+    const saved = openingLoan(MOVE);
+    answers.loans = openingList(40_000, 40_000, [existing]);
+    matched.mockImplementationOnce(() => {
+      answers.loans = openingList(10_000, 20_000, [existing, saved]);
+    });
+    const view = mount("entries");
+    await view.findByText("Loans still to match in the opening");
+    const messages: string[] = [];
+
+    const observer = new MutationObserver(() => {
+      messages.push(view.container.textContent ?? "");
+    });
+
+    observer.observe(view.container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    try {
+      await matchHalf(view);
+      await view.findByText("Clean water lent $100.00");
+      await vi.waitFor(() =>
+        expect(view.getByLabelText("Amount to match")).toHaveProperty(
+          "value",
+          "",
+        ),
+      );
+      answers.loans = openingList(10_000, 5000, [saved, existing]);
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await view.findByText("Relief borrowed $50.00");
+      expect(view.queryByText(/couldn’t load the change/u)).toBeNull();
+      expect(messages.join(" ")).not.toContain("couldn’t load the change");
+    } finally {
+      observer.disconnect();
+    }
+  });
+
+  it.each([
+    "same ID",
+    "different amount",
+    "different borrower",
+    "new advance",
+  ] as const)(
+    "warns when both amounts shrink but the refreshed loan has a %s",
+    async (kind) => {
+      const existing = openingLoan(WATER);
+      const loan = openingLoan(RELIEF);
+
+      const other = {
+        "same ID": existing,
+        "different amount": { ...loan, lentCents: 5000, openCents: 5000 },
+        "different borrower": { ...loan, borrowerId: BANK },
+        "new advance": { ...loan, fromOpening: false },
+      };
+
+      answers.loans = openingList(40_000, 40_000, [existing]);
+      matched.mockImplementationOnce(() => {
+        answers.loans = openingList(20_000, 20_000, [other[kind]]);
+      });
+      const view = mount("entries");
+      await view.findByText("Loans still to match in the opening");
+      await matchHalf(view);
+      await view.findByText("Clean water lent $200.00");
+      await vi.waitFor(() =>
+        expect(view.getByLabelText("Amount to match")).toHaveProperty(
+          "value",
+          "",
+        ),
+      );
+      await view.findByText(/couldn’t load the change/u);
+    },
+  );
+
+  it("keeps the link to the original loan but offers no reversal of a reversal", async () => {
+    answers.entry = json({
+      entry: {
+        ...moved,
+        loanId: WATER,
+        correction: "reversal",
+        correctsEntryId: WATER,
+      },
+    });
+    const view = mount("entries");
+    await view.findByText(WHY);
+    click(view, /^Open the entry of/u);
+    await view.findByRole("button", { name: "Open the entry it corrects" });
+    expect(view.queryByRole("button", { name: "Reverse entry" })).toBeNull();
+    expect(
+      view.getByText(
+        "A reversal of a loan or repayment can’t be reversed. Make a new move instead.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("omits the donor warning when a loan is refused", async () => {
+    answers.preview = json({
+      state: "found",
+      preview: {
+        ...LINES,
+        previewSha256: SHA,
+        amountCents: 50_000,
+        restrictedAmountCents: 40_000,
+        refusals: [
+          {
+            reason: "fund_share_short",
+            amountCents: 10_000,
+            fundId: WATER,
+            line: null,
+            entryId: null,
+          },
+        ],
+      },
+    });
+    const view = await lending();
+    click(view, "Check move");
+    await view.findByRole("heading", { name: "Check this move" });
+    expect(view.queryByText(/Donors restricted/u)).toBeNull();
+  });
+
+  it("links to the release when a repayment would draw on money that is still restricted", async () => {
+    answers.preview = preview([
+      { reason: "loan_release_needed", fundId: RELIEF, amountCents: 5000 },
+    ]);
+    const view = mount("entries");
+    await view.findByText("This loan is overdue.");
+    click(view, /Pay back/u);
+    type(view, REASON, WHY);
+    click(view, "Check move");
+
+    const link = await view.findByRole("link", {
+      name: "Review donor restrictions",
+    });
+
+    expect(link.getAttribute("href")).toBe("#accounting-restrictions");
+  });
+
+  it("links an undecided loan to the borrowing rule", async () => {
+    answers.preview = preview([{ reason: "loans_not_decided" }]);
+    const view = await lending();
+    click(view, "Check move");
+
+    const rule = await view.findByRole("link", {
+      name: "Check the rule for loans between funds",
+    });
+
+    expect(rule.getAttribute("href")).toBe("#accounting-loan-rule");
+  });
+
+  it("explains both entries for forgiveness without offering a separate action", async () => {
+    const view = mount("entries");
+    await view.findByText("This loan is overdue.");
+    expect(view.getByText(/To forgive a loan/u).textContent).toContain(
+      "move the amount for good from the lender to the borrower, then record a repayment for the same amount.",
+    );
+    expect(view.queryByRole("button", { name: /forgive/iu })).toBeNull();
+  });
+
+  it("lends with an optional date and explains the protected amount before posting", async () => {
+    answers.preview = json({
+      state: "found",
+      preview: {
+        ...LINES,
+        previewSha256: SHA,
+        amountCents: 50_000,
+        restrictedAmountCents: 12_500,
+        refusals: [],
+      },
+    });
+    const view = await lending();
+    type(view, "Pay back by", "2026-07-13");
+    click(view, "Check move");
+    await view.findByText(/Donors restricted \$125.00/u);
+    expect(sent.mock.calls[0]?.[1].transfer).toMatchObject({
+      act: "loan",
+      dueOn: "2026-07-13",
+      restrictionKey: null,
+      amountCents: 50_000,
+    });
+  });
+
+  it("shows the overdue balance and starts repayment without asking for either fund again", async () => {
+    const view = mount("entries");
+    await view.findByText("This loan is overdue.");
+    click(view, /Pay back/u);
+    expect(view.queryByLabelText("From fund")).toBeNull();
+    expect(view.getByDisplayValue("300.00")).toBeTruthy();
+    type(view, REASON, WHY);
+    click(view, "Check move");
+    await view.findByRole("heading", { name: "Check this move" });
+    expect(sent.mock.calls[0]?.[1].transfer).toMatchObject({
+      act: "repayment",
+      loanId: MOVE,
+      fromFundId: RELIEF,
+      toFundId: WATER,
+      amountCents: 30_000,
+    });
+
+    answers.bookCheck = json({ state: "found", check: HELD_BOOKS });
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["admin", "accounting", "book-check"],
+      });
+    });
+    const post = view.getByRole("button", { name: "Move the money" });
+
+    await waitFor(() =>
+      expect(post.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(post.getAttribute("aria-describedby")).toBeTruthy();
+    fireEvent.click(post);
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it("lets a reader open a loan entry but keeps repayment for finance", async () => {
+    const view = mount("entries", { canManage: false });
+    await view.findByText("This loan is overdue.");
+    expect(view.queryByRole("button", { name: /Pay back/u })).toBeNull();
+    click(view, /View entry 1/u);
+    await view.findByText("Why");
+  });
+
   it("shows what the donors of both funds asked for, and moves restricted money only once someone says that it is the same", async () => {
     const view = await movingWells();
     await pick(view, "To fund", "Relief");
@@ -435,6 +893,35 @@ describe("AL-3702: moving money to another fund", () => {
         commandId: ANY_ID,
       },
     ]);
+  });
+
+  it("takes no restricted money to the fund of the added fees, and says why", async () => {
+    const fees = {
+      ...fundOf("eeeeeeee-0000-4000-8000-000000000003", "Added fees"),
+      holdsAddedFees: true,
+    };
+
+    const view = mount("restrictions", {
+      shown: { ...chart, funds: [...chart.funds, fees] },
+    });
+
+    await view.findByText("Wells in the north");
+    click(view, MOVE_WELLS);
+    await view.findByLabelText("To fund");
+    type(view, REASON, WHY);
+    await pick(view, "To fund", "Added fees");
+    expect(view.queryByRole("checkbox", { name: TICK })).toBeNull();
+    click(view, "Check move");
+    expect(
+      view.getByRole("link", {
+        name: "Added fees holds what donors pay in fees, so it takes no restricted money.",
+      }),
+    ).toBeTruthy();
+    expect(sent).not.toHaveBeenCalled();
+    await pick(view, "To fund", "Relief");
+    fireEvent.click(await view.findByRole("checkbox", { name: TICK }));
+    click(view, "Check move");
+    await view.findByRole("heading", { name: "Check this move" });
   });
 
   it("says of a gift the team placed why no words of the donor stand there, and what else can end in the same way", async () => {

@@ -13,6 +13,17 @@ import { settleAll } from "./restrictions-harness";
 import type { Restriction } from "./restrictions-harness";
 
 const ARGUMENTS = {
+  read_fund_loans: ["p_tenant_id", "p_legal_entity_id"],
+  record_opening_fund_loan: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_opening_entry_id",
+    "p_lender_id",
+    "p_borrower_id",
+    "p_amount",
+    "p_command_id",
+    "p_correlation_id",
+  ],
   preview_fund_transfer: ["p_tenant_id", "p_legal_entity_id", "p_transfer"],
   post_fund_transfer: [
     "p_tenant_id",

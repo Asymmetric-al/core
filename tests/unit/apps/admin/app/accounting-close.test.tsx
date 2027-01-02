@@ -945,6 +945,52 @@ describe("AL-3702: closing a month for good", () => {
     }
   });
 
+  it.each([
+    ["gift_recorded_outside_asym", "$100.00 · Recorded outside Asym first"],
+    ["history_entry_differs", "$100.00 · Changed after its entry was posted"],
+  ])(
+    "leads a gift from another system to the entries, where a person records it: %s",
+    async (state, words) => {
+      const outside = {
+        ...gifts,
+        found: 1,
+        items: [{ ...item, state }],
+      };
+
+      answers.close = closeOf({ findings: findings(outside) });
+      const view = await open();
+      await view.findByText(/^1 point is left/u);
+      const todo = view.getByRole("list", { name: "Still to do" });
+      expect(todo.textContent).toContain(words);
+      expect(
+        within(todo)
+          .getByRole("link", { name: "Record gifts from another system" })
+          .getAttribute("href"),
+      ).toBe("#accounting-entries");
+      expect(
+        within(todo).queryByRole("link", { name: "Go to Releases" }),
+      ).toBeNull();
+      view.unmount();
+
+      answers.close = closeOf({
+        findings: findings({
+          ...outside,
+          found: 2,
+          items: [...outside.items, { ...item, id: OTHER }],
+        }),
+      });
+      const both = await open();
+      await both.findByText(/^1 point is left/u);
+
+      for (const name of [
+        "Go to Releases",
+        "Record gifts from another system",
+      ]) {
+        expect(both.getByRole("link", { name })).toBeTruthy();
+      }
+    },
+  );
+
   it("says why a dispute keeps the month open, and leads to it", async () => {
     const dispute = { ...item, kind: "dispute", state: null };
     answers.close = closeOf({

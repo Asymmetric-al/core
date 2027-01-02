@@ -376,13 +376,30 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await expect(bookedCosts(db, org)).resolves.toHaveLength(1);
       });
 
-      it("refuses to go back once rules name a Fund for the costs", async () => {
+      it("keeps rules confirmed after the fee choice was retired", async () => {
         await feeBooks(db);
         await settle(db);
-        await role(db, null);
         await expect(attempt(db, down)).resolves.toMatchObject({
           ok: false,
           code: "23514",
+          message:
+            "rules were confirmed without processor_fee_fund; repair forward instead",
+        });
+      });
+
+      it("refuses to go back once rules name a Fund for the costs", async () => {
+        await db.query(
+          [...undoing(later.slice(1)).map(sqlOf), TERMS_OWNER].join("\n"),
+        );
+        await refundBooks(db);
+        await settle(db);
+        await expect(
+          attempt(db, sqlOf(`rollback_${FEES_MIGRATION}`)),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "23514",
+          message:
+            "the books hold gifts, entries or rules for costs; repair forward instead",
         });
       });
     });

@@ -75,6 +75,8 @@ import type {
   Unavailable,
   Unconfirmed,
 } from "./service-answers";
+import { journalAnswerSchema, journalCommand } from "./journal-answer";
+import type { JournalAnswer } from "./journal-answer";
 import { mappingChangeSchema } from "./mapping-answer";
 import {
   fundMappingRow,
@@ -1809,6 +1811,71 @@ export function createAccountingOperationsService(
       return error
         ? failureOf(error)
         : changeOf(data, entryRefusedRow, entryPostedRow);
+    },
+
+    async importJournals(
+      input: Json,
+    ): Promise<{ outcome: "answered"; answer: JournalAnswer } | StepFailed> {
+      const asked = commandOf(
+        journalCommand,
+        Object.keys(journalCommand.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { data, error } = await database.rpc("import_accounting_journals", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_request: asked.command.request,
+        p_command_id: asked.command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      if (error) {
+        return failureOf(error);
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      if (semanticConflictRow.safeParse(data).success) {
+        return { outcome: "semantic_conflict" };
+      }
+
+      const answer = journalAnswerSchema.safeParse(data);
+
+      if (!answer.success) {
+        return { outcome: "unconfirmed", cause: answer.error };
+      }
+
+      const action = asked.command.request.action;
+      const outcome = answer.data.outcome;
+
+      if (
+        (action === "sources") !== (outcome === "sources") ||
+        (action === "payments") !==
+          (outcome === "payments" || outcome === "payments_hidden") ||
+        (action === "mapping") !== (outcome === "mapping") ||
+        (outcome === "ready" && action !== "preview") ||
+        (outcome === "applied" && action !== "post")
+      ) {
+        return {
+          outcome: "unconfirmed",
+          cause: new Error("Unexpected journal answer"),
+        };
+      }
+
+      return { outcome: "answered", answer: answer.data };
     },
 
     async getConnection(input: Json): Promise<AccountingConnectionResult> {

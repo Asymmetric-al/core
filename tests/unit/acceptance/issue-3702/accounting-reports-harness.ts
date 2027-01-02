@@ -247,6 +247,7 @@ export interface BookLine {
   cents: number;
   restriction?: string;
   purpose?: string;
+  region?: string;
   key?: string;
   releasedOn?: string;
 }
@@ -266,6 +267,8 @@ export interface BookEntry {
   date: string;
   origin?: "by_hand" | "opening" | "source_fact";
   reverses?: string;
+  reason?: string;
+  reference?: string;
   lines: BookLine[];
 }
 
@@ -278,11 +281,17 @@ export async function fillBooks(
 
   const rows = entries.map((entry) => ({
     id: entry.id ?? randomUUID(),
-    origin: entry.origin ?? "source_fact",
+    origin:
+      entry.lines[0]?.account.accountRole === "due_from_other_funds" &&
+      entry.origin !== "opening"
+        ? "fund_transfer"
+        : (entry.origin ?? "source_fact"),
     entry_date: entry.date,
     amount: entry.lines.reduce((sum, { cents }) => sum + Math.max(cents, 0), 0),
     correction: entry.reverses ? "reversal" : null,
     corrects_entry_id: entry.reverses ?? null,
+    reason: entry.reason ?? "Planted.",
+    reference: entry.reference ?? null,
     lines: entry.lines.map((line, index) => ({
       ordinal: index + 1,
       account_id: line.account.id,
@@ -292,7 +301,7 @@ export async function fillBooks(
       fund_id: line.fund,
       donor_restriction: line.restriction ?? "not_applicable",
       expense_function: line.purpose ?? null,
-      activity_region: line.purpose ? "united_states" : null,
+      activity_region: line.purpose ? (line.region ?? "united_states") : null,
       ...factsOf(line),
     })),
   }));
@@ -306,26 +315,35 @@ export async function fillBooks(
   );
   await db.query(
     `WITH asked AS MATERIALIZED (
-       SELECT a.*, clock_timestamp() AS posted_at, gen_random_uuid() AS seal
+       SELECT a.*, clock_timestamp() AS posted_at, gen_random_uuid() AS seal,
+              CASE WHEN a.origin = 'fund_transfer' THEN COALESCE(a.corrects_entry_id,a.id) END AS loan_id
          FROM jsonb_to_recordset($1::jsonb) AS a(id UUID, origin TEXT, entry_date DATE,
-           amount BIGINT, correction TEXT, corrects_entry_id UUID, lines JSONB)
+           amount BIGINT, correction TEXT, corrects_entry_id UUID, reason TEXT,
+           reference TEXT, lines JSONB)
+     ), loans AS (
+       INSERT INTO private.accounting_fund_loans
+         (tenant_id, legal_entity_id, native_preparation, id, lender_id, borrower_id,
+          reason, authorized_by, authorized_by_assignment_id, authorized_at, command_id)
+       SELECT $2, $3, 1, a.id, (a.lines #>> '{0,fund_id}')::uuid, (a.lines #>> '{3,fund_id}')::uuid,
+              a.reason, $4, $5, a.posted_at, a.id
+         FROM asked AS a WHERE a.loan_id = a.id
      ), written AS MATERIALIZED (
        SELECT a.id, private.native_entry_content(
                 ROW($2::uuid, a.id, $3::uuid, 1::bigint, a.origin, 'ordinary', a.entry_date,
-                    'usd', a.amount, 'Planted.', NULL, a.correction, a.corrects_entry_id,
+                    'usd', a.amount, a.reason, a.reference, a.correction, a.corrects_entry_id,
                     1::bigint, repeat('0', 64), repeat('0', 64), NULL, NULL, a.id, a.posted_at,
                     CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
                     CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL,
-                    a.seal)::${ENTRIES},
+                    a.seal, a.loan_id)::${ENTRIES},
                 a.lines) AS content
          FROM asked AS a
      )
      INSERT INTO ${ENTRIES}
-     SELECT $2, a.id, $3, 1, a.origin, 'ordinary', a.entry_date, 'usd', a.amount, 'Planted.', NULL,
+     SELECT $2, a.id, $3, 1, a.origin, 'ordinary', a.entry_date, 'usd', a.amount, a.reason, a.reference,
             a.correction, a.corrects_entry_id, 1, repeat('0', 64), repeat('0', 64), w.content,
             encode(sha256(convert_to(w.content, 'UTF8')), 'hex'), a.id, a.posted_at,
             CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
-            CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL, a.seal
+            CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL, a.seal, a.loan_id
        FROM asked AS a JOIN written AS w USING (id)`,
     [
       JSON.stringify(rows),

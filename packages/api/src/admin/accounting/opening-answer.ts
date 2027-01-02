@@ -28,6 +28,7 @@ export const OPENING_FINDINGS = [
   "fund_missing",
   "fund_unknown",
   "fund_of_one_worker",
+  "fund_takes_no_restricted_money",
   "balance_missing",
   "balance_on_wrong_side",
   "closing_not_expected",

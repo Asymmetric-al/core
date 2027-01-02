@@ -165,6 +165,41 @@ describe("ownApiDownload", () => {
     click.mockRestore();
   });
 
+  it("hands over nothing when the page's own check refuses the file", async () => {
+    const { ownApiDownload } = await load();
+    fetchMock.mockResolvedValue(
+      new Response("half a file", { headers: { "x-asym-sha256": "whole" } }),
+    );
+    const createObjectURL = vi.fn(() => "blob:own-api");
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, {
+        createObjectURL,
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockReturnValue();
+
+    const seen: (string | null)[] = [];
+
+    await expect(
+      ownApiDownload("/api/admin/accounting/auditor-export", {
+        check: async (file, headers) => {
+          seen.push(await file.text(), headers.get("x-asym-sha256"));
+          throw new Error("Not the whole file");
+        },
+      }),
+    ).rejects.toThrow("Not the whole file");
+
+    expect(seen).toStrictEqual(["half a file", "whole"]);
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    click.mockRestore();
+  });
+
   it("rejects with the route's message when the route refuses", async () => {
     const { ownApiDownload } = await load();
     fetchMock.mockResolvedValue(
@@ -235,11 +270,18 @@ describe("ownApiDownload", () => {
 
       waitForStaffProofWith(dialog);
 
+      const check = vi.fn(async (file: Blob) => {
+        expect(handedOver).toEqual([]);
+        await expect(file.text()).resolves.toBe("a,b\n");
+      });
+
       const download = ownApiDownload(
         "/api/admin/crm/reports/export?slice=donors",
+        { check },
       );
 
       await vi.waitFor(() => expect(dialog).toHaveBeenCalledOnce());
+      expect(check).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(handedOver).toEqual([]);
 
@@ -252,6 +294,7 @@ describe("ownApiDownload", () => {
       ]);
       expect(sentHeaders(1).get("x-asym-tenant")).toBe(SCOPE.tenantId);
       expect(sentHeaders(1).get("x-asym-assignment")).toBe(SCOPE.assignmentId);
+      expect(check).toHaveBeenCalledOnce();
       expect(handedOver).toEqual(["donors.csv"]);
       click.mockRestore();
     });

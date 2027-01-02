@@ -41,6 +41,9 @@ const PAYOUT_RELEASES_SERVICE =
 const BY_HAND_SERVICE =
   "packages/api/src/admin/accounting/payouts-by-hand-service.ts";
 
+const AUDITOR_SERVICE =
+  "packages/api/src/admin/accounting/auditor-export-service.ts";
+
 const CLOSE_SERVICE = "packages/api/src/admin/accounting/close-service.ts";
 
 const DESTINATIONS_SERVICE =
@@ -71,6 +74,9 @@ const RESTRICTIONS_SERVICE =
 const TRANSFERS_SERVICE =
   "packages/api/src/admin/accounting/fund-transfers-service.ts";
 
+const NAMED_SERVICE =
+  "packages/api/src/admin/accounting/named-entries-service.ts";
+
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
 function filesNamingTheDatabase() {
@@ -87,6 +93,7 @@ function filesNamingTheDatabase() {
 describe("AL-1041: one way in to Accounting", () => {
   it("names the accounting tables and commands in the services, schedules and agents' reads alone, besides the kinds of its files, the list of causes in the answer of the correction rules and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
+      AUDITOR_SERVICE,
       ...BANK_SERVICES,
       CHANGES_SERVICE,
       CLOSE_SERVICE,
@@ -94,6 +101,7 @@ describe("AL-1041: one way in to Accounting", () => {
       CORRECTIONS_SERVICE,
       COSTS_SERVICE,
       TRANSFERS_SERVICE,
+      NAMED_SERVICE,
       OPENING_SERVICE,
       DESTINATIONS_SERVICE,
       PAYOUT_RELEASES_SERVICE,
@@ -155,6 +163,7 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("read_accounting_entry"',
       '.rpc("preview_accounting_entry"',
       '.rpc("post_accounting_entry"',
+      '.rpc("import_accounting_journals"',
       '.rpc("read_accounting_connection"',
       '.rpc("begin_accounting_connection"',
       '.rpc("consume_accounting_connection"',
@@ -371,7 +380,7 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
-  it("never touches a table of the books from transfers, only their two commands", () => {
+  it("never touches a table of the books from transfers and loans, only their four commands", () => {
     const service = read(TRANSFERS_SERVICE);
 
     expect(service).not.toMatch(/private\.|\.from\(/u);
@@ -380,8 +389,25 @@ describe("AL-1041: one way in to Accounting", () => {
         .match(/\.rpc\(\s*"[a-z_]+"/gu)
         ?.map((call) => call.replace(/\s+/u, "")),
     ).toStrictEqual([
+      '.rpc("read_fund_loans"',
+      '.rpc("record_opening_fund_loan"',
       '.rpc("preview_fund_transfer"',
       '.rpc("post_fund_transfer"',
+    ]);
+  });
+
+  it("never touches a table of the books from the entries that name a gift, only their three commands", () => {
+    const service = read(NAMED_SERVICE);
+
+    expect(service).not.toMatch(/private\.|\.from\(/u);
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_named_entry_choices"',
+      '.rpc("preview_named_entry"',
+      '.rpc("post_named_entry"',
     ]);
   });
 
@@ -572,6 +598,7 @@ describe("AL-1041: one way in to Accounting", () => {
 
     for (const [route, exported] of [
       ["entries", "GET, POST"],
+      ["entries/import", "IMPORT as POST"],
       ["entries/preview", "PREVIEW as POST"],
       ["entries/[entryId]", "ENTRY as GET"],
     ]) {
@@ -597,13 +624,24 @@ describe("AL-1041: one way in to Accounting", () => {
     }
 
     for (const [route, exported] of [
-      ["fund-transfers", "POST"],
+      ["fund-transfers", "GET, POST, PUT"],
       ["fund-transfers/preview", "PREVIEW as POST"],
     ]) {
       expect(
         read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
       ).toBe(
         `export { ${exported} } from "@asym/api/admin/accounting/fund-transfers";`,
+      );
+    }
+
+    for (const [route, exported] of [
+      ["named-entries", "GET, POST"],
+      ["named-entries/preview", "PREVIEW as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(
+        `export { ${exported} } from "@asym/api/admin/accounting/named-entries";`,
       );
     }
 
@@ -639,7 +677,20 @@ describe("AL-1041: one way in to Accounting", () => {
       ).trim(),
     ).toBe('export { GET } from "@asym/api/admin/accounting/book-changes";');
 
+    expect(
+      read(
+        "apps/admin/app/api/admin/accounting/auditor-export/route.ts",
+      ).trim(),
+    ).toBe('export { GET } from "@asym/api/admin/accounting/auditor-export";');
+
     for (const file of [
+      "auditor-export-answer.ts",
+      "auditor-export-checks.ts",
+      "auditor-export-csv.ts",
+      "auditor-export-files.ts",
+      "auditor-export-policy.ts",
+      "auditor-export-rows.ts",
+      "auditor-export.ts",
       "bank.ts",
       "bank-reading.ts",
       "bank-answer.ts",
@@ -649,6 +700,8 @@ describe("AL-1041: one way in to Accounting", () => {
       "entries.ts",
       "entries-rows.ts",
       "expense-answers.ts",
+      "journal-answer.ts",
+      "file-values.ts",
       "index.ts",
       "policy.ts",
       "policy-responses.ts",
@@ -726,7 +779,13 @@ describe("AL-1041: one way in to Accounting", () => {
       );
     }
 
-    for (const file of ["credential-seal.ts", "quickbooks.ts", "xero.ts"]) {
+    for (const file of [
+      "auditor-export-book.ts",
+      "auditor-export-manifest.ts",
+      "credential-seal.ts",
+      "quickbooks.ts",
+      "xero.ts",
+    ]) {
       expect(read(`packages/api/src/admin/accounting/${file}`)).not.toMatch(
         /\.rpc\(|(?<!\bBuffer)\.from\(|supabase/u,
       );

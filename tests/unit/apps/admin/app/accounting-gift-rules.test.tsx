@@ -803,6 +803,28 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     ).toBeTruthy();
   });
 
+  it("keeps the borrowing rule link on the current answer and then the question while editing", async () => {
+    server.start = withNative;
+    server.versions = [
+      { choices: withNative, reason: null },
+      { choices: withNative, reason: "Approved again" },
+    ];
+    const view = show();
+    const edit = await view.findByRole("button", { name: "Change rules" });
+
+    const target = () =>
+      view.container.querySelectorAll("#accounting-loan-rule");
+
+    expect(target()).toHaveLength(1);
+    expect(target()[0]?.textContent).toContain("Loans between funds");
+    fireEvent.click(edit);
+    await view.findByRole("radiogroup", { name: /May one fund borrow/u });
+    expect(target()).toHaveLength(1);
+    expect(target()[0]?.textContent).toContain(
+      "May one fund borrow from another?",
+    );
+  });
+
   it("shows what each earlier version answered for books kept in Asym", async () => {
     const later = {
       ...START,

@@ -24,7 +24,7 @@ import {
   itemWords,
   onlyBanksLeft,
   openBanks,
-  placeFor,
+  placesOf,
   pointsLeft,
   reasonHint,
   stillOpen,
@@ -59,18 +59,17 @@ const mayAcceptNow = (close: AccountingClose) =>
   canBeAccepted(close) &&
   onlyBanksLeft(close);
 
-function PlaceLink({ finding }: { finding: CloseFinding }) {
-  const place = placeFor(finding);
-
-  if (place?.section) {
-    return <FieldLink id={SECTIONS[place.section]} message={place.label} />;
-  }
-
-  return place?.href ? (
-    <Link href={place.href} className={LINK}>
-      {place.label}
-    </Link>
-  ) : null;
+function PlaceLinks({ finding }: { finding: CloseFinding }) {
+  return placesOf(finding).map(({ label, section, href }) => (
+    <p key={label}>
+      {section ? <FieldLink id={SECTIONS[section]} message={label} /> : null}
+      {href ? (
+        <Link href={href} className={LINK}>
+          {label}
+        </Link>
+      ) : null}
+    </p>
+  ));
 }
 
 function Item({
@@ -248,15 +247,7 @@ function Findings({ close }: { close: AccountingClose }) {
               ) : (
                 <Items finding={finding} legalEntityId={close.legalEntityId} />
               )}
-              <p className="flex flex-wrap gap-x-4 gap-y-1">
-                {finding.code === "payouts" &&
-                finding.items.some(
-                  ({ state }) => state === "by_hand_differs",
-                ) ? (
-                  <FieldLink id={SECTIONS.entries} message="Go to Entries" />
-                ) : null}
-                <PlaceLink finding={finding} />
-              </p>
+              <PlaceLinks finding={finding} />
             </li>
           ))}
         </Group>

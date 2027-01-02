@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { postingSetupAnswerSchema } from "../../../../../packages/api/src/admin/accounting/answer";
-import { nativeChoicesSchema } from "../../../../../packages/api/src/admin/accounting/native-choices";
+import {
+  nativeChoiceSchema,
+  nativeChoicesSchema,
+} from "../../../../../packages/api/src/admin/accounting/native-choices";
 import { postingSetupRow } from "../../../../../packages/api/src/admin/accounting/policy-rows";
 
 const firstRules = {
@@ -36,10 +39,16 @@ const setupWith = (content: typeof firstRules) => ({
 });
 
 describe("posting policy compatibility", () => {
-  it("requires the fee Fund answer even when no cost allocation was chosen", () => {
+  it("reads historical fee answers without asking the former question", () => {
     const { processor_fee_fund, processor_costs } = nativeChoicesSchema.shape;
-    expect(processor_fee_fund.safeParse(undefined).success).toBe(false);
+    expect(nativeChoiceSchema.options).not.toContain("processor_fee_fund");
+    expect(processor_fee_fund.parse(undefined)).toBeUndefined();
     expect(processor_fee_fund.parse("not_decided")).toBe("not_decided");
+    expect(processor_fee_fund.parse("general_fund")).toBe("general_fund");
+    expect(processor_fee_fund.parse("fund_of_the_gift")).toBe(
+      "fund_of_the_gift",
+    );
+    expect(processor_fee_fund.safeParse("other_fund").success).toBe(false);
     expect(processor_costs.safeParse(undefined).success).toBe(true);
   });
 

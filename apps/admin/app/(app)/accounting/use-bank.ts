@@ -52,11 +52,16 @@ const EVERYTHING: BankFilters = {};
 export function useBankStatus(legalEntityId: string) {
   const { first, failed } = useBank(legalEntityId, EVERYTHING);
 
-  if (first) {
-    return first.accounts.length > 0 ? "Set up" : "Not set up yet";
+  const unread = failed ? "Couldn’t check" : "Checking…";
+
+  if (!first) {
+    return { status: unread, filesCanBeAdded: false };
   }
 
-  return failed ? "Couldn’t check" : "Checking…";
+  return {
+    status: first.accounts.length > 0 ? "Set up" : "Not set up yet",
+    filesCanBeAdded: !failed && first.filesCanBeAdded,
+  };
 }
 
 const RULES: ChangeRules<BankChange, null, BankChanged> = {

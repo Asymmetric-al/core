@@ -3,7 +3,10 @@
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
 import { ENTRY_REFUSED } from "@asym/api/admin/accounting/entries-answer";
 import type { EntryPosted } from "@asym/api/admin/accounting/entries-answer";
-import type { AskedTransfer } from "@asym/api/admin/accounting/fund-transfers-answer";
+import type {
+  AskedTransfer,
+  FundLoan,
+} from "@asym/api/admin/accounting/fund-transfers-answer";
 import type { Restriction } from "@asym/api/admin/accounting/restrictions-answer";
 import { useId, useState } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -12,7 +15,7 @@ import { centsOf, inDollars, plainAmount } from "./amounts";
 import { TickBox } from "./books-form";
 import { ChangeForm } from "./change-form";
 import { ChoiceField } from "./choice-field";
-import { PRIVACY_NOTE } from "./entries-words";
+import { PRIVACY_NOTE, takesNoRestrictedMoney } from "./entries-words";
 import {
   PostingFields,
   askedPosting,
@@ -132,6 +135,7 @@ function TransferForm({
   id,
   chart,
   held,
+  repayment,
   sending,
   onCancel,
   children,
@@ -139,14 +143,21 @@ function TransferForm({
   id: string;
   chart: AccountingChart;
   held: MoneyHeld | null;
+  repayment: FundLoan | null;
   sending: Sending<AskedTransfer>;
   onCancel: () => void;
   children?: ReactNode;
 }) {
   const restriction = held?.restriction ?? null;
   const [posting, setPosting] = useState(() => newPosting(chart.today));
-  const [fromFund, setFromFund] = useState(restriction?.fundId ?? "");
-  const [toFund, setToFund] = useState("");
+
+  const [fromFund, setFromFund] = useState(
+    repayment?.borrowerId ?? restriction?.fundId ?? "",
+  );
+
+  const [toFund, setToFund] = useState(repayment?.lenderId ?? "");
+  const [lending, setLending] = useState(false);
+  const [dueOn, setDueOn] = useState("");
   const [sameTerms, setSameTerms] = useState(false);
 
   const banks = chart.accounts.filter(
@@ -158,15 +169,22 @@ function TransferForm({
     banks.length === 1 ? (banks[0]?.accountId ?? "") : "",
   );
 
+  const initialCents = repayment?.openCents ?? restriction?.heldCents;
+
   const [amount, setAmount] = useState(
-    restriction ? plainAmount(restriction.heldCents) : "",
+    initialCents === undefined ? "" : plainAmount(initialCents),
   );
 
   const cents = centsOf(amount);
   const to = chart.funds.find(({ fundId }) => fundId === toFund);
 
+  const refusesIt = restriction !== null && to?.holdsAddedFees === true;
+
   const compares =
-    restriction !== null && to !== undefined && !goesBack(restriction, toFund);
+    restriction !== null &&
+    to !== undefined &&
+    !refusesIt &&
+    !goesBack(restriction, toFund);
 
   const mustSay =
     compares && !restriction.restrictionKey.startsWith("opening:");
@@ -179,22 +197,42 @@ function TransferForm({
     amount: `${id}-amount`,
   };
 
-  const fundChoices = chart.funds.map(({ fundId, name, isActive }) => ({
+  const eligible = lending
+    ? chart.funds.filter((fund) => fund.isActive)
+    : chart.funds;
+
+  const fundChoices = eligible.map(({ fundId, name, isActive }) => ({
     value: fundId,
     label: isActive ? name : `${name} (closed)`,
   }));
+
+  const ordinaryTitle = held
+    ? `Move to another fund: ${held.name}`
+    : "Move money between funds";
+
+  const description = () => {
+    if (repayment) {
+      return `The amount still owed is ${inDollars(repayment.openCents)}. You can pay part of it.`;
+    }
+
+    if (lending) {
+      return "The fund that lends keeps its donors’ restrictions. You authorize the loan when you post it.";
+    }
+
+    return held
+      ? "The money keeps its donors’ restriction in the other fund."
+      : "Only money without donor restrictions moves here. To move restricted money, open Donor restrictions.";
+  };
 
   return (
     <ChangeForm<AskedTransfer>
       id={id}
       title={
-        held ? `Move to another fund: ${held.name}` : "Move money between funds"
+        repayment
+          ? `Pay back ${repayment.lender} from ${repayment.borrower}`
+          : ordinaryTitle
       }
-      description={
-        held
-          ? `The money keeps its donors’ restriction in the other fund. ${PRIVACY_NOTE}`
-          : `Only money without donor restrictions moves here. To move restricted money, open Donor restrictions. ${PRIVACY_NOTE}`
-      }
+      description={`${description()} ${PRIVACY_NOTE}`}
       reasonLabel="Why does this money move?"
       submitLabel="Check move"
       pendingLabel="Checking…"
@@ -213,6 +251,10 @@ function TransferForm({
               : "Choose the fund it goes to.",
         },
         {
+          id: fields.to,
+          message: refusesIt ? takesNoRestrictedMoney(to.name) : undefined,
+        },
+        {
           id: fields.same,
           message:
             mustSay && !sameTerms
@@ -225,6 +267,7 @@ function TransferForm({
         },
         {
           id: fields.amount,
+
           message:
             cents === null || cents === 0
               ? "Enter an amount in dollars and cents."
@@ -233,6 +276,11 @@ function TransferForm({
       ]}
       changeOf={(reason) => ({
         ...askedPosting(posting, reason),
+        ...(repayment && {
+          act: "repayment" as const,
+          loanId: repayment.loanId,
+        }),
+        ...(lending && { act: "loan" as const, dueOn: dueOn || null }),
         accountId: account,
         fromFundId: fromFund,
         toFundId: toFund,
@@ -243,39 +291,80 @@ function TransferForm({
       onCancel={onCancel}
       renderFields={(problemOf) => (
         <>
+          {!held && !repayment ? (
+            <ChoiceField
+              id={`${id}-move`}
+              label="How should the money move?"
+              choices={[
+                { value: "transfer", label: "For good" },
+                { value: "loan", label: "As a loan" },
+              ]}
+              value={lending ? "loan" : "transfer"}
+              onChange={(next) => {
+                setLending(next === "loan");
+
+                if (next === "loan") {
+                  if (
+                    !chart.funds.some(
+                      (f) => f.isActive && f.fundId === fromFund,
+                    )
+                  ) {
+                    setFromFund("");
+                  }
+
+                  if (!to?.isActive) {
+                    setToFund("");
+                  }
+                }
+              }}
+            />
+          ) : null}
           <PostingFields
             id={id}
             posting={posting}
             onChange={setPosting}
             problemOf={problemOf}
           />
-          <div className="grid items-start gap-3 sm:grid-cols-2">
-            {restriction ? null : (
+          {lending ? (
+            <TextField
+              id={`${id}-due`}
+              label="Pay back by"
+              type="date"
+              description="Optional"
+              value={dueOn}
+              onChange={setDueOn}
+              problem={undefined}
+            />
+          ) : null}
+          {repayment ? null : (
+            <div className="grid items-start gap-3 sm:grid-cols-2">
+              {restriction ? null : (
+                <ChoiceField
+                  id={fields.from}
+                  label="From fund"
+                  placeholder="Choose a fund"
+                  choices={fundChoices}
+                  value={fromFund}
+                  onChange={setFromFund}
+                  problem={problemOf(fields.from)}
+                  required
+                />
+              )}
               <ChoiceField
-                id={fields.from}
-                label="From fund"
+                id={fields.to}
+                label="To fund"
                 placeholder="Choose a fund"
-                choices={fundChoices}
-                value={fromFund}
-                onChange={setFromFund}
-                problem={problemOf(fields.from)}
+                choices={fundChoices.filter(({ value }) => value !== fromFund)}
+                value={toFund === fromFund ? "" : toFund}
+                onChange={(next) => {
+                  setToFund(next);
+                  setSameTerms(false);
+                }}
+                problem={problemOf(fields.to)}
                 required
               />
-            )}
-            <ChoiceField
-              id={fields.to}
-              label="To fund"
-              placeholder="Choose a fund"
-              choices={fundChoices.filter(({ value }) => value !== fromFund)}
-              value={toFund === fromFund ? "" : toFund}
-              onChange={(next) => {
-                setToFund(next);
-                setSameTerms(false);
-              }}
-              problem={problemOf(fields.to)}
-              required
-            />
-          </div>
+            </div>
+          )}
           {compares ? (
             <>
               <Comparison
@@ -335,12 +424,14 @@ function TransferForm({
 export function TransferWriter({
   chart,
   held = null,
+  repayment = null,
   heading,
   onPosted,
   onCancel,
 }: {
   chart: AccountingChart;
   held?: MoneyHeld | null;
+  repayment?: FundLoan | null | undefined;
   heading: RefObject<HTMLHeadingElement | null>;
   onPosted: (posted: EntryPosted) => void;
   onCancel: () => void;
@@ -366,6 +457,7 @@ export function TransferWriter({
           id={id}
           chart={chart}
           held={held}
+          repayment={repayment}
           sending={sending}
           onCancel={onCancel}
         >

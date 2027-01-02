@@ -103,7 +103,6 @@ const releaseHoldSchema = z.enum([
   "rules_unsupported",
   "cost_fund_missing",
   "cost_fund_not_usable",
-  "fees_by_gift_not_ready",
   "payout_rules_not_confirmed",
   "mapping_missing",
   "policy_choice_not_decided",
@@ -162,11 +161,9 @@ export const RELEASE_BLOCKED: Record<ReleaseBlock, string> = {
   rules_unsupported:
     "Asym can’t use this version of your rules yet. Asym has to update it.",
   cost_fund_missing:
-    "Say first which fund pays the payment processor’s fees, under “How your books record gifts”.",
+    "Say first which fund pays what your payment processor charges, under “How your books record gifts”.",
   cost_fund_not_usable:
-    "The fund that pays the payment processor’s fees can’t take them any more: it’s closed, or it has a donor purpose now. Choose another one under “How your books record gifts”.",
-  fees_by_gift_not_ready:
-    "Your rules say that the fund of each gift pays its fee. Asym can’t divide fees that way yet, so they wait. There’s nothing for your team to do.",
+    "The fund that pays what your payment processor charges can’t do that any more: it’s closed, it has a donor purpose, or it’s for a missionary, a project or a campaign. Choose another one under “How your books record gifts”.",
   payout_rules_not_confirmed:
     "Your rules are older than payouts. Confirm the newest ones first, under “How your books record gifts”.",
   mapping_missing:

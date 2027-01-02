@@ -292,6 +292,7 @@ describe("AL-3702: income by hand that belongs to a restriction", () => {
     const view = render(
       <QueryClientProvider client={client}>
         <Entries
+          canDecide
           chart={{ ...chart, accounts: [...ACCOUNTS, INTEREST] }}
           canManage
         />

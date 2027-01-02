@@ -47,6 +47,7 @@ export interface Stored {
 
 export interface Server {
   start: PolicyChoices;
+  proposed: PolicyChoices | null;
   words: string;
   newest: number;
   versions: Stored[];
@@ -68,9 +69,15 @@ const commandSchema = z.strictObject({
 
 export type GiftRuleCommand = z.infer<typeof commandSchema>;
 
+const carried = ({
+  processor_fee_fund: _former,
+  ...asked
+}: NativeChoices): NativeChoices => asked;
+
 export function createGiftRulesHarness() {
   const server: Server = {
     start: START,
+    proposed: null,
     words: ACCEPTANCE,
     newest: 2,
     versions: [],
@@ -139,13 +146,15 @@ export function createGiftRulesHarness() {
         proposed: rules(
           asked.success
             ? asked.data
-            : {
+            : (server.proposed ?? {
                 ...server.start,
                 ...current?.choices,
                 nativeBooks:
                   server.start.nativeBooks &&
-                  (current?.choices.nativeBooks ?? server.start.nativeBooks),
-              },
+                  carried(
+                    current?.choices.nativeBooks ?? server.start.nativeBooks,
+                  ),
+              }),
         ),
         versions: server.versions
           .map(({ choices, reason, rulesVersion }, index) => ({
@@ -231,7 +240,6 @@ export const choose = (view: View, group: RegExp, answerName: string) => {
 
 export const NATIVE: NativeChoices = {
   opening_restriction_evidence: "not_decided",
-  processor_fee_fund: "not_decided",
   shared_cash: "by_fund_balance",
   loans_between_funds: "each_authorized",
   donor_preference: "accepted_terms_decide",

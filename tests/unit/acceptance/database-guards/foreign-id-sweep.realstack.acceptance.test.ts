@@ -144,8 +144,10 @@ describe.skipIf(!ADMIN_URL).each(PARTS)(
       }
 
       if (kind === "finance") {
-        return signedIn.filter(({ capability }) =>
-          sweep.financeOnly.has(capability),
+        return signedIn.filter(
+          ({ capability, name }) =>
+            sweep.financeOnly.has(capability) ||
+            name === "import_accounting_journals",
         );
       }
 

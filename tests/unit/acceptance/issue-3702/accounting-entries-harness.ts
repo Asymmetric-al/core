@@ -36,6 +36,13 @@ export const SETTLE_RESTRICTIONS =
   "SET CONSTRAINTS private.accounting_entries_restrictions IMMEDIATE";
 
 const ARGUMENTS = {
+  import_accounting_journals: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_request",
+    "p_command_id",
+    "p_correlation_id",
+  ],
   read_accounting_entries: [
     "p_tenant_id",
     "p_legal_entity_id",
@@ -92,7 +99,7 @@ export async function callEntries(
       .map((argument, index) => `${argument} => $${index + 1}`)
       .join(", ")}) AS r`,
     ARGUMENTS[name].map((argument) =>
-      argument === "p_entry"
+      argument === "p_entry" || argument === "p_request"
         ? JSON.stringify(args[argument])
         : (args[argument] ?? null),
     ),
@@ -481,7 +488,7 @@ export async function plant(
               ROW($1::uuid, $2::uuid, $3::uuid, $4::bigint, $5::text, $6::text, $7::date,
                 'usd', $8::bigint, 'Planted.', NULL, $9::text, $10::uuid, 1::bigint, $11::text,
                 $11::text, NULL, NULL, $12::uuid, transaction_timestamp(), $13::uuid,
-                $14::uuid, NULL, $16::uuid)::${ENTRIES}, $15::jsonb) AS content`,
+                $14::uuid, NULL, $16::uuid, NULL)::${ENTRIES}, $15::jsonb) AS content`,
     [
       org.tenant,
       id,

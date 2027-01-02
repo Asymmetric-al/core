@@ -10,7 +10,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CircleCheck, CircleDashed } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
@@ -20,6 +20,7 @@ import {
   loadPostingSetup,
   policyQueryKey,
 } from "./accounting-api";
+import { costFundProblem } from "./cost-rule-words";
 import { GiftRulesForm } from "./gift-rules-form";
 import {
   ANSWERS,
@@ -29,6 +30,7 @@ import {
 } from "./gift-rules-words";
 import { Moment } from "./moment";
 import { NativeAnswers, NotCovered, RuleList } from "./rule-list";
+import { SECTIONS } from "./section-ids";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -274,6 +276,11 @@ function Rules({
   const open = canConfirm && (editing || !inForce) && fateNow !== "stored";
   const newer = inForce ? newerRulesInWords(inForce, setup.proposed) : [];
 
+  const noFund =
+    asksNative && inForce?.choices.nativeBooks
+      ? costFundProblem(inForce.choices.nativeBooks, setup.costFunds)
+      : null;
+
   const problem = confirm.error ? (
     <ConfirmProblem
       error={confirm.error}
@@ -322,6 +329,13 @@ function Rules({
               </AlertDescription>
             </Alert>
           ) : null}
+          {noFund ? (
+            <Alert role="note" variant="warning">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>Choose a fund for processing fees</AlertTitle>
+              <AlertDescription>{noFund}</AlertDescription>
+            </Alert>
+          ) : null}
           {newer.length > 0 ? (
             <Alert role="note" variant="warning">
               <AlertCircle aria-hidden="true" />
@@ -335,6 +349,7 @@ function Rules({
             </Alert>
           ) : null}
           <RuleList
+            current
             rules={inForce ?? setup.proposed}
             costFunds={setup.costFunds}
             title={inForce ? "Your rules" : "Suggested rules"}
@@ -365,8 +380,13 @@ function Rules({
 }
 
 export function GiftRules({ canConfirm }: { canConfirm: boolean }) {
-  const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (window.location.hash === `#${SECTIONS.giftRules}`) {
+      heading.current?.focus();
+    }
+  }, []);
 
   const policy = useQuery({
     queryKey: CURRENT,
@@ -384,14 +404,14 @@ export function GiftRules({ canConfirm }: { canConfirm: boolean }) {
 
   return (
     <section
-      aria-labelledby={headingId}
+      aria-labelledby={SECTIONS.giftRules}
       aria-busy={policy.isPending}
       className="flex flex-col gap-4"
     >
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2
-            id={headingId}
+            id={SECTIONS.giftRules}
             ref={heading}
             tabIndex={-1}
             className="text-lg font-semibold tracking-tight outline-none"

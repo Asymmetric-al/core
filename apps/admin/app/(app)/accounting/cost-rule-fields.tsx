@@ -3,129 +3,171 @@
 import type { CostFund } from "@asym/api/admin/accounting/answer";
 import { costRuleSchema } from "@asym/api/admin/accounting/native-choices";
 import type { CostRule } from "@asym/api/admin/accounting/native-choices";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { useState } from "react";
 
 import { ChoiceField } from "./choice-field";
 import {
+  ADDED_FEES_PAY,
+  BOOKS_WAIT_FOR_FUND,
   COST_PURPOSES,
+  COST_QUESTION,
   COST_REGIONS,
-  COST_RULE_TITLE,
   LATER_FUND,
+  NO_FUND_FITS,
+  bookedAs,
+  costQuestionHelp,
 } from "./cost-rule-words";
 
+const PRESET = {
+  expense_function: "fundraising",
+  activity_region: "united_states",
+} as const;
+
 export interface CostRuleDraft {
-  fundId: string;
-  purpose: string;
-  region: string;
+  rule: CostRule;
+  required: boolean;
 }
 
-export const costRuleDraftOf = (rule: CostRule | undefined): CostRuleDraft => ({
-  fundId: rule?.fund_id ?? LATER_FUND.value,
-  purpose: rule?.expense_function ?? "",
-  region: rule?.activity_region ?? "",
+export const costRuleDraftOf = (
+  rule: CostRule | undefined,
+  required: boolean,
+): CostRuleDraft => ({
+  rule: rule ?? { ...PRESET, fund_id: LATER_FUND.value },
+  required,
 });
 
-const isLater = ({ fundId }: CostRuleDraft) => fundId === LATER_FUND.value;
+const isLater = ({ rule }: CostRuleDraft) => rule.fund_id === LATER_FUND.value;
 
 export const costRuleOf = (draft: CostRuleDraft) =>
-  isLater(draft)
-    ? undefined
-    : (costRuleSchema.safeParse({
-        fund_id: draft.fundId,
-        expense_function: draft.purpose,
-        activity_region: draft.region,
-      }).data ?? null);
+  isLater(draft) ? undefined : draft.rule;
 
-const idsOf = (id: string) => ({
-  fund: `${id}-costs-fund`,
-  purpose: `${id}-costs-purpose`,
-  region: `${id}-costs-region`,
-});
+export const costRuleMissing = (draft: CostRuleDraft) =>
+  draft.required && isLater(draft);
 
-export function costRuleProblems(id: string, draft: CostRuleDraft) {
-  const ids = idsOf(id);
+const fundId = (id: string) => `${id}-costs-fund`;
 
-  const missing = [
-    {
-      id: ids.purpose,
-      given: draft.purpose,
-      message: "Choose what the fees are for.",
-    },
-    {
-      id: ids.region,
-      given: draft.region,
-      message: "Choose where the activity takes place.",
-    },
-  ];
+export const costRuleProblems = (id: string, draft: CostRuleDraft) =>
+  costRuleMissing(draft)
+    ? [
+        {
+          id: fundId(id),
+          title: "Processing fees",
+          message: "Choose a fund.",
+        },
+      ]
+    : [];
 
-  return isLater(draft)
-    ? []
-    : missing.flatMap(({ given, ...problem }) =>
-        given ? [] : [{ ...problem, title: COST_RULE_TITLE }],
-      );
+function BookedAs({
+  id,
+  rule,
+  onChange,
+}: {
+  id: string;
+  rule: CostRule;
+  onChange: (rule: CostRule) => void;
+}) {
+  const [changing, setChanging] = useState(false);
+
+  if (!changing) {
+    return (
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        {bookedAs(rule)}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="Change how the fees are booked"
+          onClick={() => setChanging(true)}
+        >
+          Change
+        </Button>
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <ChoiceField
+        id={`${id}-costs-purpose`}
+        label="What are the fees for?"
+        autoFocus
+        choices={COST_PURPOSES}
+        value={rule.expense_function}
+        onChange={(value) => {
+          const purpose =
+            costRuleSchema.shape.expense_function.safeParse(value);
+
+          if (purpose.success) {
+            onChange({ ...rule, expense_function: purpose.data });
+          }
+        }}
+      />
+      <ChoiceField
+        id={`${id}-costs-region`}
+        label="Where does the activity take place?"
+        choices={COST_REGIONS}
+        value={rule.activity_region}
+        onChange={(value) => {
+          const region = costRuleSchema.shape.activity_region.safeParse(value);
+
+          if (region.success) {
+            onChange({ ...rule, activity_region: region.data });
+          }
+        }}
+      />
+    </>
+  );
 }
 
 export function CostRuleFields({
   id,
   draft,
   funds,
-  undecided,
   onChange,
   messageOf,
 }: {
   id: string;
   draft: CostRuleDraft;
   funds: readonly CostFund[];
-  undecided: boolean;
   onChange: (draft: CostRuleDraft) => void;
   messageOf: (id: string) => string | undefined;
 }) {
-  const ids = idsOf(id);
+  const { rule, required } = draft;
   const usable = funds.filter((fund) => fund.usable);
+  const chosen = usable.find((fund) => fund.fundId === rule.fund_id);
+  const later = isLater(draft);
 
-  const until = undecided
-    ? "Until you decide, your organization pays the fees from the fund you name here. "
-    : "";
+  const note = usable.length > 0 ? BOOKS_WAIT_FOR_FUND : NO_FUND_FITS;
 
   return (
-    <div className="flex flex-col gap-4 pl-7 sm:max-w-md">
+    <div className="flex flex-col gap-3 sm:max-w-xl">
       <ChoiceField
-        id={ids.fund}
-        label={COST_RULE_TITLE}
+        id={fundId(id)}
+        label={COST_QUESTION}
+        placeholder="Choose a fund"
         choices={[
-          LATER_FUND,
-          ...usable.map(({ fundId, name }) => ({ value: fundId, label: name })),
+          ...(required ? [] : [LATER_FUND]),
+          ...usable.map(({ fundId: value, name }) => ({ value, label: name })),
         ]}
-        value={draft.fundId}
-        onChange={(fundId) => onChange({ ...draft, fundId })}
-        description={
-          usable.length > 0
-            ? `${until}Without a fund the fees wait, and nothing else does. You can choose any open fund without a donor purpose.`
-            : "You have no fund that can pay these fees. It has to be open, without a donor purpose, and not a missionary’s."
+        value={required && later ? "" : rule.fund_id}
+        onChange={(fund_id) =>
+          onChange({ ...draft, rule: { ...rule, fund_id } })
         }
+        problem={messageOf(fundId(id))}
+        description={costQuestionHelp(funds)}
       />
-      {isLater(draft) ? null : (
-        <>
-          <ChoiceField
-            id={ids.purpose}
-            label="What are the fees for?"
-            placeholder="Choose one"
-            required
-            choices={COST_PURPOSES}
-            value={draft.purpose}
-            onChange={(purpose) => onChange({ ...draft, purpose })}
-            problem={messageOf(ids.purpose)}
-          />
-          <ChoiceField
-            id={ids.region}
-            label="Where does the activity take place?"
-            placeholder="Choose one"
-            required
-            choices={COST_REGIONS}
-            value={draft.region}
-            onChange={(region) => onChange({ ...draft, region })}
-            problem={messageOf(ids.region)}
-          />
-        </>
+      {chosen?.holdsAddedFees ? (
+        <p className="text-sm">{ADDED_FEES_PAY}</p>
+      ) : null}
+      {later ? (
+        <p className="text-sm text-muted-foreground">{note}</p>
+      ) : (
+        <BookedAs
+          id={id}
+          rule={rule}
+          onChange={(next) => onChange({ ...draft, rule: next })}
+        />
       )}
     </div>
   );

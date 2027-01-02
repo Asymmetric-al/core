@@ -1,0 +1,15 @@
+{
+  "reasons": [
+    "AL-3702. The guard checks a journal file, its fingerprint and its evidence in the entered tenant. The writer is the write half of post_native_entry, shared with imports after native_entry_check under the books lock."
+  ],
+  "entries": [
+    "private.accounting_entry_classes() EXECUTE",
+    "private.accounting_journal_digest(jsonb) EXECUTE",
+    "private.accounting_journal_evidence(private.accounting_entries) EXECUTE",
+    "private.accounting_journal_key(text) EXECUTE",
+    "private.accounting_journal_lines(jsonb,boolean) EXECUTE",
+    "private.accounting_journal_matches(uuid,uuid,jsonb[],uuid,jsonb) EXECUTE",
+    "private.accounting_journal_plan(tenant_guard.command_context,uuid,jsonb,jsonb) EXECUTE",
+    "private.accounting_store_entry(private.accounting_entries,jsonb,tenant_guard.command_context,jsonb,uuid,uuid) EXECUTE"
+  ]
+}

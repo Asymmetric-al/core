@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-3702 funds. Three postgres-owned private invokers read within the entered organization using the guard’s rights. The loan preview and the opening match return amounts and fund IDs. None reads a worker’s identity or the sealed entry."
+  ],
+  "entries": [
+    "private.native_fund_cash(private.accounting_entries,uuid,text) EXECUTE",
+    "private.native_loan_restricted(private.accounting_entries,jsonb) EXECUTE",
+    "private.native_unpaired_loans(uuid,uuid,bigint) EXECUTE"
+  ]
+}

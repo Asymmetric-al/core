@@ -36,11 +36,7 @@ import {
   policyQueryKey,
 } from "./accounting-api";
 import { ProblemSummary, TickBox, focusSoon } from "./books-form";
-import {
-  COST_RULE_TITLE,
-  costRuleChanged,
-  costRuleInWords,
-} from "./cost-rule-words";
+import { costChangesInWords } from "./cost-rule-words";
 import {
   ANSWERS,
   CHOICES,
@@ -155,21 +151,13 @@ function changesInWords(
         }))
       : [];
 
-  const costs =
-    before && after && costRuleChanged(before, after)
-      ? [
-          {
-            title: COST_RULE_TITLE,
-            before: costRuleInWords(before.processor_costs, costFunds),
-            after: costRuleInWords(after.processor_costs, costFunds),
-          },
-        ]
-      : [];
-
-  return [...gifts, ...native, ...costs].map(
-    ({ title, before: was, after: is }) =>
-      `${title}: from “${was}” to “${is}”.`,
-  );
+  return [
+    ...(before && after ? costChangesInWords(before, after, costFunds) : []),
+    ...[...gifts, ...native].map(
+      ({ title, before: was, after: is }) =>
+        `${title}: from “${was}” to “${is}”.`,
+    ),
+  ];
 }
 
 function coverageChange(from: PolicyChoices, to: PolicyChoices) {
@@ -284,7 +272,9 @@ export function GiftRulesForm({
   const [native, setNative] = useState(() => {
     const { nativeBooks } = setup.proposed.choices;
 
-    return nativeBooks ? nativeDraftOf(nativeBooks) : null;
+    return nativeBooks
+      ? nativeDraftOf(nativeBooks, setup.versions[0]?.choices.nativeBooks)
+      : null;
   });
 
   const [reason, setReason] = useState("");

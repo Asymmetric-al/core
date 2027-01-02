@@ -432,7 +432,11 @@ function keepFileAddress(url: string): void {
  */
 export async function ownApiDownload(
   path: string,
-  options: { fileName?: string; signal?: AbortSignal } = {},
+  options: {
+    fileName?: string;
+    signal?: AbortSignal;
+    check?: (file: Blob, headers: Headers) => Promise<void>;
+  } = {},
 ): Promise<void> {
   const response = await ownApiFetch(path, {
     signal: options.signal,
@@ -457,6 +461,7 @@ export async function ownApiDownload(
   }
 
   const blob = await response.blob();
+  await options.check?.(blob, response.headers);
   const url = URL.createObjectURL(blob);
 
   try {

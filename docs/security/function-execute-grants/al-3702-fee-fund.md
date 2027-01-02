@@ -1,0 +1,12 @@
+## AL-3702 the fund that holds added processing fees, and the fund that pays the payment processor
+
+| Function                                            | Security | EXECUTE grantees (exact)           |
+| --------------------------------------------------- | -------- | ---------------------------------- |
+| `private.fund_pays_processing_fees(uuid, uuid)`     | INVOKER  | `postgres` (owner), `tenant_guard` |
+| `private.native_charge_entries(uuid, uuid, bigint)` | INVOKER  | `postgres` (owner), `tenant_guard` |
+
+Migration `20270358101000_al3702_fee_fund.sql`. Both functions are new and write nothing. The first takes the locks of the books and of the accounting rules, both shared, and answers whether the newest confirmed rules of a fund's legal entity name that fund for what the payment processor charges, while Asym keeps the books of that entity. `tenant_guard.close_organization_fund` and `tenant_guard.update_organization_fund` ask it before they lock a fund, and refuse to close that fund or to give it a donor purpose. Nobody can confirm rules that name a fund in between: a confirmation takes the lock of the rules exclusively and then asks again whether the fund can pay.
+
+The second reads which accounting entries belong to the same charge of the payment processor once something of that charge came back. `private.native_release_evidence` and `private.close_release_evidence` ask it, so that a release rests on no more than what is left of the charge.
+
+It replaces these functions with the same owner, mode and grantees: `private.accounting_cost_candidate`, `private.accounting_cost_fund_usable`, `private.accounting_cost_funds`, `private.accounting_cost_rule_carried`, `private.accounting_entry_restrictions_complete`, `private.accounting_journal_plan`, `private.accounting_native_policy_choices`, `private.accounting_payout_by_hand`, `private.accounting_payout_candidate`, `private.accounting_policy_books_problem`, `private.accounting_policy_content`, `private.close_release_evidence`, `private.close_releases_due`, `private.native_books_waiting_for`, `private.native_entry_check`, `private.native_package_findings`, `private.native_release_evidence`, `private.native_releases_due`, `private.native_restriction_problems`, `private.native_transfer_problems`, `tenant_guard.close_organization_fund`, `tenant_guard.read_accounting_chart`, `tenant_guard.read_accounting_policy` and `tenant_guard.update_organization_fund`. No table's grants change.

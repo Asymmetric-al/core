@@ -2,6 +2,7 @@
 
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
 import type { ListedEntry } from "@asym/api/admin/accounting/entries-answer";
+import type { FundLoan } from "@asym/api/admin/accounting/fund-transfers-answer";
 import { BOOKED_PAYOUT_EVENTS } from "@asym/api/admin/accounting/processor-payouts";
 import { Alert, AlertTitle } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -24,7 +25,11 @@ import {
 } from "./entries-words";
 import { EntryPage } from "./entry-page";
 import { EntryWriter } from "./entry-writer";
+import { LoansBetweenFunds } from "./fund-loans";
+import { JournalImport } from "./journal-import";
 import { Day, useDayName, useMonthName } from "./moment";
+import { ACT_WORDS } from "./named-entries-words";
+import { NamedWriter } from "./named-writer";
 import { payoutName } from "./payout-release-words";
 import { PayoutTakingBack } from "./payouts-by-hand";
 import { TransferWriter } from "./transfer-writer";
@@ -40,16 +45,24 @@ import { usePeriods } from "./use-periods";
 import type { EntryFilters } from "./accounting-api";
 import type { Choice } from "./choice-field";
 import type { Writing } from "./entry-form";
+import type { NamedWriting } from "./named-writer";
 import type { BookedStep } from "./payouts-by-hand";
 
 type View =
   | { at: "list" }
   | { at: "entry"; entryId: string; posted: string | null }
   | { at: "form"; writing: Writing }
-  | { at: "move" }
+  | { at: "named"; writing: NamedWriting }
+  | { at: "import" }
+  | { at: "move"; repayment?: FundLoan }
   | { at: "takeBack"; step: BookedStep };
 
 const LIST: View = { at: "list" };
+
+const NAMED: readonly NamedWriting[] = [
+  { act: "gift_in_kind" },
+  { act: "gift_from_history" },
+];
 
 const TITLES = {
   loading: "Loading your entries",
@@ -221,14 +234,17 @@ function EntryRow({
 export function Entries({
   chart,
   canManage,
+  canDecide,
 }: {
   chart: AccountingChart;
   canManage: boolean;
+  canDecide: boolean;
 }) {
   const headingId = SECTIONS.entries;
   const heading = useRef<HTMLHeadingElement>(null);
   const queryClient = useQueryClient();
   const [view, setView] = useState<View>(LIST);
+  const [importing, setImporting] = useState(false);
   const [filters, setFilters] = useState<EntryFilters>({});
   const waitsId = useId();
   const held = useBookHold() !== null;
@@ -237,9 +253,16 @@ export function Entries({
   const { first, entries } = reading;
 
   const show = (next: View) => {
+    if (next.at === "list" || next.at === "import") {
+      setImporting(next.at === "import");
+    }
+
     setView(next);
     heading.current?.focus();
   };
+
+  const open = (entryId: string) =>
+    show({ at: "entry", entryId, posted: null });
 
   const write = (writing: Writing) => setView({ at: "form", writing });
   const filtered = Object.keys(filters).length > 0;
@@ -260,6 +283,27 @@ export function Entries({
             >
               New entry
             </Button>
+            <Button
+              variant="outline"
+              disabled={first === null || held}
+              focusableWhenDisabled={held}
+              aria-describedby={held ? waitsId : undefined}
+              onClick={() => show({ at: "import" })}
+            >
+              Import journals
+            </Button>
+            {NAMED.map((writing) => (
+              <Button
+                key={writing.act}
+                variant="outline"
+                disabled={first === null || held}
+                focusableWhenDisabled={held}
+                aria-describedby={held ? waitsId : undefined}
+                onClick={() => show({ at: "named", writing })}
+              >
+                {ACT_WORDS[writing.act].title}
+              </Button>
+            ))}
             {chart.funds.length > 1 ? (
               <Button
                 variant="outline"
@@ -280,6 +324,14 @@ export function Entries({
           entries.
         </p>
       )}
+      {first ? (
+        <LoansBetweenFunds
+          legalEntityId={legalEntityId}
+          canManage={canManage && !held}
+          onRepay={(repayment) => show({ at: "move", repayment })}
+          onOpen={(entryId) => show({ at: "entry", entryId, posted: null })}
+        />
+      ) : null}
       <Filters chart={chart} filters={filters} onChange={setFilters} />
       <ReadingStatus
         titles={TITLES}
@@ -305,13 +357,7 @@ export function Entries({
             <EntryRow
               key={entry.entryId}
               entry={entry}
-              onOpen={() =>
-                show({
-                  at: "entry",
-                  entryId: entry.entryId,
-                  posted: null,
-                })
-              }
+              onOpen={() => open(entry.entryId)}
             />
           ))}
         </ul>
@@ -364,20 +410,49 @@ export function Entries({
           onCancel={() => {
             const { original } = view.writing;
 
-            show(
-              original
-                ? {
-                    at: "entry",
-                    entryId: original.entryId,
-                    posted: null,
-                  }
-                : LIST,
-            );
+            if (original) {
+              open(original.entryId);
+            } else {
+              show(LIST);
+            }
           }}
+          onOpen={open}
         />
+      ) : null}
+      {view.at === "named" && canManage && first ? (
+        <NamedWriter
+          writing={view.writing}
+          chart={chart}
+          canDecide={canDecide}
+          entries={first}
+          heading={heading}
+          onPosted={({ entryId }) =>
+            setView({ at: "entry", entryId, posted: "The entry was posted" })
+          }
+          onCancel={() => {
+            if ("entryId" in view.writing) {
+              open(view.writing.entryId);
+            } else {
+              show(LIST);
+            }
+          }}
+          onOpen={open}
+        />
+      ) : null}
+      {importing && canManage && first ? (
+        <div hidden={view.at !== "import"}>
+          <JournalImport
+            entries={first}
+            chart={chart}
+            heading={heading}
+            onCancel={() => show(LIST)}
+            onOpen={open}
+          />
+        </div>
       ) : null}
       {view.at === "move" && canManage && first ? (
         <TransferWriter
+          repayment={view.repayment}
           chart={chart}
           heading={heading}
           onPosted={({ entryId }) =>
@@ -412,9 +487,7 @@ export function Entries({
               posted: "The payout step was taken back",
             });
           }}
-          onCancel={() =>
-            show({ at: "entry", entryId: view.step.entryId, posted: null })
-          }
+          onCancel={() => open(view.step.entryId)}
         />
       ) : null}
       {view.at === "entry" ? (
@@ -424,10 +497,12 @@ export function Entries({
           entryId={view.entryId}
           posted={view.posted}
           canManage={canManage}
-          onOpen={(entryId) => show({ at: "entry", entryId, posted: null })}
+          onOpen={open}
           onCorrect={write}
+          onWrite={(writing) => setView({ at: "named", writing })}
           onTakeBack={(step) => setView({ at: "takeBack", step })}
-          onBack={() => show(LIST)}
+          backLabel={importing ? "Back to import" : undefined}
+          onBack={() => show(importing ? { at: "import" } : LIST)}
         />
       ) : null}
       {view.at === "list" ? list : null}

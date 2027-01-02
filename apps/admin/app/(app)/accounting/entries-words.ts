@@ -155,11 +155,23 @@ export const expenseWords = ({
 export const CHANGE_NOTHING =
   "Once posted, an entry never changes. You correct it with another entry.";
 
+export const ENTRY_STEPS = {
+  checked: "Check this entry",
+  notChecked: "The entry wasn’t checked",
+  post: "Post entry",
+};
+
+export const ENTRY_TITLES = {
+  refused: "The entry wasn’t posted",
+  lost: "The entry isn’t confirmed",
+  saved: "The entry was posted",
+};
+
 export const PRIVACY_NOTE =
   "Don’t write the names of workers, or anything about their care or safety.";
 
 export const GIFTS_NOTE =
-  "Never enter a gift here. Gifts are recorded in Contributions.";
+  "Never enter a gift here. Gifts are recorded in Contributions. Gifts in kind and gifts from another system have forms of their own under Entries.";
 
 export interface DraftLine {
   key: string;
@@ -230,24 +242,57 @@ export const referenceProblem = (reference: string) =>
     ? ENTRY_REFUSED.reference_too_long
     : undefined;
 
-export function refusalWords(
-  { reason, line, fundId, amountCents, reconciled }: FoundRefusal,
-  { funds }: Pick<EntryPreview, "funds">,
-) {
+export const takesNoRestrictedMoney = (fundName: string) =>
+  `${fundName} holds what donors pay in fees, so it takes no restricted money.`;
+
+export const saidOf = (
+  {
+    reason,
+    amountCents,
+    reconciled,
+  }: Pick<FoundRefusal, "reason" | "amountCents" | "reconciled">,
+  said: string = ENTRY_REFUSED[reason],
+) => {
   if (reconciled !== null) {
     return balanceIsReconciled(reconciled);
   }
 
-  const words =
-    amountCents === null
-      ? ENTRY_REFUSED[reason]
-      : `${ENTRY_REFUSED[reason]} At most ${inDollars(amountCents)} can be used.`;
+  return amountCents === null
+    ? said
+    : `${said} At most ${inDollars(amountCents)} can be used.`;
+};
+
+export function refusalWords(
+  refusal: FoundRefusal,
+  { funds }: Pick<EntryPreview, "funds">,
+) {
+  const { reason, line, fundId, imported, match } = refusal;
+
+  if (reason === "entry_replaced") {
+    const description = {
+      payment: "A related payment is in the books.",
+      reference: "An entry with the same reference is in the books.",
+      amounts: ENTRY_REFUSED[reason],
+    }[match ?? "amounts"];
+
+    const action = imported
+      ? "import this run again and choose “This is a separate event”."
+      : "enter it again as a new entry.";
+
+    return `${description} Correct anything left of this entry to zero. If both are right, then ${action}`;
+  }
+
+  const fund = funds.find((one) => one.fundId === fundId)?.fundName;
+  const saysTheFund = reason === "fund_takes_no_restricted_money";
+
+  const words = saidOf(
+    refusal,
+    saysTheFund && fund ? takesNoRestrictedMoney(fund) : undefined,
+  );
 
   if (line !== null) {
     return `Line ${line}: ${words}`;
   }
 
-  const fund = funds.find((one) => one.fundId === fundId)?.fundName;
-
-  return fund ? `${fund}: ${words}` : words;
+  return fund && !saysTheFund ? `${fund}: ${words}` : words;
 }

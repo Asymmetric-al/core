@@ -56,6 +56,5 @@ export const NO_BOOKS: AccountingChart = {
   designations: [],
   designatedCents: "0",
   funds: [],
-  feeCoverFund: null,
   policy: null,
 };

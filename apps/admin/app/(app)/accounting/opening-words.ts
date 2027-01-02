@@ -1,4 +1,5 @@
 import type { AccountKind } from "@asym/api/admin/accounting/chart-answer";
+import { ENTRY_REFUSED } from "@asym/api/admin/accounting/entries-answer";
 import type {
   AccountRole,
   ChartEntry,
@@ -12,6 +13,7 @@ import type {
 import type { OpeningLine } from "@asym/api/admin/accounting/opening-package";
 
 import { inDollars } from "./amounts";
+import { takesNoRestrictedMoney } from "./entries-words";
 
 export const OPENING_PRIVACY =
   "Don’t write the name of a donor or a worker in anything you type here.";
@@ -37,6 +39,7 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   fund_unknown: "This fund isn’t one of this legal entity’s funds.",
   fund_of_one_worker:
     "This fund serves one worker. Use the fund you chose for this person under “Funds for your missionaries”.",
+  fund_takes_no_restricted_money: ENTRY_REFUSED.fund_takes_no_restricted_money,
   balance_missing: "Enter the balance.",
   balance_on_wrong_side: "The balance is on the wrong side for this account.",
   closing_not_expected:
@@ -129,6 +132,10 @@ export function findingWords(
   fundNameOf: (fundId: string) => string,
 ) {
   const words = FINDING_WORDS[reason];
+
+  if (reason === "fund_takes_no_restricted_money" && fundId !== null) {
+    return takesNoRestrictedMoney(fundNameOf(fundId));
+  }
 
   if (reason === "difference_without_reason" && amount !== null) {
     return `It opens ${balanceWords(amount)} away from the old books. ${words}`;

@@ -50,7 +50,7 @@ export interface LeftOutWords {
 export const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   gift_recorded_outside_asym: {
     title: "Recorded outside Asym first",
-    who: NEVER,
+    who: "No release takes these. In books that Asym keeps, a person records them under “Entries”, with “Record gifts from another system”.",
   },
   test_payment: { title: "Test payments", who: NEVER },
   gift_void: { title: "Voided gifts", who: LATER },

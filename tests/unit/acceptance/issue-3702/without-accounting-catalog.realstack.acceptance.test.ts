@@ -24,6 +24,11 @@ const OWN_BOOKS =
 
 const MAY_DEPEND = {};
 
+const MAY_NAME = {
+  "function private.fund_pays_processing_fees(uuid,uuid) names accounting_books, accounting_books_state, accounting_policy, accounting_policy_in_force":
+    "The Fund that pays the payment processor can't be closed or get a donor purpose while an entity keeps its books in Asym. Only the two commands of the settings for Funds ask it. No gift does.",
+};
+
 const PLANTS = [
   [
     "a column with the type of an accounting table",
@@ -121,9 +126,9 @@ describe.runIf(enabled)(
       ).resolves.toStrictEqual([]);
     });
 
-    it("finds no function, trigger, view, policy, constraint, default or index outside accounting that names one of them", async () => {
+    it("finds no function, trigger, view, policy, constraint, default or index outside accounting that names one of them, besides what is listed with its reason", async () => {
       await expect(reachingAccounting(db), WHAT_TO_DO).resolves.toStrictEqual(
-        [],
+        Object.keys(MAY_NAME),
       );
     });
 
@@ -133,9 +138,14 @@ describe.runIf(enabled)(
       try {
         const name = await plantTrigger(db, "public.posted_gifts");
 
-        await expect(reachingAccounting(db)).resolves.toStrictEqual([
-          `function private.${name}() names accounting_roots`,
-        ]);
+        const found = await reachingAccounting(db);
+
+        expect(found.toSorted()).toStrictEqual(
+          [
+            ...Object.keys(MAY_NAME),
+            `function private.${name}() names accounting_roots`,
+          ].toSorted(),
+        );
       } finally {
         await db.query("ROLLBACK");
       }
@@ -180,9 +190,14 @@ describe.runIf(enabled)(
             SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('accounting_books:' || p_tenant::text, 0))
           $planted$`);
 
-        await expect(reachingAccounting(db)).resolves.toStrictEqual([
-          `function private.${name}(uuid) names accounting_books`,
-        ]);
+        const found = await reachingAccounting(db);
+
+        expect(found.toSorted()).toStrictEqual(
+          [
+            ...Object.keys(MAY_NAME),
+            `function private.${name}(uuid) names accounting_books`,
+          ].toSorted(),
+        );
       } finally {
         await db.query("ROLLBACK");
       }

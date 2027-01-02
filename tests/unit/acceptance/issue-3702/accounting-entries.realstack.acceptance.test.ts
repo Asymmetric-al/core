@@ -1085,7 +1085,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
-    it("refuses the reserved Fund of fee cover by hand", async () => {
+    it("books a cost by hand in the Fund for the fees that donors add", async () => {
       await inBooks(db, async (books) => {
         const { org } = books;
         await role(db, null);
@@ -1104,7 +1104,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
               lines: spending(books, fund),
             }),
           ),
-        ).resolves.toMatchObject(refusedBy("fund_unknown"));
+        ).resolves.toMatchObject(APPLIED);
       });
     });
 
