@@ -61,8 +61,10 @@ export function PagePositionDialog({
     >
       <DialogContent data-page-id={page.id} scrollable finalFocus={false}>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">
-            Move “{page.title}” {placement}…
+          <DialogTitle>
+            <span className="wrap-anywhere">
+              Move “{page.title}” {placement}…
+            </span>
           </DialogTitle>
           <DialogDescription>
             Choose a page at the same level. Web addresses and menus stay the
@@ -93,13 +95,13 @@ export function PagePositionDialog({
               type="button"
               key={sibling.id}
               variant="outline"
-              className="h-auto justify-start whitespace-normal text-left"
+              size="multiline"
               disabled={
                 disabled || index === -1 || sibling.id === unchanged?.id
               }
               onClick={() => onChoose(sibling)}
             >
-              <span className="min-w-0 wrap-anywhere">
+              <span className="grow text-left">
                 {sibling.title}{" "}
                 <span className="text-muted-foreground">{sibling.address}</span>
               </span>

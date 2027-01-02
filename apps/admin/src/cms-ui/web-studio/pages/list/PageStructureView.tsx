@@ -862,16 +862,17 @@ export function PageStructureList({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          ref={searchInput}
-          type="search"
-          aria-label="Search page structure"
-          className="max-w-sm"
-          placeholder="Search by title or draft address"
-          aria-description="Search by title or draft address"
-          value={input}
-          onChange={(event) => changeQuery(event.target.value)}
-        />
+        <div className="w-full max-w-sm">
+          <Input
+            ref={searchInput}
+            type="search"
+            aria-label="Search page structure"
+            placeholder="Search by title or draft address"
+            aria-description="Search by title or draft address"
+            value={input}
+            onChange={(event) => changeQuery(event.target.value)}
+          />
+        </div>
         {input ? (
           <Button
             type="button"
