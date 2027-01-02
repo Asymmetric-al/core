@@ -172,7 +172,7 @@ Every event is sent from `packages/api/src/workflows/dispatch.ts`. The same test
 
 An agent's work needs a class of its own. No agent action is queued today, so the list has none. The first one adds the class, and adds to this test the rule that every function named under it reaches `tenant_guard.lock_live_agent` ([below](#may-this-agent-act-now)). Until then the test does not check a new class. `proves_assignment` is not enough: a function that proves only the owner would pass, and forget the agent. The work stores the agent's context reference in the row that its event points to, as a member's work stores the assignment.
 
-Not covered here: work for a platform operator, whose support grants are not built (#2683), and a proof of a person's or an agent's authority inside Eve's schedules and streams.
+Not covered here: work for a platform operator, whose support grants only read and admit no command (#2683), and a proof of a person's or an agent's authority inside Eve's schedules and streams.
 
 ## Service-account (NHI) principal (preparation, unwired)
 

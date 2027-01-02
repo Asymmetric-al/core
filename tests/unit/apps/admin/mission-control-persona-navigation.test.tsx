@@ -322,13 +322,27 @@ describe("Mission Control search for each staff session", () => {
 
 describe("Mission Control profile menu for each staff session", () => {
   it.each([
-    ["finance", ["Account", "About"]],
-    ["member_care", ["Account", "About"]],
-    ["tenant_admin", ["Account", "Administration", "Members", "About"]],
+    ["finance", ["Account", "Worker identity access", "About"]],
+    ["member_care", ["Account", "Worker identity access", "About"]],
+    [
+      "tenant_admin",
+      [
+        "Account",
+        "Worker identity access",
+        "Administration",
+        "Members",
+        "About",
+      ],
+    ],
   ] as const)("offers %s its own shortcuts", async (name, expected) => {
     const view = mountShell(name);
     fireEvent.click(view.getByRole("button", { name: "Open profile menu" }));
     await view.findByRole("menuitem", { name: "About" });
+    expect(
+      view
+        .getByRole("menuitem", { name: "Worker identity access" })
+        .getAttribute("href"),
+    ).toBe("/settings/security");
 
     expect(
       view

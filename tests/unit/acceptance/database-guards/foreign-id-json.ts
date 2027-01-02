@@ -602,6 +602,10 @@ const jsonArguments = {
     namesNoRow: "Template text and design, and other keys are refused",
     value: { name: "Sweep template" },
   },
+  "set_country_risk.changes": {
+    namesNoRow: "Country codes and levels, and other keys are refused",
+    value: [{ country_code: "QM", level: "sensitive" }],
+  },
   "create_crm_household.household": {
     names: (organization) => ({
       name: "Sweep family",

@@ -9,16 +9,17 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronLeft } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 
+import { WorkerIdentityAccess } from "./identity-access";
+import { LiftDialog } from "./lift-dialog";
 import { WithdrawnPages } from "./restriction-pages";
 import { UpdateReaders } from "./update-readers";
 import { UPDATES_CAPABILITY } from "./update-readers-api";
 import { AliasCheckFailed, AliasWarningNotice } from "./worker-alias";
+import { WorkerCountry } from "./worker-country";
 import {
   ConfirmLevelDialog,
   InviteDialog,
-  LiftDialog,
   RestrictDialog,
-  RevealDialog,
 } from "./worker-dialogs";
 import { RestrictionEffects, WorkerBadges, loginLabel } from "./worker-display";
 import { workerViewOf, workersHref } from "./worker-view";
@@ -120,9 +121,6 @@ function WorkerControls({
         ) : null}
         <RestrictDialog worker={worker} read={read} />
         {raised ? <LiftDialog worker={worker} read={read} /> : null}
-        {worker.hasLegalIdentity === true ? (
-          <RevealDialog worker={worker} />
-        ) : null}
         {canInvite && !worker.hasLogin ? (
           <InviteDialog worker={worker} />
         ) : null}
@@ -293,6 +291,14 @@ export function WorkerRecord() {
         canReview={capabilities.includes(UPDATES_CAPABILITY)}
         read={query}
         securityHeld={securityHeld}
+      />
+      {query.isError || securityHeld ? null : (
+        <WorkerIdentityAccess key={worker.partyId} worker={worker} />
+      )}
+      <WorkerCountry
+        key={`country-${worker.partyId}`}
+        worker={worker}
+        canChange={canChange}
       />
     </PageShell>
   );

@@ -119,6 +119,7 @@ function row(
     public_alias?: string | null;
     security_level?: string;
     security_level_source?: string;
+    do_not_publish?: boolean;
     has_legal_identity?: boolean | null;
     has_login?: boolean;
   } = {},
@@ -521,6 +522,72 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       await expect(read(failed)).resolves.toEqual({ error: FAILURE });
     }
   });
+
+  it.each([true, false])(
+    "AL-2687: the record of a hidden worker says whether a country hold is in force (%s) to staff who may restrict publication",
+    async (held) => {
+      selectWorker("admin");
+
+      const rpc = stubSession({
+        worker_records: { data: [row({ do_not_publish: true })] },
+        worker_has_country_hold: { data: held },
+      });
+
+      const response = await GET_RECORD(
+        get(`/api/admin/workers/${WORKER}`),
+        params(),
+      );
+
+      expect(response.status).toBe(200);
+      expect((await read(response)).worker).toMatchObject({
+        countryHold: held,
+      });
+      expect(rpc).toHaveBeenCalledWith("worker_has_country_hold", {
+        p_party_id: PARTY,
+      });
+    },
+  );
+
+  it("AL-2687: the record asks about no hold for other staff or a worker who is not hidden", async () => {
+    selectWorker("staff");
+    stubSession({ worker_records: { data: [row({ do_not_publish: true })] } });
+
+    const other = await GET_RECORD(
+      get(`/api/admin/workers/${WORKER}`),
+      params(),
+    );
+
+    expect((await read(other)).worker).not.toHaveProperty("countryHold");
+
+    selectWorker("admin");
+    stubSession({ worker_records: { data: [row()] } });
+
+    const shown = await GET_RECORD(
+      get(`/api/admin/workers/${WORKER}`),
+      params(),
+    );
+
+    expect((await read(shown)).worker).toMatchObject({ countryHold: false });
+  });
+
+  it.each([{ error: { code: "XX000", message: SECRET } }, { data: null }])(
+    "AL-2687: the record is not shown when the hold could not be read",
+    async (answer) => {
+      selectWorker("admin");
+      stubSession({
+        worker_records: { data: [row({ do_not_publish: true })] },
+        worker_has_country_hold: answer,
+      });
+
+      const response = await GET_RECORD(
+        get(`/api/admin/workers/${WORKER}`),
+        params(),
+      );
+
+      expect(response.status).toBe(500);
+      await expect(read(response)).resolves.toEqual({ error: FAILURE });
+    },
+  );
 
   it("the record answers one worker by assignment; a non-UUID id is 404 before any call, and an unknown id is 404", async () => {
     selectWorker("staff");
@@ -1421,6 +1488,44 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         await expect(read(response)).resolves.toEqual({ error: text, code });
       }
 
+      expect(h.captureError).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["ends a do not publish", { clearDoNotPublish: true }],
+    ["lowers a level", { level: "standard" }],
+  ])(
+    "AL-2687: a lift that %s without the worker's agreement answers 409 and says what is missing, and is no fault",
+    async (_, change) => {
+      selectWorker("admin");
+      stubSession({
+        worker_records: { data: [row({ do_not_publish: true })] },
+        lift_worker_restriction: {
+          error: {
+            code: "55000",
+            message:
+              "Lowering a worker's protection needs the worker's recorded agreement",
+            hint: "WORKER_CONSENT_REQUIRED",
+            details: SECRET,
+          },
+        },
+      });
+
+      const response = await POST_LIFT(
+        post(`/api/admin/workers/${WORKER}/lift`, {
+          ...change,
+          reason: "Review",
+        }),
+        params(),
+      );
+
+      expect(response.status).toBe(409);
+      await expect(read(response)).resolves.toEqual({
+        error:
+          "Record the worker's agreement before you lower their protection or end this do not publish.",
+        code: "WORKER_CONSENT_REQUIRED",
+      });
       expect(h.captureError).not.toHaveBeenCalled();
     },
   );

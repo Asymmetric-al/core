@@ -5,6 +5,7 @@ import { useAuth } from "@asym/lib/hooks";
 import { MISSIONARY_SETTINGS_HEADER_VT_NAME } from "@asym/lib/view-transitions";
 import { ChangeEmailForm } from "@asym/ui/components/auth/change-email-form";
 import { ChangePasswordForm } from "@asym/ui/components/auth/change-password-form";
+import { CloseAccount } from "@asym/ui/components/auth/close-account";
 import { SignOutOtherSessions } from "@asym/ui/components/auth/sign-out-other-sessions";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { ReadOnlyField } from "@asym/ui/components/primitives/read-only-field";
@@ -68,6 +69,8 @@ export default function SettingsPage() {
         >
           <SignOutOtherSessions />
         </SettingsCard>
+
+        <CloseAccount />
       </div>
     </div>
   );

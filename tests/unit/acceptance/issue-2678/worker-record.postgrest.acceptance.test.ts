@@ -235,6 +235,17 @@ async function record(who: Person | null, assignmentId: string) {
   );
 }
 
+const lowerToStandard = (party: string, from: string) =>
+  rpc("lower_worker_protection", {
+    p_party_id: party,
+    p_expected_level: from,
+    p_security_level: "standard",
+    p_clear_do_not_publish: false,
+    p_consented_on: "2026-12-30",
+    p_consent_evidence: "Signed letter",
+    p_reason: "Back home",
+  });
+
 type Command = "restrict" | "lift" | "confirm" | "reveal";
 
 async function command(
@@ -382,13 +393,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         publicAlias: "Heron",
       });
 
-      const lifted = await answer(
-        await command(who, "lift", id.wK, {
-          level: "standard",
-          reason: "Back home",
-        }),
-        200,
-      );
+      const agreed = await lowerToStandard(id.pK, "restricted");
+      expect(agreed.status, JSON.stringify(agreed.body)).toBe(200);
+      const lifted = await answer(await record(who, id.wK), 200);
 
       expect(lifted.worker).toMatchObject({
         securityLevel: "standard",
@@ -750,13 +757,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       as("A");
 
-      const lowered = await answer(
-        await command("A", "lift", id.wR, {
-          level: "standard",
-          reason: "Back home",
-        }),
-        200,
-      );
+      const agreed = await lowerToStandard(id.pR, "restricted");
+      expect(agreed.status, JSON.stringify(agreed.body)).toBe(200);
+      const lowered = await answer(await record("A", id.wR), 200);
 
       expect(lowered.worker).toMatchObject({
         securityLevel: "standard",
@@ -825,14 +828,29 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         p_reason: reason,
       });
 
-    const liftRpc = (party: string, level: string | null, clear: boolean) =>
+    const clearDoNotPublishRpc = (party: string) =>
       rpc("lift_worker_restriction", {
         p_tenant_id: TA,
         p_party_id: party,
-        p_security_level: level,
-        p_clear_do_not_publish: clear,
+        p_security_level: null,
+        p_clear_do_not_publish: true,
         p_reason: "reset",
       });
+
+    async function whileWorker(party: string, body: () => Promise<void>) {
+      const added = await db.query(
+        "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
+        [TA, party],
+      );
+
+      try {
+        await body();
+      } finally {
+        await db.query("delete from public.missionaries where id = $1", [
+          readColumn(added.rows[0], "id"),
+        ]);
+      }
+    }
 
     const partyRow = async (party: string) =>
       readRows(
@@ -845,20 +863,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       )[0];
 
     it("A1 (r2b1 last round) (a) an administrator calling restrict_worker_publication through PostgREST, with no route between, with a level and an alias the database reduces to nothing: the level rises and the stored alias stays", async () => {
-      for (const alias of BLANK_ALIASES) {
-        const label = codePoints(alias);
-        const raised = await restrictRpc(id.pS, "sensitive", alias, null);
-        expect(raised.status, `${label}: ${JSON.stringify(raised.body)}`).toBe(
-          200,
-        );
-        await expect(partyRow(id.pS), label).resolves.toEqual({
-          security_level: "sensitive",
-          public_alias: "Ash",
-          do_not_publish: false,
-        });
-        const lowered = await liftRpc(id.pS, "standard", false);
-        expect(lowered.status, JSON.stringify(lowered.body)).toBe(200);
-      }
+      await whileWorker(id.pS, async () => {
+        for (const alias of BLANK_ALIASES) {
+          const label = codePoints(alias);
+          const raised = await restrictRpc(id.pS, "sensitive", alias, null);
+          expect(
+            raised.status,
+            `${label}: ${JSON.stringify(raised.body)}`,
+          ).toBe(200);
+          await expect(partyRow(id.pS), label).resolves.toEqual({
+            security_level: "sensitive",
+            public_alias: "Ash",
+            do_not_publish: false,
+          });
+          const lowered = await lowerToStandard(id.pS, "sensitive");
+          expect(lowered.status, JSON.stringify(lowered.body)).toBe(200);
+        }
+      });
     });
 
     it("A1 (b) through PostgREST with only such an alias: 400, 22023 Nothing to change, and the stored alias stays", async () => {
@@ -891,7 +912,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           public_alias: "Elm",
           do_not_publish: true,
         });
-        const cleared = await liftRpc(id.pX, null, true);
+        const cleared = await clearDoNotPublishRpc(id.pX);
         expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
       }
     });
@@ -907,19 +928,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("A1 (e) through PostgREST the audit row of each case (a) records no alias change", async () => {
-      for (const alias of BLANK_ALIASES) {
-        const raised = await restrictRpc(
-          id.pE,
-          "sensitive",
-          alias,
-          null,
-          "audit (e)",
-        );
+      await whileWorker(id.pE, async () => {
+        for (const alias of BLANK_ALIASES) {
+          const raised = await restrictRpc(
+            id.pE,
+            "sensitive",
+            alias,
+            null,
+            "audit (e)",
+          );
 
-        expect(raised.status, JSON.stringify(raised.body)).toBe(200);
-        const lowered = await liftRpc(id.pE, "standard", false);
-        expect(lowered.status, JSON.stringify(lowered.body)).toBe(200);
-      }
+          expect(raised.status, JSON.stringify(raised.body)).toBe(200);
+          const lowered = await lowerToStandard(id.pE, "sensitive");
+          expect(lowered.status, JSON.stringify(lowered.body)).toBe(200);
+        }
+      });
 
       expect(
         (

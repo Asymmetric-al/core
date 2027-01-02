@@ -34,6 +34,7 @@ const ACCOUNT_ACCESS = [
   "auth_recovery",
   "auth_monthly_gift_proof",
   "auth_account_address",
+  "auth_account_closure",
   "auth_address_change_current",
   "auth_address_change_new",
   "auth_address_changed",
@@ -290,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(
         ...readText(readRow(rows[0]).definition).matchAll(/'([a-z_]+)'::text/g),
       ].map((match) => match[1]);
 
-      expect(allowed).toHaveLength(23);
+      expect(allowed).toHaveLength(24);
       expect(
         new Set([
           ...OFFICIAL,

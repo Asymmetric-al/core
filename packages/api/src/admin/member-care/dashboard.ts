@@ -5,12 +5,9 @@ import { readMemberCareDashboardSnapshot } from "../../reads/member-care";
 import { withOperation } from "../../shared/with-operation";
 
 export const GET = withOperation(
-  async ({ auth, sessionClient }) => {
+  async ({ sessionClient }) => {
     try {
-      const snapshot = await readMemberCareDashboardSnapshot(
-        sessionClient,
-        auth.tenantId,
-      );
+      const snapshot = await readMemberCareDashboardSnapshot(sessionClient);
 
       return NextResponse.json(snapshot);
     } catch (error) {

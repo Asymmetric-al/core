@@ -48,7 +48,9 @@ const VIEWS = {
   signOutFailedView: page.signOutFailedView(place),
 } satisfies Record<string, page.DoorwayView>;
 
-const MAILS: Record<AuthMailPurpose, AuthMail> = {
+type OrganizationMailPurpose = Exclude<AuthMailPurpose, "auth_account_closure">;
+
+const MAILS: Record<OrganizationMailPurpose, AuthMail> = {
   auth_recovery: recoveryMail(NAME, URL_TEXT),
   auth_registration: registrationMail(NAME, URL_TEXT),
   auth_invitation: invitationMail(NAME, URL_TEXT, "staff"),

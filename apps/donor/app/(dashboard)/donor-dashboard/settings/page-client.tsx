@@ -20,6 +20,7 @@ import { motion } from "@asym/lib/motion";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { ChangeEmailForm } from "@asym/ui/components/auth/change-email-form";
 import { ChangePasswordForm } from "@asym/ui/components/auth/change-password-form";
+import { CloseAccount } from "@asym/ui/components/auth/close-account";
 import { SignOutOtherSessions } from "@asym/ui/components/auth/sign-out-other-sessions";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { ImageUpload } from "@asym/ui/components/primitives/image-upload";
@@ -1103,6 +1104,7 @@ function SecurityTab({ setPassword }: { setPassword: React.ReactNode }) {
       >
         <SignOutOtherSessions />
       </SettingsCard>
+      <CloseAccount />
     </motion.div>
   );
 }

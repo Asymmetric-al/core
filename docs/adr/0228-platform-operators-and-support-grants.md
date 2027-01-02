@@ -41,7 +41,8 @@ operator tenant grant as a context of its own.
    it, `expires_at` and `ended_at`. The grant command is a platform command with
    MFA. It requires a reason and caps the duration; the tenant's administrators
    see live grants on a screen. A grant is over when it expires or the same
-   command ends it early. Each grant is a new record, so earlier ones stay as
+   command ends it early. _Amended 2027-01-02 (see Amendments): the
+   organization's administrators can also end one._ Each grant is a new record, so earlier ones stay as
    history.
 5. **A grant is its own request context.** The assignment header names the grant.
    `authz.current_tenant_id()` and one staff-read helper admit it only when the
@@ -68,6 +69,19 @@ operator tenant grant as a context of its own.
 - ADR-0174's Engine Diagnostics Session is deferred; the support grant is the
   first release's only operator access to tenant data (ADR-0174 amendment of
   2026-11-17).
+
+## Amendments
+
+### 2027-01-02: the organization can end a grant (AL-2683)
+
+The instruction for the WP10 implementation asked for a screen where a tenant
+administrator sees live support grants and can revoke one. Decision 4 named only
+the platform command. An administrator of the grant's own organization can now
+end it early too, through `tenant_guard.end_tenant_support_access`. The command
+only takes access away. Opening a grant stays with an operator who has a second
+factor, and an ended grant can't be reopened. An operator can still open a new
+one, which the administrators see as well. The owner has not ruled on this
+separately; it stands for the owner to confirm in review.
 
 ## Source
 

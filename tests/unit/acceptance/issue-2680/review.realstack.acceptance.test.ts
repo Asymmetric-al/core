@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { lowerProtectionSql } from "../shared/lower-protection";
 import {
   pgError,
   ADMIN_URL,
@@ -389,7 +390,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await state(waiting)).review_state).toBe("submitted");
 
         await command(
-          `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(id.pM2)}, 'standard', false, 'Threat over') as r`,
+          lowerProtectionSql(id.pM2, "standard", false, "Threat over"),
         );
         await expect(everyone()).resolves.toEqual([true, true, true]);
 

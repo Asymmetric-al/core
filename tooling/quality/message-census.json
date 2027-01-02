@@ -48,7 +48,8 @@
     "RUN-050",
     "RUN-051",
     "RUN-052",
-    "RUN-053"
+    "RUN-053",
+    "RUN-054"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -499,7 +500,7 @@
     },
     {
       "id": "RUN-024",
-      "place": "Sign-in, invitation and address-change mail that Core sends itself.",
+      "place": "Sign-in, invitation, address-change and account closure mail that Core sends itself.",
       "owner": "Identity",
       "disposition": "target_live_candidate",
       "closure": "open",
@@ -554,6 +555,11 @@
         {
           "file": "packages/api/src/auth/link-request.ts",
           "symbol": "issueAndSend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/identity/account-closure/connection.ts",
+          "symbol": "deliverClosureMail",
           "kinds": ["gateway"]
         },
         {
@@ -1343,6 +1349,22 @@
       "commit": null,
       "evidence": "specified",
       "places": []
+    },
+    {
+      "id": "RUN-054",
+      "place": "What an Asym operator may read under a support grant: for receipt mail, its purpose, state, error code and times.",
+      "owner": "Platform",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/admin/operator-support/support-context.ts",
+          "symbol": "SUPPORT_RESOURCES",
+          "kinds": ["table"]
+        }
+      ]
     }
   ],
   "nonproduction": [

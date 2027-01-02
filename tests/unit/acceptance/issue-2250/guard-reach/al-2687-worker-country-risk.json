@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "D-18, AL-2687: the country-risk commands read the current organization's policy, compare levels, and lock and apply that policy to its workers. Each function runs with the guard's own rights, under the tenant policies of the tables it reads."
+  ],
+  "entries": [
+    "private.current_country_risk(uuid) EXECUTE",
+    "private.security_level_rank(text) EXECUTE",
+    "tenant_guard.adopt_country_risk(tenant_guard.command_context,jsonb,text,integer,uuid,text) EXECUTE",
+    "tenant_guard.apply_country_risk(uuid,uuid[],text) EXECUTE",
+    "tenant_guard.lock_country_risk(tenant_guard.command_context) EXECUTE",
+    "tenant_guard.lock_country_risk_workers(uuid,uuid[]) EXECUTE"
+  ]
+}
