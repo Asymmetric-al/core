@@ -1,6 +1,9 @@
 "use client";
 
-import { identityAnswerSchema } from "@asym/api/admin/worker-clearance/contract";
+import {
+  identityAnswerSchema,
+  identityWithPhotoAnswerSchema,
+} from "@asym/api/admin/worker-clearance/contract";
 import { membershipInvitationListSchema } from "@asym/api/admin/members/invitation-answer";
 import type { MembershipInvitationSummary } from "@asym/api/admin/members/invitation-answer";
 import {
@@ -11,6 +14,7 @@ import {
   fundNamesEnvelopeSchema,
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
+  realPhotoEnvelopeSchema,
   restrictPreviewEnvelopeSchema,
   withdrawnPagesEnvelopeSchema,
   workerEnvelopeSchema,
@@ -18,6 +22,7 @@ import {
   workerRefusalSchema,
 } from "@asym/api/admin/workers/envelopes";
 import type {
+  RealPhotoChange,
   RevealedIdentity,
   SecurityLevel,
   Worker,
@@ -160,9 +165,13 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   return parsed.data;
 }
 
-async function postJson<T>(
+async function sendChange<T>(
   path: string,
-  body: RouteBody,
+  init: {
+    method: "POST" | "DELETE";
+    headers?: Record<string, string>;
+    body: BodyInit;
+  },
   schema: z.ZodType<T>,
   unknown: string = OUTCOME_UNKNOWN_TEXT,
   refusal = workerRefusal,
@@ -171,13 +180,9 @@ async function postJson<T>(
     return await writeRouteWithRefusal(
       () =>
         ownApiFetch(path, {
-          method: "POST",
+          ...init,
           credentials: "same-origin",
-          headers: {
-            accept: "application/json",
-            "content-type": "application/json",
-          },
-          body: JSON.stringify(body),
+          headers: { accept: "application/json", ...init.headers },
         }),
       schema,
       workerRefusalSchema,
@@ -190,6 +195,26 @@ async function postJson<T>(
 
     throw error;
   }
+}
+
+function postJson<T>(
+  path: string,
+  body: RouteBody,
+  schema: z.ZodType<T>,
+  unknown: string = OUTCOME_UNKNOWN_TEXT,
+  refusal = workerRefusal,
+): Promise<T> {
+  return sendChange(
+    path,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    schema,
+    unknown,
+    refusal,
+  );
 }
 
 const FRESH = {
@@ -410,14 +435,23 @@ export function useInviteWorker(assignmentId: string) {
   });
 }
 
+export type OpenedIdentity = RevealedIdentity & {
+  realPhotoAssetId: string | null;
+};
+
+const openedIdentitySchema = z.union([
+  identityWithPhotoAnswerSchema,
+  identityAnswerSchema,
+]);
+
 export async function revealWorkerIdentity(
   partyId: string,
   reason: string,
-): Promise<RevealedIdentity> {
+): Promise<OpenedIdentity> {
   const identity = await postJson(
-    `/api/admin/worker-clearance/workers/${encodeURIComponent(partyId)}/reveal`,
+    `/api/admin/worker-clearance/workers/${encodeURIComponent(partyId)}/reveal?includePhoto=1`,
     { reason },
-    identityAnswerSchema.refine((answer) => answer.party_id === partyId),
+    openedIdentitySchema.refine((answer) => answer.party_id === partyId),
     OUTCOME_UNKNOWN_TEXT,
     clearanceRefusal,
   );
@@ -426,7 +460,43 @@ export async function revealWorkerIdentity(
     legalName: identity.legal_name,
     realCountry: identity.real_country,
     preciseLocation: identity.precise_location,
+    realPhotoAssetId:
+      "real_photo_asset_id" in identity ? identity.real_photo_asset_id : null,
   };
+}
+
+const realPhotoPath = (assignmentId: string) =>
+  `/api/admin/workers/${encodeURIComponent(assignmentId)}/real-photo`;
+
+export function setRealPhoto(
+  assignmentId: string,
+  file: File,
+  reason: string,
+): Promise<RealPhotoChange> {
+  const body = new FormData();
+  body.set("reason", reason);
+  body.set("file", file);
+
+  return sendChange(
+    realPhotoPath(assignmentId),
+    { method: "POST", body },
+    realPhotoEnvelopeSchema.refine((answer) => answer.hasRealPhoto),
+  );
+}
+
+export function removeRealPhoto(
+  assignmentId: string,
+  reason: string,
+): Promise<RealPhotoChange> {
+  return sendChange(
+    realPhotoPath(assignmentId),
+    {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reason }),
+    },
+    realPhotoEnvelopeSchema.refine((answer) => !answer.hasRealPhoto),
+  );
 }
 
 export function isUnreviewed(worker: Pick<Worker, "securityLevelSource">) {

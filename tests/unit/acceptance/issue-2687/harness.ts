@@ -1,12 +1,29 @@
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
 
 import type pg from "pg";
 
 import { readColumn, readRow, readText } from "../../../fixtures/pg-results";
+import { migrationBody } from "../issue-2674/harness";
 import { caller, fixtureIds, fixtureSql, keepAs } from "../issue-2678/harness";
 import type { Caller } from "../issue-2678/harness";
 
 export const MIGRATION_SUFFIX = "_al2687_worker_clearance.sql";
+
+const DIRECTORY = "supabase/migrations";
+
+export function migrationSql(suffix: string, rollback: boolean) {
+  const [name, ...others] = readdirSync(DIRECTORY).filter(
+    (file) =>
+      file.endsWith(suffix) && file.startsWith("rollback_") === rollback,
+  );
+
+  if (!name || others.length > 0) {
+    throw new Error(`Expected one file ending in ${suffix}`);
+  }
+
+  return migrationBody(`${DIRECTORY}/${name}`);
+}
 
 export const IDENTITY = {
   legal_name: "Legal Kestrel",
@@ -136,6 +153,16 @@ export function clearanceCalls(db: pg.Client, id: ClearanceIds) {
       ask(
         who,
         `reveal_worker_identity('${id.TA}', '${party}', ${text(reason)})`,
+      ),
+    revealWithPhoto: (
+      who: Caller,
+      party: string,
+      reason = "Visa paperwork",
+      tenant = id.TA,
+    ) =>
+      ask(
+        who,
+        `reveal_worker_identity_with_photo('${tenant}', '${party}', ${text(reason)})`,
       ),
     setRole: (role: string, holds: boolean) =>
       `set_security_clearance_role('${role}', ${holds}, 'Team change')`,

@@ -36,6 +36,30 @@ sensitive reads and record a review note. Expand the reads on that review to
 check each reason and time for that grant. Use **Show older reads** until you
 have examined all the pages. Expiry alone does not close the review.
 
+## Set, open or remove a real photo
+
+Staff who may restrict a worker's publication can choose **Set real photo** or
+**Remove real photo** on the worker record. Each change needs a reason. This
+right does not let them open the photo. Use a JPEG, PNG or WebP picture of 4 MB
+or less. Location and camera details are removed before it is stored. Never put
+a real photo in the media library, a post, a profile or a care note instead.
+
+The photo appears under the legal name after **Show legal name**, to
+people with clearance or a live grant for that worker. The identity and the
+photo are two openings, so the sensitive reads show both. The photo's record
+has the reason "Opened the real photo". Each time the browser loads the picture
+is a new opening.
+
+Only the picture itself is recorded. A request for its headers alone or for a
+size that the photo does not have answers 404 and records nothing.
+
+A replaced, removed or erased photo stops opening at once. Each cleanup marks
+as deleted every real photo that no worker record uses and whose file record
+last changed more than 24 hours ago. Replacing or removing a photo does not
+change its file record, so the next cleanup can take a photo that was uploaded
+more than a day before. The file is removed 35 days after it is marked. If a
+change ends with an unknown outcome, reload the worker before you repeat it.
+
 ## Verify access and follow up
 
 A grant permits requesting the identity. Each opening requires its own reason.
@@ -47,7 +71,8 @@ refresh the worker's access before repeating it.
 The signed-in audit endpoint at `/api/admin/worker-clearance/audit` separates
 security records from care records. Security Clearance does not confer Member
 Care access. Neither an operator role nor a Support session grants clearance.
-For the database permissions see [the grant record](../security/function-execute-grants/al-2687-worker-clearance.md).
+For the database permissions see [the grant record](../security/function-execute-grants/al-2687-worker-clearance.md)
+and [the real-photo record](../security/function-execute-grants/al-2687-restricted-real-photo.md).
 
 Before using real identities, qualify the staff readers, real-photo route,
 publication rules, monitoring delivery and recovery procedure. Use fixtures to
@@ -58,6 +83,7 @@ warning and review queue do not prove delivery to a named recipient.
 ## Recovery
 
 Keep the audit history, ended grants and role decisions. The rollback refuses
-once any of those exist. Repair forward on a used database. Before restoring
+once any of those exist. The real-photo rollback refuses while any worker's
+photo or its file record exists. Repair forward on a used database. Before restoring
 access after recovery, reconcile membership and grant revocations and every
 outstanding emergency review against the independent record.

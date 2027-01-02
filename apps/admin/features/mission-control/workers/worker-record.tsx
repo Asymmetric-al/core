@@ -20,6 +20,7 @@ import {
   LiftDialog,
   RestrictDialog,
 } from "./worker-dialogs";
+import { WorkerRealPhoto } from "./worker-real-photo";
 import { RestrictionEffects, WorkerBadges, loginLabel } from "./worker-display";
 import { workerViewOf, workersHref } from "./worker-view";
 import type { WorkerView } from "./worker-view";
@@ -124,6 +125,7 @@ function WorkerControls({
           <InviteDialog worker={worker} />
         ) : null}
       </div>
+      {worker.hasLegalIdentity ? <WorkerRealPhoto worker={worker} /> : null}
       <WithdrawnPages assignmentId={worker.assignmentId} />
       <RestrictionEffects />
     </section>

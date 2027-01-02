@@ -111,6 +111,14 @@ export const identityAnswerSchema = z.strictObject({
   precise_location: z.string().nullable(),
 });
 
+export const identityWithPhotoAnswerSchema = z.strictObject({
+  party_id: z.guid(),
+  legal_name: z.string(),
+  real_country: z.string().nullable(),
+  precise_location: z.string().nullable(),
+  real_photo_asset_id: z.guid().nullable(),
+});
+
 export const startedRequestSchema = z.strictObject({ id: z.guid() });
 
 export const startedEmergencySchema = z.strictObject({

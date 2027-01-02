@@ -282,6 +282,7 @@ const mediaAssetRowSchema = z.object({
   deleted_at: z.string().nullable(),
   purge_after: z.string().nullable(),
   care_purpose: z.string().nullable().optional(),
+  restricted_identity_photo: z.boolean().optional(),
 });
 
 const storageErrorSchema = z.object({
@@ -936,7 +937,7 @@ type MediaSessionClient = SupabaseClient<Database> | CommandClient;
 type FinalizeInput = { assetId: string; signal?: AbortSignal } & (
   | { lane: "cms" }
   | {
-      lane: "ministry" | "care" | "donor_avatar";
+      lane: "ministry" | "care" | "donor_avatar" | "restricted_identity";
       sessionClient: MediaSessionClient;
     }
 );
@@ -955,6 +956,26 @@ async function requireFinalizeLane(
             p_asset_id: assetId,
           })
         : await input.sessionClient.rpc("admit_care_media_finalize", {
+            p_asset_id: assetId,
+          });
+
+    if (error || data !== true) {
+      throw new ApiHttpError(
+        error && error.code !== "42501" ? 500 : 404,
+        "Media asset not found",
+      );
+    }
+
+    return;
+  }
+
+  if (input.lane === "restricted_identity") {
+    const { data, error } =
+      "from" in input.sessionClient
+        ? await input.sessionClient.rpc("admit_restricted_photo_finalize", {
+            p_asset_id: assetId,
+          })
+        : await input.sessionClient.rpc("admit_restricted_photo_finalize", {
             p_asset_id: assetId,
           });
 
@@ -1165,6 +1186,13 @@ export async function finalizeMediaUpload(
   if (
     (existing.care_purpose !== undefined && existing.care_purpose !== null) !==
     (input.lane === "care")
+  ) {
+    throw new ApiHttpError(404, "Media asset not found");
+  }
+
+  if (
+    (existing.restricted_identity_photo === true) !==
+    (input.lane === "restricted_identity")
   ) {
     throw new ApiHttpError(404, "Media asset not found");
   }
@@ -1791,6 +1819,7 @@ async function readVariantBytes(
   tenantId: string,
   input: ReadVariantInput,
   selection: "exact" | "at-most",
+  custody: "ordinary" | "restricted_identity" = "ordinary",
 ): Promise<ReadMediaVariantResult> {
   const assetId = requireValidUuid(input.assetId);
 
@@ -1811,7 +1840,13 @@ async function readVariantBytes(
   const admin = requireMediaAdminClient();
   const row = await fetchMediaAssetRow(admin, tenantId, assetId);
 
-  if (!row || row.status !== "ready" || !row.content_hash) {
+  if (
+    !row ||
+    row.status !== "ready" ||
+    !row.content_hash ||
+    (row.restricted_identity_photo === true) !==
+      (custody === "restricted_identity")
+  ) {
     throw new ApiHttpError(404, "Media asset not found");
   }
 
@@ -1895,6 +1930,31 @@ export async function readMediaVariant(
   await requireReadableMedia(auth, tenantId, assetId, input.sessionClient);
 
   return await readVariantBytes(tenantId, input, "exact");
+}
+
+export async function readRestrictedMediaVariant(
+  auth: AuthenticatedContext,
+  { assetId, variant }: Pick<ReadVariantInput, "assetId" | "variant">,
+): Promise<
+  Pick<
+    Extract<ReadMediaVariantResult, { notModified: false }>,
+    "stream" | "byteSize" | "mimeType"
+  >
+> {
+  const result = await readVariantBytes(
+    requireAdmittedTenantId(auth),
+    { assetId, variant },
+    "exact",
+    "restricted_identity",
+  );
+
+  if (result.notModified) {
+    throw new ApiHttpError(500, "A real photo is never answered as unchanged");
+  }
+
+  const { stream, byteSize, mimeType } = result;
+
+  return { stream, byteSize, mimeType };
 }
 
 export async function readPublicMediaVariant(

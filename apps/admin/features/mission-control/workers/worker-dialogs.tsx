@@ -45,6 +45,7 @@ import {
 } from "../use-reread-after-unknown";
 import type { AccountsFor, ReadSource } from "../use-reread-after-unknown";
 import { RestrictionPreview } from "./restriction-pages";
+import { RealPhoto } from "./real-photo-image";
 import {
   PseudonymConfirmation,
   StoredAliasChoice,
@@ -74,7 +75,7 @@ import {
 } from "./workers-api";
 import type {
   CreateWorkerBody,
-  RevealedIdentity,
+  OpenedIdentity,
   SecurityLevel,
   Worker,
   WorkerCommand,
@@ -128,6 +129,7 @@ type FieldName =
   | "displayName"
   | "legalName"
   | "email"
+  | "photo"
   | "legalEntityList"
   | "legalEntity";
 
@@ -137,7 +139,7 @@ type RestrictBody = Extract<WorkerCommand, { kind: "restrict" }>["body"];
 
 type LiftBody = Extract<WorkerCommand, { kind: "lift" }>["body"];
 
-function useFieldErrors() {
+export function useFieldErrors() {
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
 
   const check = (problems: Problem[]) => {
@@ -183,7 +185,7 @@ function useFocusAfterPending(pending: boolean) {
   return target;
 }
 
-const reasonProblem = (reason: string, id: string): Problem[] =>
+export const reasonProblem = (reason: string, id: string): Problem[] =>
   normalizesToNothing(reason)
     ? [{ field: "reason", message: REASON_MISSING, focus: id }]
     : [];
@@ -216,7 +218,7 @@ function latchedWrite(reread: Reread | undefined, target: LatchTarget) {
   return reread?.held(target.thing) ? reread.holds[target.thing] : undefined;
 }
 
-function useLatchedSubmit(
+export function useLatchedSubmit(
   reread?: Reread,
   target: LatchTarget = WHOLE_TARGET,
   shownBy?: (thing: string) => AccountsFor,
@@ -269,7 +271,7 @@ function useLatchedSubmit(
 
 type Latch = ReturnType<typeof useLatchedSubmit>;
 
-function ReasonField({
+export function ReasonField({
   id,
   value,
   onChange,
@@ -359,7 +361,7 @@ function TextField({
   );
 }
 
-function ActionDialog({
+export function ActionDialog({
   trigger,
   triggerLabel,
   triggerVariant = "outline",
@@ -1091,7 +1093,7 @@ export function RevealDialog({ worker }: { worker: Worker }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const [identity, setIdentity] = useState<RevealedIdentity | null>(null);
+  const [identity, setIdentity] = useState<OpenedIdentity | null>(null);
   const latch = useLatchedSubmit();
   const fields = useFieldErrors();
 
@@ -1156,6 +1158,12 @@ export function RevealDialog({ worker }: { worker: Worker }) {
               <dd>{identity.preciseLocation ?? "None"}</dd>
             </div>
           </dl>
+          {identity.realPhotoAssetId ? (
+            <RealPhoto
+              assetId={identity.realPhotoAssetId}
+              workerName={worker.displayName}
+            />
+          ) : null}
           <p className="text-xs text-muted-foreground">
             This view is recorded in the audit log.
           </p>

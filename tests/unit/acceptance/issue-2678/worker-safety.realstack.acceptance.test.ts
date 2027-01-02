@@ -1229,7 +1229,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(grants.rows).toEqual([
         {
           legal_update: true,
-          photo_update: false,
+          photo_update: true,
           photo_insert: false,
           key_update: false,
           key_insert: true,

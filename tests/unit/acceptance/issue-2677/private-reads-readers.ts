@@ -750,6 +750,9 @@ export const CHANGES_SOMETHING = {
   abandon_native_books: "ends a preparation of a legal entity's books in Asym",
   admit_donor_avatar_finalize: UPLOAD,
   admit_own_media_finalize: UPLOAD,
+  admit_restricted_photo_finalize: UPLOAD,
+  admit_worker_restricted_photo:
+    "records one opening of a worker's real photo and answers only whether it is allowed",
   activate_accounting_fund_mapping:
     "chooses which fund a legal entity's books use for each missionary",
   adopt_recurring_invoice_case: RECURRING,
@@ -912,6 +915,9 @@ export const CHANGES_SOMETHING = {
   set_partner_update_access:
     "ends or restores a partner's reading of a missionary's partners-only updates",
   set_recurring_pm: RECURRING,
+  reveal_worker_identity_with_photo:
+    "gives the image id of a worker's real photo, never the image, with an identity opened through clearance or a live grant",
+  set_worker_real_photo: "sets or removes a worker's real photo",
   skip_recurring_gift: RECURRING,
   staff_set_update_reader:
     "ends or restores a person's reading of a missionary's partners-only updates",
@@ -921,6 +927,7 @@ export const CHANGES_SOMETHING = {
   start_donor_avatar_upload: UPLOAD,
   start_media_upload: UPLOAD,
   start_own_media_upload: UPLOAD,
+  start_worker_real_photo_upload: UPLOAD,
   submit_ministry_update: "hands in an update",
   submit_profile_revision: "hands in a profile",
   support_send_reply: "answers a support conversation",

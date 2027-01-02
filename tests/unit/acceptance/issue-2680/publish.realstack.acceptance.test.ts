@@ -1560,7 +1560,7 @@ describe.skipIf(!ADMIN_URL)(
         ).c,
       );
 
-      expect(mediaColCount).toBe(25);
+      expect(mediaColCount).toBe(26);
 
       const purgeColumns = await scalar<{ c: string | null }>(
         "select string_agg(column_name::text, ',' order by column_name) c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets' and column_name = any($1::text[])",

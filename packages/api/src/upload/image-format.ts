@@ -84,3 +84,33 @@ export async function readForm(request: Request): Promise<FormData> {
     throw new ApiHttpError(400, "Invalid form data.");
   }
 }
+
+function isTypedProfileImageFile(
+  file: File,
+): file is File & { type: ProfileImageType } {
+  return isProfileImageType(file.type);
+}
+
+export async function validateImageFile(
+  value: FormDataEntryValue | null,
+): Promise<File & { type: ProfileImageType }> {
+  if (!(value instanceof File)) {
+    throw new ApiHttpError(400, "Image file is required.");
+  }
+
+  if (!isTypedProfileImageFile(value)) {
+    throw new ApiHttpError(415, "Unsupported image type.");
+  }
+
+  if (value.size > MAX_PROFILE_IMAGE_BYTES) {
+    throw new ApiHttpError(413, IMAGE_TOO_LARGE);
+  }
+
+  const head = new Uint8Array(await value.slice(0, 12).arrayBuffer());
+
+  if (!matchesImageSignature(head, value.type)) {
+    throw new ApiHttpError(415, "Image content does not match its type.");
+  }
+
+  return value;
+}

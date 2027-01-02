@@ -49,6 +49,10 @@ export const WORKER_ERROR_CODES = [
   "NO_LEGAL_ENTITY",
   "HAS_LOGIN",
   "EMAIL_REQUIRED",
+  "PHOTO_REQUIRED",
+  "PHOTO_TYPE",
+  "PHOTO_TOO_LARGE",
+  "PHOTO_NOT_STORED",
 ] as const;
 
 export type WorkerErrorCode = (typeof WORKER_ERROR_CODES)[number];
@@ -208,6 +212,13 @@ export const revealEnvelopeSchema = z.strictObject({
 });
 
 export type RevealedIdentity = z.infer<typeof revealEnvelopeSchema>;
+
+export const realPhotoEnvelopeSchema = z.strictObject({
+  hasRealPhoto: z.boolean(),
+  changed: z.boolean(),
+});
+
+export type RealPhotoChange = z.infer<typeof realPhotoEnvelopeSchema>;
 
 const workerInvitationSchema = z.strictObject({
   invitationId: z.guid(),

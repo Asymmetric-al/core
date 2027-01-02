@@ -3202,6 +3202,16 @@
       }
     },
     "media_assets": {
+      "restricted_identity_photo": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "care_purpose": {
         "type": "text",
         "nullable": true,
