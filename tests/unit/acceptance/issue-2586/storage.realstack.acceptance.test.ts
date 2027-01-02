@@ -101,6 +101,7 @@ const NAMES = "imports_migration_(import_effects|reversal_prior_values)";
 const SERVED = new Set([
   "tenant_guard.confirm_import_reversal",
   "tenant_guard.prepare_import_reversal",
+  "tenant_guard.read_import_people_restrictions",
   "tenant_guard.read_reversal_items",
   "tenant_guard.record_reversal_page",
 ]);
@@ -318,7 +319,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
       }
     });
 
-    it("are named by no view, and by no function that a client role can call except the three server commands of a reversal", async () => {
+    it("are named by no view, and by no function that a client role can call except those that only the server calls", async () => {
       const { rows } = await db.query(
         `select p.oid::regproc::text as name,
                 (select coalesce(jsonb_agg(r.role), '[]') from unnest($1::text[]) r (role)
@@ -336,6 +337,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
           "tenant_guard.household_is_emptied",
           "tenant_guard.list_sweep_artifacts",
           "tenant_guard.prepare_import_reversal",
+          "tenant_guard.read_import_people_restrictions",
           "tenant_guard.read_reversal_items",
           "tenant_guard.record_reversal_page",
           "tenant_guard.reversal_changes",

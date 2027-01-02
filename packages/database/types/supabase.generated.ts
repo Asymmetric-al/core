@@ -27678,6 +27678,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_import_people_restrictions: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_import_id: string | null;
+          p_left_out_fields: string[] | null;
+          p_membership_id: string | null;
+          p_people: string[] | null;
+          p_plan_revision: number | null;
+          p_row_numbers: number[] | null;
+        };
+        Returns: Json;
+      };
       read_import_plan_chunk: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -27687,16 +27699,6 @@ export type Database = {
       };
       read_import_plan_job: {
         Args: { p_dispatch_request_id: string | null };
-        Returns: Json;
-      };
-      read_import_restored_people: {
-        Args: {
-          p_actor_user_id: string | null;
-          p_import_id: string | null;
-          p_membership_id: string | null;
-          p_people: string[] | null;
-          p_plan_revision: number | null;
-        };
         Returns: Json;
       };
       read_import_reversals: {

@@ -62,6 +62,7 @@ import {
 } from "./import-files";
 import type { FileStart } from "./import-files";
 import {
+  askedAbout,
   blockingFields,
   checkResume,
   remainingIn,
@@ -3618,7 +3619,7 @@ export function createImportQueries({
       const lacking = await lockedRestrictions(
         review,
         request.data,
-        mayDecide ? restoredPeople(found.listed.map(({ row }) => row)) : [],
+        askedAbout(mayDecide ? found.listed.map(({ row }) => row) : []),
         fields,
         locked,
       );
@@ -3762,9 +3763,10 @@ export function createImportQueries({
       const restored = await createReviewRecords(
         openReview(caller.assignment),
         subject.tenantId,
-      ).readRestored(
+      ).readRestrictions(
         { importId, planRevision: plan?.revision ?? 0 },
-        restoredPeople(listed.map(({ row }) => row)),
+        { people: restoredPeople(listed.map(({ row }) => row)), rows: [] },
+        [],
       );
 
       if (restored.outcome === "refused") {

@@ -91,7 +91,7 @@ const REVIEW_FUNCTIONS = [
   "leave_out_held_import_row",
   "read_held_import_rows",
   "read_import_people",
-  "read_import_restored_people",
+  "read_import_people_restrictions",
   "read_import_review_records",
   "read_import_review_rows",
 ];

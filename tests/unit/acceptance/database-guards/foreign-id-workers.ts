@@ -936,8 +936,8 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "read_import_option_values.membership_id": "staff membership",
     "read_import_people.after": null,
     "read_import_people.membership_id": "staff membership",
-    "read_import_restored_people.membership_id": "staff membership",
-    "read_import_restored_people.people": "public.donors:party_id",
+    "read_import_people_restrictions.membership_id": "staff membership",
+    "read_import_people_restrictions.people": "public.donors:party_id",
     "read_import_review_records.membership_id": "staff membership",
     "read_import_review_rows.membership_id": "staff membership",
     "read_waiting_import.dispatch_request_id": "import waiting dispatch",
@@ -4783,7 +4783,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   }),
 );
 
-export const WORKER_ANSWER_DIFF_ONLY_CEILING = 83;
+export const WORKER_ANSWER_DIFF_ONLY_CEILING = 84;
 
 export async function sweepServiceWorkers(
   sweep: Sweep,

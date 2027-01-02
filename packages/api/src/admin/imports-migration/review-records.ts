@@ -214,7 +214,7 @@ const peopleSchema = z.object({
   next_after: z.guid().nullable(),
 });
 
-const restoredPeopleSchema = z.object({
+const restrictionsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   people: z.array(
@@ -224,11 +224,23 @@ const restoredPeopleSchema = z.object({
       restored_in: z.array(z.int().positive()),
     }),
   ),
+  rows: z.array(
+    z.object({
+      row: z.int().positive(),
+      restrictions: z.array(z.string()),
+    }),
+  ),
 });
 
-export type RestoredPerson = z.output<
-  typeof restoredPeopleSchema
->["people"][number];
+type AskedRestrictions = Pick<
+  z.output<typeof restrictionsSchema>,
+  "people" | "rows"
+>;
+
+export interface AskedAbout {
+  readonly people: Iterable<string>;
+  readonly rows: readonly number[];
+}
 
 const ownSavedSchema = savedSchema.extend({ tenant_id: z.guid() });
 
@@ -551,27 +563,27 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
         ),
       ),
 
-    readRestored: async (
+    readRestrictions: async (
       { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
-      people: readonly string[],
+      { people, rows }: AskedAbout,
+      leftOut: Iterable<string>,
     ): Promise<
-      | {
-          readonly outcome: "found";
-          readonly people: readonly RestoredPerson[];
-        }
-      | Refused
+      ({ readonly outcome: "found" } & AskedRestrictions) | Refused
     > => {
       const ids = [...new Set(people)];
-      const found: RestoredPerson[] = [];
+      const found: AskedRestrictions = { people: [], rows: [] };
+      const asked = Math.max(ids.length, rows.length);
 
-      for (let first = 0; first < ids.length; first += ROWS_AT_ONCE) {
+      for (let first = 0; first < asked; first += ROWS_AT_ONCE) {
         const answer = own(
           answered(
-            restoredPeopleSchema,
-            await review.readRestored({
+            restrictionsSchema,
+            await review.readRestrictions({
               p_import_id: importId,
               p_plan_revision: planRevision,
               p_people: ids.slice(first, first + ROWS_AT_ONCE),
+              p_row_numbers: rows.slice(first, first + ROWS_AT_ONCE),
+              p_left_out_fields: [...leftOut],
             }),
           ),
         );
@@ -580,10 +592,11 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
           return answer;
         }
 
-        found.push(...answer.people);
+        found.people.push(...answer.people);
+        found.rows.push(...answer.rows);
       }
 
-      return { outcome: "found", people: found };
+      return { outcome: "found", ...found };
     },
 
     decideHolder: async (asked: {

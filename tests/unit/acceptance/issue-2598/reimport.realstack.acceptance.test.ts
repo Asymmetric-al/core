@@ -38,6 +38,7 @@ import {
   FILE,
   importsAgain,
 } from "./importing-again";
+import { describeAddedWishes } from "./added-wishes-scenarios";
 import { describeReimport } from "./reimport-scenarios";
 import { describeRestoredWishes } from "./restored-wishes-scenarios";
 
@@ -159,6 +160,11 @@ describe.skipIf(!ADMIN_URL)(
 
     describeRestoredWishes(
       "what the rows of a restored person ask for",
+      makeWorld,
+    );
+
+    describeAddedWishes(
+      "a new person with more than one row in the file",
       makeWorld,
     );
 
@@ -474,15 +480,18 @@ describe.skipIf(!ADMIN_URL)(
         importId: string,
         people: string[] | null,
         planRevision = 1,
+        rows: number[] = [],
       ) =>
         await committed(
           db,
-          service("read_import_restored_people", {
+          service("read_import_people_restrictions", {
             p_membership_id: assignmentId,
             p_actor_user_id: userId,
             p_import_id: importId,
             p_plan_revision: planRevision,
             p_people: people,
+            p_row_numbers: rows,
+            p_left_out_fields: [],
           }),
         );
 
@@ -516,6 +525,7 @@ describe.skipIf(!ADMIN_URL)(
           data: {
             outcome: "found",
             tenant_id: world.A,
+            rows: [],
             people: [{ ...silent, restored_in: [] }],
           },
         });
@@ -527,6 +537,7 @@ describe.skipIf(!ADMIN_URL)(
           data: {
             outcome: "found",
             tenant_id: world.A,
+            rows: [],
             people: inOrder([
               { record_id: ana, restrictions: wishes, restored_in: [] },
               { ...silent, restored_in: [] },
@@ -540,6 +551,7 @@ describe.skipIf(!ADMIN_URL)(
           data: {
             outcome: "found",
             tenant_id: world.A,
+            rows: [],
             people: inOrder([
               { record_id: ana, restrictions: wishes, restored_in: [2] },
               { record_id: ben, restrictions: [], restored_in: [4] },
@@ -584,20 +596,88 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("takes up to 1000 people at once", async () => {
+      it("names what all rows of a new person ask for, as long as they may be linked", async () => {
+        const world = await makeWorld();
+        const { file } = await importsAgain(world);
+        const nora = { first_name: "Nora", email: "nora@example.org" };
+
+        const { id } = await file.plan([
+          nora,
+          { ...nora, donor: "N-77", no_mail: "yes" },
+          { first_name: "N.", donor: "N-77", no_contact: "yes" },
+          { first_name: "Olaf", donor: "N-78" },
+        ]);
+
+        const askRows = async (numbers: number[], ...leftOut: string[]) => {
+          const { assignmentId, userId } = world.assignmentOf(world.A);
+
+          const { data } = z
+            .object({ data: z.object({ rows: z.json() }) })
+            .parse(
+              await committed(
+                db,
+                service("read_import_people_restrictions", {
+                  p_membership_id: assignmentId,
+                  p_actor_user_id: userId,
+                  p_import_id: id,
+                  p_plan_revision: 1,
+                  p_people: [],
+                  p_row_numbers: numbers,
+                  p_left_out_fields: leftOut,
+                }),
+              ),
+            );
+
+          return data.rows;
+        };
+
+        const both = ["no_contact", "no_mail"];
+
+        await expect(askRows([5, 4, 3, 2, 99])).resolves.toEqual([
+          { row: 2, restrictions: both },
+          { row: 3, restrictions: both },
+          { row: 4, restrictions: both },
+        ]);
+        await expect(askRows([2])).resolves.toEqual([
+          { row: 2, restrictions: both },
+        ]);
+        await expect(askRows([2, 3, 4], "email")).resolves.toEqual([
+          { row: 3, restrictions: both },
+          { row: 4, restrictions: both },
+        ]);
+        await expect(askRows([2, 3, 4], "donor")).resolves.toEqual([
+          { row: 2, restrictions: ["no_mail"] },
+          { row: 3, restrictions: ["no_mail"] },
+          { row: 4, restrictions: ["no_contact"] },
+        ]);
+        await expect(askRows([2, 3, 4], "donor", "email")).resolves.toEqual([
+          { row: 3, restrictions: ["no_mail"] },
+          { row: 4, restrictions: ["no_contact"] },
+        ]);
+      });
+
+      it("takes up to 1000 people and 1000 rows at once", async () => {
         const { file, own, ana, id } = await decided();
         await file.decide(id, "use_match");
         const many = [ana, ...Array.from({ length: 999 }, () => randomUUID())];
+        const rows = Array.from({ length: 1001 }, (_, index) => index + 2);
 
-        await expect(ask(own, id, many)).resolves.toMatchObject({
-          data: { people: [{ record_id: ana }] },
-        });
+        await expect(
+          ask(own, id, many, 1, rows.slice(1)),
+        ).resolves.toMatchObject({ data: { people: [{ record_id: ana }] } });
 
-        for (const people of [[...many, randomUUID()], null]) {
-          await expect(ask(own, id, people)).resolves.toMatchObject({
-            code: "22023",
-            message: "imports: ask about at most 1000 people at once",
-          });
+        for (const [people, numbers] of [
+          [[...many, randomUUID()], []],
+          [null, []],
+          [[ana], rows],
+        ] satisfies [string[] | null, number[]][]) {
+          await expect(ask(own, id, people, 1, numbers)).resolves.toMatchObject(
+            {
+              code: "22023",
+              message:
+                "imports: ask about at most 1000 people and 1000 rows at once",
+            },
+          );
         }
       });
     });

@@ -83,7 +83,7 @@ const commands = {
   read_import_file_values: prepare,
   read_import_option_values: prepare,
   read_import_people: read,
-  read_import_restored_people: read,
+  read_import_people_restrictions: read,
   read_import_review_rows: read,
   read_import_review_records: read,
   read_import_duplicates: read,
@@ -177,7 +177,7 @@ const delegatedNames = new Set([
   "stop_held_review",
   "read_import_option_values",
   "read_import_people",
-  "read_import_restored_people",
+  "read_import_people_restrictions",
   "read_import_file_values",
   "read_import_review_rows",
   "read_import_review_records",
@@ -479,6 +479,9 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_counts: JSON.stringify(NO_COUNTS),
         "read_reversal_items.p_version": 1,
         "read_reversal_items.p_limit": 20,
+        "read_import_people_restrictions.p_people": [randomUUID()],
+        "read_import_people_restrictions.p_row_numbers": [2],
+        "read_import_people_restrictions.p_left_out_fields": ["no_contact"],
       }),
     );
 

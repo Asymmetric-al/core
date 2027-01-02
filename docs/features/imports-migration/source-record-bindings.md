@@ -158,6 +158,13 @@ of them fails, neither stays. Its other rules:
 - **Two people of one file.** Only the owner knows at that moment that such a pair exists,
   so filing it as a possible duplicate is the owner's work. Core files only rows that
   needed a decision.
+- **One new person with more than one row.** Rows with the same source ID stand for one
+  person, and so do rows with the same email and an agreeing first name when one of them
+  has no source ID. The first of these rows that can add the person does so, and the others
+  end as `same_person_in_file`. `restrictions` of that one request holds what all of these
+  rows ask for, so nobody comes in without a wish that only a later row names. When one of
+  these restrictions can't be saved, none of the rows adds the person, and the results say
+  so for each of them.
 - **A person who lost the right.** The answer is `authority_lost`, and nothing is
   written.
 

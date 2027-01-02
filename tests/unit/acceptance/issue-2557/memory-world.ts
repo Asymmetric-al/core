@@ -78,7 +78,7 @@ import {
   leftOutAtConfirm,
   requiredIn,
   mappedFieldsIn,
-  personRestrictions,
+  restrictionsBy,
   replacedFieldsIn,
   sameFieldsAtConfirm,
   sourceFieldsIn,
@@ -119,22 +119,64 @@ const heldSchema = z.object({
     .default([]),
 });
 
-const askedOfPeople = (plan: Plan) => {
-  const asked = personRestrictions(plan.content, plan.rows.values());
+type LeavesOut = (field: string) => boolean;
+
+const linkIn = (plan: Plan, leavesOut: LeavesOut) => {
+  const source = sourceFieldsIn(plan.content).some(leavesOut);
+  const email = leavesOut("email");
+
+  return (item: StagedRow | undefined) =>
+    (item?.relation === "same_source_id" && !source) ||
+    (item?.relation === "same_person" && !email)
+      ? item.related
+      : undefined;
+};
+
+const askedOfPeople = (plan: Plan) =>
+  restrictionsBy(plan.content, plan.rows.values(), (staged) =>
+    staged.planned === "fill_in" || staged.planned === "kept"
+      ? staged.record_id
+      : null,
+  );
+
+const askedOfNew = (plan: Plan, leavesOut: LeavesOut) => {
+  const linked = linkIn(plan, leavesOut);
+
+  const firstOf = (row: number): number => {
+    const earlier = linked(plan.rows.get(row));
+
+    return earlier === undefined ? row : firstOf(earlier);
+  };
+
+  const asked = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
+    staged.planned === "new" ? firstOf(staged.content.ordinal) : null,
+  );
+
+  return (row: number) =>
+    plan.rows.get(row)?.planned === "new"
+      ? (asked.get(firstOf(row)) ?? [])
+      : [];
+};
+
+const askedIn = (plan: Plan, leavesOut: LeavesOut) => {
+  const ofPeople = askedOfPeople(plan);
+  const ofNew = askedOfNew(plan, leavesOut);
 
   return (staged: StagedRow) =>
-    restores(staged) ? (asked.get(staged.record_id) ?? []) : undefined;
+    restores(staged) && staged.record_id !== null
+      ? (ofPeople.get(staged.record_id) ?? [])
+      : ofNew(staged.content.ordinal);
 };
 
 const writableIn = (plan: Plan, keys: readonly string[]) => {
   const leftOut = new Set(keys);
-  const askedFor = askedOfPeople(plan);
+  const askedFor = askedIn(plan, (key) => leftOut.has(key));
 
   const mayWrite = (staged: StagedRow) =>
     isWritable(
       plan.content,
       leftOut,
-      { ...staged, restores: askedFor(staged) },
+      { ...staged, restores: restores(staged), asked: askedFor(staged) },
       householdRows(plan, staged),
     );
 
@@ -485,7 +527,7 @@ const REVIEW_COMMANDS = new Set([
   "read_import_file_values",
   "read_import_duplicates",
   "read_import_people",
-  "read_import_restored_people",
+  "read_import_people_restrictions",
   "read_import_review_records",
   "read_import_option_values",
   "read_import_review_rows",
@@ -818,13 +860,17 @@ const peoplePage = (stored: Stored, args: Arguments): Json => {
   };
 };
 
-const askedPeople = z.array(z.guid()).max(1000);
+const askedAbout = z.object({
+  p_people: z.array(z.guid()).max(1000),
+  p_row_numbers: z.array(whole).max(1000),
+  p_left_out_fields: z.array(text),
+});
 
-const restoredPeople = (
+const peopleRestrictions = (
   { row, plans, captured }: Stored,
   args: Arguments,
 ): Answer => {
-  const asked = askedPeople.safeParse(args.p_people).data;
+  const asked = askedAbout.safeParse(args).data;
   const plan = plans.get(row.plan_revision ?? 0);
 
   if (asked === undefined) {
@@ -835,7 +881,11 @@ const restoredPeople = (
     return { data: { outcome: "changed_elsewhere" } };
   }
 
-  const restrictions = personRestrictions(plan.content, plan.rows.values());
+  const restrictions = askedOfPeople(plan);
+
+  const ofNew = askedOfNew(plan, (key) =>
+    asked.p_left_out_fields.includes(key),
+  );
 
   const restoredIn = (person: string) =>
     captured
@@ -850,7 +900,16 @@ const restoredPeople = (
     data: {
       outcome: "found",
       tenant_id: row.tenant_id,
-      people: [...new Set(asked)].toSorted().flatMap((person) => {
+      rows: [...new Set(asked.p_row_numbers)]
+        .toSorted((one, other) => one - other)
+        .flatMap((number) => {
+          const wanted = ofNew(number);
+
+          return wanted.length === 0
+            ? []
+            : [{ row: number, restrictions: [...wanted] }];
+        }),
+      people: [...new Set(asked.p_people)].toSorted().flatMap((person) => {
         const told = {
           record_id: person,
           restrictions: [...(restrictions.get(person) ?? [])],
@@ -1069,11 +1128,7 @@ function jobLinks({ leftOut, outcomes }: Stored, plan: Plan, number: number) {
         }
       : null;
 
-  const repeatOf = (item: StagedRow | undefined) =>
-    (item?.relation === "same_source_id" && !source) ||
-    (item?.relation === "same_person" && !email)
-      ? item.related
-      : undefined;
+  const repeatOf = linkIn(plan, (key) => leftOut.has(key));
 
   const repeat = repeatOf(r);
   const links = address ? { address } : {};
@@ -2251,8 +2306,8 @@ export function memoryWorld(
       return { data: peoplePage(stored, args) };
     }
 
-    if (name === "read_import_restored_people") {
-      return restoredPeople(stored, args);
+    if (name === "read_import_people_restrictions") {
+      return peopleRestrictions(stored, args);
     }
 
     if (name === "read_import_review_rows") {
@@ -3577,7 +3632,7 @@ export function memoryWorld(
         stored.row = { ...stored.row, handed_out_to: from + size };
       }
 
-      const askedFor = askedOfPeople(plan);
+      const askedFor = askedIn(plan, (key) => stored.leftOut.has(key));
 
       return {
         data: {

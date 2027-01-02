@@ -17,6 +17,7 @@ import {
 } from "./record-sight";
 import { isDecidedTogether, ROWS_AT_ONCE } from "./review-records";
 import type {
+  AskedAbout,
   createReviewRecords,
   ReviewRow,
   RowsWanted,
@@ -202,12 +203,15 @@ const proposesWrite = (row: ReviewRow) =>
   ((row.group === "fill_in" || row.group === "kept") &&
     row.changes?.some(({ kept }) => !kept) === true);
 
-export type LockedRestrictions = ReadonlyMap<string | null, readonly string[]>;
+export type LockedRestrictions = ReadonlyMap<
+  string | number | null,
+  readonly string[]
+>;
 
 export async function lockedRestrictions(
   review: Review,
   wanted: Pick<RowsWanted, "importId" | "planRevision">,
-  people: Iterable<string>,
+  asked: AskedAbout,
   fields: readonly PeopleField[],
   locked: ReadonlySet<string>,
 ): Promise<LockedRestrictions | Refused> {
@@ -215,23 +219,24 @@ export async function lockedRestrictions(
     ({ key, kind }) => kind === "restriction" && locked.has(key),
   );
 
-  const ids = canLack ? [...people] : [];
-
-  if (ids.length === 0) {
+  if (!canLack) {
     return new Map();
   }
 
-  const found = await review.readRestored(wanted, ids);
+  const found = await review.readRestrictions(wanted, asked, locked);
 
   if (found.outcome === "refused") {
     return found;
   }
 
   return new Map(
-    found.people.flatMap(({ record_id: id, restrictions }) => {
+    [
+      ...found.people.map((person) => ({ ...person, of: person.record_id })),
+      ...found.rows.map((row) => ({ ...row, of: row.row })),
+    ].flatMap(({ of, restrictions }) => {
       const lacking = restrictions.filter((key) => locked.has(key));
 
-      return lacking.length === 0 ? [] : [[id, lacking] as const];
+      return lacking.length === 0 ? [] : [[of, lacking] as const];
     }),
   );
 }
@@ -240,6 +245,11 @@ export const restoredPeople = (rows: readonly ReviewRow[]) =>
   rows.flatMap((row) =>
     restoresPerson(row) && row.record_id !== null ? [row.record_id] : [],
   );
+
+export const askedAbout = (rows: readonly ReviewRow[]): AskedAbout => ({
+  people: restoredPeople(rows),
+  rows: rows.flatMap(({ group, row }) => (group === "new" ? [row] : [])),
+});
 
 export function blockingFields(
   row: ReviewRow,
@@ -267,9 +277,13 @@ export function blockingFields(
 
   const use = { fields: [...fields] };
 
+  const ofOwnPerson = restoresPerson(row) ? row.record_id : null;
+
   const restrictions = [
-    ...restrictionsOf(use, values).filter((key) => locked.has(key)),
-    ...(restoresPerson(row) ? (lacking.get(row.record_id) ?? []) : []),
+    ...new Set([
+      ...restrictionsOf(use, values).filter((key) => locked.has(key)),
+      ...(lacking.get(row.group === "new" ? row.row : ofOwnPerson) ?? []),
+    ]),
   ];
 
   if (restrictions.length > 0 || restoresPerson(row)) {
@@ -591,7 +605,7 @@ export async function visibleWrites(
   const lacking = await lockedRestrictions(
     review,
     wanted,
-    people,
+    { people, rows: [] },
     fields,
     locked,
   );
@@ -643,6 +657,21 @@ export async function visibleWrites(
         return fits;
       }
 
+      const lackingHere =
+        group === "new"
+          ? await lockedRestrictions(
+              review,
+              wanted,
+              askedAbout(page.rows),
+              fields,
+              locked,
+            )
+          : lacking;
+
+      if ("outcome" in lackingHere) {
+        return lackingHere;
+      }
+
       for (const row of page.rows) {
         if (
           !seesMatch(row, page.sights) ||
@@ -656,7 +685,7 @@ export async function visibleWrites(
           }
         } else if (
           proposesWrite(row) &&
-          blockingFields(row, fields, locked, lacking).length === 0
+          blockingFields(row, fields, locked, lackingHere).length === 0
         ) {
           writable = true;
         }

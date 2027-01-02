@@ -243,7 +243,7 @@ type ReviewArgs<
     | "read_import_option_values"
     | "read_import_duplicates"
     | "read_import_people"
-    | "read_import_restored_people"
+    | "read_import_people_restrictions"
     | "read_import_reversals"
     | "read_import_review_records"
     | "read_import_review_rows"
@@ -321,12 +321,14 @@ export function openImportReview(
       );
     },
 
-    readRestored: async (args: ReviewArgs<"read_import_restored_people">) => {
+    readRestrictions: async (
+      args: ReviewArgs<"read_import_people_restrictions">,
+    ) => {
       const database: RpcClient = client ?? requireAdminClient();
 
       return await database.rpc(
-        "read_import_restored_people",
-        rpcArgs("read_import_restored_people", { ...args, ...person }),
+        "read_import_people_restrictions",
+        rpcArgs("read_import_people_restrictions", { ...args, ...person }),
       );
     },
 

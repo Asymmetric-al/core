@@ -184,7 +184,8 @@ interface Staged {
   readonly content: unknown;
   readonly planned: string;
   readonly changes?: Json | undefined;
-  readonly restores?: readonly string[] | undefined;
+  readonly restores?: boolean;
+  readonly asked?: readonly string[];
 }
 
 const restrictionsOf = (content: string, staged: unknown) => {
@@ -202,24 +203,18 @@ const restrictionsOf = (content: string, staged: unknown) => {
   );
 };
 
-export function personRestrictions(
+export function restrictionsBy<Row extends { readonly content: unknown }, Key>(
   content: string,
-  rows: Iterable<{
-    readonly content: unknown;
-    readonly planned: string;
-    readonly record_id: string | null;
-  }>,
-): ReadonlyMap<string | null, readonly string[]> {
-  const found = new Map<string | null, readonly string[]>();
+  rows: Iterable<Row>,
+  personOf: (row: Row) => Key | null,
+): ReadonlyMap<Key, readonly string[]> {
+  const found = new Map<Key, readonly string[]>();
 
-  for (const { content: staged, planned, record_id: person } of rows) {
-    const asked = restrictionsOf(content, staged);
+  for (const row of rows) {
+    const asked = restrictionsOf(content, row.content);
+    const person = personOf(row);
 
-    if (
-      person !== null &&
-      asked.length > 0 &&
-      (planned === "fill_in" || planned === "kept")
-    ) {
+    if (person !== null && asked.length > 0) {
       const known = found.get(person) ?? [];
       found.set(person, [...new Set([...known, ...asked])].toSorted());
     }
@@ -261,7 +256,7 @@ const NOT_ALONE = new Set([
 export function isWritable(
   content: string,
   leftOut: ReadonlySet<string>,
-  { content: staged, planned, changes, restores }: Staged,
+  { content: staged, planned, changes, restores = false, asked = [] }: Staged,
   householdRows: number,
 ) {
   const { effects } = stagedSchema.parse(staged);
@@ -273,8 +268,12 @@ export function isWritable(
   const leavesOutClear =
     planned !== "new" && use.clear.some((field) => leftOut.has(field));
 
-  if (restores !== undefined) {
-    return ![...restrictions, ...restores].some((field) => leftOut.has(field));
+  if (asked.some((field) => leftOut.has(field))) {
+    return false;
+  }
+
+  if (restores) {
+    return !restrictions.some((field) => leftOut.has(field));
   }
 
   if (!leavesOutClear && !given.some((field) => leftOut.has(field))) {
