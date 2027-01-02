@@ -1,7 +1,8 @@
 # The version of the limits in the record of an operation
 
-On 2 January 2027 the suites below ran on a fresh local database. They show that
-each operation in the table of the
+On 2 January 2027 the suites below ran on a local database that was made for
+this commit. 31 other test files had run on it before. The suites show that each
+operation in the table of the
 [guide](../../guides/operations/website-capacity.md#the-version-in-the-record-of-an-operation)
 records the version of the limits. The guide also names the operations that keep
 no version.

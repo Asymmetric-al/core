@@ -37,31 +37,27 @@ The place named as owner refuses the work and says what to do. One request is sh
 `budgetLimit` reads a broken limit as 0, so that a page or a job can still load. Ask what 0 would do in the new place:
 
 - If 0 could mean "no limit", "the smallest amount", "skip the check" or "nothing is there", read the number with `requireLimit`. It throws an error that names the limit, and the work does not start.
-- If 0 would block urgent work, such as taking a page or picture offline, or would hide something that is live, read the number with `safeLimit`. It uses a fixed number while the limit is broken, never "no limit". `SAFE_LIMITS` in the profile holds these numbers. A test keeps each one equal to the list, so change both.
+- If 0 would block urgent work, such as taking a page or picture offline, or would hide something that is live, read the number with `safeLimit`. It uses a fixed number while the limit is broken, never "no limit". `SAFE_LIMITS` in the profile holds these numbers. A test keeps each one equal to the list, so change both. Every limit that a visitor's request reads belongs here. Another test follows the code from the public website and fails if it finds one that is read in another way. That test names the few limits on the way that only staff and clean-up jobs need.
 - Otherwise the code must refuse the work at 0.
 
 What people notice while one of these limits is broken:
 
-| Broken limit                                                       | What happens                                                                                                                                                                                              |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `studio.dashboardRows`                                             | The dashboard opens. Its three lists say that they could not be read.                                                                                                                                     |
-| `studio.listRows`, `studio.sitePages`                              | The page list of a website shows a failed read, not a website without pages.                                                                                                                              |
-| `save.editLockSeconds`                                             | Saving a page, menu, form or picture and restoring a page over a lock fail with a server error. The words stay in the form. Autosave repeats the save five times, waits longer each time and then pauses. |
-| `save.departureMinutes`                                            | Leaving a page works. Old notes about closed editors stay.                                                                                                                                                |
-| `save.retryTime`                                                   | The browser waits as long as the server asks, up to one minute.                                                                                                                                           |
-| `purge.batchRows`, `purge.leaseSeconds`                            | The picture purge fails before it opens a run or deletes a file.                                                                                                                                          |
-| `purge.parallelRuns`                                               | The same, before the job starts its work.                                                                                                                                                                 |
-| `publish.reasonCharacters`, `picture.reasonCharacters`             | Pages, menus and pictures can still be taken offline. A reason can be as long as the database allows.                                                                                                     |
-| `publish.confirmationRequestTime`, `publish.confirmationRetryTime` | The browser still sends a publication or withdrawal, waits for the answer and tries again as usual.                                                                                                       |
-| `public.projectNameCharacters`                                     | Projects stay in the public list and keep their heading and Give button. A name can be as long as the database allows.                                                                                    |
+| Broken limit                                                                                                         | What happens                                                                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `studio.dashboardRows`                                                                                               | The dashboard opens. Its three lists say that they could not be read.                                                                                                                                              |
+| `studio.listRows`, `studio.sitePages`                                                                                | The page list of a website shows a failed read, not a website without pages. To take a page offline during that time, open it by its link.                                                                         |
+| `save.editLockSeconds`                                                                                               | Saving a page, menu, form or picture and restoring a page fail with a server error. The words stay in the form. Autosave repeats the save five times, waits longer each time and then pauses.                      |
+| `save.departureMinutes`                                                                                              | Leaving a page works. Old notes about closed editors stay.                                                                                                                                                         |
+| `save.retryTime`                                                                                                     | The browser waits as long as the server asks, up to one minute.                                                                                                                                                    |
+| `purge.batchRows`, `purge.leaseSeconds`                                                                              | The picture purge fails before it opens a run or deletes a file.                                                                                                                                                   |
+| `purge.parallelRuns`                                                                                                 | The same, before the job starts its work.                                                                                                                                                                          |
+| `publish.reasonCharacters`, `picture.reasonCharacters`                                                               | Pages, menus and pictures can still be taken offline. A reason can be as long as the database allows.                                                                                                              |
+| `publish.confirmationRequestTime`, `publish.confirmationRetryTime`, `publish.confirmationTime`                       | The browser still sends a publication or withdrawal, waits for the answer and tries again as usual. It does not say too early that nothing happened.                                                               |
+| The limits that a visitor's request reads: `public.…`, `menu.…`, `form.…`, `page.address…` and the sizes of pictures | People who use the website keep seeing what is live: names, texts, pictures, menus, forms and Give buttons. An old address still leads to the new page. Texts and pictures cannot get longer or larger than usual. |
 
 The limits live in the code. To repair a broken one quickly, put the earlier application back.
 
-Three limits are safe only because of something else, so keep that in mind when you change the code around them:
-
-- `picture.pixels`: the picture library reads 0 as no limit. A check of the picture's own header refuses it first (`packages/api/src/storage/image-container.ts`).
-- `cards.items`: the field reads 0 as no limit. The check of the section refuses the cards (`apps/admin/src/cms/page-repeaters.ts`).
-- `public.cacheSegmentCharacters`: at 0 every website would get the same cache label. No code clears the cache by that label yet (`packages/api/src/cms/public/release.ts`).
+`cards.items` is safe only because of something else, so keep that in mind when you change the code around it. The field reads 0 as no limit. The check of the section refuses the cards (`apps/admin/src/cms/page-repeaters.ts`).
 
 A few numbers live in two places, because a database function cannot read the list and `packages/auth` and `packages/database` cannot import it. A test compares each pair, so a change to one without the other fails.
 
@@ -113,6 +109,7 @@ These operations keep no version:
 
 - saving a draft, ordering pages and removing old save receipts
 - switching a whole website on or off
+- changing the default visibility of an organization or its publication policy
 - each step for a web address of its own, from adding it to using it
 - closing, hiding or showing a project, pinning it, and changing its code or shortcuts
 - allowing a removed version to be shown again
@@ -130,7 +127,7 @@ Each authenticated, in-scope publication with valid input records `started` befo
 
 ### Take the migration back
 
-If people cannot take a page offline and the error names `fill_database_profile`, run `rollback_20270357366969_al1416_operation_capacity.sql` first. It removes only the triggers and their function. It keeps every recorded version, and none of them can stop it. If another session holds one of the tables for five seconds, it stops and changes nothing. Run it again. The migration can run again later. Until then, new records name no version of the database, and an upload that is already running keeps its last number.
+If people cannot take a page offline and the error names `fill_database_profile`, run `rollback_20270357366969_al1416_operation_capacity.sql` first. It removes only the triggers and their function. It keeps every recorded version, and none of them can stop it. If another session holds one of the tables for five seconds, it stops and changes nothing. Run it again. The migration can run again later. Until then, new records of the operations in the table above name no version of the database, and an upload that is already running keeps its last number.
 
 Keep the Payload migration `20270102_000100_operation_capacity` when you put an earlier application back. The earlier application works with it. Going back is refused once a folder change or a removal has recorded its version.
 
