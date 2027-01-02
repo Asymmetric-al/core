@@ -47,6 +47,10 @@ let server: ReviewServer;
 let current: ReversalAnswer;
 
 const section = () => region("Import reversal");
+
+const sectionText = () =>
+  screen.queryByRole("region", { name: "Import reversal" })?.textContent;
+
 const asked = () => server.askedFor("GET reversal").length;
 
 const inHours = (hours: number) =>
@@ -1177,6 +1181,34 @@ describe("#2589 a press that was refused for a reason which is over", () => {
       expect(timesSaid(said)).toBe(0);
       expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
       expect(timesSaid(REVERSAL_WORDS.pressAgain)).toBe(1);
+    },
+  );
+
+  it.each(CASES)(
+    "says nothing about it any more once the button goes after that: $what",
+    async ({ code, address, name, offered }) => {
+      const without = { ...offered, offers: offering() };
+
+      current = without;
+      await openReview(server);
+      const neverPressed = sectionText();
+      cleanup();
+
+      current = offered;
+      server.on(address, () => refuse(code));
+      await openReview(server);
+      await press(button(name));
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
+
+      current = without;
+      await comeBack();
+      expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(sectionText()).toBe(neverPressed);
+
+      current = offered;
+      await comeBack();
+      expect(isFree(button(name))).toBe(true);
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(0);
     },
   );
 

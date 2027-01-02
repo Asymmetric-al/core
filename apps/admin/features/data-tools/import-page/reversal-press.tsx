@@ -155,7 +155,9 @@ export function useReversalPress(
   const isHere = last && shown ? belongsTo(last, shown) : false;
   const hasButton = press !== undefined;
   const isBack = last?.hasLostButton === true && hasButton;
-  const isSettled = isBack && !isUnknownOutcome(failure);
+  const isGone = shown !== undefined && !hasButton;
+  const isPastAndGone = last?.isPast === true && isGone;
+  const isSettled = isPastAndGone || (isBack && !isUnknownOutcome(failure));
   const isTold = isHere && !isSettled && failure !== null;
   const told = isTold ? failure : null;
   const isReadAgain = last?.isPast === true || found.error === null;
