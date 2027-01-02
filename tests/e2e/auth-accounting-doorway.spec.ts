@@ -13,6 +13,7 @@ import type { AccountingConnection } from "../../packages/api/src/admin/accounti
 import { accountingBooksAnswerSchema } from "../../packages/api/src/admin/accounting/answer";
 import { correctionSetupAnswerSchema } from "../../packages/api/src/admin/accounting/corrections-answer";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import { waitForMotionToEnd } from "./helpers/overlay";
 import { PAYOUTS, placePayouts, removePayouts } from "./helpers/payouts";
 import {
   createPerson,
@@ -400,6 +401,8 @@ async function removePlaced() {
 }
 
 async function expectAccessible(page: Page) {
+  await waitForMotionToEnd(page.locator("html"));
+
   const { violations } = await new AxeBuilder({ page })
     .include("main")
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

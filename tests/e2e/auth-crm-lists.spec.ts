@@ -3,6 +3,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import { waitForMotionToEnd } from "./helpers/overlay";
 import {
   createPerson,
   deletePerson,
@@ -1248,6 +1249,8 @@ test.describe("CRM lists on the caller’s session", () => {
             region.getByRole(width === 390 ? "list" : "table"),
           ).toBeVisible();
 
+          await waitForMotionToEnd(page.locator("html"));
+
           const { violations } = await new AxeBuilder({ page })
             .include("main")
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -1397,6 +1400,8 @@ test.describe("Recording kinds in All records", () => {
         path: info.outputPath(`confirm-${width}.png`),
       });
 
+      await waitForMotionToEnd(page.locator("html"));
+
       const results = await new AxeBuilder({ page })
         .include('[role="alertdialog"]')
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -1406,6 +1411,8 @@ test.describe("Recording kinds in All records", () => {
       await page.keyboard.press("Escape");
       await expect(mark).toBeFocused();
       await expect(second).toBeChecked();
+
+      await waitForMotionToEnd(page.locator("html"));
 
       const grid = await new AxeBuilder({ page })
         .include('section[aria-label="CRM records"]')
@@ -1698,6 +1705,8 @@ test.describe("Recording kinds in All records", () => {
         );
 
         expect(scrollable).toBe(true);
+
+        await waitForMotionToEnd(page.locator("html"));
 
         const { violations } = await new AxeBuilder({ page })
           .include("main")
