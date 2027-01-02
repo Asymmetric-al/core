@@ -311,7 +311,9 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
           key="earlier"
           title="An earlier posting isn’t confirmed"
           refusals={
-            check.isSuccess && checked ? refusalsOf(checked.preview) : []
+            check.isSuccess && checked
+              ? refusalsOf(checked.preview, checked.asked)
+              : []
           }
           onOpen={onOpen}
           earlier
