@@ -708,6 +708,21 @@ describe("the bare address while organizations have their own", () => {
     },
   );
 
+  it.each([
+    ["/%64onor-dashboard?year=2025", "/donor-dashboard?year=2025"],
+    ["/donor-dashboard/%68istory", "/donor-dashboard/history"],
+    ["/donor-dashboard/", "/donor-dashboard"],
+    ["/%6eo-access", "/"],
+  ])(
+    "sends a sole donor at another spelling, %s, to the same page of the current address",
+    async (path, page) => {
+      signedIn([D_A]);
+      const response = await visit(BARE, path);
+
+      expect(response.headers.get("location")).toBe(`https://${AT_A}${page}`);
+    },
+  );
+
   it("lets checkout decide for zero, one and two accounts while giving is open", async () => {
     vi.stubEnv("GUEST_GIVING_ENABLED", "true");
     vi.stubEnv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA");
