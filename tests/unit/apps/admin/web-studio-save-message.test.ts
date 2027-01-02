@@ -95,7 +95,7 @@ for (const action of ["autosave", "menu", "save"] as const) {
     "fields",
     "paused",
     "access",
-    "locked",
+    "held",
     "missing",
     "refused",
     "too_large",
@@ -104,7 +104,7 @@ for (const action of ["autosave", "menu", "save"] as const) {
     for (const unconfirmed of both) {
       if (
         (reason === "connection" && !unconfirmed) ||
-        (unconfirmed && (reason === "locked" || reason === "too_large")) ||
+        (unconfirmed && (reason === "held" || reason === "too_large")) ||
         (action !== "autosave" && reason === "paused")
       ) {
         continue;
@@ -194,7 +194,7 @@ test.each(checks)(
 test.each([
   "access",
   "fields",
-  "locked",
+  "held",
   "missing",
   "too_large",
   "refused",
