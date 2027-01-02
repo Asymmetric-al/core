@@ -359,3 +359,25 @@ export async function behindTheGuards(
 
   await db.query("SET LOCAL session_replication_role = 'origin'");
 }
+
+export async function emptied(db: Client, tables: string[]) {
+  for (const table of tables) {
+    await db.query(`ALTER TABLE ${table} SET (autovacuum_enabled = off)`);
+  }
+
+  const guarded = await db.query(`
+    SELECT DISTINCT tgrelid::regclass::text AS name FROM pg_trigger
+     WHERE tgenabled = 'A' AND NOT tgisinternal`);
+
+  await db.query("BEGIN");
+  await behindTheGuards(
+    db,
+    readRows(guarded.rows).map((table) => readText(table.name)),
+    `TRUNCATE ${tables.join(", ")} CASCADE`,
+  );
+  await db.query(
+    "DELETE FROM pg_statistic WHERE starelid = ANY ($1::regclass[])",
+    [tables],
+  );
+  await db.query("COMMIT");
+}

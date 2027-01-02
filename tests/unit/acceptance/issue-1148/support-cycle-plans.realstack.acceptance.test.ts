@@ -17,8 +17,7 @@ import {
   inTx,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { readRows, readText } from "../issue-2681/postgres-result";
-import { behindTheGuards } from "./support-cycle-gifts";
+import { behindTheGuards, emptied } from "./support-cycle-gifts";
 import {
   capture,
   cyclesFor,
@@ -105,25 +104,7 @@ describe.skipIf(!ADMIN_URL)(
       db = new Client({ connectionString: copy.url });
       await db.connect();
 
-      for (const table of MEASURED) {
-        await db.query(`ALTER TABLE ${table} SET (autovacuum_enabled = off)`);
-      }
-
-      const guarded = await db.query(`
-        SELECT DISTINCT tgrelid::regclass::text AS name FROM pg_trigger
-         WHERE tgenabled = 'A' AND NOT tgisinternal`);
-
-      await db.query("BEGIN");
-      await behindTheGuards(
-        db,
-        readRows(guarded.rows).map((table) => readText(table.name)),
-        `TRUNCATE ${MEASURED.join(", ")} CASCADE`,
-      );
-      await db.query(
-        "DELETE FROM pg_statistic WHERE starelid = ANY ($1::regclass[])",
-        [MEASURED],
-      );
-      await db.query("COMMIT");
+      await emptied(db, MEASURED);
     }, 300_000);
 
     beforeEach(async () => {
