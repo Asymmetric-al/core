@@ -38,4 +38,17 @@ describe("Instant Navigation config (Next.js 16.3)", () => {
     },
     60_000,
   );
+
+  it("leaves it to Web Studio to empty a page that is kept out of sight", async () => {
+    const { nextConfig, payloadConfig } =
+      await import("../../../apps/admin/next.config");
+
+    const { withPayload } =
+      await import("../../../apps/admin/node_modules/@payloadcms/next/dist/withPayload/withPayload.js");
+
+    const choice = "PAYLOAD_CACHE_COMPONENTS_ENABLED";
+
+    expect(withPayload(nextConfig).env?.[choice]).toBe("true");
+    expect(payloadConfig.env?.[choice]).toBe("false");
+  }, 60_000);
 });

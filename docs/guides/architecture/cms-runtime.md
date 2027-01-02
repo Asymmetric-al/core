@@ -16,6 +16,8 @@ Payload runs in `apps/admin` and is exposed through:
 
 This keeps CMS management inside Mission Control and avoids running multiple Payload runtimes.
 
+Next.js keeps the last pages a person visited out of sight, so that Back shows them again. Payload's views must not stay there: their element ids and forms would exist twice. Payload's own component for this empties such a page in a layout effect, and React ends it with "Maximum update depth exceeded" when the page comes back while its content is still on the way (payloadcms/payload issue 19570). `apps/admin/next.config.ts` therefore turns that component off with `PAYLOAD_CACHE_COMPONENTS_ENABLED`, and `WebStudioShownPage` does the same work once the page is out of sight.
+
 ### Web Studio collections (WP6 part 2b, AL-2679)
 
 The CMS has five collections, all on UUID ids (`apps/admin/src/cms/collections/`):

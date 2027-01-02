@@ -178,9 +178,14 @@ if (basePath) {
   nextConfig.skipTrailingSlashRedirect = true;
 }
 
-const payloadConfig = withPayload(nextConfig, {
+export const payloadConfig = withPayload(nextConfig, {
   devBundleServerPackages: false,
 });
+
+payloadConfig.env = {
+  ...payloadConfig.env,
+  PAYLOAD_CACHE_COMPONENTS_ENABLED: "false",
+};
 
 const sentryConfig = withSentryConfig(
   payloadConfig,
