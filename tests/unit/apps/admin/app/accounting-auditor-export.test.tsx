@@ -300,6 +300,8 @@ describe("AL-3702: the page with the file for the auditor", () => {
       ),
     );
     await year.findByText(DIGEST);
+    expect(year.queryByText(/Give it to your auditor too/u)).toBeNull();
+    expect(year.getByText(/Totals by region were downloaded/u)).toBeTruthy();
   });
 
   it("names the months that keep a year open and says why, with the way to them", async () => {

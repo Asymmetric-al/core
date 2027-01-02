@@ -15,6 +15,9 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+ALTER TABLE private.accounting_entries ADD COLUMN hand_separate_from UUID[];
+GRANT SELECT (hand_separate_from) ON TABLE private.accounting_entries TO tenant_guard;
+
 CREATE FUNCTION private.accounting_journal_key(p_spelling TEXT)
 RETURNS TEXT LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
   SELECT pg_catalog.lower(pg_catalog.btrim(pg_catalog.regexp_replace(
@@ -167,7 +170,7 @@ LANGUAGE sql STABLE SET search_path = '' SET jit = off AS $$
       LEFT JOIN LATERAL pg_catalog.jsonb_array_elements(p.plan -> 'moves') WITH ORDINALITY m(move,side) ON TRUE
     UNION ALL
     SELECT 1,i.source_key,private.accounting_journal_key(e.reference),e.entry_date,r.balance,
-           j.facts,e.entry_kind,j.turn_id IS NOT NULL,1,NULL,a.id,j.entry_id,j.separate_from,
+           j.facts,e.entry_kind,j.turn_id IS NOT NULL,1,NULL,a.id,j.entry_id,COALESCE(j.separate_from,e.hand_separate_from),
            COALESCE(j.journal_date,e.entry_date),i.mapping ->> 'dateOrder'
       FROM ancestors a CROSS JOIN restored r
       JOIN private.accounting_entries e ON e.tenant_id=p_tenant_id AND e.id=a.id
@@ -262,7 +265,7 @@ LANGUAGE sql STABLE SET search_path = '' SET jit = off AS $$
      GROUP BY c.root
   ), standing AS MATERIALIZED (
     SELECT t.*,e.entry_date AS day,private.accounting_journal_key(e.reference) AS ref,
-           j.separate_from,i.source_key AS source,
+           COALESCE(j.separate_from,e.hand_separate_from) AS separate_from,i.source_key AS source,
            j.entry_id,j.turn_id,e.reference,j.facts,j.lines_sha256,e.entry_kind AS kind,
            EXISTS (SELECT 1 FROM private.accounting_entries x
                     WHERE x.tenant_id=p_tenant_id AND x.corrects_entry_id IN (j.entry_id,j.turn_id)) AS corrected
@@ -285,7 +288,13 @@ LANGUAGE sql STABLE SET search_path = '' SET jit = off AS $$
       LEFT JOIN payments p ON p.n=a.n AND p.entry_id=s.root
       CROSS JOIN LATERAL (SELECT (a.day,a.original,a.kind,a.paired)=(s.day,s.lines_sha256,s.kind,s.turn_id IS NOT NULL)
                       AND s.facts @> a.facts AND NOT s.corrected AS content) same
-     WHERE (p_undo IS NULL OR (a.journal IS DISTINCT FROM s.entry_id
+     WHERE (p_undo IS NULL OR (
+         -- An import and its offset share a journal. Two entries by hand have
+         -- no journal id, so compare their roots and the bill being restored.
+         (a.journal IS DISTINCT FROM s.entry_id
+          OR (a.journal IS NULL AND s.entry_id IS NULL AND a.own <> s.root
+              AND a.day=s.day AND a.balance=s.balance
+              AND (a.ref IS NULL OR s.ref IS NULL OR a.ref=s.ref)))
          AND NOT COALESCE(s.root=ANY(a.separate) OR a.own=ANY(s.separate_from),FALSE)))
        AND ((a.source=s.source AND a.ref=s.ref AND a.side=1 AND (s.root=s.entry_id OR s.corrected))
          OR (a.day=s.day AND a.ref=s.ref AND a.meaningful)
@@ -359,32 +368,33 @@ BEGIN
     RETURN;
   END IF;
 
-  -- A change of wording, function or region cannot distinguish the same bill. Follow all
+  -- A change of wording or region cannot distinguish the same bill. Follow all
   -- corrections, and show only the latest entry of each chain whose money still stands.
   WITH RECURSIVE chain(root, id, depth) AS (
     SELECT e.id, e.id, 0 FROM private.accounting_entries AS e
      WHERE e.tenant_id = p_tenant_id AND e.legal_entity_id = p_legal_entity_id
        AND e.native_preparation = entry.native_preparation
        AND e.entry_date = entry.entry_date AND e.corrects_entry_id IS NULL
-       AND private.accounting_journal_key(e.reference) = private.accounting_journal_key(entry.reference)
+       AND (e.reference IS NULL OR entry.reference IS NULL
+            OR private.accounting_journal_key(e.reference) = private.accounting_journal_key(entry.reference))
     UNION ALL
     SELECT c.root, e.id, c.depth + 1 FROM chain AS c
       JOIN private.accounting_entries AS e ON e.tenant_id = p_tenant_id AND e.corrects_entry_id = c.id
   ), amounts AS (
-    SELECT c.root, l.account_id, l.fund_id,
+    SELECT c.root, l.account_id, l.fund_id, l.expense_function,
            pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) AS net
       FROM chain AS c JOIN private.accounting_entry_lines AS l
         ON l.tenant_id = p_tenant_id AND l.entry_id = c.id
-     GROUP BY c.root, l.account_id, l.fund_id
+     GROUP BY c.root, l.account_id, l.fund_id, l.expense_function
     UNION ALL
-    SELECT NULL::UUID, l.account_id, l.fund_id,
+    SELECT NULL::UUID, l.account_id, l.fund_id, l.expense_function,
            pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount))
       FROM pg_catalog.jsonb_to_recordset(lines) AS l(
-             account_id UUID, fund_id UUID, debit_amount BIGINT, credit_amount BIGINT)
-     GROUP BY l.account_id, l.fund_id
+             account_id UUID, fund_id UUID, expense_function TEXT, debit_amount BIGINT, credit_amount BIGINT)
+     GROUP BY l.account_id, l.fund_id, l.expense_function
   ), balances AS (
-    SELECT a.root, pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(a.account_id, a.fund_id, a.net)
-             ORDER BY a.account_id, a.fund_id) AS balance
+    SELECT a.root, pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(a.account_id, a.fund_id, a.expense_function, a.net)
+             ORDER BY a.account_id, a.fund_id, a.expense_function) AS balance
       FROM amounts AS a WHERE a.net <> 0 GROUP BY a.root
   ), latest AS (
     SELECT DISTINCT ON (c.root) c.root, c.id FROM chain AS c ORDER BY c.root, c.depth DESC
@@ -411,7 +421,7 @@ REVOKE ALL ON FUNCTION private.accounting_hand_check(UUID,UUID,TEXT,tenant_guard
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.accounting_hand_check(UUID,UUID,TEXT,tenant_guard.command_context,JSONB) TO tenant_guard;
 COMMENT ON FUNCTION private.accounting_hand_check(UUID,UUID,TEXT,tenant_guard.command_context,JSONB) IS
-  'Review standing entries under the same day and reference before posting by hand (AL-3702).';
+  'Review standing entries on the same day unless both references are present and differ before posting by hand (AL-3702).';
 
 CREATE FUNCTION private.accounting_entry_classes()
 RETURNS JSONB LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
@@ -605,6 +615,20 @@ BEGIN
   v_entry.posted_at := pg_catalog.clock_timestamp();
   v_entry.posted_by := (p_person).actor_id;
   v_entry.posted_by_assignment_id := (p_person).assignment_id;
+  -- The audit records what the person saw. Keep the roots with the entry
+  -- so undo can recognize the same events after further adjustments.
+  IF p_origin = 'by_hand' AND v_request ? 'separate' THEN
+    WITH RECURSIVE chosen(id, parent) AS (
+      SELECT e.id, e.corrects_entry_id
+        FROM pg_catalog.jsonb_array_elements_text(v_request -> 'separate') AS s(id)
+        JOIN private.accounting_entries AS e ON e.tenant_id = p_tenant_id AND e.id = s.id::UUID
+      UNION ALL
+      SELECT e.id, e.corrects_entry_id FROM chosen AS c
+        JOIN private.accounting_entries AS e ON e.tenant_id = p_tenant_id AND e.id = c.parent
+    )
+    SELECT pg_catalog.array_agg(id ORDER BY id) INTO v_entry.hand_separate_from
+      FROM chosen WHERE parent IS NULL;
+  END IF;
   v_entry.content := private.native_entry_content(v_entry, p_lines);
   v_entry.content_sha256 := pg_catalog.encode(
     pg_catalog.sha256(pg_catalog.convert_to(v_entry.content, 'UTF8')), 'hex');
@@ -1117,7 +1141,9 @@ BEGIN
       ('private.native_entry_content(private.accounting_entries,jsonb)', 0,
        $old$|| CASE WHEN pg_catalog.jsonb_path_exists(
                     p_lines, '$[*].restriction_key ? (@ != null)')$old$,
-       $new$|| CASE WHEN (SELECT pg_catalog.jsonb_path_exists(
+       $new$|| CASE WHEN (p_entry).hand_separate_from IS NULL THEN '{}'::JSONB
+           ELSE pg_catalog.jsonb_build_object('hand_separate_from', (p_entry).hand_separate_from) END
+    || CASE WHEN (SELECT pg_catalog.jsonb_path_exists(
                     p_lines, '$[*].restriction_key ? (@ != null)'))$new$),
       ('private.native_expense_problems(text,text,text)', 1,
        $old$WHEN EXISTS (

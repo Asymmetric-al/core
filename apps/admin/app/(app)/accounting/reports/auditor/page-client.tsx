@@ -245,11 +245,13 @@ function YearItem({
               Its SHA-256 digest is below.
             </p>
             <p className="font-mono wrap-anywhere">{data}</p>
-            <p className="text-muted-foreground">
-              Give it to your auditor too. It shows that the file is the one
-              Asym made. Asym keeps it with a record of who downloaded the file
-              and when.
-            </p>
+            {variables === "regions" ? null : (
+              <p className="text-muted-foreground">
+                Give it to your auditor too. It shows that the file is the one
+                Asym made. Asym keeps it with a record of who downloaded the
+                file and when.
+              </p>
+            )}
           </>
         ) : null}
       </div>

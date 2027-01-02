@@ -11,11 +11,14 @@ BEGIN
   END IF;
 END;
 $dependents$;
-LOCK TABLE private.accounting_journal_imports IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE private.accounting_journal_imports, private.accounting_entries IN ACCESS EXCLUSIVE MODE;
 DO $empty$
 BEGIN
   IF EXISTS (SELECT 1 FROM private.accounting_journal_imports) THEN
     RAISE EXCEPTION 'journals_already_imported';
+  END IF;
+  IF EXISTS (SELECT 1 FROM private.accounting_entries WHERE hand_separate_from IS NOT NULL) THEN
+    RAISE EXCEPTION 'separate_hand_entries_exist' USING ERRCODE = '23514';
   END IF;
 END;
 $empty$;
@@ -96,7 +99,9 @@ BEGIN
     ),$old$,
        $new$    'source', private.native_entry_source(v_ctx.tenant_id, v_entry.posting_intent_id),$new$),
       ('private.native_entry_content(private.accounting_entries,jsonb)', 0,
-       $old$|| CASE WHEN (SELECT pg_catalog.jsonb_path_exists(
+       $old$|| CASE WHEN (p_entry).hand_separate_from IS NULL THEN '{}'::JSONB
+           ELSE pg_catalog.jsonb_build_object('hand_separate_from', (p_entry).hand_separate_from) END
+    || CASE WHEN (SELECT pg_catalog.jsonb_path_exists(
                     p_lines, '$[*].restriction_key ? (@ != null)'))$old$,
        $new$|| CASE WHEN pg_catalog.jsonb_path_exists(
                     p_lines, '$[*].restriction_key ? (@ != null)')$new$),
@@ -244,5 +249,6 @@ DROP FUNCTION private.accounting_journal_digest(JSONB);
 DROP TABLE private.accounting_imported_journals;
 DROP TABLE private.accounting_journal_imports;
 DROP FUNCTION private.accounting_journal_key(TEXT);
+ALTER TABLE private.accounting_entries DROP COLUMN hand_separate_from;
 COMMIT;
 NOTIFY pgrst, 'reload schema';

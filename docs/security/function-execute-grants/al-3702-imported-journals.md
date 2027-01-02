@@ -25,6 +25,11 @@ the same locks and audit. The checker, `private.native_entry_content`,
 `private.native_expense_problems`, `private.native_entry_faults`, the original
 posting function and the entry detail reader keep their owners, modes and grants.
 
-For an entry by hand, the request keeps the IDs of matching entries the user
-reviewed. The check compares the date, reference, accounts, Funds and amounts
-with standing entries inside the same books. A new match expires that approval.
+For an entry by hand, the request and audit keep the IDs the person reviewed.
+The guard can read `private.accounting_entries.hand_separate_from`, which holds
+the original entries behind those IDs. This keeps the decision in force across
+later adjustments without granting the guard access to the audit log.
+The check compares the date, accounts, Funds, expense functions and amounts
+within the same books. Two different references distinguish hand entries.
+An import checks matching amounts even when the references differ. A new match
+expires the earlier approval.

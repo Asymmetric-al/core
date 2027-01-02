@@ -882,7 +882,7 @@ describe.skipIf(!ADMIN_URL)(
         const colleague = new Client({ connectionString: ADMIN_URL });
         await colleague.connect();
 
-        const postOne = async () => {
+        const postOne = async (reference: string) => {
           await colleague.query("BEGIN");
           await posted(
             colleague,
@@ -894,6 +894,7 @@ describe.skipIf(!ADMIN_URL)(
                 expense: { ...chart.expense, number: "5000", name: "Expenses" },
               },
               {
+                reference,
                 lines: [
                   line(chart.expense, general, "debit", 700),
                   line(chart.bank, general, "credit", 700),
@@ -918,7 +919,7 @@ describe.skipIf(!ADMIN_URL)(
         try {
           const report = await inOne(async () => await reportOf(db, org));
           const behind = { accountId: chart.bank.id };
-          await postOne();
+          await postOne("INV-205");
 
           const page = await inOne(
             async () => await linesOf(db, org, report, behind),
@@ -939,7 +940,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await db.query("BEGIN");
           const within = await reportOf(db, org);
-          await postOne();
+          await postOne("INV-206");
           const trial = trialBalance(within);
           expect(trial.debitCents).toBe(trial.creditCents);
           const later = trialBalance(await reportOf(db, org));

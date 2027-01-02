@@ -334,7 +334,7 @@ export async function fillBooks(
                     1::bigint, repeat('0', 64), repeat('0', 64), NULL, NULL, a.id, a.posted_at,
                     CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
                     CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL,
-                    a.seal, a.loan_id)::${ENTRIES},
+                    a.seal, NULL, a.loan_id)::${ENTRIES},
                 a.lines) AS content
          FROM asked AS a
      )
@@ -343,7 +343,7 @@ export async function fillBooks(
             a.correction, a.corrects_entry_id, 1, repeat('0', 64), repeat('0', 64), w.content,
             encode(sha256(convert_to(w.content, 'UTF8')), 'hex'), a.id, a.posted_at,
             CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
-            CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL, a.seal, a.loan_id
+            CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL, a.seal, NULL, a.loan_id
        FROM asked AS a JOIN written AS w USING (id)`,
     [
       JSON.stringify(rows),

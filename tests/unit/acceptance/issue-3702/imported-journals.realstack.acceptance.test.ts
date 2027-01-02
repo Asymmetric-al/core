@@ -39,6 +39,7 @@ import {
   line as handLine,
   spending,
   entryBooks,
+  neighbourBooks,
   previewed as previewHand,
   readEntry,
   LAST,
@@ -251,7 +252,8 @@ function conflicts(books: Booking[], book: Booking, after: Split) {
   return books.filter((other) => {
     if (
       empty(other.net) ||
-      other.journal === book.journal ||
+      other.root === book.root ||
+      (book.journal !== "" && other.journal === book.journal) ||
       other.separate.has(book.root) ||
       book.separate.has(other.root)
     ) {
@@ -259,6 +261,14 @@ function conflicts(books: Booking[], book: Booking, after: Split) {
     }
 
     const shared = book.ref === other.ref;
+
+    if (!book.from && !other.from) {
+      return (
+        other.day === book.day &&
+        (!book.ref || !other.ref || shared) &&
+        equalSplit(other.net, after)
+      );
+    }
 
     const identity =
       book.from.length > 0 &&
@@ -1117,6 +1127,23 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       });
     }));
 
+  it("keeps the separate decision if someone tries to remove the journal writer", async () =>
+    await inTx(db, async () => {
+      const migration = "20270358100900_al3702_imported_journals.sql";
+      await db.query(undoing(filesFrom(migration)).map(sqlOf).join("\n"));
+      await db.query(sqlOf(migration));
+      const b = await entryBooks(db);
+      const first = await posted(db, b.org, entryOf(b));
+      await posted(db, b.org, entryOf(b, { separate: [first] }));
+      await role(db, null);
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await expect(
+        db.query(sqlOf(`rollback_${migration}`)),
+      ).rejects.toMatchObject({
+        message: "separate_hand_entries_exist",
+      });
+    }));
+
   it("keeps the exact bytes and audit of a hand entry across the writer change", async () =>
     await inTx(db, async () => {
       const migration = "20270358100900_al3702_imported_journals.sql";
@@ -1380,26 +1407,27 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       await run(async (b) => {
         for (const left of ["hand", "import"]) {
           for (const right of ["hand", "import"]) {
-            for (const action of ["reverse", "adjust", "separate"]) {
+            for (const action of ["reverse", "adjust", "separate", "replace"]) {
               await db.query("SAVEPOINT chain");
 
               const first =
                 left === "hand"
-                  ? await posted(db, b.org, hand(b, 5000))
+                  ? await posted(db, b.org, hand(b, 5000, "June"))
                   : idOf(await postFile(db, b, fileOf(b)));
 
               const before = action === "separate";
+              const reference = action === "replace" ? "June" : "B";
 
               const bookOther = async () =>
                 right === "hand"
-                  ? await posted(db, b.org, hand(b, 5000, "B"))
+                  ? await posted(db, b.org, hand(b, 5000, reference))
                   : idOf(
                       await postFile(
                         db,
                         b,
                         fileOf(b, [
                           {
-                            ...rent("B"),
+                            ...rent(reference),
                             reason: "Second run",
                             separate: [{ entryId: first }],
                           },
@@ -1419,7 +1447,8 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
               const distinct = before && right === "import";
 
               const bothAllowed =
-                distinct || (left === "hand" && right === "hand");
+                distinct ||
+                (left === "hand" && right === "hand" && reference !== "June");
 
               const secondBack = await posted(db, b.org, reversing(second));
               const restored = await posted(db, b.org, reversing(part));
@@ -1643,8 +1672,8 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
     const separate = books
       .flatMap((book) =>
         book.day === day &&
-        book.ref === ref &&
-        book.net[0] + book.net[1] === money[0] + money[1]
+        (!ref || !book.ref || book.ref === ref) &&
+        equalSplit(book.net, money)
           ? [book.latest]
           : [],
       )
@@ -1652,7 +1681,7 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
 
     const asked = entryOf(b, {
       entry_date: day,
-      reference: ref,
+      reference: ref || null,
       lines: splitLines(b, money),
     });
 
@@ -1677,7 +1706,7 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
     return readRow(result.rows[0]).cents;
   };
 
-  it.each([9, 15, 17])(
+  it.each([9, 15, 17, 23, 41])(
     "checks the ledger against independent random booking chains with seed %i",
     async (seed) =>
       await run(async (b) => {
@@ -1723,7 +1752,8 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
 
             const day = pick(days);
             const from = typed ? "" : pick(["Gusto", "Ramp"]);
-            const ref = pick(["PR-1", "November", typed ? "typed" : day]);
+            const handRef = seed === 23 || seed === 41 ? "" : "typed";
+            const ref = pick(["PR-1", "November", typed ? handRef : day]);
             const paired = !typed && random() < 0.25;
 
             const original = {
@@ -1757,7 +1787,11 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
                 root,
                 latest: root,
                 journal: "",
-                separate: new Set(),
+                separate: new Set(
+                  books.flatMap((one) =>
+                    separate.includes(one.latest) ? [one.root] : [],
+                  ),
+                ),
               });
               continue;
             }
@@ -3307,6 +3341,158 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       ).resolves.toMatchObject({
         outcome: "refused",
         problems: [{ reason: "payment_booked", entryId }],
+      });
+    }));
+
+  it.each([
+    { first: null, next: null },
+    { first: null, next: "INV-204" },
+    { first: "INV-204", next: null },
+  ])(
+    "checks the same bill by hand with references $first then $next",
+    async ({ first, next }) =>
+      await run(async (b) => {
+        const id = await posted(db, b.org, entryOf(b, { reference: first }));
+        const asked = entryOf(b, { reference: next });
+        await expect(previewHand(db, b.org, asked)).resolves.toMatchObject({
+          refusals: [{ reason: "same_by_hand", entry_id: id }],
+        });
+        await posted(db, b.org, { ...asked, separate: [id] });
+      }),
+  );
+
+  it("checks a hand entry with no reference against a file and a file against an unreferenced hand entry", async () =>
+    await run(async (b) => {
+      const first = idOf(await postFile(db, b, fileOf(b)));
+      const asked = { ...hand(b, 5000), reference: null };
+      await expect(previewHand(db, b.org, asked)).resolves.toMatchObject({
+        refusals: [{ reason: "same_by_hand", entry_id: first }],
+      });
+      await posted(db, b.org, reversing(first));
+      const second = await posted(db, b.org, asked);
+      await expect(
+        preview(db, b, fileOf(b, [rent("May")]), "Another"),
+      ).resolves.toMatchObject({
+        problems: [{ reason: "same_journal", entryId: second }],
+      });
+    }));
+
+  it.each(["INV-204", null])(
+    "refuses to reinstate a hand entry replaced by hand with reference %s",
+    async (reference) =>
+      await run(async (b) => {
+        const asked = entryOf(b, { reference });
+        const first = await posted(db, b.org, asked);
+        const back = await posted(db, b.org, reversing(first));
+        const replacement = await posted(db, b.org, asked);
+        await expect(
+          previewHand(db, b.org, reversing(back)),
+        ).resolves.toMatchObject({
+          refusals: [{ reason: "entry_replaced", entry_id: replacement }],
+        });
+      }),
+  );
+
+  it("keeps separate hand entries distinct when either reversal is undone", async () =>
+    await run(async (b) => {
+      const first = await posted(db, b.org, hand(b, 5500));
+      const adjusted = await reduce(b, first, 500);
+
+      const second = await posted(db, b.org, {
+        ...hand(b, 5000),
+        separate: [adjusted],
+      });
+
+      const otherBack = await posted(db, b.org, reversing(second));
+      await posted(db, b.org, reversing(otherBack));
+      const firstBack = await posted(db, b.org, reversing(adjusted));
+      await posted(db, b.org, reversing(firstBack));
+
+      await expect(spent(b)).resolves.toBe(10_000);
+    }));
+
+  it("links a matching bill to its latest standing adjustment", async () =>
+    await run(async (b) => {
+      const id = await posted(db, b.org, hand(b, 5400));
+      const part = await reduce(b, id, 100);
+      const last = await reduce(b, part, 300);
+      await expect(
+        previewHand(db, b.org, hand(b, 5000)),
+      ).resolves.toMatchObject({
+        refusals: [{ reason: "same_by_hand", entry_id: last }],
+      });
+    }));
+
+  it("keeps the check unchanged when a second legal entity enters the same bill", async () =>
+    await run(async (b) => {
+      const neighbour = await neighbourBooks(db, b);
+      const asked = entryOf(b);
+      const before = await posting(db, b.org, asked);
+      await posted(db, neighbour.org, entryOf(neighbour));
+      await expect(previewHand(db, b.org, asked)).resolves.toMatchObject({
+        refusals: [],
+        preview_sha256: before.p_preview_sha256,
+      });
+      await expect(send(db, b.org, before)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+    }));
+
+  it("records in the audit which standing entries were separate events", async () =>
+    await run(async (b) => {
+      const asked = entryOf(b);
+      const first = await posted(db, b.org, asked);
+      const second = await posted(db, b.org, { ...asked, separate: [first] });
+      const separate = [first, second].toSorted();
+      const last = await posted(db, b.org, { ...asked, separate });
+      await role(db, null);
+
+      const { rows } = await db.query(
+        "SELECT details->'separate' AS separate FROM public.audit_logs WHERE tenant_id=$1 AND action='accounting_entry_posted' AND resource_id=$2",
+        [b.org.tenant, last],
+      );
+
+      expect(rows).toStrictEqual([{ separate }]);
+    }));
+
+  it("expires a checked hand entry after the separate bill changes", async () =>
+    await run(async (b) => {
+      const asked = entryOf(b);
+      const first = await posted(db, b.org, asked);
+      const separate = { ...asked, separate: [first] };
+      const old = await posting(db, b.org, separate);
+      await reduce(b, first, 1);
+      await expect(previewHand(db, b.org, separate)).resolves.toMatchObject({
+        refusals: [{ reason: "separate_changed" }],
+      });
+      await expect(send(db, b.org, old)).resolves.toMatchObject({
+        outcome: "stale",
+      });
+    }));
+
+  it("checks the same move between two functions of one account without counting a move back as a duplicate", async () =>
+    await run(async (b) => {
+      const move = (from: string, to: string) =>
+        entryOf(b, {
+          lines: [
+            handLine(b.expense, b.general, "debit", 900, {
+              expense_function: to,
+            }),
+            handLine(b.expense, b.general, "credit", 900, {
+              expense_function: from,
+            }),
+          ],
+        });
+
+      const asked = move("program", "management");
+      const first = await posted(db, b.org, asked);
+      await expect(previewHand(db, b.org, asked)).resolves.toMatchObject({
+        refusals: [{ reason: "same_by_hand", entry_id: first }],
+      });
+      await expect(
+        previewHand(db, b.org, move("management", "program")),
+      ).resolves.toMatchObject({
+        refusals: [],
       });
     }));
 

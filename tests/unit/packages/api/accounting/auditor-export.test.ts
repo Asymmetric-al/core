@@ -38,8 +38,8 @@ describe("the auditor's file of a closed year", () => {
 
     expect({ sha256, size, fileName }).toStrictEqual({
       sha256:
-        "33d2ec7f0077f3f1b870935a6b1baee6f9ac006f558d2438a072afe3c5b9248b",
-      size: 26_309,
+        "0bb854e75ff4ecde3e7c1c8921446f45781b9150e845b87f54b4b03ae3d78819",
+      size: 26_343,
       fileName: "auditor-export-2031-01-01-to-2031-12-31-close-24.zip",
     });
   });
@@ -50,7 +50,10 @@ describe("the auditor's file of a closed year", () => {
     );
 
     expect(files["regions.csv"]).toBeUndefined();
-    expect(manifest).toMatchObject({ separate_file: { name: "regions.csv" } });
+    const regionalName = "regions-2031-01-01-to-2031-12-31-close-24.csv";
+    expect(manifest).toMatchObject({ separate_file: { name: regionalName } });
+    expect(files[regionalName]).toBeUndefined();
+    expect(manifest.files.map((file) => file.name)).not.toContain(regionalName);
     expect(JSON.stringify(manifest.separate_file)).toContain(
       "where a worker lives",
     );

@@ -183,11 +183,16 @@ function moneyFiles(book: Book, pages: YearPages): ExportFile[] {
   ];
 }
 
+export const regionFileName = ({ year, close }: ExportedYear) =>
+  `regions-${year.starts_on}-to-${year.ends_on}-close-${close.sequence}.csv`;
+
 export const regionFile = (exported: ExportedYear) =>
   csvFile<ExportedYear["regions"][number]>(
-    "regions.csv",
+    regionFileName(exported),
     "What each region received and spent in the year, for the whole legal entity. No amount is withheld here.",
     [
+      text("year_start", () => exported.year.starts_on),
+      text("year_end", () => exported.year.ends_on),
       text("region", ({ region }) => region),
       amount("debits", ({ debits }) => debits),
       amount("credits", ({ credits }) => credits),

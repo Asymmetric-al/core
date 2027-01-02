@@ -43,7 +43,7 @@ export async function downloadYear(year: {
   await ownApiDownload(`${ROUTE}?${query}`, {
     fileName:
       year.file === "regions"
-        ? "regions.csv"
+        ? `regions-${year.yearStart}.csv`
         : `auditor-export-${year.yearStart}.zip`,
     check: async (file, headers) => {
       const made = headers.get(AUDITOR_EXPORT_DIGEST_HEADER);

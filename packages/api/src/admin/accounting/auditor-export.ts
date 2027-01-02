@@ -133,10 +133,9 @@ export const GET = withOperation(
         ...NO_STORE,
         "Content-Disposition": `attachment; filename="${result.fileName}"`,
         "Content-Length": String(result.size),
-        "Content-Type":
-          result.fileName === "regions.csv"
-            ? "text/csv; charset=utf-8"
-            : "application/zip",
+        "Content-Type": result.fileName.endsWith(".csv")
+          ? "text/csv; charset=utf-8"
+          : "application/zip",
         "X-Content-Type-Options": "nosniff",
         [AUDITOR_EXPORT_DIGEST_HEADER]: result.sha256,
       },

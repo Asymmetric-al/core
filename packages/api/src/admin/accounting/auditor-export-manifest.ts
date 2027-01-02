@@ -4,6 +4,7 @@ import {
 } from "./auditor-export-answer";
 import { bookOf } from "./auditor-export-book";
 import { dollars } from "./auditor-export-csv";
+import { regionFileName } from "./auditor-export-files";
 
 import type { ExportFile } from "./auditor-export-csv";
 import type { ExportedYear } from "./auditor-export-rows";
@@ -38,7 +39,7 @@ export function manifestOf(
   const manifest = {
     format: "asym.auditor-export.v2",
     separate_file: {
-      name: "regions.csv",
+      name: regionFileName(exported),
       reason:
         "Totals by region are outside this ZIP because they can reveal where a worker lives when few people work in a region.",
     },

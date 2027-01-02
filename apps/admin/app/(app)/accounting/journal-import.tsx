@@ -1006,7 +1006,10 @@ export function JournalImport({
               Up to 2,000 lines and 60 journals, including offsets. Split larger
               files. Give each run its own reference or leave out that column to
               use one journal per day. Lines for the same account, fund,
-              function, region and side are added together before sending.
+              function, region and side are added together before sending. An
+              import checks matching amounts even when references differ, while
+              an entry by hand treats two different references as separate
+              events.
             </p>
             <Button
               disabled={!file || !source.trim() || source.trim().length > 100}

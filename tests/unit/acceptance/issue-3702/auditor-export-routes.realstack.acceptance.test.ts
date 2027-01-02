@@ -198,25 +198,27 @@ describe.skipIf(!ADMIN_URL)(
 
     it("sends and records the regional CSV separately", () =>
       inYear(async ({ org }) => {
+        const { yearEnd } = await made(db, org, YEAR);
+        const file = `regions-${YEAR}-to-${yearEnd}-close-2.csv`;
         const response = await get(`${YEAR_QUERY}&file=regions`);
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toBe(
           "text/csv; charset=utf-8",
         );
         expect(response.headers.get("content-disposition")).toBe(
-          'attachment; filename="regions.csv"',
+          `attachment; filename="${file}"`,
         );
         expect(response.headers.get("cache-control")).toBe("private, no-store");
         const bytes = Buffer.from(await response.arrayBuffer());
         const sha256 = createHash("sha256").update(bytes).digest("hex");
         expect(response.headers.get(AUDITOR_EXPORT_DIGEST_HEADER)).toBe(sha256);
         expect(bytes.toString("utf-8")).toMatch(
-          /^\uFEFF"region","debits","credits"\r\n/u,
+          /^\uFEFF"year_start","year_end","region","debits","credits"\r\n/u,
         );
         await expect(audits()).resolves.toMatchObject([
           {
             user_id: org.finance.user,
-            details: { file: "regions.csv", sha256, bytes: bytes.length },
+            details: { file, sha256, bytes: bytes.length },
           },
         ]);
       }));

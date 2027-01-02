@@ -139,11 +139,23 @@ export async function regionsOf(db: Client, org: Place, yearStart: string) {
     file: "regions",
   });
 
-  if (answer.outcome !== "made" || answer.fileName !== "regions.csv") {
+  if (
+    answer.outcome !== "made" ||
+    answer.fileName !==
+      `regions-${yearStart}-to-${answer.yearEnd}-close-${answer.closeSequence}.csv`
+  ) {
     throw new Error("Expected the separate totals by region");
   }
 
-  return readRegions(await wholeOf(answer.bytes()));
+  const regions = readRegions(await wholeOf(answer.bytes()));
+
+  for (const row of regions) {
+    if (row.year_start !== yearStart || row.year_end !== answer.yearEnd) {
+      throw new Error("Regional totals for another fiscal year");
+    }
+  }
+
+  return regions;
 }
 
 export const YEAR = month(-14);

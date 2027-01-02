@@ -989,13 +989,14 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
                SELECT 6, NULL, pg_catalog.jsonb_build_object(
                         'reason', 'fee_fund_unavailable', 'fund_id', e.fund_id)
                  FROM fee AS e
-                WHERE NOT private.accounting_cost_fund_usable(
-                        p_tenant_id, p_legal_entity_id, p_asked -> 'fee')
-                   OR EXISTS (
-                     SELECT 1 FROM line AS l
-                      WHERE l.fund_id = e.fund_id AND l.decided
-                        AND (l.account_role <> 'contribution_income'
-                             OR l.donor_restriction <> 'without_donor_restrictions'))
+                WHERE NOT EXISTS (SELECT 1 FROM line AS l WHERE l.in_kind)
+                  AND (NOT private.accounting_cost_fund_usable(
+                         p_tenant_id, p_legal_entity_id, p_asked -> 'fee')
+                    OR EXISTS (
+                      SELECT 1 FROM line AS l
+                       WHERE l.fund_id = e.fund_id AND l.decided
+                         AND (l.account_role <> 'contribution_income'
+                              OR l.donor_restriction <> 'without_donor_restrictions')))
              ) AS r
             WHERE r.refusal ->> 'reason' IS NOT NULL), '[]'::JSONB),
          (SELECT pg_catalog.bool_or(g.lines @> '[{"in_kind": true}]') FROM gift AS g);
