@@ -6,6 +6,7 @@ import {
 import { deepCopyObjectSimpleWithoutReactComponents } from "payload/shared";
 import { createContext, use, useId, useLayoutEffect, useMemo } from "react";
 
+import { retrySavedDrawer } from "./document-first-save";
 import { isSaveCheckedCollection } from "../../../../../cms/stale-document";
 import { loadedSaveKey } from "../../../shell/web-studio-loaded-save";
 import {
@@ -127,8 +128,11 @@ export function DocumentTypedText({ children }: { children: ReactNode }) {
     () => ({
       ...functions,
       getFormState: keepingTypedText(editor),
+      renderDocument: parent
+        ? functions.renderDocument
+        : retrySavedDrawer(functions.renderDocument),
     }),
-    [editor, functions],
+    [editor, functions, parent],
   );
 
   return (

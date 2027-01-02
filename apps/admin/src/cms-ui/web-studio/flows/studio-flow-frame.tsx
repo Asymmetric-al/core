@@ -14,11 +14,12 @@ import { FieldError, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { AlertCircle } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { isString } from "../../../../lib/value-guards";
 import { Link } from "../routing";
+import { SavedDraftLink } from "../collections/shared/document-workspace/document-first-save";
 import { StudioLayout } from "../shell/studio-layout";
 
 import type { SearchableSelectOption } from "@asym/ui/components/shadcn/searchable-select";
@@ -40,9 +41,10 @@ export function StudioFlowFrame({
   children,
   error,
   cancelHref,
+  savedPath,
   submitRef,
   submitLabel = "Create draft",
-  pendingLabel = "Creating draft…",
+  pendingLabel = savedPath ? "Opening draft…" : "Creating draft…",
   isSubmitting,
   canSubmit,
 }: {
@@ -54,12 +56,15 @@ export function StudioFlowFrame({
   children: ReactNode;
   error: string | null;
   cancelHref: string;
+  savedPath?: string | null;
   submitRef?: React.Ref<HTMLButtonElement>;
   submitLabel?: string;
   pendingLabel?: string;
   isSubmitting: boolean;
   canSubmit: boolean;
 }) {
+  const submittedFrom = useRef<Element | null>(null);
+
   return (
     <StudioLayout sectionLabel={sectionLabel} currentLabel={currentLabel}>
       <div className="flex justify-center px-4 py-8 sm:px-6 lg:py-12">
@@ -72,6 +77,10 @@ export function StudioFlowFrame({
                 </h1>
               </CardTitle>
               <CardDescription>{description}</CardDescription>
+              <SavedDraftLink
+                path={savedPath ?? null}
+                submittedFrom={submittedFrom}
+              />
               {/* Controls carry `required`; this explains the mark to sight. */}
               <p aria-hidden="true" className="text-xs text-muted-foreground">
                 <span className="text-destructive">*</span> Required
@@ -79,7 +88,16 @@ export function StudioFlowFrame({
             </CardHeader>
             <form
               className="flex flex-col gap-6"
-              onSubmit={onSubmit}
+              onFocusCapture={() => {
+                submittedFrom.current = null;
+              }}
+              onSubmit={(event) => {
+                if (!isSubmitting) {
+                  submittedFrom.current = document.activeElement;
+                }
+
+                onSubmit(event);
+              }}
               noValidate
             >
               <CardContent>

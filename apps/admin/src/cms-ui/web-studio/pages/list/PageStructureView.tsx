@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -11,6 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
+import { Input } from "@asym/ui/components/shadcn/input";
 import { Item } from "@asym/ui/components/shadcn/item";
 import {
   Select,
@@ -20,7 +22,7 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
-import { focusIsLost, useLoadRetry } from "@asym/ui/hooks";
+import { focusIsLost, focusOn, useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { useConfig } from "@payloadcms/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -34,7 +36,18 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../lib/detached";
@@ -47,13 +60,24 @@ import {
 } from "../../collections/shared/list-workspace/page-publication";
 import { Link } from "../../routing";
 import { useStudioSites } from "../../sites/studio-sites";
-import { buildPageTree, swapSiblingOrder } from "../shared/page-tree-model";
+import {
+  buildPageTree,
+  orderMatches,
+  searchPageTree,
+  moveSibling,
+} from "../shared/page-tree-model";
 import { useSitePageOrders, useSitePages } from "../shared/use-site-pages";
 import { MovePageDialog } from "./MovePageDialog";
+import { PagePositionDialog } from "./PagePositionDialog";
 
 import type { MovePageResult } from "./MovePageDialog";
-import type { PageTreeNode, SitePageSummary } from "../shared/page-tree-model";
-import type { ComponentProps, ReactElement } from "react";
+import type {
+  PageTreeNode,
+  SiblingMove,
+  SitePageSummary,
+  SubmittedOrder,
+} from "../shared/page-tree-model";
+import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
 type StructureLinkProps = Omit<ComponentProps<"a">, "href"> & { href: string };
 
@@ -67,7 +91,8 @@ function defaultLinkRenderer({ href, children, ...props }: StructureLinkProps) {
   );
 }
 
-const LEVEL_PAGE_SIZE = 100;
+const LEVEL_PAGE_SIZE = budgetLimit("studio.listRows");
+const EMPTY_NODES: readonly PageTreeNode[] = [];
 const EMPTY_PAGES: readonly SitePageSummary[] = [];
 const EMPTY_POSITIONS: ReadonlyMap<string, number> = new Map();
 
@@ -181,7 +206,21 @@ function levelNavLabel(direction: "Previous" | "Next", count: number): string {
   return count === 1 ? `${direction} 1 page` : `${direction} ${count} pages`;
 }
 
+function pageRange(start: number, end: number, count: number) {
+  return `Showing ${start}–${end} of ${count} pages`;
+}
+
+function turnPage(
+  first: RefObject<HTMLAnchorElement | null>,
+  change: () => void,
+) {
+  flushSync(change);
+  focusOn(first.current);
+}
+
 type StructureLevelProps = {
+  firstLink?: RefObject<HTMLAnchorElement | null>;
+  levels?: ReadonlyMap<string | null, readonly PageTreeNode[]>;
   nodes: readonly PageTreeNode[];
   parentId: string | null;
   parentTitle?: string | null;
@@ -191,22 +230,26 @@ type StructureLevelProps = {
   levelPages: ReadonlyMap<string, number>;
   reordering: boolean;
   onToggleExpand: (pageId: string) => void;
-  onChangeLevelPage: (parentKey: string, nextPage: number) => void;
+  onChangeLevelPage: (
+    parentKey: string,
+    nextPage: number,
+    message: string,
+  ) => void;
   onMovePage: (page: PageTreeNode, trigger: HTMLElement | null) => void;
   onReorder: (
     parentId: string | null,
     siblingIds: readonly string[],
     page: PageTreeNode,
-    direction: "up" | "down",
-  ) => void;
-  registerActionTrigger?: (
-    pageId: string,
-    node: HTMLButtonElement | null,
+    direction: SiblingMove,
   ) => void;
   renderLink: StructureLinkRenderer;
 };
 
+const CheckStructureFocus = createContext<(() => void) | null>(null);
+
 function StructureLevel({
+  firstLink: rootLink,
+  levels,
   nodes,
   parentId,
   parentTitle = null,
@@ -219,9 +262,17 @@ function StructureLevel({
   onChangeLevelPage,
   onMovePage,
   onReorder,
-  registerActionTrigger,
   renderLink,
 }: StructureLevelProps) {
+  const [position, setPosition] = useState<{
+    page: PageTreeNode;
+    placement: "before" | "after";
+  } | null>(null);
+
+  const checkFocus = useContext(CheckStructureFocus);
+  const localLink = useRef<HTMLAnchorElement>(null);
+  const firstLink = rootLink ?? localLink;
+
   const publication = useContext(PagePublicationContext);
   const parentKey = parentId ?? "__root__";
   const currentPage = levelPages.get(parentKey) ?? 0;
@@ -230,25 +281,49 @@ function StructureLevel({
   const start = safePage * LEVEL_PAGE_SIZE;
   const end = Math.min(nodes.length, start + LEVEL_PAGE_SIZE);
   const slice = nodes.slice(start, end);
-  const siblingIds = nodes.map((node) => node.id);
+  const siblings = levels?.get(parentId) ?? nodes;
+  const siblingIds = siblings.map((node) => node.id);
+
+  function closePosition() {
+    setPosition(null);
+    checkFocus?.();
+  }
+
+  function changePage(next: number) {
+    const offset = next * LEVEL_PAGE_SIZE;
+
+    const range = pageRange(
+      offset + 1,
+      Math.min(offset + LEVEL_PAGE_SIZE, nodes.length),
+      nodes.length,
+    );
+
+    const message = parentTitle
+      ? `Pages below ${parentTitle}. ${range}`
+      : range;
+
+    turnPage(firstLink, () => onChangeLevelPage(parentKey, next, message));
+  }
 
   const prevCount = Math.min(LEVEL_PAGE_SIZE, start);
   const nextCount = Math.min(LEVEL_PAGE_SIZE, nodes.length - end);
 
   return (
-    <div className={cn(depth > 0 && "mt-1 border-l pl-3 sm:pl-5")}>
+    <div
+      data-level=""
+      className={cn(depth > 0 && "mt-1 border-l pl-3 sm:pl-5")}
+    >
       <ul id={listId} className="m-0 flex list-none flex-col gap-1 p-0">
-        {slice.map((node, localIndex) => {
-          const globalIndex = start + localIndex;
+        {slice.map((node) => {
           const hasChildren = node.children.length > 0;
           const isExpanded = hasChildren && expanded.has(node.id);
           const childrenListId = `page-tree-children-${node.id}`;
-          const isFirst = globalIndex === 0;
-          const isLast = globalIndex === nodes.length - 1;
+          const isFirst = node.id === siblingIds.at(0);
+          const isLast = node.id === siblingIds.at(-1);
           const movable = canMoveNode(node);
 
           return (
-            <li key={node.id} className="min-w-0">
+            <li key={node.id} data-page-id={node.id} className="min-w-0">
               <Item variant="outline" size="sm" render={<div />}>
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   {hasChildren ? (
@@ -275,6 +350,7 @@ function StructureLevel({
                   )}
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     {renderLink({
+                      ref: node === slice[0] ? firstLink : undefined,
                       href: `/web-studio/collections/pages/${encodeURIComponent(node.id)}`,
                       className:
                         "text-sm font-medium text-foreground underline-offset-4 wrap-anywhere hover:underline",
@@ -397,12 +473,10 @@ function StructureLevel({
                     <DropdownMenuTrigger
                       render={
                         <Button
-                          ref={(element) =>
-                            registerActionTrigger?.(node.id, element)
-                          }
                           type="button"
                           variant="ghost"
                           size="icon-sm"
+                          id={`page-actions-${node.id}`}
                           aria-label={`Actions for ${node.title}`}
                         >
                           <MoreHorizontal
@@ -412,7 +486,7 @@ function StructureLevel({
                         </Button>
                       }
                     />
-                    <DropdownMenuContent align="end">
+                    <DropdownMenuContent data-page-id={node.id} align="end">
                       <DropdownMenuGroup>
                         {movable ? (
                           <DropdownMenuItem
@@ -451,6 +525,22 @@ function StructureLevel({
                           Move down
                         </DropdownMenuItem>
                         <DropdownMenuItem
+                          disabled={siblings.length < 2 || reordering}
+                          onClick={() =>
+                            setPosition({ page: node, placement: "before" })
+                          }
+                        >
+                          Move before…
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={siblings.length < 2 || reordering}
+                          onClick={() =>
+                            setPosition({ page: node, placement: "after" })
+                          }
+                        >
+                          Move after…
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
                           render={({ children, ...itemProps }) =>
                             renderLink({
                               ...itemProps,
@@ -469,6 +559,7 @@ function StructureLevel({
               </Item>
               {hasChildren && isExpanded ? (
                 <StructureLevel
+                  levels={levels}
                   nodes={node.children}
                   parentId={node.id}
                   parentTitle={node.title}
@@ -481,7 +572,6 @@ function StructureLevel({
                   onChangeLevelPage={onChangeLevelPage}
                   onMovePage={onMovePage}
                   onReorder={onReorder}
-                  registerActionTrigger={registerActionTrigger}
                   renderLink={renderLink}
                 />
               ) : null}
@@ -489,18 +579,35 @@ function StructureLevel({
           );
         })}
       </ul>
+      {position ? (
+        <PagePositionDialog
+          {...position}
+          siblings={siblings}
+          disabled={reordering}
+          onClose={closePosition}
+          onChoose={(sibling) => {
+            closePosition();
+            onReorder(parentId, siblingIds, position.page, {
+              placement: position.placement,
+              sibling,
+            });
+          }}
+        />
+      ) : null}
       {nodes.length > LEVEL_PAGE_SIZE ? (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
-          <span>
-            Showing {start + 1}–{end} of {nodes.length} pages
-          </span>
+        <div
+          data-pager=""
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground"
+        >
+          <span>{pageRange(start + 1, end, nodes.length)}</span>
           <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={safePage === 0}
-              onClick={() => onChangeLevelPage(parentKey, safePage - 1)}
+              focusableWhenDisabled
+              onClick={() => changePage(safePage - 1)}
             >
               {levelNavLabel("Previous", prevCount)}
             </Button>
@@ -509,7 +616,8 @@ function StructureLevel({
               variant="outline"
               size="sm"
               disabled={safePage >= totalPages - 1}
-              onClick={() => onChangeLevelPage(parentKey, safePage + 1)}
+              focusableWhenDisabled
+              onClick={() => changePage(safePage + 1)}
             >
               {levelNavLabel("Next", nextCount)}
             </Button>
@@ -542,24 +650,27 @@ function StructureNotice({
   );
 }
 
+type TreeLayout = {
+  expanded?: ReadonlySet<string>;
+  levels: ReadonlyMap<string, number>;
+};
+
+const INITIAL_LAYOUT: TreeLayout = { levels: EMPTY_POSITIONS };
+
 export type PageStructureListProps = {
+  initialLayout?: TreeLayout;
+  onLayoutChange?: (layout: TreeLayout) => void;
   pages: readonly SitePageSummary[];
   positions: ReadonlyMap<string, number>;
+  reveal?: { pageId: string };
+  onNavigate?: () => void;
   reordering?: boolean;
-  expandedOverride?: ReadonlySet<string>;
-  onExpandedChange?: (next: Set<string>) => void;
-  levelPagesOverride?: ReadonlyMap<string, number>;
-  onChangeLevelPage?: (parentKey: string, nextPage: number) => void;
   onMovePage: (page: PageTreeNode, trigger: HTMLElement | null) => void;
   onReorder: (
     parentId: string | null,
     siblingIds: readonly string[],
     page: PageTreeNode,
-    direction: "up" | "down",
-  ) => void;
-  registerActionTrigger?: (
-    pageId: string,
-    node: HTMLButtonElement | null,
+    direction: SiblingMove,
   ) => void;
   renderLink?: StructureLinkRenderer;
   onVisibleChange?: (visible: readonly PageTreeNode[]) => void;
@@ -568,14 +679,13 @@ export type PageStructureListProps = {
 export function PageStructureList({
   pages,
   positions,
+  initialLayout = INITIAL_LAYOUT,
+  onLayoutChange,
+  reveal,
+  onNavigate,
   reordering = false,
-  expandedOverride,
-  onExpandedChange,
-  levelPagesOverride,
-  onChangeLevelPage,
   onMovePage,
   onReorder,
-  registerActionTrigger,
   renderLink = defaultLinkRenderer,
   onVisibleChange,
 }: PageStructureListProps) {
@@ -584,31 +694,138 @@ export function PageStructureList({
     [pages, positions],
   );
 
-  const [internalExpanded, setInternalExpanded] = useState<Set<string> | null>(
+  const [layout, setLayout] = useState(initialLayout);
+
+  useEffect(() => {
+    onLayoutChange?.(layout);
+  }, [layout, onLayoutChange]);
+
+  const [input, setInput] = useState("");
+  const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const announce = useStatusAnnouncer();
+  const result = useMemo(() => searchPageTree(roots, query), [roots, query]);
+  const [searchPage, setSearchPage] = useState(0);
+  const firstResult = useRef<HTMLAnchorElement>(null);
+  const [levelStatus, setLevelStatus] = useState<{ message: string }>();
+
+  function changeSearchPage(next: number) {
+    onNavigate?.();
+    turnPage(firstResult, () => setSearchPage(next));
+  }
+
+  const [searchExpanded, setSearchExpanded] = useState<Set<string> | null>(
     null,
   );
 
-  const [internalLevelPages, setInternalLevelPages] = useState<
-    Map<string, number>
-  >(() => new Map());
+  useEffect(() => {
+    if (input === query) {
+      return () => undefined;
+    }
 
-  const levelPages = levelPagesOverride ?? internalLevelPages;
+    const timer = window.setTimeout(() => {
+      setQuery(input);
+      setSearchExpanded(null);
+      setSearchPage(0);
+    }, 200);
+
+    return () => window.clearTimeout(timer);
+  }, [input, query]);
+
+  const levelPages = result ? EMPTY_POSITIONS : layout.levels;
+
+  const index = Math.min(
+    searchPage,
+    Math.max(0, (result?.batches.length ?? 0) - 1),
+  );
+
+  const batch = result?.batches[index];
+  const nodes = result ? (batch?.nodes ?? EMPTY_NODES) : roots;
+  const count = result?.count ?? 0;
+
+  const summary =
+    count === 0
+      ? "No matching titles or draft addresses"
+      : `${count} ${count === 1 ? "page" : "pages"} found`;
+
+  const range =
+    batch && result.batches.length > 1
+      ? pageRange(batch.start, batch.end, count)
+      : "";
+
+  const searchStatus = result ? range || summary : "";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    announce(searchStatus || levelStatus?.message || "", controller.signal);
+
+    return () => controller.abort();
+  }, [announce, levelStatus, searchStatus]);
+
+  function changeQuery(value: string) {
+    onNavigate?.();
+    setLevelStatus(undefined);
+    setInput(value);
+
+    if (!value) {
+      setQuery("");
+    }
+  }
 
   const expanded = useMemo(
-    () => expandedOverride ?? internalExpanded ?? defaultExpandedIds(roots),
-    [expandedOverride, internalExpanded, roots],
+    () =>
+      result
+        ? (searchExpanded ?? result.expanded)
+        : (layout.expanded ?? defaultExpandedIds(roots)),
+    [layout.expanded, roots, result, searchExpanded],
   );
 
   const visible = useMemo(
-    () => collectVisiblePages(roots, expanded, levelPages, "__root__"),
-    [expanded, levelPages, roots],
+    () => collectVisiblePages(nodes, expanded, levelPages, "__root__"),
+    [expanded, levelPages, nodes],
   );
+
+  const [handled, setHandled] = useState(reveal);
+
+  if (reveal && reveal !== handled) {
+    const { pageId } = reveal;
+    const location = locateNodeInTree(nodes, pageId);
+
+    if (!location && result && locateNodeInTree(roots, pageId)) {
+      const target = result.batches.findIndex((part) =>
+        locateNodeInTree(part.nodes, pageId),
+      );
+
+      if (target === -1) {
+        setInput("");
+        setQuery("");
+      } else {
+        setSearchPage(target);
+      }
+    } else {
+      setHandled(reveal);
+
+      if (location) {
+        const next = new Set([...expanded, ...location.ancestorIds]);
+
+        if (result) {
+          setSearchExpanded(next);
+        } else {
+          setLayout({
+            expanded: next,
+            levels: new Map([...levelPages, ...location.levelPageEntries]),
+          });
+        }
+      }
+    }
+  }
 
   useEffect(() => {
     onVisibleChange?.(visible);
   }, [onVisibleChange, visible]);
 
   function toggleExpand(pageId: string) {
+    onNavigate?.();
     const next = new Set(expanded);
 
     if (next.has(pageId)) {
@@ -617,25 +834,24 @@ export function PageStructureList({
       next.add(pageId);
     }
 
-    if (onExpandedChange) {
-      onExpandedChange(next);
+    if (result) {
+      setSearchExpanded(next);
     } else {
-      setInternalExpanded(next);
+      setLayout({ ...layout, expanded: next });
     }
   }
 
-  function changeLevelPage(parentKey: string, nextPage: number) {
-    if (onChangeLevelPage) {
-      onChangeLevelPage(parentKey, nextPage);
+  function changeLevelPage(
+    parentKey: string,
+    nextPage: number,
+    message: string,
+  ) {
+    onNavigate?.();
+    setLevelStatus({ message });
 
-      return;
-    }
-
-    setInternalLevelPages((current) => {
-      const next = new Map(current);
-      next.set(parentKey, nextPage);
-
-      return next;
+    setLayout({
+      ...layout,
+      levels: new Map(levelPages).set(parentKey, nextPage),
     });
   }
 
@@ -644,22 +860,148 @@ export function PageStructureList({
   }
 
   return (
-    <StructureLevel
-      nodes={roots}
-      parentId={null}
-      depth={0}
-      expanded={expanded}
-      levelPages={levelPages}
-      reordering={reordering}
-      onToggleExpand={toggleExpand}
-      onChangeLevelPage={changeLevelPage}
-      onMovePage={onMovePage}
-      onReorder={onReorder}
-      registerActionTrigger={registerActionTrigger}
-      renderLink={renderLink}
-    />
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full max-w-sm">
+          <Input
+            ref={searchInput}
+            type="search"
+            aria-label="Search page structure"
+            placeholder="Search by title or draft address"
+            aria-description="Search by title or draft address"
+            value={input}
+            onChange={(event) => changeQuery(event.target.value)}
+          />
+        </div>
+        {input ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              changeQuery("");
+              searchInput.current?.focus();
+            }}
+          >
+            Clear search
+          </Button>
+        ) : null}
+        {result ? (
+          <span className="text-sm text-muted-foreground">{summary}</span>
+        ) : null}
+      </div>
+      <StructureLevel
+        firstLink={firstResult}
+        levels={result?.levels}
+        nodes={nodes}
+        parentId={null}
+        depth={0}
+        expanded={expanded}
+        levelPages={levelPages}
+        reordering={reordering}
+        onToggleExpand={toggleExpand}
+        onChangeLevelPage={changeLevelPage}
+        onMovePage={onMovePage}
+        onReorder={onReorder}
+        renderLink={renderLink}
+      />
+      {range && batch ? (
+        <div
+          data-pager=""
+          className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+        >
+          <span>{range}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!index}
+            focusableWhenDisabled
+            onClick={() => changeSearchPage(index - 1)}
+          >
+            Previous results
+          </Button>
+          {batch.end < count ? (
+            <span>{count - batch.end} remaining</span>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={batch.end >= count}
+            focusableWhenDisabled
+            onClick={() => changeSearchPage(index + 1)}
+          >
+            Next results
+          </Button>
+        </div>
+      ) : null}
+    </>
   );
 }
+
+function actions(pageId: string) {
+  return document.querySelector<HTMLButtonElement>(
+    `#page-actions-${CSS.escape(pageId)}`,
+  );
+}
+
+function keyboardPlace(target: HTMLElement, dialogPageId?: string) {
+  const owner = target.closest<HTMLElement>("[data-page-id], [data-pager]");
+  const pageId = owner?.dataset.pageId ?? dialogPageId;
+  const trigger = pageId ? actions(pageId) : null;
+  const levels: { list: Element; index: number }[] = [];
+  let row = trigger?.closest("li");
+
+  if (owner?.hasAttribute("data-pager")) {
+    const level = owner.closest("[data-level]") ?? owner.previousElementSibling;
+    const list = level?.querySelector("ul");
+
+    if (list) {
+      levels.push({ list, index: 0 });
+      row = list.parentElement?.closest("li");
+    }
+  }
+
+  while (row?.parentElement) {
+    const list = row.parentElement;
+    levels.push({ list, index: [...list.children].indexOf(row) });
+    row = list.parentElement?.closest("li");
+  }
+
+  return {
+    pageId,
+    trigger,
+    dialog: target.closest<HTMLElement>('[role="dialog"]'),
+    returnId:
+      target.closest<HTMLElement>("[data-return-page]")?.dataset.returnPage,
+    levels,
+  };
+}
+
+function replacement({ levels }: ReturnType<typeof keyboardPlace>) {
+  for (const { list, index } of levels) {
+    if (list.isConnected && list.children.length) {
+      return list.children[
+        Math.min(index, list.children.length - 1)
+      ]?.querySelector("a");
+    }
+  }
+
+  return null;
+}
+
+type OrderConfirmation = {
+  message: string;
+  visit: AbortSignal | undefined;
+  finish: () => void;
+};
+
+type SiteNotices = {
+  pendingOrder?: (SubmittedOrder & { confirmation: OrderConfirmation }) | null;
+  moveNotice?: MovePageResult | null;
+  reorderError?: { message: string; readAt?: number } | null;
+};
 
 export function PageStructureWorkspace() {
   const {
@@ -675,34 +1017,27 @@ export function PageStructureWorkspace() {
   const [chosenSiteId, setChosenSiteId] = useState("");
   const [movingPage, setMovingPage] = useState<SitePageSummary | null>(null);
   const [moveChosenParent, setMoveChosenParent] = useState<string | null>(null);
-  const [moveNotice, setMoveNotice] = useState<MovePageResult | null>(null);
 
-  const [reorderError, setReorderError] = useState<{
-    siteId: string;
-    message: string;
-  } | null>(null);
-
-  const [reordering, setReordering] = useState(false);
-  const [expanded, setExpanded] = useState<Set<string> | null>(null);
-
-  const [levelPages, setLevelPages] = useState<Map<string, number>>(
+  const [notices, setNotices] = useState<Map<string, SiteNotices>>(
     () => new Map(),
   );
 
+  const [reordering, setReordering] = useState(false);
+  const [confirmation, setConfirmation] = useState<OrderConfirmation>();
   const [visibleNodes, setVisibleNodes] = useState<readonly PageTreeNode[]>([]);
 
-  const [pendingFocus, setPendingFocus] = useState<
-    | { pageId: string; expectedParent: string | null }
-    | { pageId: string; siteId: string; refusedFrom: HTMLButtonElement | null }
-    | null
-  >(null);
+  const [layout, setLayout] = useState(INITIAL_LAYOUT);
+  const [reveal, setReveal] = useState<{ pageId: string }>();
+  const place = useRef<ReturnType<typeof keyboardPlace> | null>(null);
 
-  const actionTriggers = useRef(new Map<string, HTMLButtonElement | null>());
+  const lastChange = useRef<{ pageId: string; kind: "move" | "order" } | null>(
+    null,
+  );
+
   const loadErrorRef = useRef<HTMLDivElement>(null);
   const reorderErrorRef = useRef<HTMLDivElement>(null);
   const structureRef = useRef<HTMLDivElement>(null);
   const moveNoticeRef = useRef<HTMLDivElement>(null);
-  const returnFocusPageId = useRef<string | null>(null);
 
   const siteList = sites.data ?? [];
 
@@ -711,21 +1046,33 @@ export function PageStructureWorkspace() {
     siteList.at(0)?.id ||
     null;
 
+  const siteVisit = useRef<{ id: string | null; signal: AbortSignal } | null>(
+    null,
+  );
+
+  useLayoutEffect(() => {
+    const visit = new AbortController();
+    siteVisit.current = { id: activeSiteId, signal: visit.signal };
+
+    return () => visit.abort();
+  }, [activeSiteId]);
+
   const sitePages = useSitePages(activeSiteId);
   const siteOrders = useSitePageOrders(activeSiteId);
 
-  if (reorderError && reorderError.siteId !== activeSiteId) {
-    setReorderError(null);
-  }
+  const { moveNotice, reorderError, pendingOrder } =
+    (activeSiteId ? notices.get(activeSiteId) : undefined) ?? {};
 
-  const { failureView, ...reload } = useLoadRetry({
-    error: sitePages.error ?? siteOrders.error,
-    loading: sites.isFetching || sitePages.isFetching || siteOrders.isFetching,
-    onRetry: () =>
-      Promise.all([sites.refetch(), sitePages.refetch(), siteOrders.refetch()]),
-    landing: () => structureRef.current,
-    resetKey: activeSiteId,
-  });
+  function updateNotices(change: SiteNotices) {
+    if (activeSiteId) {
+      setNotices((current) =>
+        new Map(current).set(activeSiteId, {
+          ...current.get(activeSiteId),
+          ...change,
+        }),
+      );
+    }
+  }
 
   const orderReady =
     !sitePages.isFetching &&
@@ -734,9 +1081,39 @@ export function PageStructureWorkspace() {
     !siteOrders.isFetching &&
     siteOrders.data !== undefined;
 
+  if (
+    reorderError &&
+    orderReady &&
+    !reordering &&
+    reorderError.readAt === undefined
+  ) {
+    updateNotices({
+      reorderError: { ...reorderError, readAt: sitePages.dataUpdatedAt },
+    });
+  }
+
+  const reload = useLoadRetry({
+    error: sites.error ?? sitePages.error ?? siteOrders.error,
+    loading: sites.isFetching || sitePages.isFetching || siteOrders.isFetching,
+    onRetry: () =>
+      sites.isError
+        ? sites.refetch()
+        : Promise.all([
+            ...(pendingOrder ? [] : [sites.refetch()]),
+            sitePages.refetch(),
+            siteOrders.refetch(),
+          ]),
+    landing: () => null,
+    resetKey: activeSiteId,
+  });
+
   function announceAction(message: string) {
-    announce("");
-    announce(message);
+    const visit = siteVisit.current;
+
+    if (visit?.id === activeSiteId) {
+      announce("");
+      announce(message, visit.signal);
+    }
   }
 
   const publicationRows = useMemo(() => {
@@ -771,97 +1148,142 @@ export function PageStructureWorkspace() {
 
   const publication = usePagePublication(publicationRows);
 
-  function restoreTriggerFocus(pageId: string | null) {
-    if (!pageId) {
+  const focusFrame = useRef<number | null>(null);
+
+  const cancelFocusCheck = useCallback(() => {
+    if (focusFrame.current !== null) {
+      cancelAnimationFrame(focusFrame.current);
+      focusFrame.current = null;
+    }
+  }, []);
+
+  const checkFocus = useCallback(() => {
+    cancelFocusCheck();
+    const lost = place.current;
+
+    if (!lost) {
       return;
     }
 
-    requestAnimationFrame(() => {
-      (actionTriggers.current.get(pageId) ?? structureRef.current)?.focus();
-    });
-  }
+    focusFrame.current = requestAnimationFrame(() => {
+      focusFrame.current = null;
 
-  const focusTargetReady =
-    pendingFocus !== null &&
-    ("refusedFrom" in pendingFocus ||
-      visibleNodes.some(
-        (node) =>
-          node.id === pendingFocus.pageId &&
-          (node.parentPage?.trim().toLowerCase() ?? null) ===
-            pendingFocus.expectedParent,
-      ));
-
-  useEffect(() => {
-    if (
-      !pendingFocus ||
-      sitePages.isFetching ||
-      siteOrders.isFetching ||
-      !focusTargetReady
-    ) {
-      return () => undefined;
-    }
-
-    const settle = () =>
-      setPendingFocus((current) => (current === pendingFocus ? null : current));
-
-    const frame = requestAnimationFrame(() => {
-      if (
-        movingPage !== null ||
-        document.querySelector(
-          '[data-open]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])',
-        )
-      ) {
-        settle();
-
+      if (place.current !== lost || !focusIsLost()) {
         return;
       }
 
-      const target = actionTriggers.current.get(pendingFocus.pageId);
+      const change = lastChange.current;
 
-      if ("refusedFrom" in pendingFocus) {
-        if (
-          pendingFocus.siteId === activeSiteId &&
-          (focusIsLost() || document.activeElement === pendingFocus.refusedFrom)
-        ) {
-          (loadErrorRef.current ?? target ?? reorderErrorRef.current)?.focus();
-        }
+      const search = structureRef.current?.querySelector<HTMLInputElement>(
+        'input[type="search"]',
+      );
 
-        settle();
-      } else if (target) {
-        target.focus();
-        settle();
+      const result =
+        change && change.pageId === lost.pageId
+          ? (actions(change.pageId) ??
+            (change.kind === "move"
+              ? moveNoticeRef.current
+              : reorderErrorRef.current) ??
+            structureRef.current)
+          : null;
+
+      focusOn(
+        (lost.dialog?.isConnected ? lost.dialog : null) ??
+          loadErrorRef.current ??
+          result ??
+          (lost.returnId ? actions(lost.returnId) : null) ??
+          (lost.trigger?.isConnected ? lost.trigger : null) ??
+          replacement(lost) ??
+          (search?.value ? search : structureRef.current),
+      );
+    });
+  }, [cancelFocusCheck]);
+
+  useLayoutEffect(() => {
+    checkFocus();
+
+    return cancelFocusCheck;
+  });
+
+  function cancelReveal() {
+    lastChange.current = null;
+  }
+
+  function beginChange(pageId: string, kind: "move" | "order") {
+    const change = { pageId, kind };
+    lastChange.current = change;
+
+    return () => {
+      const current = place.current;
+
+      if (
+        lastChange.current === change &&
+        (!current || current.pageId === pageId)
+      ) {
+        setReveal(change);
       }
+    };
+  }
+
+  if (
+    pendingOrder &&
+    !reordering &&
+    orderReady &&
+    sitePages.isSuccess &&
+    siteOrders.isSuccess
+  ) {
+    const matches = orderMatches(pendingOrder, sitePages.data, siteOrders.data);
+
+    updateNotices({
+      pendingOrder: null,
+      reorderError: matches
+        ? null
+        : {
+            message:
+              "Couldn’t confirm the new order. This is the order right now.",
+            readAt: sitePages.dataUpdatedAt,
+          },
     });
 
-    return () => cancelAnimationFrame(frame);
-  }, [
-    activeSiteId,
-    focusTargetReady,
-    movingPage,
-    pendingFocus,
-    siteOrders.isFetching,
-    sitePages.isFetching,
-  ]);
+    if (matches) {
+      setConfirmation(pendingOrder.confirmation);
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (confirmation && !confirmation.visit?.aborted) {
+      announce("");
+      announce(confirmation.message, confirmation.visit);
+      confirmation.finish();
+    }
+  }, [announce, confirmation]);
 
   async function handleReorder(
     parentId: string | null,
     siblingIds: readonly string[],
     page: PageTreeNode,
-    direction: "up" | "down",
+    direction: SiblingMove,
   ) {
     if (!activeSiteId || reordering || !orderReady) {
       return;
     }
 
-    const nextOrder = swapSiblingOrder(siblingIds, page.id, direction);
+    const nextOrder = moveSibling(siblingIds, page.id, direction);
 
     if (!nextOrder) {
       return;
     }
 
-    const refusedFrom = actionTriggers.current.get(page.id) ?? null;
+    const finish = beginChange(page.id, "order");
+    const visit = siteVisit.current?.signal;
+
+    const message =
+      direction === "up" || direction === "down"
+        ? `“${page.title}” moved ${direction}.`
+        : `“${page.title}” moved ${direction.placement} “${direction.sibling.title}”.`;
+
     setReordering(true);
-    setReorderError(null);
+    updateNotices({ reorderError: null });
 
     try {
       const response = await fetch(
@@ -881,54 +1303,44 @@ export function PageStructureWorkspace() {
         },
       ).catch(() => null);
 
-      if (!response) {
-        setReorderError({
-          siteId: activeSiteId,
-          message:
-            "Couldn’t save the new order. Check your connection and try again.",
-        });
+      const error =
+        response && !response.ok
+          ? reorderResponseSchema
+              .safeParse(await response.json().catch(() => null))
+              .data?.error?.trim()
+          : undefined;
 
-        return;
-      }
+      const uncertain =
+        !response ||
+        [408, 425, 429].includes(response.status) ||
+        (response.status >= 500 && !(response.status === 503 && error));
 
-      const parsed = reorderResponseSchema.safeParse(
-        await response.json().catch(() => null),
-      ).data;
+      const here = siteVisit.current?.id === activeSiteId;
 
-      if (!response.ok) {
-        setReorderError({
-          siteId: activeSiteId,
-          message: parsed?.error ?? "Couldn’t save the new order. Try again.",
-        });
-
-        if (response.status === 409) {
-          await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
-          setPendingFocus({
+      if (uncertain) {
+        updateNotices({
+          pendingOrder: {
+            parentId,
             pageId: page.id,
-            siteId: activeSiteId,
-            refusedFrom,
-          });
-        }
-
-        return;
+            ids: nextOrder,
+            confirmation: { message, visit, finish },
+          },
+        });
+      } else if (!response.ok) {
+        updateNotices({
+          reorderError: {
+            message: error || "Couldn’t save the new order. Try again.",
+          },
+        });
+      } else if (here) {
+        await siteOrders.refetch();
+        announceAction(message);
+        finish();
       }
 
-      await siteOrders.refetch();
-      setLevelPages((current) =>
-        new Map(current).set(
-          parentId ?? "__root__",
-          Math.floor(nextOrder.indexOf(page.id) / LEVEL_PAGE_SIZE),
-        ),
-      );
-      announceAction(
-        direction === "up"
-          ? `“${page.title}” moved up.`
-          : `“${page.title}” moved down.`,
-      );
-      setPendingFocus({
-        pageId: page.id,
-        expectedParent: page.parentPage?.trim().toLowerCase() ?? null,
-      });
+      if (here && (uncertain || response?.status === 409)) {
+        await Promise.all([sitePages.refetch(), siteOrders.refetch()]);
+      }
     } finally {
       setReordering(false);
     }
@@ -936,106 +1348,114 @@ export function PageStructureWorkspace() {
 
   async function handleMoved(result: MovePageResult) {
     setMovingPage(null);
-    setReorderError(null);
-    setMoveNotice(result);
+    updateNotices({ reorderError: null, moveNotice: result });
     announceAction(result.message);
 
-    setPendingFocus({
-      pageId: result.page.id,
-      expectedParent: result.parentPage?.trim().toLowerCase() ?? null,
-    });
+    const finish = beginChange(result.page.id, "move");
 
-    const [refreshedPages] = await Promise.all([
-      sitePages.refetch(),
+    runDetached(
       queryClient.invalidateQueries({ queryKey: PAGE_PUBLICATION_QUERY_KEY }),
-    ]);
-
-    const freshRoots = buildPageTree(
-      refreshedPages.data ?? EMPTY_PAGES,
-      siteOrders.data ?? EMPTY_POSITIONS,
     );
-
-    const located = locateNodeInTree(freshRoots, result.page.id);
-
-    if (!located) {
-      setPendingFocus(null);
-      requestAnimationFrame(() => {
-        moveNoticeRef.current?.focus();
-      });
-
-      return;
-    }
-
-    if (located.ancestorIds.length > 0) {
-      setExpanded((current) => {
-        const next = current
-          ? new Set(current)
-          : defaultExpandedIds(freshRoots);
-
-        for (const ancestorId of located.ancestorIds) {
-          next.add(ancestorId);
-        }
-
-        return next;
-      });
-    }
-
-    setLevelPages((current) => {
-      const next = new Map(current);
-
-      for (const [levelKey, pageIndex] of located.levelPageEntries) {
-        next.set(levelKey, pageIndex);
-      }
-
-      return next;
-    });
+    await sitePages.refetch();
+    finish();
   }
 
-  if (sites.isPending) {
-    return <StructureNotice loading>Loading page structure…</StructureNotice>;
-  }
-
-  if (sites.isError) {
+  function renderStructure(content: ReactNode) {
     return (
-      <Alert variant="destructive">
-        <AlertDescription>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>Couldn’t load the page structure.</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                runDetached(sites.refetch());
-              }}
+      <div
+        ref={structureRef}
+        onFocusCapture={(event) => {
+          if (lastChange.current === reveal) {
+            cancelReveal();
+          }
+
+          if (place.current?.dialog?.contains(event.target)) {
+            return;
+          }
+
+          place.current = keyboardPlace(
+            event.target,
+            event.currentTarget.contains(event.target)
+              ? undefined
+              : movingPage?.id,
+          );
+        }}
+        onBlurCapture={(event) => {
+          const dialog = place.current?.dialog;
+
+          if (
+            document.activeElement === event.target ||
+            (event.relatedTarget instanceof Node &&
+              dialog?.contains(event.relatedTarget))
+          ) {
+            return;
+          }
+
+          if (!event.relatedTarget && dialog) {
+            checkFocus();
+          } else {
+            place.current = null;
+          }
+        }}
+        role="group"
+        aria-label="Page structure"
+        tabIndex={-1}
+        className="flex flex-col gap-4"
+      >
+        {!sites.isError && siteList.length > 1 && activeSiteId ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              htmlFor={siteSelectId}
+              className="text-sm font-medium text-foreground"
             >
-              Try again
-            </Button>
+              Website
+            </label>
+            <div className="w-full max-w-64">
+              <Select
+                value={activeSiteId}
+                onValueChange={(value) => {
+                  if (value) {
+                    cancelReveal();
+                    setLayout(INITIAL_LAYOUT);
+                    setChosenSiteId(value);
+                  }
+                }}
+              >
+                <SelectTrigger id={siteSelectId} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {siteList.map((site) => (
+                    <SelectItem key={site.id} value={site.id}>
+                      {site.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-        </AlertDescription>
-      </Alert>
+        ) : null}
+        <CheckStructureFocus value={checkFocus}>{content}</CheckStructureFocus>
+      </div>
     );
-  }
-
-  if (siteList.length === 0) {
-    return (
-      <StructureNotice>
-        This organization has no website in Web Studio yet.
-      </StructureNotice>
-    );
-  }
-
-  if (!reload.error && (sitePages.isPending || siteOrders.isPending)) {
-    return <StructureNotice loading>Loading page structure…</StructureNotice>;
   }
 
   if (reload.error) {
-    return (
-      <div key="load-error" ref={failureView}>
+    if (movingPage) {
+      setMovingPage(null);
+      setMoveChosenParent(null);
+    }
+
+    return renderStructure(
+      <div key="load-error">
         <Alert variant="destructive" ref={loadErrorRef} tabIndex={-1}>
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>Couldn’t load the page structure.</span>
+              <span>
+                {pendingOrder
+                  ? "Couldn’t check the saved order. The page order may be out of date."
+                  : "Couldn’t load the page structure."}
+              </span>
               <Button
                 type="button"
                 variant="outline"
@@ -1049,54 +1469,30 @@ export function PageStructureWorkspace() {
             </div>
           </AlertDescription>
         </Alert>
-      </div>
+      </div>,
     );
   }
 
-  return (
-    <div
-      ref={structureRef}
-      role="group"
-      aria-label="Page structure"
-      tabIndex={-1}
-      className="flex flex-col gap-4"
-    >
-      {siteList.length > 1 && activeSiteId ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <label
-            htmlFor={siteSelectId}
-            className="text-sm font-medium text-foreground"
-          >
-            Website
-          </label>
-          <div className="w-full max-w-64">
-            <Select
-              value={activeSiteId}
-              onValueChange={(value) => {
-                if (value) {
-                  setChosenSiteId(value);
-                  setExpanded(null);
-                  setLevelPages(new Map());
-                }
-              }}
-            >
-              <SelectTrigger id={siteSelectId} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {siteList.map((site) => (
-                  <SelectItem key={site.id} value={site.id}>
-                    {site.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      ) : null}
+  if (sites.isSuccess && siteList.length === 0) {
+    return renderStructure(
+      <StructureNotice>
+        This organization has no website in Web Studio yet.
+      </StructureNotice>,
+    );
+  }
+
+  if (sites.isPending || sitePages.isPending || siteOrders.isPending) {
+    return renderStructure(
+      <StructureNotice loading>Loading page structure…</StructureNotice>,
+    );
+  }
+
+  return renderStructure(
+    <>
       {moveNotice ? (
         <Alert
           ref={moveNoticeRef}
+          data-return-page={moveNotice.page.id}
           role="region"
           aria-label="Move result"
           tabIndex={-1}
@@ -1115,11 +1511,7 @@ export function PageStructureWorkspace() {
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => {
-                    const targetPageId = moveNotice.page.id;
-                    setMoveNotice(null);
-                    restoreTriggerFocus(targetPageId);
-                  }}
+                  onClick={() => updateNotices({ moveNotice: null })}
                 >
                   Dismiss
                 </Button>
@@ -1128,42 +1520,31 @@ export function PageStructureWorkspace() {
           </AlertDescription>
         </Alert>
       ) : null}
-      {reorderError ? (
+      {reorderError &&
+      (reorderError.readAt === undefined ||
+        reorderError.readAt === sitePages.dataUpdatedAt) ? (
         <Alert ref={reorderErrorRef} tabIndex={-1} variant="destructive">
           <AlertDescription>{reorderError.message}</AlertDescription>
         </Alert>
       ) : null}
       <PagePublicationContext value={publication}>
         <PageStructureList
+          key={activeSiteId}
           pages={sitePages.data ?? EMPTY_PAGES}
           positions={siteOrders.data ?? EMPTY_POSITIONS}
+          initialLayout={layout}
+          onLayoutChange={setLayout}
+          onNavigate={cancelReveal}
+          reveal={reveal}
           reordering={reordering || !orderReady}
-          expandedOverride={expanded ?? undefined}
-          onExpandedChange={setExpanded}
-          levelPagesOverride={levelPages}
-          onChangeLevelPage={(parentKey, nextPage) => {
-            setLevelPages((current) => {
-              const next = new Map(current);
-              next.set(parentKey, nextPage);
-
-              return next;
-            });
-          }}
           onMovePage={(page) => {
-            returnFocusPageId.current = page.id;
+            cancelReveal();
             setMoveChosenParent(page.parentPage);
             setMovingPage(page);
           }}
           onReorder={(parentId, siblingIds, page, direction) =>
             runDetached(handleReorder(parentId, siblingIds, page, direction))
           }
-          registerActionTrigger={(pageId, element) => {
-            if (element) {
-              actionTriggers.current.set(pageId, element);
-            } else {
-              actionTriggers.current.delete(pageId);
-            }
-          }}
           renderLink={({ href, ...linkProps }) => (
             <Link href={href} {...linkProps} />
           )}
@@ -1186,13 +1567,11 @@ export function PageStructureWorkspace() {
             runDetached(handleMoved(result));
           }}
           onClose={() => {
-            const pageId = returnFocusPageId.current;
             setMoveChosenParent(null);
             setMovingPage(null);
-            restoreTriggerFocus(pageId);
           }}
         />
       ) : null}
-    </div>
+    </>,
   );
 }

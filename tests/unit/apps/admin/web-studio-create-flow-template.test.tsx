@@ -28,7 +28,9 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { z } from "zod";
+import { Activity } from "react";
 
 import { hasUnsavedWork } from "@asym/database/unsaved-work";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
@@ -178,19 +180,28 @@ function renderFlow(
 
   vi.stubGlobal("fetch", fetchMock);
 
-  const view = render(
+  const starter = (mode: "visible" | "hidden") => (
     <QueryClientProvider client={client}>
       <AppRouterContext value={router}>
         <PathnameContext value="/web-studio/pages/new-from-template">
           <SearchParamsContext value={new URLSearchParams(fixture.search)}>
             <StudioStarterFamilies families={offeredFamilies}>
-              <StandardPageFromTemplateView />
+              <Activity mode={mode}>
+                <StandardPageFromTemplateView />
+              </Activity>
             </StudioStarterFamilies>
           </SearchParamsContext>
         </PathnameContext>
       </AppRouterContext>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+
+  const view = render(starter("visible"));
+
+  const back = () => {
+    view.rerender(starter("hidden"));
+    view.rerender(starter("visible"));
+  };
 
   const form = () => {
     const element = view.container.querySelector("form");
@@ -199,7 +210,7 @@ function renderFlow(
     return element;
   };
 
-  return { create, fetchMock, form, client };
+  return { create, fetchMock, form, client, back };
 }
 
 const GRACE = {
@@ -226,6 +237,140 @@ function rememberedCreate(deliver: (request: Request) => Promise<Response>) {
 }
 
 describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates collection with starters in code and adds the Site)", () => {
+  it.each(["standard", "article"])(
+    "starts another %s after Back without submitting the old title",
+    async (template) => {
+      fixture.search = `template=${template}`;
+      const { create, form, client, back } = renderFlow();
+      const title = () => screen.getByRole("textbox", { name: "Title" });
+
+      const submit = async (text: string) => {
+        fireEvent.change(title(), { target: { value: text } });
+        const save = screen.getByRole("button", { name: "Create draft" });
+        await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+        fireEvent.click(save);
+        await waitFor(() => expect(title()).toHaveProperty("readOnly", true));
+      };
+
+      await submit("First");
+      fireEvent.submit(form());
+      back();
+      expect(title()).toHaveProperty("readOnly", false);
+      expect(title()).toHaveProperty("value", "");
+      expect(hasUnsavedWork()).toBe(false);
+      expect(create).toHaveBeenCalledOnce();
+      await submit("Second");
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(
+        JSON.parse(z.string().parse(create.mock.calls[1]?.[1]?.body)),
+      ).toMatchObject({
+        title: "Second",
+        slug: "second",
+        family: template,
+      });
+      expect(
+        screen
+          .getByRole("link", { name: "Open saved draft" })
+          .getAttribute("href"),
+      ).toBe("/web-studio/collections/pages/page-9");
+      client.clear();
+    },
+  );
+
+  it.each([
+    { role: "textbox", name: "Title", ends: "moves to the direct link" },
+    { role: "button", name: "Create draft", ends: "moves to the direct link" },
+    { role: "link", name: "Cancel", ends: "stays there" },
+  ] as const)(
+    "when opening a starter draft stalls, the keyboard on $name $ends",
+    async ({ role, name, ends }) => {
+      fixture.search = "template=standard";
+      const { client } = renderFlow();
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+        target: { value: "My page" },
+      });
+
+      const button = screen.getByRole("button", { name: "Create draft" });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      const holder = screen.getByRole(role, { name });
+      holder.focus();
+      vi.useFakeTimers();
+
+      try {
+        fireEvent.click(button);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        const link = screen.getByRole("link", { name: "Open saved draft" });
+
+        expect(
+          screen.getByText("Saved. Opening your draft.").getAttribute("role"),
+        ).toBe("status");
+        expect(document.activeElement).toBe(holder);
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(document.activeElement).toBe(
+          ends === "stays there" ? holder : link,
+        );
+      } finally {
+        vi.useRealTimers();
+        client.clear();
+      }
+    },
+  );
+
+  it.each([
+    { move: "before the reply", back: false },
+    { move: "after the link appears", back: false },
+    { move: "and back to Title", back: true },
+  ])(
+    "keeps a deliberate move to URL slug $move when opening a starter stalls",
+    async ({ move, back }) => {
+      fixture.search = "template=standard";
+      const { client, create, form } = renderFlow();
+      const reply = Promise.withResolvers<Response>();
+      create.mockReturnValueOnce(reply.promise);
+      const title = screen.getByRole("textbox", { name: "Title" });
+      const slug = screen.getByRole("textbox", { name: "URL slug" });
+      fireEvent.change(title, { target: { value: "My page" } });
+      const button = screen.getByRole("button", { name: "Create draft" });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      title.focus();
+      vi.useFakeTimers();
+
+      try {
+        fireEvent.submit(form());
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(title).toHaveProperty("readOnly", true);
+        expect(slug).toHaveProperty("readOnly", true);
+
+        if (move === "before the reply") {
+          slug.focus();
+        }
+
+        reply.resolve(Response.json({ id: "page-9", collectionSlug: "pages" }));
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        expect(
+          screen.getByRole("link", { name: "Open saved draft" }),
+        ).toBeTruthy();
+
+        if (move !== "before the reply") {
+          slug.focus();
+        }
+
+        if (back) {
+          title.focus();
+        }
+
+        const chosen = back ? title : slug;
+        expect(document.activeElement).toBe(chosen);
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(document.activeElement).toBe(chosen);
+      } finally {
+        vi.useRealTimers();
+        client.clear();
+      }
+    },
+  );
+
   it.each([
     { title: "a dated article", chosen: "2024-02-29", sent: "2024-02-29" },
     { title: "an article without a date", chosen: "", sent: null },
@@ -274,7 +419,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ id: SITE, collectionSlug: "pages" }),
       );
@@ -388,6 +533,14 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         "/web-studio/collections/pages/page-9",
       ),
     );
+
+    for (const name of ["Title", "URL slug"]) {
+      expect(screen.getByRole("textbox", { name })).toHaveProperty(
+        "readOnly",
+        true,
+      );
+    }
+
     client.clear();
   });
 
@@ -489,11 +642,11 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.submit(form());
       await waitFor(() => expect(deliver).toHaveBeenCalledOnce());
       expect(hasUnsavedWork()).toBe(true);
-      first.resolve(new Response(null, { status: 401 }));
+      first.resolve(webStudioRefusalResponse("no_session"));
 
       const retry = await screen.findByRole("button", { name: "Try again" });
       await expect(
-        screen.findByText(/sign in again\. It may already have been created\./),
+        screen.findByText(/This was not created.*sign in again/i),
       ).resolves.toBeTruthy();
       expect(hasUnsavedWork()).toBe(true);
       expect(field.hasAttribute("disabled")).toBe(true);
@@ -527,7 +680,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
       const deliver = vi
         .fn<(request: Request) => Promise<Response>>()
-        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
         .mockResolvedValueOnce(
           Response.json({ id: SITE, collectionSlug: "pages" }),
         );
@@ -690,7 +843,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json(
           { code: "website_unavailable", error: "Choose another website." },
@@ -718,7 +871,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ error: "This fund is closed." }, { status: 422 }),
       );
@@ -1861,7 +2014,7 @@ describe("New page from an open folder", () => {
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ id: SITE, collectionSlug: "pages" }),
       );

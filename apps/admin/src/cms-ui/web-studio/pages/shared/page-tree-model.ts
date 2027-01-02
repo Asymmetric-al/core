@@ -134,7 +134,7 @@ function depthOfAddress(address: string | null): number {
   return address.split("/").filter(Boolean).length;
 }
 
-function matchesQuery(
+export function matchesQuery(
   page: SitePageSummary,
   address: string | null,
   needle: string,
@@ -550,6 +550,48 @@ function compareSiblings(
   );
 }
 
+export type SubmittedOrder = {
+  parentId: string | null;
+  pageId: string;
+  ids: readonly string[];
+};
+
+export function orderMatches(
+  sent: SubmittedOrder,
+  pages: readonly SitePageSummary[],
+  positions: ReadonlyMap<string, number>,
+): boolean {
+  const parent = normalizeId(sent.parentId);
+
+  const siblings = new Map<string, SitePageSummary>();
+
+  for (const page of pages) {
+    if (normalizeId(page.parentPage) === parent) {
+      siblings.set(page.id, page);
+    }
+  }
+
+  if (!siblings.has(sent.pageId)) {
+    return false;
+  }
+
+  let previous: SitePageSummary | undefined;
+
+  for (const id of sent.ids) {
+    const current = siblings.get(id);
+
+    if (current) {
+      if (previous && compareSiblings(previous, current, positions) > 0) {
+        return false;
+      }
+
+      previous = current;
+    }
+  }
+
+  return true;
+}
+
 export function buildPageTree(
   pages: readonly SitePageSummary[],
   positions: ReadonlyMap<string, number> = new Map(),
@@ -613,37 +655,110 @@ export function buildPageTree(
   return buildLevel(null, 0);
 }
 
-export function swapSiblingOrder(
+export function searchPageTree(roots: readonly PageTreeNode[], query: string) {
+  const needle = query.trim().toLowerCase();
+
+  if (!needle) {
+    return null;
+  }
+
+  const limit = budgetLimit("studio.listRows");
+  const expanded = new Set<string>();
+  const levels = new Map<string | null, readonly PageTreeNode[]>();
+  const batches: { nodes: PageTreeNode[]; start: number; end: number }[] = [];
+  const included = new Map<string, PageTreeNode>();
+  let count = 0;
+
+  function addMatch(path: PageTreeNode[]) {
+    let batch = batches.at(-1);
+    const additions = path.filter((node) => !included.has(node.id));
+
+    if (!batch || included.size + additions.length > limit) {
+      batch = { nodes: [], start: count + 1, end: count };
+      batches.push(batch);
+      included.clear();
+    }
+
+    let children = batch.nodes;
+
+    for (const node of path) {
+      let copy = included.get(node.id);
+
+      if (!copy) {
+        copy = { ...node, children: [] };
+        included.set(node.id, copy);
+        children.push(copy);
+      }
+
+      children = copy.children;
+    }
+
+    count += 1;
+    batch.end = count;
+  }
+
+  function visit(nodes: readonly PageTreeNode[], ancestors: PageTreeNode[]) {
+    levels.set(ancestors.at(-1)?.id ?? null, nodes);
+
+    for (const node of nodes) {
+      const path = [...ancestors, node];
+
+      if (matchesQuery(node, node.address, needle)) {
+        addMatch(path);
+      }
+
+      if (node.children.length) {
+        expanded.add(node.id);
+        visit(node.children, path);
+      }
+    }
+  }
+
+  visit(roots, []);
+
+  return { batches, expanded, levels, count };
+}
+
+export type SiblingMove =
+  | "up"
+  | "down"
+  | {
+      placement: "before" | "after";
+      sibling: PageTreeNode;
+    };
+
+export function moveSibling(
   siblingIds: readonly string[],
   pageId: string,
-  direction: "up" | "down",
+  move: SiblingMove,
 ): string[] | null {
-  const target = pageId.trim().toLowerCase();
-
-  const index = siblingIds.findIndex(
-    (id) => id.trim().toLowerCase() === target,
-  );
+  const index = siblingIds.indexOf(pageId);
 
   if (index === -1) {
     return null;
   }
 
-  const nextIndex = direction === "up" ? index - 1 : index + 1;
+  const order = [...siblingIds];
+  order.splice(index, 1);
+  let destination: number;
 
-  if (nextIndex < 0 || nextIndex >= siblingIds.length) {
+  if (move === "up" || move === "down") {
+    destination = move === "up" ? index - 1 : index + 1;
+  } else {
+    const anchor = order.indexOf(move.sibling.id);
+
+    if (anchor === -1) {
+      return null;
+    }
+
+    destination = move.placement === "before" ? anchor : anchor + 1;
+  }
+
+  if (destination < 0 || destination > order.length || destination === index) {
     return null;
   }
 
-  const copy = [...siblingIds];
-  const current = copy.at(index);
-  const neighbor = copy.at(nextIndex);
+  order.splice(destination, 0, pageId);
 
-  if (!current || !neighbor) {
-    return null;
-  }
-
-  copy[index] = neighbor;
-  copy[nextIndex] = current;
-
-  return copy;
+  return order;
 }

@@ -52,8 +52,7 @@ function AlreadyOpenNotice({
   const { closeModal } = useModal();
   const reasonId = useId();
 
-  const { titlePlural, titleSingular } =
-    getWebStudioCollectionConfig(studioCollection);
+  const { titleSingular } = getWebStudioCollectionConfig(studioCollection);
 
   const name = titleSingular.toLowerCase();
 
@@ -65,7 +64,8 @@ function AlreadyOpenNotice({
     },
     opening: {
       heading: `The new ${name} hasn’t opened yet`,
-      reason: `It was created. Close this window and wait for it to open. If it doesn’t, copy anything you added since, then open it from ${titlePlural}. Don’t save it here again.`,
+      reason:
+        "It was created. Close this window and choose Open saved draft to continue.",
     },
     unsaved: {
       heading: `Save the new ${name} first`,

@@ -478,9 +478,7 @@ export async function pairedMenuJourney(
       await expect(show).toBeFocused();
       const field = page.getByRole("textbox", { name: /^Title/ });
 
-      const spoken = page.locator(
-        "[data-web-studio-save-announcer] [role=status]",
-      );
+      const spoken = page.locator('[data-ui-sdk-announcer=""]');
 
       const writes: number[] = [];
 
@@ -498,7 +496,7 @@ export async function pairedMenuJourney(
       try {
         await field.fill(renamed);
         await expect(spoken).toHaveText(
-          "Your latest changes are not saved. We'll keep trying.",
+          "We couldn’t confirm the save. Check your connection. We'll keep trying. Keep this page open.",
         );
         expect(writes).toEqual([]);
         await expect(field).toHaveValue(renamed);

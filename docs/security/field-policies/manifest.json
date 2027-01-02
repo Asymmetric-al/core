@@ -10798,7 +10798,7 @@
       "capacity_profile": {
         "type": "smallint",
         "nullable": true,
-        "default": "1",
+        "default": "2",
         "category": "internal",
         "mission_control": "v--",
         "donor": "---",

@@ -38,6 +38,7 @@
   "tests/unit/acceptance/issue-2676/domain-onboarding-claims.realstack.acceptance.test.ts": 40,
   "tests/unit/acceptance/issue-2677/wp4b-pr1-mc-reads.realstack.acceptance.test.ts": 52,
   "tests/unit/acceptance/issue-2679/cms-clean-baseline.realstack.acceptance.test.ts": 83,
+  "tests/unit/acceptance/issue-2680/large-moves.realstack.acceptance.test.ts": 54,
   "tests/unit/acceptance/issue-2680/publish-endpoint.realstack.acceptance.test.ts": 36,
   "tests/unit/acceptance/issue-2680/publish-migration.realstack.acceptance.test.ts": 37,
   "tests/unit/acceptance/issue-2680/restriction-rescreen-migration.realstack.acceptance.test.ts": 41,

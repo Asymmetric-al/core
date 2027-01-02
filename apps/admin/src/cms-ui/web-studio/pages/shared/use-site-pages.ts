@@ -210,6 +210,8 @@ export function useSitePages(siteId: string | null) {
     enabled: Boolean(siteId),
     gcTime: 0,
     staleTime: 0,
+    networkMode: "always",
+    refetchOnReconnect: true,
     refetchOnWindowFocus: false,
     retry: false,
     queryFn: ({ signal }) => {
@@ -249,6 +251,8 @@ export function useSitePageOrders(siteId: string | null) {
     enabled: Boolean(siteId),
     gcTime: 0,
     staleTime: 0,
+    networkMode: "always",
+    refetchOnReconnect: true,
     refetchOnWindowFocus: false,
     retry: false,
     queryFn: ({ signal }) => {

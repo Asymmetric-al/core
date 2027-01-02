@@ -535,6 +535,11 @@ describe.skipIf(!ADMIN_URL)(
               folderId: null,
             }),
           async (req: Request) =>
+            await service.releaseFolderName(req, {
+              ...scope,
+              folderId: from.id,
+            }),
+          async (req: Request) =>
             await service.liftSubfolders(req, {
               ...scope,
               folderId: from.id,

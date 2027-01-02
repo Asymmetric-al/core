@@ -126,11 +126,22 @@ do not wrap Web Studio views in the Mission Control shell a second time.
 - Tenant context is the assignment the strategy resolved (`apps/admin/src/cms/access/tenant-context.ts`); only an actor holding `web_studio.edit` edits.
 - Collection access is deny-by-default and scoped to the selected organization's tenant for every actor; a foreign `tenant` on create or a changed `tenant` on update is refused, not rewritten, and a reference to another tenant's Site, page or media is refused with its field path.
 - `apps/admin/src/cms/ports/actor-port.ts` passes the editor and request with access checks on. Queries use the selected organization. Single records and versions also have their own checks. Locks have no tenant field, so lock access checks the linked document.
-- `apps/admin/src/cms/ports/service-port.ts` provides named operations for internal work. `SERVICE_COMMANDS` in the adjacent `service-commands.ts` records the purpose, data, source of authority, repeat behavior and callers for each operation. It supplies the verifier's `SERVICE_PORT_CALLERS`. General fixture reads and writes live in `fixture-port.ts`. The running application cannot import it.
+- `apps/admin/src/cms/ports/service-port.ts` provides named operations for internal work. `SERVICE_COMMANDS` in the adjacent `service-commands.ts` names each operation’s purpose, data, read or write effect, callers and source of authority. Each entry states the input limit, required state, effect of a repeat, how to retry and when authority ends. The port enforces the limits from the same constants. It supplies the verifier's `SERVICE_PORT_CALLERS`. General fixture reads and writes live in `fixture-port.ts`. The running application cannot import it.
 - `bun run verify:cms-override-inventory` checks direct Local API calls, access overrides, database calls and port imports. The runtime exceptions are the documented lock reads in `document-locks.ts` and the connection role check in `payload-pool-verdict.ts`. The verifier counts offline qualification calls separately.
 - `scripts/verify/cms-public-sole-entry.mjs` rejects donor public routes that read the CMS schema or call the retired HTTP endpoints.
 
 **28 December 2026.** Publishing is the registered non-interactive command. The editor requests a short-lived intent. The system supplies its ID and exact publication inputs to `fulfil_site_publish`, which rechecks the assignment, Site, version and expected head before committing. Web Studio has no separate scheduled worker. The first release needs none, and adding one would require the Phase 12 staff-access owner's contract for registered service purposes.
+
+### Publication outcomes
+
+The publish endpoint and `fulfilSitePublish` use `PUBLISH_CODES` in `packages/api/src/cms/publish/fulfil.ts`. Keep the confirmation key until the outcome is known.
+
+- `published` returns the receipt. `replay` returns the original release IDs, even if a later publication has replaced them.
+- For `stale`, reload the draft. For `live_release_changed`, review what went live in the meantime. For `intent_expired`, review and confirm again.
+- `revoked` means publishing access ended or the website was deactivated. Check both. `not_found` deliberately gives the same answer for a missing ID and a document outside the organization or website so callers cannot discover another organization's records.
+- A `busy` answer (409 or 503) covers only that attempt. If every attempt came back busy, clear the confirmation and show the server's message. The ordinary Publish or Withdraw button starts a fresh attempt. A lost reply or `outcome_unknown` on any attempt, including an earlier submission of the same choice, still calls for a receipt check.
+- Publication and withdrawal can wait for the website lock before a receipt is visible. Keep the question open when a check returns `not_published` or `not_withdrawn` within five minutes of the latest submission. A page moved with its parent can still be withdrawn using its earlier release ID. After five minutes, a missing record ends the question. An unavailable check or a pending receipt cannot establish the outcome. A 401 or 403 during recovery keeps the question for a check after access returns.
+- **Try again** in an open dialog resends the same choice. **Check again** outside the dialog only reads the result. Another publication waits while the question is open. A publisher can still withdraw a live page or menu. The command checks the release they chose. A successful withdrawal clears the question, a refusal restores the earlier question if it is still within five minutes, and a lost withdrawal reply replaces it.
 
 ### What the override gate cannot see
 

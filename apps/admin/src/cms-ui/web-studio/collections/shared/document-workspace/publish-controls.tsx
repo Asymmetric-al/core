@@ -60,7 +60,10 @@ import type { Replacement } from "./address-target";
 import { WithdrawalChoice } from "./address-target";
 import {
   BranchReviewPanel,
+  describeOlderList,
   fetchPageBranchReview,
+  prepareBranchBatch,
+  preparationMessage,
 } from "./BranchReviewSection";
 import { DocumentParentBlocker } from "./document-subtitle";
 
@@ -76,6 +79,7 @@ import {
   rememberQuestion,
   recoverQuestion,
   readMenuRelease,
+  withinConfirmationWindow,
 } from "./release-confirmation";
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
 import type {
@@ -383,19 +387,20 @@ function ScopedPublishControls({
     review: BranchReviewData | null;
     digest: string | null;
     target: string;
+    search: string;
     offset: number;
     error: string | null;
   } | null>(null);
 
+  const announcedReady = useRef<string | null>(null);
   const [branchChange, setBranchChange] = useState<string | null>(null);
   const [branchShowAll, setBranchShowAll] = useState(false);
-  const [branchSearch, setBranchSearch] = useState("");
+  const [branchSearch, setBranchSearch] = useState<string | null>(null);
   const [branchOffset, setBranchOffset] = useState(0);
   const [branchRefreshKey, setBranchRefreshKey] = useState(0);
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState<Question | null>(null);
   const [isAnswerLost, setAnswerLost] = useState(false);
-  const [waitMessage, setWaitMessage] = useState<string>();
 
   const [checkedRelease, setCheckedRelease] = useState<{
     id: string;
@@ -404,17 +409,37 @@ function ScopedPublishControls({
 
   const [blocked, setBlocked] = useState(false);
   const attempt = useRef<Confirmation | null>(null);
+  const priorQuestion = useRef<Question | null>(null);
+  const receiptRead = useRef<AbortController | null>(null);
   const submitting = useRef(false);
+  const asksForPage = useRef(false);
   const lifetime = useRef<AbortController | null>(null);
   const menuRead = useRef<AbortController | null>(null);
   const announce = useStatusAnnouncer();
   const target = { apiRoute, siteId, docKind };
 
+  const branchTarget = JSON.stringify([
+    headState.confirmationScope,
+    apiRoute,
+    siteId,
+    docId,
+    headState.plannedPath,
+    latestVersionId,
+    headState.latestVersionUpdatedAt,
+  ]);
+
   function restartBranchReview(message: string) {
+    const search =
+      branchState?.target === branchTarget &&
+      branchState.review?.prepared !== undefined
+        ? (branchSearch ?? branchState.search)
+        : null;
+
     setBranchChange(message);
+    announcedReady.current = null;
     setBranchState(null);
-    setBranchShowAll(false);
-    setBranchSearch("");
+    setBranchShowAll(search !== null);
+    setBranchSearch(search);
     setBranchOffset(0);
     setBranchRefreshKey((current) => current + 1);
   }
@@ -430,8 +455,15 @@ function ScopedPublishControls({
     setAnswerLost(result.kind === "unknown");
     submitting.current = false;
 
+    if (
+      result.kind !== "refused" ||
+      !priorQuestion.current ||
+      !withinConfirmationWindow(priorQuestion.current)
+    ) {
+      priorQuestion.current = null;
+    }
+
     if (result.kind === "unknown") {
-      setWaitMessage(result.message);
       setUncertain(saved);
 
       return;
@@ -440,10 +472,9 @@ function ScopedPublishControls({
     const isStillOpen = result.kind === "unchecked" && result.keepQuestion;
 
     if (!isStillOpen) {
-      rememberQuestion(scope, null);
+      rememberQuestion(scope, priorQuestion.current);
     }
 
-    setWaitMessage(undefined);
     setUncertain(isStillOpen ? saved : null);
     attempt.current = null;
 
@@ -481,14 +512,19 @@ function ScopedPublishControls({
       return;
     }
 
-    if (
+    asksForPage.current =
       saved.withdrawal &&
-      saved.replacementReleaseId &&
+      Boolean(saved.replacementReleaseId) &&
       result.status === 409 &&
-      result.code === "destination_changed"
-    ) {
+      result.code === "destination_changed";
+
+    if (asksForPage.current) {
       setReplacement(undefined);
-    } else if (denied || result.status === 404 || result.status === 409) {
+    } else if (
+      denied ||
+      result.status === 404 ||
+      (result.status === 409 && result.code !== "busy")
+    ) {
       onChanged();
       setBlocked(true);
     }
@@ -500,13 +536,17 @@ function ScopedPublishControls({
     }
   };
 
-  const readBack = async (saved: Question, signal: AbortSignal) => {
+  const readBack = async (saved: Question, lifetimeSignal: AbortSignal) => {
+    const controller = new AbortController();
+    receiptRead.current = controller;
+    const signal = AbortSignal.any([lifetimeSignal, controller.signal]);
     submitting.current = true;
     setBusy(true);
     setUncertain(saved);
     const outcome = await checkConfirmation(target, saved, signal);
 
     if (!signal.aborted) {
+      receiptRead.current = null;
       finish(outcome, saved, true);
     }
   };
@@ -533,8 +573,14 @@ function ScopedPublishControls({
     };
   }, [publishNotice, scope]);
 
-  const focusPublishError = useCallback((node: HTMLDivElement | null) => {
+  const focusRefusal = useCallback((node: HTMLDivElement | null) => {
     node?.focus();
+  }, []);
+
+  const focusWithdrawalRefusal = useCallback((node: HTMLDivElement | null) => {
+    if (!asksForPage.current) {
+      node?.focus();
+    }
   }, []);
 
   const focusRetry = useCallback(
@@ -546,12 +592,33 @@ function ScopedPublishControls({
     [uncertain, busy],
   );
 
-  const submit = async (command: Confirmation) => {
+  const submit = async (request: Confirmation) => {
     const signal = lifetime.current?.signal;
 
     if (!signal || submitting.current || signal.aborted) {
       return;
     }
+
+    const earlier = priorQuestion.current;
+
+    const repeatsWithdrawal =
+      request.saved.withdrawal &&
+      earlier?.withdrawal === true &&
+      earlier.requestKey === request.saved.requestKey;
+
+    const command = {
+      ...request,
+      saved: {
+        ...request.saved,
+        ...(repeatsWithdrawal && {
+          earlierReplacements: [
+            earlier.replacementReleaseId ?? null,
+            ...(earlier.earlierReplacements ?? []),
+          ],
+        }),
+        time: Date.now(),
+      },
+    };
 
     submitting.current = true;
     attempt.current = command;
@@ -565,7 +632,7 @@ function ScopedPublishControls({
     announce("");
 
     const result = await submitConfirmation(target, command, signal, {
-      retry: Boolean(uncertain),
+      retry: Boolean(uncertain) || repeatsWithdrawal,
       onSlow: () => {
         if (signal.aborted) {
           return;
@@ -764,15 +831,6 @@ function ScopedPublishControls({
     latestSave === "same" &&
     (isAddressChangingLive || isReturningWithdrawn);
 
-  const branchTarget = JSON.stringify([
-    apiRoute,
-    siteId,
-    docId,
-    headState.plannedPath,
-    latestVersionId,
-    headState.latestVersionUpdatedAt,
-  ]);
-
   const branchQueryKey = needsBranchReview
     ? JSON.stringify([
         branchTarget,
@@ -783,29 +841,63 @@ function ScopedPublishControls({
     : null;
 
   const acceptBranchAnswer = useEffectEvent(
-    (key: string, outcome: BranchReviewOutcome) => {
+    (
+      key: string,
+      outcome: BranchReviewOutcome,
+      previous: BranchReviewData | null = null,
+    ) => {
       if (key !== branchQueryKey) {
-        return;
+        return false;
       }
 
-      const digest = branchState?.digest;
+      if (!outcome.ok && previous && previous.prepared === previous.count) {
+        return false;
+      }
+
+      if (!outcome.ok && !previous && branchState?.target === branchTarget) {
+        setBranchState({
+          ...branchState,
+          key,
+          error: [
+            describeOlderList(branchSearch, branchOffset, branchState),
+            outcome.error,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        });
+
+        return true;
+      }
+
+      const digest = previous?.digest ?? branchState?.digest;
 
       if (outcome.ok && digest && digest !== outcome.review.digest) {
         restartBranchReview(
           "The website changed while you were looking. Check the list again.",
         );
 
-        return;
+        return false;
       }
+
+      if (outcome.ok && outcome.review.changed) {
+        setBranchChange(
+          "The website changed or your review ended. Check the updated list before publishing.",
+        );
+      }
+
+      const review = outcome.ok ? outcome.review : previous;
 
       setBranchState({
         key,
         target: branchTarget,
-        offset: branchOffset,
+        search: branchSearch ?? review?.search ?? "",
+        offset: branchSearch === null ? (review?.offset ?? 0) : branchOffset,
         digest: outcome.ok ? outcome.review.digest : (digest ?? null),
-        review: outcome.ok ? outcome.review : null,
+        review,
         error: outcome.ok ? null : outcome.error,
       });
+
+      return true;
     },
   );
 
@@ -817,7 +909,7 @@ function ScopedPublishControls({
     const controller = new AbortController();
 
     async function load(key: string) {
-      const outcome = await fetchPageBranchReview({
+      let outcome = await fetchPageBranchReview({
         apiRoute,
         siteId,
         docId,
@@ -829,8 +921,76 @@ function ScopedPublishControls({
         ]),
       });
 
-      if (!controller.signal.aborted) {
-        acceptBranchAnswer(key, outcome);
+      if (
+        controller.signal.aborted ||
+        !acceptBranchAnswer(key, outcome) ||
+        !outcome.ok
+      ) {
+        return;
+      }
+
+      const search = branchSearch ?? outcome.review.search ?? "";
+
+      const offset =
+        branchSearch === null ? (outcome.review.offset ?? 0) : branchOffset;
+
+      let initial = true;
+
+      while (
+        outcome.ok &&
+        outcome.review.prepared !== undefined &&
+        !outcome.review.rootBlocker &&
+        !outcome.review.blockerCount &&
+        !outcome.review.tooLarge
+      ) {
+        const { prepared, count, digest } = outcome.review;
+
+        if (prepared === count) {
+          if (announcedReady.current !== digest) {
+            announce(
+              preparationMessage(prepared, count),
+              controller.signal,
+              () => {
+                announcedReady.current = digest;
+              },
+            );
+          }
+        } else {
+          announcedReady.current = null;
+
+          if (initial && branchSearch === null) {
+            announce(preparationMessage(prepared, count), controller.signal);
+          }
+        }
+
+        initial = false;
+
+        if (
+          prepared === count &&
+          search === outcome.review.search &&
+          offset === outcome.review.offset
+        ) {
+          return;
+        }
+
+        const previous = outcome.review;
+
+        outcome = await prepareBranchBatch({
+          apiRoute,
+          siteId,
+          docId,
+          search,
+          offset,
+          review: previous,
+          signal: controller.signal,
+        });
+
+        if (
+          controller.signal.aborted ||
+          !acceptBranchAnswer(key, outcome, previous)
+        ) {
+          return;
+        }
       }
     }
 
@@ -847,6 +1007,7 @@ function ScopedPublishControls({
       controller.abort();
     };
   }, [
+    announce,
     apiRoute,
     branchOffset,
     branchQueryKey,
@@ -867,6 +1028,16 @@ function ScopedPublishControls({
       : null;
 
   const branchError = branchCurrent ? branchState.error : null;
+  const branchCheckButton = useRef<HTMLButtonElement>(null);
+
+  const { failureView: branchFailureView, ...branchCheck } = useLoadRetry({
+    error: branchError,
+    loading: branchLoading,
+    onRetry: () => setBranchRefreshKey((current) => current + 1),
+    retryRef: branchCheckButton,
+    landing: () => publishTitle.current,
+    resetKey: branchTarget,
+  });
 
   const branchBlocked =
     needsBranchReview &&
@@ -874,6 +1045,8 @@ function ScopedPublishControls({
       Boolean(branchError) ||
       !branchReview ||
       Boolean(branchReview.rootBlocker) ||
+      (branchReview.prepared !== undefined &&
+        branchReview.prepared !== branchReview.count) ||
       branchReview.blockerCount > 0 ||
       branchReview.tooLarge);
 
@@ -894,10 +1067,11 @@ function ScopedPublishControls({
     setPairedNavId("none");
     setMenuLoading(false);
     setMenuRelease(undefined);
+    announcedReady.current = null;
     setBranchState(null);
     setBranchChange(null);
     setBranchShowAll(false);
-    setBranchSearch("");
+    setBranchSearch(null);
     setBranchOffset(0);
     setError(null);
   };
@@ -1039,11 +1213,17 @@ function ScopedPublishControls({
     });
   };
 
-  const unknownMessage =
-    waitMessage ??
-    (uncertain?.withdrawal
-      ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
-      : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.");
+  const checkOnly = !publishOpen && !withdrawOpen ? uncertain : null;
+
+  let unknownMessage = uncertain?.withdrawal
+    ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
+    : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.";
+
+  if (checkOnly) {
+    unknownMessage = checkOnly.withdrawal
+      ? "We couldn't confirm this withdrawal. Check again in a moment. The request can take up to five minutes."
+      : "We couldn't confirm this publication. Check again in a moment. The request can take up to five minutes.";
+  }
 
   const progressNotice = progress ? (
     <span className="text-sm text-muted-foreground">{progress}</span>
@@ -1056,27 +1236,32 @@ function ScopedPublishControls({
       </Alert>
     ) : null;
 
-  if (uncertain && !publishOpen && !withdrawOpen) {
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        {retryNotice}
-        <Button
-          ref={focusRetry}
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            const signal = lifetime.current?.signal;
+  const toggleWithdrawal = (next: boolean) => {
+    if (busy && !checkOnly) {
+      return;
+    }
 
-            if (signal && !submitting.current) {
-              runDetached(readBack(uncertain, signal));
-            }
-          }}
-        >
-          {busy ? "Checking…" : "Try again"}
-        </Button>
-      </div>
-    );
-  }
+    if (next) {
+      receiptRead.current?.abort();
+      receiptRead.current = null;
+      submitting.current = false;
+      setBusy(false);
+      priorQuestion.current = checkOnly;
+      setUncertain(null);
+      resetWithdraw();
+      setBlocked(false);
+      setNotice("");
+    } else if (priorQuestion.current) {
+      setUncertain(priorQuestion.current);
+      setAnswerLost(true);
+      priorQuestion.current = null;
+    }
+
+    attempt.current = null;
+    setCheckedRelease(undefined);
+    setConfirmedReleaseId(next ? liveReleaseId : null);
+    setWithdrawOpen(next);
+  };
 
   let publishLabel = "Publish now";
 
@@ -1113,14 +1298,34 @@ function ScopedPublishControls({
           setPublishOpen(next);
         }}
       >
-        <DialogTrigger
-          render={
-            <Button size="sm" disabled={busy || (isLive && !liveReleaseId)}>
-              <Globe aria-hidden="true" />
-              Publish
+        {checkOnly ? (
+          <>
+            {retryNotice}
+            <Button
+              ref={focusRetry}
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                const signal = lifetime.current?.signal;
+
+                if (signal && !submitting.current) {
+                  runDetached(readBack(checkOnly, signal));
+                }
+              }}
+            >
+              {busy ? "Checking…" : "Check again"}
             </Button>
-          }
-        />
+          </>
+        ) : (
+          <DialogTrigger
+            render={
+              <Button size="sm" disabled={busy || (isLive && !liveReleaseId)}>
+                <Globe aria-hidden="true" />
+                Publish
+              </Button>
+            }
+          />
+        )}
         <DialogContent
           scrollable
           finalFocus={() => {
@@ -1175,10 +1380,15 @@ function ScopedPublishControls({
               <BranchReviewPanel
                 currentPath={isLive ? (headState.head?.path ?? null) : null}
                 loading={branchLoading}
-                error={branchError}
+                error={branchLoading ? branchCheck.error : branchError}
+                retrying={branchCheck.retrying}
+                failedRetries={branchCheck.failedRetries}
+                failureView={branchFailureView}
+                retryRef={branchCheckButton}
                 review={branchReview}
-                showAll={branchShowAll}
-                search={branchSearch}
+                showAll={branchShowAll || branchReview?.prepared !== undefined}
+                search={branchSearch ?? branchReview?.search ?? ""}
+                listSearch={branchState?.search ?? ""}
                 offset={branchState?.offset ?? 0}
                 disabled={busy || Boolean(uncertain)}
                 onSearchChange={(next) => {
@@ -1186,12 +1396,16 @@ function ScopedPublishControls({
                   setBranchRefreshKey((current) => current + 1);
                   setBranchOffset(0);
                 }}
-                onOffsetChange={setBranchOffset}
+                onOffsetChange={(next) => {
+                  setBranchSearch(branchSearch ?? branchReview?.search ?? "");
+                  setBranchRefreshKey((current) => current + 1);
+                  setBranchOffset(next);
+                }}
                 onShowAll={() => {
                   setBranchShowAll(true);
                   setBranchOffset(0);
                 }}
-                onRetry={() => setBranchRefreshKey((current) => current + 1)}
+                onRetry={branchCheck.retry}
               />
             ) : null}
             {addressBlocker ? (
@@ -1426,13 +1640,9 @@ function ScopedPublishControls({
               copies already kept by browsers and search engines. Check these
               yourself.
             </p>
-            {retryNotice}
+            {publishOpen ? retryNotice : null}
             {visibleError ? (
-              <Alert
-                variant="destructive"
-                tabIndex={-1}
-                ref={focusPublishError}
-              >
+              <Alert variant="destructive" tabIndex={-1} ref={focusRefusal}>
                 <AlertTitle>Publishing could not finish</AlertTitle>
                 <AlertDescription>{visibleError}</AlertDescription>
               </Alert>
@@ -1468,28 +1678,10 @@ function ScopedPublishControls({
       </Dialog>
 
       {(isLive && headAvailable) || withdrawOpen ? (
-        <Dialog
-          open={withdrawOpen}
-          onOpenChange={(next) => {
-            if (busy) {
-              return;
-            }
-
-            if (next) {
-              resetWithdraw();
-              setBlocked(false);
-              setNotice("");
-            }
-
-            attempt.current = null;
-            setCheckedRelease(undefined);
-            setConfirmedReleaseId(next ? liveReleaseId : null);
-            setWithdrawOpen(next);
-          }}
-        >
+        <Dialog open={withdrawOpen} onOpenChange={toggleWithdrawal}>
           <DialogTrigger
             render={
-              <Button variant="outline" size="sm" disabled={busy}>
+              <Button variant="outline" size="sm" disabled={busy && !checkOnly}>
                 <Undo2 aria-hidden="true" />
                 Withdraw
               </Button>
@@ -1578,9 +1770,13 @@ function ScopedPublishControls({
                   </AlertDescription>
                 </Alert>
               ) : null}
-              {retryNotice}
+              {withdrawOpen ? retryNotice : null}
               {withdrawError ? (
-                <Alert variant="destructive">
+                <Alert
+                  variant="destructive"
+                  tabIndex={-1}
+                  ref={focusWithdrawalRefusal}
+                >
                   <AlertTitle>Withdrawal could not finish</AlertTitle>
                   <AlertDescription>{withdrawError}</AlertDescription>
                 </Alert>

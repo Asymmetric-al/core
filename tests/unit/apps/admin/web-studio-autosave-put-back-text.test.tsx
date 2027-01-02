@@ -149,7 +149,7 @@ describe("FR-169: text put back to an earlier wording is sent like any other cha
     expectSaved();
   });
 
-  it("says that nothing is saved when the connection is gone by then, and sends it when it is back", async () => {
+  it("says that the save is unconfirmed when the connection is gone by then, and sends it when it is back", async () => {
     await openStudioEditor();
     await saveThreeAfterTwoWasLookedAt();
     isOnline = false;
@@ -157,8 +157,8 @@ describe("FR-169: text put back to an earlier wording is sent like any other cha
     type("title", "Two");
     await pass(5000);
     expect(state().autosave).toEqual([
-      "Not saved",
-      "No connection. We'll keep trying. Keep this page open.",
+      "Save unconfirmed",
+      "We couldn’t confirm the save. Check your connection. We'll keep trying. Keep this page open.",
       expect.anything(),
     ]);
     expect(asksBeforeUnload()).toBe(true);

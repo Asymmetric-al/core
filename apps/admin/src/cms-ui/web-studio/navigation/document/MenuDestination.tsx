@@ -25,49 +25,17 @@ import {
   InputGroupInput,
 } from "@asym/ui/components/shadcn/input-group";
 import { SearchIcon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { runDetached } from "../../../../../lib/detached";
-import { buildPageAddressMap } from "../../../../cms/page-address";
-import { useSitePages } from "../../pages/shared/use-site-pages";
 import { applyPageTitle, changeDestination, pageWarning } from "./menu-editor";
 
 import type { PagePublication } from "../../collections/shared/list-workspace/page-publication";
 import type { MenuLink, MenuPage } from "./menu-editor";
+import type { MenuPages, PageChoice } from "./use-menu-pages";
 
 const PAGE_LIMIT = 100;
-
-type PageChoice = MenuPage & { name: string; address: string | null };
-
-export function useMenuPages(site: string | null) {
-  const { data, isError, isPending, refetch } = useSitePages(site);
-
-  const choices = useMemo<PageChoice[] | null>(() => {
-    if (!data) {
-      return null;
-    }
-
-    const addresses = buildPageAddressMap(data);
-
-    return data
-      .map(({ id, title, untitled }) => ({
-        id,
-        title: untitled ? "" : title,
-        name: untitled ? "Untitled page" : title,
-        address: addresses.get(id.toLowerCase()) ?? null,
-      }))
-      .sort(
-        (first, second) =>
-          first.name.localeCompare(second.name) ||
-          (first.address ?? "").localeCompare(second.address ?? ""),
-      );
-  }, [data]);
-
-  return { choices, isError, isPending, refetch };
-}
-
-type MenuPages = ReturnType<typeof useMenuPages>;
 
 const addressText = (page: PageChoice) => page.address ?? "Address unavailable";
 
@@ -175,6 +143,15 @@ export function MenuDestination({
   const current = pages.choices?.find((page) => page.id === link.page);
   const value = link.sitePath ?? (link.href === null ? "page" : "web");
   const id = `destination-${link.id}`;
+  const isMissing = Boolean(site && link.page && !current);
+  const unavailable = isMissing && pages.isReadAfterSave;
+
+  const failed =
+    isMissing && !unavailable && pages.isError && !pages.isFetching;
+
+  const loading = isMissing && !unavailable && !failed;
+  const unchecked = Boolean(current) && pages.hasFailedAfterRefusal;
+  const problemId = `${id}-problem`;
   const warning = link.page ? pageWarning(publication, link.page) : null;
   const visited = link.page ? publication.paths?.[link.page] : null;
 
@@ -267,6 +244,9 @@ export function MenuDestination({
                     type="button"
                     variant="outline"
                     disabled={disabled || !site}
+                    aria-describedby={
+                      unavailable || unchecked ? problemId : undefined
+                    }
                   >
                     {link.page ? "Change page" : "Choose a page"}
                   </Button>
@@ -301,19 +281,25 @@ export function MenuDestination({
             )}
           </div>
           {!site && <p>Choose a website first.</p>}
-          {link.page && pages.isPending && (
-            <p>Loading the page’s title and address…</p>
-          )}
-          {link.page && pages.choices && !current && (
-            <p>
+          {loading && <p>Loading the page’s title and address…</p>}
+          {unavailable && (
+            <p id={problemId} className="text-destructive">
               This page is unavailable on this website. Choose another page or
               remove this link.
             </p>
           )}
-          {link.page && pages.isError && (
+          {unchecked && (
+            <p id={problemId}>
+              We couldn’t check whether this page is still there. Choose “Change
+              page” to try again.
+            </p>
+          )}
+          {failed && (
             <p>
-              We couldn’t load the page’s title and address. Reload to try
-              again.
+              We couldn’t load the page’s title and address.{" "}
+              {disabled
+                ? "Reload to try again."
+                : "Choose “Change page” to try again."}
             </p>
           )}
           {warning && <p className="text-muted-foreground">{warning}</p>}

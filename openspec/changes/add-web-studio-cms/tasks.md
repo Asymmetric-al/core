@@ -71,11 +71,19 @@ generation compiler and head in 2.5 and 2.6 are the later target.
 - [ ] 3.1 Add Page Placement Revision parent, normalized segment and sibling
       order; deterministic paths and breadcrumbs; cycle, depth, reserved-claim,
       uniqueness, normalization and same-scope invariants.
+      The English Structure view searches draft titles and derived addresses
+      across all levels. It counts matching pages, shows their ancestors and
+      restores the previous expansion and pagination when cleared. Move before
+      and Move after use the complete sibling order and the same conflict checks
+      as Move up and Move down. Addresses and menus stay the same.
 - [ ] 3.2 Add small and high-fan-out move/rename impact preparation, searchable
       resumable descendant review, atomic branch activation, and 2,000-
       descendant qualification without request-time descendant writes.
 - [ ] 3.3 Add permanent same-Page predecessor reservations and direct current-
       route resolution without chains or mutable request-time traversal.
+      Before upgrading a flat store, reconcile routes, references and release
+      history by tenant, website and locale with the read-only page inventory.
+      Quarantine disputed claims and stop before migration.
 - [ ] 3.4 Add the one exact historical-path repair lane with stable same-Site/
       locale ordinary target identity, strict conflict proof, and no patterns,
       external targets, query transforms, priorities or schedules.
@@ -296,7 +304,9 @@ generation compiler and head in 2.5 and 2.6 are the later target.
       and no direct public or downstream effects.
 - [ ] 8.5 Add deliberate Site/locale context switching, acknowledged-work
       preservation through auth expiry, current revocation and non-enumerating
-      denial across every Web Studio surface.
+      denial across every Web Studio surface. The top bar identifies the
+      organization, website, environment and English locale. Language controls
+      wait for multi-locale authoring.
 - [ ] 8.6 Add incident-bound read-only Engine Diagnostics with current incident,
       fresh AAL2, least-disclosure scope, ledger-before-read, bounded duration,
       immediate revocation, redacted output and zero repair mutation.

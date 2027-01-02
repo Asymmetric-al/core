@@ -17,7 +17,10 @@ import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { SearchIcon } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
+import { useCallback, useRef } from "react";
 import { z } from "zod";
+
+import type { RefCallback, RefObject } from "react";
 
 const SUMMARY_ROW_LIMIT = 5;
 
@@ -30,6 +33,10 @@ const branchRowSchema = z.object({
 });
 
 const branchReviewSchema = z.object({
+  prepared: z.int().nonnegative().optional(),
+  changed: z.boolean().optional(),
+  search: z.string().optional(),
+  offset: z.int().nonnegative().optional(),
   path: z.string(),
   rootBlocker: z.string().nullable().catch(null),
   count: z.number().int().nonnegative(),
@@ -60,14 +67,14 @@ export async function fetchPageBranchReview({
   apiRoute,
   siteId,
   docId,
-  search = "",
+  search = null,
   offset = 0,
   signal,
 }: {
   apiRoute: string;
   siteId: string;
   docId: string;
-  search?: string;
+  search?: string | null;
   offset?: number;
   signal?: AbortSignal;
 }): Promise<BranchReviewOutcome> {
@@ -75,9 +82,12 @@ export async function fetchPageBranchReview({
     siteId,
     docId,
     offset: String(offset),
+    prepares: "1",
   });
 
-  if (search) {
+  if (search === null) {
+    params.set("resume", "1");
+  } else if (search) {
     params.set("search", search);
   }
 
@@ -130,17 +140,122 @@ export async function fetchPageBranchReview({
   }
 }
 
-function focusSearch(input: HTMLInputElement | null) {
-  input?.focus();
+const progressSchema = z.object({ prepared: z.int().nonnegative() });
+
+export async function prepareBranchBatch({
+  apiRoute,
+  siteId,
+  docId,
+  search,
+  offset,
+  review,
+  signal,
+}: {
+  apiRoute: string;
+  siteId: string;
+  docId: string;
+  search: string;
+  offset: number;
+  review: BranchReviewData;
+  signal: AbortSignal;
+}): Promise<BranchReviewOutcome> {
+  const error =
+    "We couldn’t finish preparing these pages. Try again to continue.";
+
+  try {
+    const response = await fetch(
+      formatAdminURL({ apiRoute, path: "/web-studio/prepare-branch" }),
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          siteId,
+          docId,
+          path: review.path,
+          digest: review.digest,
+          prepared: review.prepared,
+          search,
+          offset,
+        }),
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(budgetLimit("publish.branchRequestTime")),
+        ]),
+      },
+    );
+
+    const raw: unknown = await response.json();
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error: branchErrorSchema.safeParse(raw).data?.error ?? error,
+      };
+    }
+
+    const { prepared } = progressSchema.parse(raw);
+
+    if (
+      prepared > review.count ||
+      (prepared < review.count && prepared <= (review.prepared ?? 0))
+    ) {
+      return { ok: false, status: 503, error };
+    }
+
+    return { ok: true, review: { ...review, prepared, search, offset } };
+  } catch {
+    return { ok: false, status: 0, error };
+  }
+}
+
+export function preparationMessage(
+  prepared: number,
+  count: number,
+  stopped = false,
+) {
+  const pages = `${prepared.toLocaleString("en-US")} of ${count.toLocaleString("en-US")} pages`;
+
+  if (stopped) {
+    return `${pages} are prepared.`;
+  }
+
+  return prepared === count
+    ? "All pages are ready to publish."
+    : `Preparing ${pages}. You can close this window and come back.`;
+}
+
+export function describeOlderList(
+  wantedSearch: string | null,
+  wantedOffset: number,
+  shown: { search: string; offset: number },
+) {
+  if (wantedSearch === null) {
+    return null;
+  }
+
+  if (wantedSearch !== shown.search) {
+    return "Your newest search couldn’t be read. This list is from before it.";
+  }
+
+  return wantedOffset === shown.offset
+    ? null
+    : "That part of the list couldn’t be read. This is the part from before.";
 }
 
 export function BranchReviewPanel({
   currentPath,
   loading,
   error,
+  retrying,
+  failedRetries,
+  failureView,
+  retryRef,
   review,
   showAll,
   search,
+  listSearch,
   offset,
   disabled,
   onSearchChange,
@@ -151,9 +266,14 @@ export function BranchReviewPanel({
   currentPath: string | null;
   loading: boolean;
   error: string | null;
+  retrying: boolean;
+  failedRetries: number;
+  failureView: RefCallback<HTMLElement>;
+  retryRef: RefObject<HTMLButtonElement | null>;
   review: BranchReviewData | null;
   showAll: boolean;
   search: string;
+  listSearch: string;
   offset: number;
   disabled: boolean;
   onSearchChange: (next: string) => void;
@@ -161,7 +281,16 @@ export function BranchReviewPanel({
   onShowAll: () => void;
   onRetry: () => void;
 }) {
-  if (loading && !review) {
+  const focusOnExpand = useRef(false);
+
+  const focusSearch = useCallback((input: HTMLInputElement | null) => {
+    if (input && focusOnExpand.current) {
+      focusOnExpand.current = false;
+      input.focus();
+    }
+  }, []);
+
+  if (loading && !review && !error && !showAll) {
     return (
       <div
         role="status"
@@ -173,55 +302,62 @@ export function BranchReviewPanel({
     );
   }
 
-  if (error) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t check moving pages</AlertTitle>
-        <AlertDescription>
-          <div className="flex flex-col gap-2">
-            <span>{error}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="self-start"
-              disabled={disabled}
-              onClick={onRetry}
-            >
-              Check again
-            </Button>
-          </div>
-        </AlertDescription>
-      </Alert>
-    );
-  }
+  const checking = retrying && !review;
 
-  if (!review) {
-    return null;
-  }
+  const failure = error ? (
+    <Alert
+      variant={checking ? "default" : "destructive"}
+      role="group"
+      ref={failureView}
+    >
+      {checking ? null : <AlertTitle>Couldn’t check moving pages</AlertTitle>}
+      <AlertDescription>
+        {checking ? null : (
+          <p key={failedRetries} role="alert">
+            {error}
+          </p>
+        )}
+        <span className={checking ? undefined : "sr-only"} role="status">
+          {checking ? "Checking pages below this one…" : null}
+          {retrying && !checking ? "Checking…" : null}
+        </span>
+        <Button
+          ref={retryRef}
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || retrying}
+          focusableWhenDisabled
+          onClick={onRetry}
+        >
+          {retrying ? "Checking…" : "Check again"}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  ) : null;
 
   const pageSize = budgetLimit("publish.branchReviewRows");
+  const count = review?.count ?? 0;
+  const rows = review?.rows ?? [];
+  const shownRows = showAll ? rows : rows.slice(0, SUMMARY_ROW_LIMIT);
 
-  const shownRows = showAll
-    ? review.rows
-    : review.rows.slice(0, SUMMARY_ROW_LIMIT);
+  const canTurn = !disabled && !loading && showAll && search === listSearch;
+  const hasPrevious = canTurn && offset > 0;
+  const hasNext = canTurn && offset + rows.length < (review?.matches ?? 0);
 
-  const hasPrevious = showAll && offset > 0;
-  const hasNext = showAll && offset + review.rows.length < review.matches;
+  const tooLargeLimit = Math.max(1, count - 1).toLocaleString("en-US");
 
-  const tooLargeLimit = Math.max(1, review.count - 1).toLocaleString("en-US");
+  let headline = `${count} pages below it move with it`;
 
-  let headline = `${review.count} pages below it move with it`;
-
-  if (review.tooLarge) {
+  if (review?.tooLarge) {
     headline = `More than ${tooLargeLimit} pages below it move with it`;
-  } else if (review.count === 1) {
+  } else if (count === 1) {
     headline = "1 page below it moves with it";
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {!review.rootBlocker && review.path ? (
+      {review?.path && !review.rootBlocker ? (
         <dl className="flex flex-col gap-1 text-sm">
           {currentPath ? (
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -235,13 +371,13 @@ export function BranchReviewPanel({
           </div>
         </dl>
       ) : null}
-      {review.rootBlocker ? (
+      {review?.rootBlocker ? (
         <Alert variant="destructive">
           <AlertTitle>This page can’t move yet</AlertTitle>
           <AlertDescription>{review.rootBlocker}</AlertDescription>
         </Alert>
       ) : null}
-      {review.tooLarge && !review.rootBlocker ? (
+      {review?.tooLarge && !review.rootBlocker ? (
         <Alert variant="destructive">
           <AlertTitle>Too many pages move at once</AlertTitle>
           <AlertDescription>
@@ -250,26 +386,42 @@ export function BranchReviewPanel({
           </AlertDescription>
         </Alert>
       ) : null}
-      {review.count > 0 ? (
+      {count > 0 || error || (loading && showAll) ? (
         <section
           aria-label="Pages below this page"
-          className="flex flex-col gap-2"
+          className="flex min-w-0 flex-col gap-2"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium text-foreground">{headline}</p>
-            {!showAll && review.count > SUMMARY_ROW_LIMIT ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                onClick={onShowAll}
-              >
-                View all
-              </Button>
-            ) : null}
-          </div>
-          {review.blockerCount > 0 ? (
+          {count > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium text-foreground">{headline}</p>
+              {!showAll && count > SUMMARY_ROW_LIMIT ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => {
+                    focusOnExpand.current = true;
+                    onShowAll();
+                  }}
+                >
+                  View all
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {review?.prepared !== undefined &&
+          !review.blockerCount &&
+          !review.rootBlocker ? (
+            <p className="text-sm text-muted-foreground">
+              {preparationMessage(
+                review.prepared,
+                review.count,
+                error !== null,
+              )}
+            </p>
+          ) : null}
+          {review && review.blockerCount > 0 ? (
             <p className="text-xs font-medium text-destructive">
               {review.blockerCount === 1
                 ? "1 page can’t move yet. Open it, fix what its note says, publish it, then check again."
@@ -297,7 +449,7 @@ export function BranchReviewPanel({
               />
             </InputGroup>
           ) : null}
-          {loading ? (
+          {loading && !error ? (
             <div
               role="status"
               className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -306,8 +458,9 @@ export function BranchReviewPanel({
               Updating list…
             </div>
           ) : null}
+          {failure}
           {shownRows.length > 0 ? (
-            <ul className="m-0 flex max-h-60 list-none flex-col gap-2 overflow-y-auto p-0">
+            <ul className="m-0 flex min-w-0 max-h-60 list-none flex-col gap-2 overflow-y-auto p-0">
               {shownRows.map((row) => (
                 <li key={row.pageId}>
                   <Item variant="outline" size="sm" render={<div />}>
@@ -331,14 +484,15 @@ export function BranchReviewPanel({
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : null}
+          {review && shownRows.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              {search.trim()
-                ? `No pages match “${search.trim()}”.`
+              {listSearch.trim()
+                ? `No pages match “${listSearch.trim()}”.`
                 : "No moving pages to list."}
             </p>
-          )}
-          {showAll && review.matches > pageSize ? (
+          ) : null}
+          {showAll && review && review.matches > pageSize ? (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
               <span>
                 Showing {offset + 1}–
@@ -350,7 +504,7 @@ export function BranchReviewPanel({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={disabled || loading || !hasPrevious}
+                  disabled={!hasPrevious}
                   focusableWhenDisabled
                   onClick={() => onOffsetChange(Math.max(0, offset - pageSize))}
                 >
@@ -360,7 +514,7 @@ export function BranchReviewPanel({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={disabled || loading || !hasNext}
+                  disabled={!hasNext}
                   focusableWhenDisabled
                   onClick={() => onOffsetChange(offset + pageSize)}
                 >

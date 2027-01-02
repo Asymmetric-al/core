@@ -191,6 +191,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "pin_organization_fund",
   "place_accounting_login",
   "prepare_reimbursement_package",
+  "prepare_site_page_branch",
   "preview_posted_gift_change",
   "preview_worker_restriction",
   "read_accounting_policy",

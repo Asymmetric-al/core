@@ -180,7 +180,9 @@ describe("FR-154: a held save is not started again and again", () => {
       await pass(wait);
       expect(savedTitles(network)).toEqual(["One", "Three", "Two"]);
       expect(startedSaves() - started).toBeLessThanOrEqual(1);
-      expect(state().autosave[0]).toBe("Not saved");
+      expect(state().autosave[0]).toBe(
+        status === 503 ? "Save unconfirmed" : "Not saved",
+      );
       expect(asksBeforeUnload()).toBe(true);
 
       await pass(30_000);

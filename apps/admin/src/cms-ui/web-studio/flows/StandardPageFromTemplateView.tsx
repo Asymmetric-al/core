@@ -25,6 +25,7 @@ import {
   useCallback,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -35,6 +36,7 @@ import { pageAddressFromParts } from "../../../cms/page-address";
 import { FOLDER_UUID_PATTERN } from "../../../cms/folders/name-rules";
 import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
+import { rememberEditorFocus } from "../shell/web-studio-open-created";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
 import { usePagePublication } from "../collections/shared/list-workspace/page-publication";
 import { ArticleDateInput } from "../pages/document/ArticleDateField";
@@ -288,7 +290,7 @@ const draftRefusalSchema = z.object({
     .catch(undefined),
 });
 
-function StandardPageFromTemplateViewContent() {
+function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
@@ -319,7 +321,17 @@ function StandardPageFromTemplateViewContent() {
   const [parentPickerOpened, setParentPickerOpened] = useState(false);
   const [reference, setReference] = useState(missionaryParam);
   const [slugEdited, setSlugEdited] = useState(false);
-  const [isCreated, setIsCreated] = useState(false);
+  const [savedPath, setSavedPath] = useState<string | null>(null);
+  const isCreated = savedPath !== null;
+
+  useLayoutEffect(() => {
+    if (isCreated) {
+      return reset;
+    }
+
+    return () => undefined;
+  }, [isCreated, reset]);
+
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
   const templates = useStudioTemplates();
   const preselected = templates.find((item) => item.id === templateParam);
@@ -617,20 +629,23 @@ function StandardPageFromTemplateViewContent() {
       const draft = draftResponseSchema.safeParse(body).data;
 
       if (draft && draft.id !== 0 && draft.id !== "" && draft.collectionSlug) {
-        setIsCreated(true);
-        router.push(
-          appPathname(
-            formatAdminURL({
-              adminRoute: routes.admin,
-              path: `/collections/${draft.collectionSlug}/${draft.id}`,
-            }),
-          ),
+        rememberEditorFocus(draft.id);
+
+        const path = appPathname(
+          formatAdminURL({
+            adminRoute: routes.admin,
+            path: `/collections/${draft.collectionSlug}/${draft.id}`,
+          }),
         );
+
+        setSavedPath(path);
+        router.push(path);
       }
     },
   });
 
-  const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+  const submitting = useSelector(form.store, (state) => state.isSubmitting);
+  const isSubmitting = submitting || isCreated;
 
   const hasTypedText = useSelector(form.store, ({ values }) =>
     Boolean(values.title.trim() || values.slug.trim()),
@@ -685,9 +700,10 @@ function StandardPageFromTemplateViewContent() {
           : "/web-studio/collections/pages"
       }
       error={retryMessage ?? submitError ?? unavailable}
+      savedPath={savedPath}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
-      isSubmitting={isSubmitting || isCreated}
+      isSubmitting={isSubmitting}
       canSubmit={
         retry ||
         (Boolean(template) &&
@@ -986,9 +1002,11 @@ function StandardPageFromTemplateViewContent() {
 }
 
 export function StandardPageFromTemplateView() {
+  const [visit, reset] = useReducer((previous: number) => previous + 1, 0);
+
   return (
     <Suspense fallback={<StudioFlowLoading />}>
-      <StandardPageFromTemplateViewContent />
+      <StandardPageFromTemplateViewContent key={visit} reset={reset} />
     </Suspense>
   );
 }

@@ -176,6 +176,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           status: 503,
           json: { errors: [{ data: { code: "save_in_progress" } }] },
         });
+        expect(reply).not.toHaveProperty("receiptChecked");
         expect(logged).not.toHaveBeenCalled();
       } finally {
         clearTimeout(timer);
@@ -1048,6 +1049,7 @@ describe("AL-1347 Web Studio save receipts", () => {
 
       expect(ended.status).toBe(401);
       expect(ended.refusal).toBeTruthy();
+      expect(ended).not.toHaveProperty("receiptChecked");
       await expect(
         s.restAs(ana, "POST", path, data, {
           headers,
@@ -1542,7 +1544,10 @@ describe("AL-1347 Web Studio save receipts", () => {
           { headers: { [KEY]: key } },
         );
 
-      expect((await create()).status).toBe(400);
+      await expect(create()).resolves.toMatchObject({
+        status: 400,
+        receiptChecked: true,
+      });
       await expect(receipts(key)).resolves.toHaveLength(0);
 
       const stale = await s.restAs(

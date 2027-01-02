@@ -7,7 +7,12 @@ import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 import type { OpenEditor } from "./web-studio-open-editors";
 import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
-type Refused = { readonly order: number; readonly refusal: WebStudioRefusal };
+type Refused = {
+  readonly order: number;
+  readonly refusal: WebStudioRefusal;
+  readonly savedKey?: string;
+  readonly restore: boolean;
+};
 
 type Fetch = (
   input: RequestInfo | URL,
@@ -17,7 +22,7 @@ type Fetch = (
 let sentCalls = 0;
 let newestAccepted = 0;
 let refusedInTab: Refused | null = null;
-let openRefusal: WebStudioRefusal | null = null;
+let openRefusal: Refused | null = null;
 
 const refusedSaves = new WeakMap<OpenEditor, Refused>();
 const listeners = new Set<() => void>();
@@ -44,14 +49,13 @@ function newestRefused(): Refused | null {
 }
 
 function closedRefusal(): WebStudioRefusal | null {
-  return openRefusal === null && !documentCreates.hasUnconfirmedCreate()
+  return openRefusal === null && !documentCreates.recovery()
     ? (newestRefused()?.refusal ?? null)
     : null;
 }
 
-function recordAccepted(order: number, savedBy: readonly OpenEditor[] = []) {
-  let changes = order > newestAccepted;
-  newestAccepted = Math.max(newestAccepted, order);
+function clearEarlierRefusals(order: number, savedBy: readonly OpenEditor[]) {
+  let changes = false;
 
   for (const editor of savedBy) {
     const refused = refusedSaves.get(editor);
@@ -62,7 +66,12 @@ function recordAccepted(order: number, savedBy: readonly OpenEditor[] = []) {
     }
   }
 
-  if (changes) {
+  return changes;
+}
+
+function recordAccepted(order: number, savedBy: readonly OpenEditor[] = []) {
+  if (clearEarlierRefusals(order, savedBy) || order > newestAccepted) {
+    newestAccepted = Math.max(newestAccepted, order);
     publish();
   }
 }
@@ -90,7 +99,7 @@ function recordRefused(
   const isFirst = !isTold && newestRefused() === refused;
 
   if (isFirst) {
-    openRefusal = refused.refusal;
+    openRefusal = refused;
   }
 
   publish();
@@ -102,11 +111,13 @@ export function followCall({
   fetch,
   provesChoice,
   savedKey,
+  restore = false,
   isSaveAnswer,
 }: {
   fetch: Fetch;
   provesChoice: boolean;
   savedKey?: string;
+  restore?: boolean;
   isSaveAnswer?: (response: Response) => boolean;
 }) {
   const savedBy = savedKey === undefined ? [] : openEditors(savedKey);
@@ -128,10 +139,17 @@ export function followCall({
       return response;
     },
     accepted: () => recordAccepted(order, savedBy),
-    refused: (refusal: string | null): boolean =>
-      order > 0 &&
-      isWebStudioRefusal(refusal) &&
-      recordRefused({ order, refusal }, savedBy),
+    refused: (refusal: string | null): boolean => {
+      if (order > 0 && isWebStudioRefusal(refusal)) {
+        return recordRefused({ order, refusal, savedKey, restore }, savedBy);
+      }
+
+      if (clearEarlierRefusals(order, savedBy)) {
+        publish();
+      }
+
+      return false;
+    },
   };
 }
 
@@ -164,11 +182,19 @@ function subscribe(listener: () => void) {
 export function useWebStudioRefusalNotice(): WebStudioRefusal | null {
   return useSyncExternalStore(
     subscribe,
-    () => openRefusal,
+    () => openRefusal?.refusal ?? null,
     () => null,
   );
 }
 
 export function useWebStudioStaleRefusal(): WebStudioRefusal | null {
   return useSyncExternalStore(subscribe, closedRefusal, () => null);
+}
+
+export function useRefusedCall() {
+  return useSyncExternalStore(
+    subscribe,
+    () => openRefusal ?? (documentCreates.recovery() ? null : newestRefused()),
+    () => null,
+  );
 }

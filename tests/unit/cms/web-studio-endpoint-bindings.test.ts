@@ -89,6 +89,7 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
           "webStudioWithdrawEndpoint",
           "webStudioHeadsEndpoint",
           "webStudioPageBranchEndpoint",
+          "webStudioPrepareBranchEndpoint",
           "webStudioPagePublicationEndpoint",
         ],
         arguments: ["publishPorts"],

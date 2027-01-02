@@ -219,19 +219,119 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       navigationHeadRevision: null,
       reach: "listed",
       path: "/about",
+      code: "published",
       alreadyFulfilled: false,
     });
   });
 
+  it("returns the first release on replay and never calls a malformed receipt a publication", async () => {
+    const choice = {
+      intentId: intentA,
+      pageDocId: pageDocA,
+      pageVersionId: pageVersionA,
+      pageSlug: "about",
+      pageBody: { title: "About", blocks: [] },
+      pageMediaAssetIds: [],
+      pageReferencedWorkerIds: [],
+      pageReferencedFundIds: [],
+      navigationDocId: null,
+      navigationUpdatedAt: null,
+      navigationBody: null,
+      contentDigest: "a".repeat(64),
+    };
+
+    const receipt = {
+      tenant_id: tenantA,
+      site_id: siteA,
+      intent_id: intentA,
+      reach: "listed",
+      page_release_id: releaseA,
+      navigation_release_id: null,
+      already_fulfilled: true,
+    };
+
+    mocks.adminRpc.mockResolvedValueOnce({ data: receipt, error: null });
+    await expect(fulfilSitePublish(choice)).resolves.toMatchObject({
+      code: "replay",
+      alreadyFulfilled: true,
+      pageReleaseId: releaseA,
+      intentId: intentA,
+    });
+
+    for (const data of [
+      null,
+      { ...receipt, already_fulfilled: "false" },
+      { ...receipt, page_release_id: null },
+      { ...receipt, page_release_id: "invalid" },
+      { ...receipt, tenant_id: "invalid" },
+      { ...receipt, site_id: "invalid" },
+      { ...receipt, intent_id: randomUUID() },
+    ]) {
+      mocks.adminRpc.mockResolvedValueOnce({ data, error: null });
+      await expect(fulfilSitePublish(choice)).rejects.toMatchObject({
+        code: "outcome_unknown",
+      });
+    }
+  });
+
   it.each([
+    ...["40P01", "57014", "P0001", "42883"].map((code) => ({
+      code,
+      hint: null,
+      expected: {
+        status: 503,
+        code: "busy",
+        message: "Nothing was published. Try again.",
+      },
+    })),
+    {
+      code: "08006",
+      hint: null,
+      expected: { status: 503, code: "outcome_unknown" },
+    },
+    {
+      code: "55006",
+      hint: null,
+      expected: { status: 409, code: "busy" },
+    },
     {
       code: "55P03",
       hint: null,
       expected: {
         status: 503,
+        code: "busy",
         message:
           "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
       },
+    },
+    {
+      code: "22023",
+      hint: "intent_pair_mismatch",
+      expected: { status: 400, code: "stale" },
+    },
+    {
+      code: "40001",
+      hint: "head_cas_conflict",
+      expected: { status: 409, code: "live_release_changed" },
+    },
+    {
+      code: "22023",
+      hint: "intent_expired",
+      expected: { status: 400, code: "intent_expired" },
+    },
+    {
+      code: "42501",
+      hint: null,
+      expected: {
+        status: 403,
+        code: "revoked",
+        message: "This website or your access changed.",
+      },
+    },
+    {
+      code: "P0002",
+      hint: null,
+      expected: { status: 404, code: "not_found" },
     },
     {
       code: "22023",
@@ -239,8 +339,12 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       expected: { status: 409, code: "live_release_changed" },
     },
   ])(
-    "explains a publication that waited or moved ($code)",
+    "explains a publication that waited or moved ($code, $hint)",
     async ({ code, hint, expected }) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const unexpected = ["P0001", "42883", "08006"].includes(code);
+
       mocks.adminRpc.mockResolvedValueOnce({
         data: null,
         error: { code, hint, message: "Interrupted" },
@@ -261,6 +365,13 @@ describe("AL-2680 publish API routes & fulfilment", () => {
           contentDigest: "a".repeat(64),
         }),
       ).rejects.toMatchObject(expected);
+
+      const calls = logged.mock.calls.filter(
+        ([message]) => message === "[cms.publish.fulfil] Request failed",
+      );
+
+      logged.mockRestore();
+      expect(calls).toHaveLength(unexpected ? 1 : 0);
     },
   );
 
@@ -336,7 +447,11 @@ describe("AL-2680 publish API routes & fulfilment", () => {
           navigationBody: null,
           contentDigest: "a".repeat(64),
         }),
-      ).rejects.toMatchObject({ status: expectedStatus });
+      ).rejects.toMatchObject(
+        expectedStatus === 503
+          ? { status: expectedStatus, code: "outcome_unknown" }
+          : { status: expectedStatus },
+      );
     }
 
     expect(logged).toHaveBeenCalledWith(
