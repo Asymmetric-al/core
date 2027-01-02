@@ -265,6 +265,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.field_account_correction_proof",
         "private.field_account_cycle_review",
         "private.field_account_cycle_unlinked",
+        "private.field_account_excluded_designation",
         "private.field_account_gift_gaps",
         "private.field_account_gift_scope",
         "private.field_account_integrity_findings",
