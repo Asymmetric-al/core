@@ -17,6 +17,8 @@ import {
   inTx,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { readRows, readText } from "../issue-2681/postgres-result";
+import { behindTheGuards } from "./support-cycle-gifts";
 import {
   capture,
   cyclesFor,
@@ -106,6 +108,22 @@ describe.skipIf(!ADMIN_URL)(
       for (const table of MEASURED) {
         await db.query(`ALTER TABLE ${table} SET (autovacuum_enabled = off)`);
       }
+
+      const guarded = await db.query(`
+        SELECT DISTINCT tgrelid::regclass::text AS name FROM pg_trigger
+         WHERE tgenabled = 'A' AND NOT tgisinternal`);
+
+      await db.query("BEGIN");
+      await behindTheGuards(
+        db,
+        readRows(guarded.rows).map((table) => readText(table.name)),
+        `TRUNCATE ${MEASURED.join(", ")} CASCADE`,
+      );
+      await db.query(
+        "DELETE FROM pg_statistic WHERE starelid = ANY ($1::regclass[])",
+        [MEASURED],
+      );
+      await db.query("COMMIT");
     }, 300_000);
 
     beforeEach(async () => {
@@ -120,6 +138,20 @@ describe.skipIf(!ADMIN_URL)(
     const counted = async (tables = "") => {
       await role(db, null);
       await db.query(`ANALYZE ${tables}`);
+    };
+
+    const countedWithOneGiftEach = async (organizations: number) => {
+      await behindTheGuards(
+        db,
+        ["public.posted_gift_lines"],
+        `INSERT INTO public.posted_gift_lines
+           (id, tenant_id, posted_gift_id, legal_entity_id, currency, line_number, amount, fund_id, is_fee_cover)
+         SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'usd', 1, 100,
+                gen_random_uuid(), false
+           FROM generate_series(1, $1::integer)`,
+        [String(organizations)],
+      );
+      await counted("public.posted_gift_lines");
     };
 
     const given = async ({ org, ana }: Started, gifts: number, day: string) => {
@@ -223,6 +255,15 @@ describe.skipIf(!ADMIN_URL)(
         await counted();
 
         await expect(reviewedAndClosed(large)).resolves.toMatchObject(
+          EACH_ONCE,
+        );
+      }));
+
+    it("reviews and closes a large cycle when the statistics know one gift of each organization", () =>
+      inTx(db, async () => {
+        await countedWithOneGiftEach(200);
+
+        await expect(reviewedAndClosed(await month())).resolves.toMatchObject(
           EACH_ONCE,
         );
       }));
