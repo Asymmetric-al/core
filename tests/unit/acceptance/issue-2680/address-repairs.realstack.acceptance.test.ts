@@ -1594,6 +1594,46 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     expect(visible.rows).toEqual([]);
   });
 
+  it("leaves an old address with a protected name out of the editor's link check when the name has a joining character", async () => {
+    await db.query(
+      "update public.parties set display_name=$2,public_alias='Field team' where id=$1",
+      [id.parties.ok, "José\u200CAna Jones"],
+    );
+
+    const live = await publish("/our-team");
+    const offline = await publish("/our-school");
+    const named = ["/team/jose-ana-jones", "/school/jose-ana-jones"] as const;
+    const ordinary = ["/people", "/pupils"] as const;
+
+    for (const [index, page] of [live, offline].entries()) {
+      await success(repair(named[index] ?? "", page.release));
+      await success(repair(ordinary[index] ?? "", page.release));
+    }
+
+    await success(withdraw(offline));
+    const paths = [...named, ...ordinary];
+
+    const redirects = () => links(paths, site, id.TA, null, "redirects");
+
+    const returning = () =>
+      links(paths, site, id.TA, offline.pageId, "returning");
+
+    await expect(redirects()).resolves.toEqual({
+      [named[0]]: "repair",
+      [ordinary[0]]: "repair",
+    });
+    await expect(returning()).resolves.toEqual({
+      [named[1]]: "repair",
+      [ordinary[1]]: "repair",
+    });
+    await db.query(
+      "update public.parties set security_level='restricted' where id=$1",
+      [id.parties.ok],
+    );
+    await expect(redirects()).resolves.toEqual({ [ordinary[0]]: "repair" });
+    await expect(returning()).resolves.toEqual({ [ordinary[1]]: "repair" });
+  });
+
   it.each(["site_address.replaced", "site_release.withdrawn"])(
     "rolls back the book, receipt and withdrawal together if the %s audit cannot be written",
     async (action) => {
