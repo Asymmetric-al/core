@@ -130,6 +130,9 @@ function openingWords({ state, what, unclearPayouts }: Told) {
     : (OPENINGS.get(what) ?? DISAGREES);
 }
 
+export const needsMoneyTakeBack = ({ kind, what }: CloseItem) =>
+  kind === "entry" && BY_HAND.has(what ?? "");
+
 function entryWords({ state, what }: Told) {
   const byHand = BY_HAND.get(what);
   const why = ENTRY_STATES.get(state) ?? DISAGREES;

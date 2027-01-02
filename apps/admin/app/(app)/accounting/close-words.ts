@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { inDollars } from "./amounts";
 import { reasonProblem } from "./books-words";
-import { providerWords } from "./close-payout-words";
+import { needsMoneyTakeBack, providerWords } from "./close-payout-words";
 import { LEFT_OUT, giftsInWords, inMoney } from "./release-words";
 import type { Section } from "./section-ids";
 
@@ -265,6 +265,14 @@ export function placesOf(finding: CloseFinding): readonly Place[] {
     const first = ELSEWHERE.flatMap(([states, elsewhere]) =>
       items.some(({ state }) => states.has(state ?? "")) ? [elsewhere] : [],
     );
+
+    if (items.some(needsMoneyTakeBack)) {
+      return [
+        REFUNDS,
+        ...first.filter((item) => item !== REFUNDS),
+        ...(place ? [place] : []),
+      ];
+    }
 
     return place ? [...first, place] : first;
   }

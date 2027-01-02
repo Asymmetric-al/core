@@ -615,6 +615,29 @@ describe("AL-3702: closing a month for good", () => {
     },
   );
 
+  it.each([
+    ["booked_twice", "money_settled"],
+    ["amount_differs", "money_returned"],
+  ] as const)("links to Refunds first for %s on %s", async (state, what) => {
+    answers.close = closeOf({
+      findings: findings({
+        code: "payouts",
+        state: "open",
+        found: 1,
+        amountCents: null,
+        items: [fromProvider("entry", state, what)],
+      }),
+    });
+    const view = await open();
+    await view.findByText(/^1 point is left/u);
+    const todo = view.getByRole("list", { name: "Still to do" });
+    expect(
+      within(todo)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toStrictEqual(["Go to Refunds", "Go to Payouts to your bank"]);
+  });
+
   it.each(PROVIDER_ITEMS)(
     "says what is left of a payout or fee in words: %s",
     async (words, one) => {
