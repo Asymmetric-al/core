@@ -915,6 +915,59 @@ leaves cancelled check runs on it, and branch protection on `production` then
 refuses the release push for that commit, even though a newer run of the same
 checks is green.
 
+### The domain release check
+
+Run this by hand after the promotions. It asks, in one command, whether Core's
+own names are healthy, whether sign-in works on Core's name, and whether an
+organization-owned website serves the public and refuses sign-in (item 61 of
+issue 2877). The Release workflow does not run it.
+
+```bash
+node scripts/release/vercel-release.mjs check-domains --site-url https://<test website> --require-sign-in
+```
+
+Use a test organization's own active website name. The command refuses a Core
+name, an IP address, a local name, plain `http`, a port or a path in
+`--site-url`, and asks nothing.
+
+| Setting                                                         | Effect                                                                                                                                                                                       |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--site-path /<page>`                                           | The public page to read, with no `?` or `#`; `/` by default. While `PUBLIC_RELEASES_ENABLED` is off, `/` answers `404` on an organization's name, so name a built-in page such as `/privacy` |
+| `--require-sign-in`                                             | Stops before asking anything when the test sign-in is missing                                                                                                                                |
+| `RELEASE_CHECK_SIGN_IN_EMAIL`, `RELEASE_CHECK_SIGN_IN_PASSWORD` | A donor test account on Core's shared donor address. Pass both through the environment, never as arguments                                                                                   |
+| `VERCEL_<APP>_AUTOMATION_BYPASS_SECRET`                         | Optional. Each goes only to its own project's migration health route, which then must answer with its detail; admin's must also report Payload's database pool as `runtime`                  |
+| `RELEASE_SUPABASE_PROJECT_REF`                                  | Optional. Compared with the detail above, so the command stops before asking anything unless all three bypass values are set. Also names the project's session cookie for the website check  |
+| `RELEASE_SHA`                                                   | Optional. Every app must serve this commit, so leave it unset when the release promoted only some apps                                                                                       |
+| `CORE_SERVE_UNDER_PATHS`                                        | The release's value                                                                                                                                                                          |
+
+**What it checks**
+
+- **Health:** `/api/health` and `/api/health/migrations` on the three production names. With `CORE_SERVE_UNDER_PATHS=1`, `/admin/api/health` and `/missionary/api/health` are requested through the donor front (so the front stamps them for dashboard admission), while each project's `/api/health/migrations` stays on that project's own origin.
+- **Sign-in on Core's name:** `/login` on the donor name answers a page. With the test account it also signs in, reads the session and signs out. A sign-out that fails is a failure, because the test session may still be open. So is a sign-in whose answer is lost: the failure then says to check the test account and end its sessions.
+- **The website:** the public page answers `200` with HTML and sets no cookie, once without cookies and once with made-up session cookies. Every address in `SITE_REFUSALS` (`scripts/release/domain-release-check.mjs`) answers `404` with `no-store`, no `Location` and no cookie. The list starts with the activation proof's own (`packages/api/src/domains/website-refusals.ts`) and uses its rule. It asks:
+  - sign-in and recovery pages: `GET /login`, `/register`, `/forgot-password`;
+  - routes that set, refresh or end a session: `GET /auth/callback`, `/forgot-password/callback`, `/auth/link/release-check` (a made-up link), `/auth/hand-off` and `/api/auth/session`; `POST /api/auth/sign-in`, `/api/auth/sign-in-code`, `/api/auth/sign-in-link`, `/api/auth/registration` and `/api/auth/signout`;
+  - signed-in pages: `GET /donor-dashboard`, `/admin`, `/missionary`, `/web-studio`.
+
+  `/checkout` is not on the list: it is public while guest giving is open.
+
+It follows no redirect, gives each request 20 seconds and the whole check three
+minutes, and never repeats a request. It prints a line for each part that
+passed, then the verdict as one line of JSON, and exits `1` naming each failure.
+It prints no account, password, cookie or bypass value.
+
+Read `signIn.proof` in the verdict. `signed-in` proves a sign-in. `login-screen`
+proves only that the page answers: without the test account the command can pass
+on that alone. A release record therefore needs `--require-sign-in`,
+`RELEASE_SUPABASE_PROJECT_REF` and all three
+`VERCEL_<APP>_AUTOMATION_BYPASS_SECRET` values (which the command already
+requires once the project reference is set). With `RELEASE_SUPABASE_PROJECT_REF`
+set, the made-up cookies include the project's own
+`__Host-sb-<ref>-auth-token`, holding an expired session in the real shape;
+without it, they carry no cookie the website's Supabase client would read. Runs
+that are not release evidence can keep the project reference optional. No real
+session is sent either way; the proxy's own tests cover that.
+
 ### If the route probe stops a promotion
 
 The job ends red with

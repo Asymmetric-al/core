@@ -224,7 +224,7 @@ describe("release job: Vercel steps", () => {
           VERCEL_TOKEN: "token-fixture",
         }),
       ).rejects.toThrow(
-        "Usage: vercel-release.mjs plan|preflight|deploy|check|probe|register-jobs",
+        "Usage: vercel-release.mjs plan|preflight|deploy|check|probe|register-jobs|check-domains",
       );
     },
   );
