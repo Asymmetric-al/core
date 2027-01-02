@@ -63,10 +63,16 @@ export const checkpointPage: CollectionAfterChangeHook<{
           (protectedVersions.size === 0 ||
             (await pageNeedsPruning(req.payload, scope, protectedVersions)))
         ) {
-          await prunePageVersions(req.payload, scope, protectedVersions);
+          await prunePageVersions(
+            req.payload,
+            scope,
+            protectedVersions,
+            actor.userId,
+          );
         }
-      } catch {
+      } catch (error) {
         req.payload.logger.warn(
+          { err: error },
           "Page history cleanup deferred until the next save.",
         );
       }

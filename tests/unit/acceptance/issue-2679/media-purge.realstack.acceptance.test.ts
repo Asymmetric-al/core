@@ -1542,6 +1542,30 @@ describe.skipIf(!ADMIN_URL)(
       expect(readRequiredRow(fresh.claims[0]).storage_keys).toContain(freshKey);
     });
 
+    it("records the version of the application that finished a purge, and none for an earlier application", async () => {
+      const finish = async (counts: JsonBodyObject) => {
+        const run = await openRun();
+        await rpc(
+          "SELECT public.finish_media_purge_run($1,'completed',$2::jsonb,null) AS res",
+          [run.fencing_token, JSON.stringify(counts)],
+        );
+
+        const { rows } = await pool.query(
+          "SELECT status, purged_count, app_profile FROM public.media_purge_runs WHERE id=$1",
+          [run.run_id],
+        );
+
+        return rows;
+      };
+
+      await expect(finish({ purged: 2, appProfile: 3 })).resolves.toEqual([
+        { status: "completed", purged_count: 2, app_profile: 3 },
+      ]);
+      await expect(finish({ purged: 2 })).resolves.toEqual([
+        { status: "completed", purged_count: 2, app_profile: null },
+      ]);
+    });
+
     it("round 2: a finisher blocked behind takeover cannot overwrite the superseded history", async () => {
       const run = await openRun();
       const opener = await pool.connect();

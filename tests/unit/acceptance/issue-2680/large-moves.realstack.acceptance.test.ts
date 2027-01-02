@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { RaceFixture } from "./publish-race-fixture";
 import { randomUUID } from "node:crypto";
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import type { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 import { z } from "zod";
@@ -660,13 +661,23 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await one.query("commit");
 
       const saved = await db.query(
-        "select actor_id,used_at is not null as used, jsonb_array_length(compiled) as copies from private.site_branch_preparations where site_id=$1 order by used_at nulls last",
+        "select actor_id,used_at is not null as used, jsonb_array_length(compiled) as copies, database_profile from private.site_branch_preparations where site_id=$1 order by used_at nulls last",
         [f.site],
       );
 
       expect(saved.rows).toEqual([
-        { actor_id: f.publisher, used: true, copies: 0 },
-        { actor_id: f.publisher, used: false, copies: 250 },
+        {
+          actor_id: f.publisher,
+          used: true,
+          copies: 0,
+          database_profile: CAPACITY_PROFILE.version,
+        },
+        {
+          actor_id: f.publisher,
+          used: false,
+          copies: 250,
+          database_profile: CAPACITY_PROFILE.version,
+        },
       ]);
     });
   });
@@ -700,7 +711,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
         select concat_ws(' ',attname,format_type(atttypid,atttypmod),attnotnull,pg_get_expr(adbin,adrelid)),relacl::text
         from pg_attribute a join pg_class c on c.oid=a.attrelid
         left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum
-        where a.attnum>0 and (a.attrelid='private.site_branch_preparations'::regclass
+        where a.attnum>0 and ((a.attrelid='private.site_branch_preparations'::regclass and attname<>'database_profile')
           or (a.attrelid='public.site_releases'::regclass and attname='capacity_profile'))
         order by body`)
         ).rows;

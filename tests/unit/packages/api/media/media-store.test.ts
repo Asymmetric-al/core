@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { AuthClient } from "@supabase/supabase-js";
 import {
   afterAll,
@@ -401,7 +402,12 @@ describe("media purge claim isolation", () => {
         p_failure_code: "invalid_storage_key_prefix",
       },
     ]);
-    expect(calls.finished).toMatchObject([{ p_status: "completed" }]);
+    expect(calls.finished).toMatchObject([
+      {
+        p_status: "completed",
+        p_counts: { appProfile: CAPACITY_PROFILE.version },
+      },
+    ]);
   });
 
   it("reports an unidentifiable claim as a failed run after processing valid siblings", async () => {
@@ -425,7 +431,10 @@ describe("media purge claim isolation", () => {
       { p_claim_id: valid.claim_id, p_outcome: "purged" },
     ]);
     expect(calls.finished).toMatchObject([
-      { p_status: "failed", p_counts: { purged: 1 } },
+      {
+        p_status: "failed",
+        p_counts: { purged: 1, appProfile: CAPACITY_PROFILE.version },
+      },
     ]);
   });
 

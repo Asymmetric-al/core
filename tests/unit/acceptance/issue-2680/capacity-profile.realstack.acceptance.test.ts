@@ -36,6 +36,26 @@ import {
 const OPEN_LIMIT = budgetLimit("publish.openConfirmations");
 const MIGRATION = migration("_al1416_capacity_profile");
 
+const RECORDED_ACTIONS = [
+  "site_release.withdrawn",
+  "site_address.repaired",
+  "site_address.replaced",
+  "media_asset.contained",
+  "site_created",
+  "site_identity_updated",
+  "organization_fund_created",
+  "organization_fund_updated",
+] as const;
+
+const rollbackOf = (file: string) =>
+  file.replace(/(\d{14}_al1416)/, "rollback_$1");
+
+const migrationText = (file: string) =>
+  readFileSync(file, "utf-8").replaceAll(
+    /^(?:BEGIN|COMMIT);$|^SELECT pg_notify.*$/gm,
+    "",
+  );
+
 type SqlNumber = [BudgetName, string, RegExp, (number | "lookahead")?];
 
 const NOTE_CONSTRAINT = "funds_public_note_length_check";
@@ -246,6 +266,11 @@ const NUMBERS_IN_SQL: SqlNumber[] = [
     "purge.leaseSeconds",
     "public.open_media_purge_run",
     /COALESCE\(p_ttl_seconds, (\d+)\)/,
+  ],
+  [
+    "purge.delayDays",
+    "tenant_guard.delete_media_asset",
+    /v_purge_after := v_now \+ INTERVAL '(\d+) days'/,
   ],
 ];
 
@@ -499,14 +524,8 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
   });
 
   describe("going back", () => {
-    const body = (file: string) =>
-      readFileSync(file, "utf-8").replaceAll(
-        /^(?:BEGIN|COMMIT);$|^SELECT pg_notify.*$/gm,
-        "",
-      );
-
-    const forward = body(MIGRATION);
-    const back = body(MIGRATION.replace(/(\d{14}_al1416)/, "rollback_$1"));
+    const forward = migrationText(MIGRATION);
+    const back = migrationText(rollbackOf(MIGRATION));
 
     const versions = async () => {
       const { rows } = await db.query(
@@ -627,6 +646,204 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
       await refuseBack(/^This role may not see every release/);
       await db.query("reset role");
       await expect(parts()).resolves.toEqual(installed);
+    });
+  });
+
+  describe("the version in the record of an operation", () => {
+    const record = async (
+      action: string,
+      details: string | null = '{"reason":"Kept"}',
+    ) => {
+      const { rows } = await db.query(
+        `insert into public.audit_logs (tenant_id, action, resource_type, details)
+         values ($1, $2, 'test', $3) returning id, details`,
+        [id.TA, action, details],
+      );
+
+      return readRow(rows[0]);
+    };
+
+    const setVersion = async (change: string) => {
+      await db.query(
+        `alter table public.site_releases alter column capacity_profile ${change}`,
+      );
+    };
+
+    const takeOffline = async () => {
+      const published = await receipt(
+        fulfil(await intentOf(open({ parts: "page" })), "page"),
+      );
+
+      await receipt(
+        run(
+          "authenticated",
+          author,
+          `select public.withdraw_site_release(
+            ${lit(id.TA)}, ${lit(site)}, 'page', ${lit(page)}, 'en', 'Wrong picture',
+            ${lit(readText(published.page_release_id))}) as receipt`,
+        ),
+      );
+
+      const { rows } = await db.query(
+        `select h.status, a.details->>'reason' as reason, a.details->'database_profile' as profile
+           from public.site_release_heads h
+           join public.audit_logs a on a.resource_id = h.id::text and a.action = 'site_release.withdrawn'
+          where h.tenant_id = $1`,
+        [id.TA],
+      );
+
+      return rows;
+    };
+
+    it.each(RECORDED_ACTIONS)(
+      "names the version on %s and keeps its other facts",
+      async (action) => {
+        await expect(record(action)).resolves.toMatchObject({
+          details: {
+            reason: "Kept",
+            database_profile: CAPACITY_PROFILE.version,
+          },
+        });
+        await expect(record(action, null)).resolves.toMatchObject({
+          details: { database_profile: CAPACITY_PROFILE.version },
+        });
+      },
+    );
+
+    it("leaves the record of every other action as it was written", async () => {
+      const others = ["site_release.published", "site_status_changed", "test"];
+
+      for (const action of others) {
+        const { details } = await record(action);
+        expect(details).toEqual({ reason: "Kept" });
+        await expect(record(action, null)).resolves.toMatchObject({
+          details: null,
+        });
+      }
+    });
+
+    it("gives a new record the raised version while an older record keeps its own", async () => {
+      const older = await record("site_created");
+      await setVersion(`set default ${CAPACITY_PROFILE.version + 1}`);
+      await record("site_created");
+
+      const { rows } = await db.query(
+        `select id = $2 as older, details->'database_profile' as profile from public.audit_logs
+          where tenant_id = $1 and action = 'site_created' order by 2`,
+        [id.TA, readText(older.id)],
+      );
+
+      expect(rows).toEqual([
+        { older: true, profile: CAPACITY_PROFILE.version },
+        { older: false, profile: CAPACITY_PROFILE.version + 1 },
+      ]);
+    });
+
+    it.each([
+      ["has no version", "drop default"],
+      ["has a version that is not a plain number", "set default (2 + 2)"],
+    ])(
+      "takes a page offline and records 0 while the database %s",
+      async (_, change) => {
+        await setVersion(change);
+        await expect(takeOffline()).resolves.toEqual([
+          { status: "withdrawn", reason: "Wrong picture", profile: 0 },
+        ]);
+      },
+    );
+
+    it("does not touch the releases to find the version", async () => {
+      const held = async () => {
+        const { rows } = await db.query(
+          `select mode from pg_locks where pid = pg_backend_pid()
+              and relation = to_regclass('public.site_releases') order by mode`,
+        );
+
+        return rows;
+      };
+
+      const before = await held();
+      await record("site_release.withdrawn");
+      await expect(held()).resolves.toEqual(before);
+    });
+
+    it("keeps the function from every role and the purge version from every screen", async () => {
+      const allowed = await db.query(
+        `select role from unnest(array['anon','authenticated','service_role','tenant_guard','cms_runtime']) role
+          where has_function_privilege(role, 'private.fill_database_profile()', 'execute')`,
+      );
+
+      const policies = await db.query(
+        `select surface, visible, editable, exportable, sensitivity_category as category from public.field_policies
+          where tenant_id is null and record_type = 'media_purge_runs' and field_key = 'app_profile' order by surface`,
+      );
+
+      expect(allowed.rows).toEqual([]);
+      expect(policies.rows).toEqual(
+        ["donor", "export", "mission_control", "missionary", "public"].map(
+          (surface) => ({
+            surface,
+            visible: false,
+            editable: false,
+            exportable: false,
+            category: "internal",
+          }),
+        ),
+      );
+    });
+
+    it("goes back without a condition, keeps every recorded version, and comes forward twice", async () => {
+      const installed = async () => {
+        const { rows } = await db.query(
+          `select
+             (select count(*)::int from pg_trigger where tgname = 'fill_database_profile') as triggers,
+             (select count(*)::int from pg_proc where proname = 'fill_database_profile') as functions,
+             (select count(*)::int from pg_attribute where not attisdropped and attname in ('app_profile','database_profile')
+                and attrelid in ('private.cms_media_intakes'::regclass, 'private.site_branch_preparations'::regclass,
+                  'public.media_purge_runs'::regclass)) as columns`,
+        );
+
+        return rows[0];
+      };
+
+      const operations = migration("_al1416_operation_capacity");
+      const { id: kept } = await record("site_created");
+      await db.query(migrationText(rollbackOf(operations)));
+      await expect(installed()).resolves.toEqual({
+        triggers: 0,
+        functions: 0,
+        columns: 4,
+      });
+      await expect(takeOffline()).resolves.toEqual([
+        { status: "withdrawn", reason: "Wrong picture", profile: null },
+      ]);
+
+      const { rows } = await db.query(
+        "select details from public.audit_logs where id = $1",
+        [kept],
+      );
+
+      expect(rows).toEqual([
+        {
+          details: {
+            reason: "Kept",
+            database_profile: CAPACITY_PROFILE.version,
+          },
+        },
+      ]);
+
+      for (let time = 0; time < 2; time += 1) {
+        await db.query(migrationText(operations));
+        await expect(installed()).resolves.toEqual({
+          triggers: 3,
+          functions: 1,
+          columns: 4,
+        });
+      }
+
+      await expect(record("site_created")).resolves.toMatchObject({
+        details: { database_profile: CAPACITY_PROFILE.version },
+      });
     });
   });
 

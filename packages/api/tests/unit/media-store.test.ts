@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import sharp from "sharp";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -984,6 +985,11 @@ describe("media-store custody and Sharp sanitization", () => {
 
     expect(fakeState.streamDownloadCalls).toEqual([]);
     expect(fakeState.uploadCalls).toEqual([]);
+    expect(
+      fakeState.rpcCalls
+        .filter((c) => c.params.p_action === "begin")
+        .map((c) => c.params.p_payload),
+    ).toEqual([{ capacityProfile: CAPACITY_PROFILE.version }]);
   });
 
   it("leaves cleanup to the owner when the source check returns a newer rejection", async () => {

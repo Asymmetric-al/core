@@ -16,6 +16,7 @@ import * as migration_20261231_100000_save_receipts_limit from "./20261231_10000
 import * as migration_20270101_000100_folder_generation from "./20270101_000100_folder_generation";
 import * as migration_20270101_000200_publish_capacity from "./20270101_000200_publish_capacity";
 import * as migration_20270101_093732_menu_history from "./20270101_093732_menu_history";
+import * as migration_20270102_000100_operation_capacity from "./20270102_000100_operation_capacity";
 
 export const migrations = [
   {
@@ -107,5 +108,10 @@ export const migrations = [
     up: migration_20270101_093732_menu_history.up,
     down: migration_20270101_093732_menu_history.down,
     name: "20270101_093732_menu_history",
+  },
+  {
+    up: migration_20270102_000100_operation_capacity.up,
+    down: migration_20270102_000100_operation_capacity.down,
+    name: "20270102_000100_operation_capacity",
   },
 ];

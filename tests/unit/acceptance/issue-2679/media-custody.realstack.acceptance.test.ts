@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -1047,6 +1048,21 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(async () => {
         const { asset, call, result, source, output } = await pictureReceipt();
 
+        const versions = async () => {
+          const { rows } = await db.query(
+            "select app_profile, database_profile from private.cms_media_intakes where asset_id=$1",
+            [asset],
+          );
+
+          return rows[0];
+        };
+
+        const current = CAPACITY_PROFILE.version;
+        await expect(versions()).resolves.toEqual({
+          app_profile: null,
+          database_profile: current,
+        });
+
         const {
           masterKey,
           variants: { w320: variant },
@@ -1082,9 +1098,15 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).code,
         ).toBe("P0002");
-        await expect(result("begin")).resolves.toMatchObject({
+        await expect(
+          result("begin", 0, { capacityProfile: 3 }),
+        ).resolves.toMatchObject({
           outcome: "started",
           attempt: 1,
+        });
+        await expect(versions()).resolves.toEqual({
+          app_profile: 3,
+          database_profile: current,
         });
         const running = await result("begin");
         expect(running).toMatchObject({
@@ -1107,8 +1129,15 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(unfencedSource.code).toBe("42501");
+        await db.query(
+          `alter table public.site_releases alter column capacity_profile set default ${current + 1}`,
+        );
         await expect(result("source", 1, source)).resolves.toMatchObject({
           outcome: "verified",
+        });
+        await expect(versions()).resolves.toEqual({
+          app_profile: 3,
+          database_profile: current + 1,
         });
         await expect(
           result("declare", 1, { ...output, variants: {} }),
@@ -1160,6 +1189,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(result("begin")).resolves.toMatchObject({
           outcome: "started",
           attempt: 2,
+        });
+        await expect(versions()).resolves.toEqual({
+          app_profile: null,
+          database_profile: current + 1,
         });
 
         for (const action of ["declare", "ready", "fail", "source"]) {

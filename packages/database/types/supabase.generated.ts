@@ -11184,6 +11184,7 @@ export type Database = {
       media_purge_runs: {
         Row: {
           abandoned_failed_count: number;
+          app_profile: number | null;
           declared_failed_purged_count: number;
           expires_at: string;
           failed_storage_calls: number;
@@ -11202,6 +11203,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           abandoned_failed_count?: number;
+          app_profile?: number | null;
           declared_failed_purged_count?: number;
           expires_at: string;
           failed_storage_calls?: number;
@@ -11219,6 +11221,7 @@ export type Database = {
         };
         Update: {
           abandoned_failed_count?: number;
+          app_profile?: number | null;
           declared_failed_purged_count?: number;
           expires_at?: string;
           failed_storage_calls?: number;

@@ -622,8 +622,8 @@ test.each([
 
   const query = vi.fn(async () => ({ rows: [] }));
 
-  await expect(prunePageHistory({ query }, scope, new Set())).rejects.toThrow(
-    "Page history cleanup",
-  );
+  await expect(
+    prunePageHistory({ query }, scope, new Set(), randomUUID()),
+  ).rejects.toThrow("Page history cleanup");
   expect(query).not.toHaveBeenCalled();
 });

@@ -73,7 +73,7 @@ test("refuses oversized metadata and protection lists before using a store", asy
     pageNeedsPruning(payload, page, versions),
   ).rejects.toBeInstanceOf(z.ZodError);
   await expect(
-    prunePageVersions(payload, page, versions),
+    prunePageVersions(payload, page, versions, tenantId),
   ).rejects.toBeInstanceOf(z.ZodError);
 });
 

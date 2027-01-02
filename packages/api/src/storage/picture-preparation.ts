@@ -1,4 +1,5 @@
 import type { Database, Json } from "@asym/database/types";
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -105,7 +106,9 @@ export function picturePreparation(
   }
 
   async function begin() {
-    const result = await command("begin", 0, {});
+    const result = await command("begin", 0, {
+      capacityProfile: CAPACITY_PROFILE.version,
+    });
 
     if (answer.parse(result).outcome === "legacy") {
       return null;

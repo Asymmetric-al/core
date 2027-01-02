@@ -12706,6 +12706,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "app_profile": {
+        "type": "smallint",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "media_storage_generations": {

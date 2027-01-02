@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
@@ -1073,6 +1074,7 @@ describe.skipIf(!ADMIN_URL)(
                   withdrawn_release_id: live.get(head.id),
                   head_revision: head.head_revision,
                   cause: head.withdrawal_cause,
+                  database_profile: CAPACITY_PROFILE.version,
                 },
               })),
             ),
