@@ -30,6 +30,11 @@ const files = readdirSync(DIRECTORY).filter((name) =>
   name.endsWith(MIGRATION_SUFFIX),
 );
 
+const LATER = [
+  "20270357366944_al2687_sealed_care_read_audit.sql",
+  "20270357366945_al2687_care_readers.sql",
+];
+
 const sqlOf = (rollback: boolean) => {
   const [name, ...others] = files.filter(
     (file) => file.startsWith("rollback_") === rollback,
@@ -48,6 +53,13 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 describe.skipIf(!ADMIN_URL)("AL-2687 WP14: the migration goes back", () => {
   const db = new Client({ connectionString: ADMIN_URL });
+
+  const undoLater = async () => {
+    for (const file of LATER.toReversed()) {
+      await db.query(migrationBody(`${DIRECTORY}/rollback_${file}`));
+    }
+  };
+
   const id = clearanceIds();
   const calls = clearanceCalls(db, id);
   const { admin, finance } = calls.people;
@@ -70,6 +82,7 @@ describe.skipIf(!ADMIN_URL)("AL-2687 WP14: the migration goes back", () => {
 
   it("and forward again to the same functions, tables and grants; in between the old reveal answers who restricts publication and nobody else", async () => {
     const before = await catalogOf(db);
+    await undoLater();
     await db.query(sqlOf(true));
     await expect(catalogOf(db)).resolves.not.toEqual(before);
 
@@ -83,6 +96,11 @@ describe.skipIf(!ADMIN_URL)("AL-2687 WP14: the migration goes back", () => {
     await db.query("rollback to savepoint old_reveal");
 
     await db.query(sqlOf(false));
+
+    for (const file of LATER) {
+      await db.query(migrationBody(`${DIRECTORY}/${file}`));
+    }
+
     await expect(catalogOf(db)).resolves.toEqual(before);
   });
 
@@ -99,6 +117,7 @@ describe.skipIf(!ADMIN_URL)("AL-2687 WP14: the migration goes back", () => {
       what === "somebody asked for access" ? finance : admin,
       call(),
     );
+    await undoLater();
     await expect(db.query(sqlOf(true))).rejects.toMatchObject({
       code: "55000",
     });

@@ -23,6 +23,8 @@ const oldestFirst = [
   "20270357366913_al2683_lock_login.sql",
   "20270357366914_al2683_identity_image_keys.sql",
   "20270357366943_al2687_worker_clearance.sql",
+  "20270357366944_al2687_sealed_care_read_audit.sql",
+  "20270357366945_al2687_care_readers.sql",
 ];
 
 const fingerprintRows = z

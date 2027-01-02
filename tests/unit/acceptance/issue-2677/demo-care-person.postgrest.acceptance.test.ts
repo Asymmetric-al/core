@@ -22,6 +22,7 @@ import { Client } from "pg";
 
 import { GET as getDashboard } from "../../../../packages/api/src/admin/member-care/dashboard";
 import { GET as getDirectory } from "../../../../packages/api/src/admin/member-care/directory";
+import { removeSensitiveReads } from "../../../fixtures/sensitive-reads";
 
 function isUserResponse(value: unknown): value is { id: unknown } {
   return typeof value === "object" && value !== null && "id" in value;
@@ -202,6 +203,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
               "delete from public.audit_logs where resource_type = 'membership' and (resource_id = any($1::text[]) or details ->> 'target_user_id' = $2::text)",
               [dualMembershipIds, dualUserId],
             );
+            await removeSensitiveReads(db, [dualUserId]);
             await db.query("delete from authz.memberships where user_id = $1", [
               dualUserId,
             ]);
