@@ -6,10 +6,20 @@ import {
   grantAllEntities,
 } from "../issue-1041/accounting-doorway-harness";
 import { effectsKit } from "../issue-1041/accounting-effects-harness";
-import { giftOn, refunded } from "../issue-1148/support-cycle-gifts";
+import {
+  setDirectly,
+  settingArguments,
+  source,
+} from "../issue-1144/support-sources-harness";
+import {
+  behindTheGuards,
+  giftOn,
+  refunded,
+} from "../issue-1148/support-cycle-gifts";
 import {
   balances,
   changedReview,
+  change,
   cyclesFor,
   flush,
   give,
@@ -32,6 +42,7 @@ import {
   casesOf,
   check,
   checkAndRepair,
+  checkpointOf,
   containment,
   damage,
   dayLater,
@@ -671,39 +682,148 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("holds a misplaced gift until Ana has the hundred dollars again", () =>
+    it("uses the fund link on the gift day after a December transfer", () =>
       inTx(db, async () => {
         const { org, ana, water, cycles } = await startedOrg(db, "2026-11-01");
-        const { gift } = await give(db, org, ana.fund, 10_000, "2026-11-05");
-        const before = await cycles.review();
-
-        const move = async (account: string) =>
-          await damage(
-            db,
-            `UPDATE ${ENTRIES} SET field_account_id=$2 WHERE posted_gift_id=$1 AND side='account'`,
-            [gift, account],
-          );
-
-        await move(water.account);
-        const held = await cycles.review();
-
-        expect(held).toMatchObject({
-          state: "blocked_by_integrity",
-          holds: [{ code: "gift_on_wrong_account", count: 1 }],
-        });
-        expect(held.holds[0]?.accounts).toEqual(
-          expect.arrayContaining(["Ana and Bo", "Clean water"]),
+        await giveLines(
+          db,
+          org,
+          "2026-11-05",
+          [{ fund: ana.fund, amount: 10_000 }],
+          "2026-11-05T12:00:00Z",
         );
-        await expect(cycles.close(before)).resolves.not.toMatchObject({
-          outcome: "applied",
-        });
-        await move(ana.account);
-        await expect(cycles.review()).resolves.toMatchObject({
-          state: "ready_for_close",
-          review: { accountSide: { closing: "10000" } },
+        await flush(db);
+        await setDirectly(
+          db,
+          org.finance,
+          settingArguments(org, water.assignment, [
+            source("fund", ana.fund, 1),
+          ]),
+        );
+        const sources = "private.field_support_sources";
+        await behindTheGuards(
+          db,
+          [sources],
+          `UPDATE ${sources} SET effective_from='2026-12-01T05:00:00Z',recorded_at='2026-12-01T05:00:00Z' WHERE fund_id=$1 AND version=2`,
+          [ana.fund],
+        );
+        await expect(
+          db.query(
+            `SELECT support_assignment_id FROM ${sources} WHERE fund_id=$1 AND version=2`,
+            [ana.fund],
+          ),
+        ).resolves.toMatchObject({
+          rows: [{ support_assignment_id: water.assignment }],
         });
         await cycles.closeNext();
+        await expect(lineRows(db, org.tenant, 1)).resolves.toMatchObject([
+          { account: ana.account, closing: "10000" },
+          { account: water.account, closing: "0" },
+        ]);
       }));
+
+    it("detects a different control amount alone in the placement comparison", () =>
+      inTx(db, async () => {
+        const { org, ana } = await startedOrg(db, "2026-11-01");
+        const { gift } = await give(db, org, ana.fund, 10_000, "2026-11-05");
+        await damage(
+          db,
+          `UPDATE ${ENTRIES} SET amount_minor=amount_minor+1 WHERE posted_gift_id=$1 AND side='control'`,
+          [gift],
+        );
+        await expect(
+          db.query(
+            "SELECT private.field_account_misplaced_gifts($1,ARRAY[$2::uuid],'{}') AS gift",
+            [org.tenant, gift],
+          ),
+        ).resolves.toMatchObject({ rows: [{ gift }] });
+      }));
+
+    it("keeps the wrong account visible while a correction in the same cycle waits", () =>
+      inTx(db, async () => {
+        const { org, ana, water, cycles } = await startedOrg(db, "2026-11-01");
+        const given = await give(db, org, ana.fund, 10_000, "2026-11-05");
+        await damage(
+          db,
+          `UPDATE ${ENTRIES} SET field_account_id=$2 WHERE posted_gift_id=$1 AND side='account'`,
+          [given.gift, water.account],
+        );
+        await db.query(
+          "ALTER TABLE private.field_account_occurrences ADD CONSTRAINT refuse_new CHECK (kind='gift') NOT VALID",
+        );
+        await change(db, org, given, -2000, "2026-11-10");
+        await flush(db);
+        const held = await cycles.review();
+        expect(held.holds.map((hold) => hold.code)).toEqual([
+          "gift_error",
+          "gift_on_wrong_account",
+        ]);
+        await expect(check(db, org)).resolves.toMatchObject({
+          opened: ["entries_changed", "gift_not_counted"],
+        });
+      }));
+
+    it.each([false, true])(
+      "holds a misplaced gift until Ana has the hundred dollars again, December correction waiting: %s",
+      (waiting) =>
+        inTx(db, async () => {
+          const { org, ana, water, cycles } = await startedOrg(
+            db,
+            "2026-11-01",
+          );
+
+          const given = await give(db, org, ana.fund, 10_000, "2026-11-05");
+          const { gift } = given;
+          const before = await cycles.review();
+
+          const move = async (account: string) =>
+            await damage(
+              db,
+              `UPDATE ${ENTRIES} SET field_account_id=$2 WHERE posted_gift_id=$1 AND side='account'`,
+              [gift, account],
+            );
+
+          await move(water.account);
+
+          if (waiting) {
+            await db.query(
+              "ALTER TABLE private.field_account_occurrences ADD CONSTRAINT refuse_new CHECK (kind='gift') NOT VALID",
+            );
+            await change(db, org, given, -2000, "2026-12-10");
+            await flush(db);
+          }
+
+          const held = await cycles.review();
+
+          expect(held).toMatchObject({
+            state: "blocked_by_integrity",
+            holds: [{ code: "gift_on_wrong_account", count: 1 }],
+          });
+          expect(held.holds[0]?.accounts).toEqual(
+            expect.arrayContaining(["Ana and Bo", "Clean water"]),
+          );
+          await expect(cycles.close(before)).resolves.not.toMatchObject({
+            outcome: "applied",
+          });
+          const result = await check(db, org);
+
+          expect(result?.opened).toContain("entries_changed");
+          await expect(checkpointOf(db, org.tenant)).resolves.toMatchObject([
+            { proved: false },
+          ]);
+          await move(ana.account);
+          await expect(check(db, org)).resolves.toMatchObject({ cleared: 1 });
+          await expect(cycles.review()).resolves.toMatchObject({
+            state: "ready_for_close",
+            review: { accountSide: { closing: "10000" } },
+          });
+          await cycles.closeNext();
+
+          await expect(cycles.review()).resolves.toMatchObject({
+            holds: waiting ? [{ code: "gift_error" }] : [],
+          });
+        }),
+    );
 
     it("adds no gift while the opening is in doubt, and adds it when the opening is right again", () =>
       inTx(db, async () => {
@@ -794,20 +914,23 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("says that it failed, and proves nothing, when the review holds for a reason it does not know", () =>
-      inTx(db, async () => {
-        const { org, ana } = await startedOrg(db, from);
-        await give(db, org, ana.fund, 1000, "2026-01-05");
-        await flush(db);
-        await changedReview(
-          db,
-          `r.holds := '[{"code":"new_reason","state":"blocked_by_integrity","count":1,"gifts":[]}]'`,
-        );
-        await expect(check(db, org)).resolves.toEqual({
-          outcome: "failed",
-          code: "0A000",
-        });
-        await expect(casesOf(db, org.tenant)).resolves.toEqual([]);
-      }));
+    it.each(["new_reason", "gift_unknown"])(
+      "fails and proves nothing for an unknown review hold %s",
+      (code) =>
+        inTx(db, async () => {
+          const { org, ana } = await startedOrg(db, from);
+          await give(db, org, ana.fund, 1000, "2026-01-05");
+          await flush(db);
+          await changedReview(
+            db,
+            `r.holds := '[{"code":"${code}","state":"blocked_by_integrity","count":1,"gifts":[]}]'`,
+          );
+          await expect(check(db, org)).resolves.toEqual({
+            outcome: "failed",
+            code: "0A000",
+          });
+          await expect(casesOf(db, org.tenant)).resolves.toEqual([]);
+        }),
+    );
   },
 );

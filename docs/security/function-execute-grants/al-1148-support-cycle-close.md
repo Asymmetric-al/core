@@ -13,7 +13,7 @@
 | `private.field_account_opening_history(uuid, uuid, text, timestamptz)`                       | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_opening_faults(uuid, uuid, text, boolean)`                            | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_late_sources(uuid, uuid)`                                             | INVOKER  | `postgres` (owner)                      |
-| `private.field_account_misplaced_gifts(uuid, uuid[])`                                        | INVOKER  | `postgres` (owner)                      |
+| `private.field_account_misplaced_gifts(uuid, uuid[], uuid[])`                                | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_uncounted_gifts(uuid, uuid, text, timestamptz, text)`                 | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_gift_gaps(uuid, uuid, text, timestamptz, text)`                       | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_settlement(uuid, uuid[], timestamptz)`                                | INVOKER  | `postgres` (owner)                      |
@@ -53,4 +53,4 @@ No role reads or writes the new tables, neither `service_role` nor `tenant_guard
 
 The close summary checks the closer’s linked logins through `private.person_logins`. If any linked party in this tenant requires protection, the summary uses a public alias or “Name withheld”.
 
-Review checks the placement of fully counted gifts before close and again under the close lock. A read takes no lock on entity grants. The close still locks them. For more than 50 waiting gifts in this entity and currency the statements omit the live balance. The public statement read requests a two-second limit.
+Review checks recorded gifts and repeats the comparison under the close lock. For a later change that still waits, it adds the missing account and control amounts to the comparison only. Reads check the active assignment, capability and entity scope without holding the membership or grant rows. Closing and changing cadence still lock both. For more than 50 gifts awaiting live posting in this entity and currency (excluding unlinked gifts and missing currency accounts) the statements omit the live balance. The public statement read requests a two-second limit.

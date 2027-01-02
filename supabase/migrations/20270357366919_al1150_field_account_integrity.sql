@@ -387,7 +387,8 @@ BEGIN
       FROM private.field_account_cycle_review(p_tenant_id, p_legal_entity_id, p_currency) AS r;
     IF EXISTS (
       SELECT 1 FROM pg_catalog.unnest(v_holds) AS h(code)
-       WHERE h.code !~ '^(gift|opening)_' AND h.code <> ALL (ARRAY['earlier_close_differs',
+       WHERE h.code !~ '^opening_' AND h.code <> ALL (ARRAY['gift_missing', 'gift_error',
+         'gift_waiting', 'gift_before_start', 'gift_on_wrong_account', 'earlier_close_differs',
          'occurrence_unbalanced', 'occurrence_kind_unknown', 'balance_differs', 'policy_missing'])
     ) THEN
       RAISE EXCEPTION 'field_account_hold_unknown' USING ERRCODE = '0A000';
@@ -421,11 +422,9 @@ BEGIN
                SELECT e.field_account_id FROM private.field_account_entries AS e
                 WHERE e.tenant_id = o.tenant_id AND e.occurrence_id = o.id OFFSET 0) AS e
              WHERE o.tenant_id = p_tenant_id AND o.legal_entity_id = p_legal_entity_id
-               AND o.currency = p_currency AND e.field_account_id = ANY (v_changed))) AS g(id)
+               AND o.currency = p_currency AND e.field_account_id = ANY (v_changed)),
+            ARRAY(SELECT (q.value ->> 'gift')::UUID FROM pg_catalog.jsonb_array_elements(v_gaps) AS q)) AS g(id)
          WHERE NOT EXISTS (
-           SELECT 1 FROM pg_catalog.jsonb_array_elements(v_gaps) AS q
-            WHERE q.value ->> 'gift' = g.id::TEXT)
-           AND NOT EXISTS (
              SELECT 1 FROM private.field_account_occurrences AS o
               WHERE o.tenant_id = p_tenant_id AND o.id = ANY (v_damaged) AND o.posted_gift_id = g.id));
     END IF;
@@ -438,7 +437,7 @@ BEGIN
         ('balance_differs', v_opening = '{}' AND v_shut = '{}' AND NOT v_holds && ARRAY[
           'occurrence_unbalanced', 'occurrence_kind_unknown']),
         ('occurrence_kind_unknown', v_reviewed), ('policy_missing', v_reviewed),
-        ('entries_changed', p_through IS NOT NULL), ('figures_differ', p_through IS NOT NULL)
+        ('entries_changed', v_reviewed OR p_through IS NOT NULL), ('figures_differ', p_through IS NOT NULL)
       ) AS j(cause, judged) WHERE j.judged);
   END IF;
 
@@ -509,10 +508,11 @@ BEGIN
                     WHERE s.owned AND EXISTS (
                       SELECT 1 FROM held AS h WHERE h.number = s.number AND h.id <> ALL (v_damaged))
                  ) AS k(code)), FALSE
-         WHERE v_moved <> '{}'
+         WHERE v_moved <> '{}' OR 'gift_on_wrong_account' = ANY (v_holds)
          UNION ALL
         SELECT h.code, ARRAY[h.code],
-               h.code = 'balance_differs' AND (v_damaged <> '{}' OR v_moved <> '{}' OR v_shut <> '{}')
+               h.code = 'balance_differs' AND (v_damaged <> '{}' OR v_moved <> '{}' OR v_shut <> '{}'
+                 OR 'gift_on_wrong_account' = ANY (v_holds))
           FROM pg_catalog.unnest(v_holds) AS h(code)
          WHERE h.code IN ('balance_differs', 'occurrence_kind_unknown', 'policy_missing')
       ) AS k
@@ -856,7 +856,7 @@ BEGIN
       (tenant_id, legal_entity_id, currency, check_version, attempted_at, checked_at, proved_at,
        close_number, through, sums, more)
     VALUES (p_tenant_id, p_legal_entity_id, p_currency, 1, v_now, v_now,
-      CASE WHEN v_complete THEN v_now END, v_close, CASE WHEN v_settled THEN v_view.through END,
+      CASE WHEN v_complete AND v_settled THEN v_now END, v_close, CASE WHEN v_settled THEN v_view.through END,
       CASE WHEN v_settled THEN v_view.sums END, v_view.more)
     ON CONFLICT (tenant_id, legal_entity_id, currency) DO UPDATE
       SET check_version = 1, attempted_at = v_now, error_code = NULL, checked_at = v_now,
@@ -1147,10 +1147,6 @@ BEGIN
   IF (p_list IN ('open', 'cleared')) IS NOT TRUE THEN
     RAISE EXCEPTION 'invalid_field_account_integrity_list' USING ERRCODE = '22023';
   END IF;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'field_accounts.view_integrity');
-  PERFORM 1 FROM authz.assignment_legal_entity_grants AS g
-   WHERE g.tenant_id = v_ctx.tenant_id AND g.assignment_id = v_ctx.assignment_id
-     AND g.withdrawn_at IS NULL ORDER BY g.id FOR SHARE;
   v_allowed := authz.assignment_legal_entities(v_ctx.assignment_id);
   IF COALESCE(pg_catalog.cardinality(v_allowed), 0) = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
