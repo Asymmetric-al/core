@@ -81,6 +81,7 @@ const pendingSaves = new Map<
 const listeners = new Set<() => void>();
 
 const editingTurns = new Map<string, number>();
+const turnsHere = new Set<string>();
 
 let lastQuestion = 0;
 
@@ -118,6 +119,14 @@ export function readLoadedSave(key: string): LoadedSave | null {
 export const readEditingTurn = (key: string): number | undefined =>
   editingTurns.get(key);
 
+export const readTurnsHere = (): string[] => [...turnsHere];
+
+export function keepTurnHere(key: string): void {
+  turnsHere.add(key);
+}
+
+export const giveTurnBack = (key: string): boolean => turnsHere.delete(key);
+
 export function numberQuestion(): number {
   lastQuestion += 1;
 
@@ -130,9 +139,16 @@ export const isLastQuestion = (question: number): boolean =>
 export const isElsewhere = ({ state }: Pick<Editing, "state">): boolean =>
   state === "another" || state === "another_tab";
 
+export const namesTheTab = (key: string): boolean =>
+  /^(?:navigation|pages)\//.test(key);
+
 function keepTurn(key: string, { generation, state }: Editing) {
   if (state === "mine") {
     editingTurns.set(key, generation);
+
+    if (namesTheTab(key)) {
+      keepTurnHere(key);
+    }
   }
 }
 
