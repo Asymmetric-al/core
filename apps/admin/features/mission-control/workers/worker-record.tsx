@@ -19,7 +19,6 @@ import {
   InviteDialog,
   LiftDialog,
   RestrictDialog,
-  RevealDialog,
 } from "./worker-dialogs";
 import { RestrictionEffects, WorkerBadges, loginLabel } from "./worker-display";
 import { workerViewOf, workersHref } from "./worker-view";
@@ -121,9 +120,6 @@ function WorkerControls({
         ) : null}
         <RestrictDialog worker={worker} read={read} />
         {raised ? <LiftDialog worker={worker} read={read} /> : null}
-        {worker.hasLegalIdentity === true ? (
-          <RevealDialog worker={worker} />
-        ) : null}
         {canInvite && !worker.hasLogin ? (
           <InviteDialog worker={worker} />
         ) : null}
@@ -296,11 +292,7 @@ export function WorkerRecord() {
         securityHeld={securityHeld}
       />
       {query.isError || securityHeld ? null : (
-        <WorkerIdentityAccess
-          key={worker.partyId}
-          worker={worker}
-          showReveal={!canChange || worker.hasLegalIdentity !== true}
-        />
+        <WorkerIdentityAccess key={worker.partyId} worker={worker} />
       )}
     </PageShell>
   );
