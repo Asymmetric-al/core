@@ -277,6 +277,58 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("mail that arrived the older way", () => {
+      it("checks ten reviews with 5000 recipients each without parsing unrelated names", async () => {
+        await forwards();
+        await givesAddress(desk.inbox, GIFTS);
+        const other = "second@church.example";
+        await givesAddress(await newInbox(desk.tenant, "Second"), other);
+        const reviews = [];
+
+        for (let n = 0; n < 10; n += 1) {
+          reviews.push(await waitsForAPerson([PUBLIC, GIFTS, other]));
+        }
+
+        desk = await newDesk("B");
+        domain = `${randomUUID().slice(0, 8)}.harbor.example`;
+        await owners.connects(desk.tenant, { domains: { [domain]: "ready" } });
+
+        const at = `ready@${domain}`;
+        const ready = await waits({ at });
+        await savedRoute("recipient", at, desk.inbox);
+        await db.query("BEGIN");
+
+        try {
+          await db.query(
+            `UPDATE public.email_inbound_messages SET cc_recipients = ARRAY(
+               SELECT 'extra' || n || '@outside.example' FROM generate_series(1, 4997) AS n)
+             WHERE id = ANY($1)`,
+            [reviews],
+          );
+          await db.query("SET LOCAL track_functions = 'all'");
+          await expect(
+            rowsOf("SELECT public.support_mail_due(100, NULL) AS due"),
+          ).resolves.toEqual([
+            { due: [{ tenantId: desk.tenant, inboundEmailId: ready }] },
+          ]);
+          await expect(
+            rowsOf(
+              "SELECT count(*)::integer AS checked FROM public.support_inbound_routing_reviews WHERE inbound_email_id = ANY($1) AND looked_at IS NOT NULL",
+              [reviews],
+            ),
+          ).resolves.toEqual([{ checked: 10 }]);
+
+          const [parsed] = await rowsOf(
+            "SELECT sum(calls)::integer AS calls FROM pg_stat_xact_user_functions WHERE funcname = 'mail_bare_address'",
+          );
+
+          expect(parsed?.calls).toBeGreaterThanOrEqual(30);
+          expect(parsed?.calls).toBeLessThan(1000);
+        } finally {
+          await db.query("ROLLBACK");
+          await route(ready);
+        }
+      });
+
       it("waits for a person when it names only the live address", async () => {
         await savedRoute("domain_default", "church.example", desk.inbox);
         await owners.mailbox(desk.tenant, PUBLIC);

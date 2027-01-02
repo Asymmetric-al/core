@@ -311,6 +311,7 @@ export async function wholeRelease(db: Client, org: Books): Promise<Graph> {
 
 export async function commitOf(db: Client, graph: Graph) {
   await role(db, null);
+  await db.query("SET CONSTRAINTS ALL DEFERRED");
 
   for (const table of GRAPH) {
     const planted = await attempt(

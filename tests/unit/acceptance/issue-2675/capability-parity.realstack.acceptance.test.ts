@@ -115,8 +115,10 @@ const NEW_CAPABILITIES = {
   "expenses.assign_reviewer": (s) => s.staffRole === "finance",
   "expenses.cancel_program": (s) => s.staffRole === "finance",
   "expenses.manage_program": (s) => s.staffRole === "finance",
+  "expenses.reimburse": (s) => s.staffRole === "finance",
   "expenses.review": (s) => s.staffRole === "finance",
   "field_accounts.view_own": (s) => s.role === "missionary",
+  "expenses.submit_own": (s) => s.role === "missionary",
 } satisfies Record<
   string,
   (assignment: (typeof ASSIGNMENTS)[number]) => boolean

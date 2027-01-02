@@ -1,6 +1,6 @@
-import { EXPENSE_FUNCTIONS } from "./entries-answer";
+import { EXPENSE_FUNCTIONS } from "./expense-answers";
 
-import type { ExpenseFunction } from "./entries-answer";
+import type { ExpenseFunction } from "./expense-answers";
 import type {
   AccountClass,
   AccountRole,
@@ -36,6 +36,7 @@ const ACTIVITY: readonly AccountClass[] = [
   "revenue",
   "reduction_of_contributions",
   "reclassification",
+  "transfer",
   "expense",
 ];
 
@@ -429,6 +430,11 @@ export function activities(report: AccountingReport, fundId?: string) {
   const reductions = accountRows("credit", "reduction_of_contributions");
   const releases = accountRows("credit", "reclassification");
 
+  const transfers = accountRows("credit", "transfer").filter(
+    ({ columns: { without, with: restricted } }) =>
+      without.cents !== 0 || restricted.cents !== 0,
+  );
+
   const expenses = EXPENSE_FUNCTIONS.map((expenseFunction): ExpenseGroup => ({
     expenseFunction,
     accounts: accountRows("debit", "expense", { expenseFunction }),
@@ -443,6 +449,7 @@ export function activities(report: AccountingReport, fundId?: string) {
       ...income,
       ...reductions,
       ...releases,
+      ...transfers,
       ...expenses.flatMap(({ accounts }) => accounts),
     ].map(({ account }) => account.accountId),
   );
@@ -455,6 +462,8 @@ export function activities(report: AccountingReport, fundId?: string) {
     incomeTotal: classTotal("credit", "revenue", "reduction_of_contributions"),
     releases,
     releasesTotal: classTotal("credit", "reclassification"),
+    transfers,
+    transfersTotal: classTotal("credit", "transfer"),
     expenses,
     expensesTotal: classTotal("debit", "expense"),
     change: classTotal("credit", ...ACTIVITY),
@@ -482,6 +491,7 @@ export interface FundActivity {
   fund: ReportFund;
   income: Figure;
   releases: Figure;
+  transfers: Figure;
   expenses: Figure;
   change: Figure;
   end: Figure;
@@ -507,6 +517,7 @@ export function activitiesByFund(report: AccountingReport): FundActivity[] {
             fund,
             income: within("credit", "revenue", "reduction_of_contributions"),
             releases: within("credit", "reclassification"),
+            transfers: within("credit", "transfer"),
             expenses: within("debit", "expense"),
             change: within("credit", ...ACTIVITY),
             end: books.figure("through", "credit", netAssets),

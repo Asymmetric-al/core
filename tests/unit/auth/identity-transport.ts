@@ -147,7 +147,7 @@ async function answer(name: string, body: unknown, db: Handlers) {
       assert.isDefined(db.reserveDonorLogin);
 
       const login = await db.reserveDonorLogin(
-        { site: args.p_site_id },
+        { kind: "site", siteId: args.p_site_id },
         args.p_mailbox,
       );
 
@@ -252,7 +252,14 @@ async function answer(name: string, body: unknown, db: Handlers) {
 
     case "issue_site_protected_link":
     case "issue_membership_protected_link": {
-      const common = { ...credential, ...recipient, p_kind: text };
+      const { LINK_KINDS } =
+        await import("../../../packages/api/src/identity/protected-links");
+
+      const common = {
+        ...credential,
+        ...recipient,
+        p_kind: z.enum(LINK_KINDS),
+      };
 
       const args =
         name === "issue_site_protected_link"
@@ -507,7 +514,7 @@ async function answer(name: string, body: unknown, db: Handlers) {
       return await db.redeemSignIn({
         tenantId: args.p_expected_tenant_id,
         selector: args.p_selector,
-        proof: { verifierDigest: args.p_verifier_digest },
+        proof: { kind: "link", digest: args.p_verifier_digest },
         landingDigest: args.p_landing_digest,
       });
     }

@@ -28,6 +28,7 @@ import {
   settling,
 } from "./bank-reconciliation-harness";
 import { accountFor, adding } from "./chart-of-accounts-harness";
+import { transferOf } from "./fund-transfers-harness";
 import {
   NO_WORDS_TO_MISSIONARIES,
   assigned,
@@ -81,15 +82,21 @@ export const REACHES_A_BOOKED_GIFT = [
   "approve_native_books",
   "change_accounting_account",
   "change_bank_matches",
+  "check_accounting_books",
+  "confirm_accounting_book_check",
   "create_accounting_release",
   "keep_opening_file",
   "post_accounting_entry",
+  "post_fund_transfer",
   "post_restriction_release",
   "prepare_native_books",
   "preview_accounting_entry",
+  "preview_fund_transfer",
   "preview_restriction_release",
+  "read_accounting_book_check",
   "read_accounting_books",
   "read_accounting_chart",
+  "read_accounting_cost_review",
   "read_accounting_donor_terms",
   "read_accounting_entries",
   "read_accounting_entry",
@@ -175,6 +182,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "pending_sealed_care_file",
   "pin_organization_fund",
   "place_accounting_login",
+  "prepare_reimbursement_package",
   "preview_posted_gift_change",
   "preview_worker_restriction",
   "read_accounting_policy",
@@ -307,6 +315,7 @@ const SENT_AS_JSON = new Set([
   "p_matches",
   "p_release",
   "p_statement",
+  "p_transfer",
 ]);
 
 export const callOfOn = async (
@@ -557,6 +566,7 @@ export function callsFor(
   };
 
   const letGo = releaseOf(restriction, [{ passedOn: month(-1), cents: 7500 }]);
+  const move = transferOf(books, restriction, books.general, 7500);
 
   return [
     ...readers,
@@ -621,6 +631,20 @@ export function callsFor(
       expected: "entry_from_source",
     })),
     {
+      name: "preview_fund_transfer",
+      args: { ...place, p_transfer: move },
+      expected: '"preview_sha256":"',
+    },
+    {
+      name: "post_fund_transfer",
+      args: {
+        ...command(),
+        p_transfer: move,
+        p_preview_sha256: "0".repeat(64),
+      },
+      expected: '"outcome":"refused"',
+    },
+    {
       name: "create_accounting_release",
       args: {
         ...command(),
@@ -649,6 +673,28 @@ export function callsFor(
       name: "change_accounting_account",
       args: adding(org),
       expected: '"outcome":"applied"',
+    },
+    {
+      name: "check_accounting_books",
+      args: {
+        ...place,
+        p_expected_sequence: 1,
+        p_after_entry_id: null,
+        p_command_id: randomUUID(),
+      },
+      expected: "books_not_held",
+    },
+    {
+      name: "confirm_accounting_book_check",
+      args: {
+        ...command(),
+        p_expected_sequence: 1,
+        p_result_sha256: "0".repeat(64),
+        p_looked_at_months: true,
+        p_settled: false,
+        p_reason: null,
+      },
+      expected: "books_not_held",
     },
     {
       name: "read_opening_package",

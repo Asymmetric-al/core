@@ -7,6 +7,7 @@ const ACCOUNTING_NAME = new RegExp(
     "(?:^|_)shadow_",
     "board_designation",
     "correction_(?:answer|causes|policy|preview)",
+    "fund_transfer",
     "opening_(?:file|package)",
     "posted_gifts_contract",
     "processor_payout",

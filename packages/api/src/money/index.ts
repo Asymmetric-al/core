@@ -115,19 +115,9 @@ function moneyFormatter(currency: CurrencyMetadata, locale: string) {
   return formatter;
 }
 
-/** Explicit locale affects presentation alone; retain exact decimal-string units. */
-export function formatMoney(
-  minorUnits: number,
-  code: string,
-  locale: string,
-): string {
+export function minorUnitsToDecimal(minorUnits: number, code: string): string {
   checkedInteger(minorUnits);
-  const currency = metadata(code);
-  const { exponent } = currency;
-
-  if (!locale?.trim()) {
-    throw new MoneyError("Money formatting requires an explicit locale.");
-  }
+  const { exponent } = metadata(code);
 
   const digits = BigInt(minorUnits < 0 ? -minorUnits : minorUnits)
     .toString()
@@ -138,7 +128,22 @@ export function formatMoney(
       ? digits
       : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
 
-  const decimal = `${minorUnits < 0 ? "-" : ""}${major}`;
+  return `${minorUnits < 0 ? "-" : ""}${major}`;
+}
+
+/** Explicit locale affects presentation alone; retain exact decimal-string units. */
+export function formatMoney(
+  minorUnits: number,
+  code: string,
+  locale: string,
+): string {
+  const currency = metadata(code);
+
+  if (!locale?.trim()) {
+    throw new MoneyError("Money formatting requires an explicit locale.");
+  }
+
+  const decimal = minorUnitsToDecimal(minorUnits, code);
 
   const formatter = moneyFormatter(currency, locale);
 

@@ -1,7 +1,9 @@
+import type { MailAddress } from "@asym/auth/login-mailbox";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { sendEmail } from "@asym/email";
 import { z } from "zod";
 
+import type { LinkKind } from "./protected-links";
 import { readAuthSender } from "../auth/auth-mail";
 import type { AuthMail } from "../auth/auth-mail";
 import { isBareMailbox } from "../email/address";
@@ -28,24 +30,17 @@ import {
 import type { WorkflowDispatchRequestRow } from "../workflows/ledger";
 
 export type AuthMailPurpose =
-  | "auth_recovery"
-  | "auth_registration"
-  | "auth_invitation"
-  | "auth_address_change_current"
-  | "auth_address_change_new"
+  | `auth_${LinkKind}`
   | "auth_address_changed"
-  | "auth_account_claim"
-  | "auth_monthly_gift_proof"
-  | "auth_account_address"
-  | "auth_sign_in";
+  | "auth_account_address";
 
 export type AuthMailRequest<P extends AuthMailPurpose = AuthMailPurpose> = {
   purpose: P;
   tenantId: string;
   requestId: string;
   recipient:
-    | { kind: "login" | "typed"; id: string; email: string }
-    | { kind: "link"; email: string };
+    | { kind: "login" | "typed"; id: string; email: MailAddress }
+    | { kind: "link"; email: MailAddress };
 };
 
 export type AuthMailAnchor = { selector: string } | { membershipId: string };
@@ -93,7 +88,7 @@ function consentFor(
   client: AdminClient,
   purpose: AuthMailPurpose,
   tenantId: string,
-  email: string,
+  email: MailAddress,
 ): Promise<EmailConsentRecord> {
   return evaluateEmailConsentRecord({
     supabaseAdmin: client,
@@ -189,7 +184,7 @@ async function refusalOf(
 export async function authMailConsent(input: {
   tenantId: string;
   purpose: AuthMailPurpose;
-  email: string;
+  email: MailAddress;
 }): Promise<EmailConsentRecord> {
   return await consentFor(
     adminClient(),

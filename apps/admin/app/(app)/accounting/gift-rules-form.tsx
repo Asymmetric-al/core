@@ -37,6 +37,11 @@ import {
 } from "./accounting-api";
 import { ProblemSummary, TickBox, focusSoon } from "./books-form";
 import {
+  COST_RULE_TITLE,
+  costRuleChanged,
+  costRuleInWords,
+} from "./cost-rule-words";
+import {
   ANSWERS,
   CHOICES,
   CHOICE_WORDS,
@@ -56,6 +61,7 @@ import { TextField } from "./text-field";
 import type { ConfirmPolicy } from "./accounting-api";
 import type { Answer, Choice } from "./gift-rules-words";
 import type {
+  CostFund,
   PolicyChoices,
   PolicyRules,
   PostingSetup,
@@ -126,7 +132,11 @@ function ChoiceField({
   );
 }
 
-function changesInWords(from: PolicyChoices, to: PolicyChoices) {
+function changesInWords(
+  from: PolicyChoices,
+  to: PolicyChoices,
+  costFunds: readonly CostFund[],
+) {
   const gifts = changesBetween(from, to).map((choice) => ({
     title: CHOICE_WORDS[choice].title,
     before: ANSWERS[from[choice]].title,
@@ -145,7 +155,18 @@ function changesInWords(from: PolicyChoices, to: PolicyChoices) {
         }))
       : [];
 
-  return [...gifts, ...native].map(
+  const costs =
+    before && after && costRuleChanged(before, after)
+      ? [
+          {
+            title: COST_RULE_TITLE,
+            before: costRuleInWords(before.processor_costs, costFunds),
+            after: costRuleInWords(after.processor_costs, costFunds),
+          },
+        ]
+      : [];
+
+  return [...gifts, ...native, ...costs].map(
     ({ title, before: was, after: is }) =>
       `${title}: from “${was}” to “${is}”.`,
   );
@@ -165,16 +186,18 @@ function Changes({
   from,
   to,
   newer,
+  costFunds,
 }: {
   from: PolicyChoices;
   to: PolicyChoices;
   newer: readonly string[];
+  costFunds: readonly CostFund[];
 }) {
   const headingId = useId();
 
   const changed = [
     ...newer,
-    ...changesInWords(from, to),
+    ...changesInWords(from, to, costFunds),
     ...coverageChange(from, to),
   ];
 
@@ -233,7 +256,8 @@ export function RulesNotShown({
 }
 
 const sameChoices = (one: PolicyChoices, other: PolicyChoices) =>
-  changesInWords(one, other).length + coverageChange(one, other).length === 0;
+  changesInWords(one, other, []).length + coverageChange(one, other).length ===
+  0;
 
 export function GiftRulesForm({
   setup,
@@ -386,6 +410,7 @@ export function GiftRulesForm({
         <NativeFields
           id={id}
           draft={native}
+          costFunds={setup.costFunds}
           onChange={(next) => {
             setNative(next);
             setTicked("");
@@ -397,6 +422,7 @@ export function GiftRulesForm({
         <>
           <RuleList
             rules={shown.proposed}
+            costFunds={setup.costFunds}
             title="The rules you’re confirming"
           />
           <NotCovered
@@ -407,7 +433,7 @@ export function GiftRulesForm({
       ) : null}
       {choices === null ? (
         <p role="status" className="text-sm text-muted-foreground">
-          Fill in the missing amounts to see the rules you’re confirming.
+          Fill in what’s missing to see the rules you’re confirming.
         </p>
       ) : null}
       {waitsForRules ? (
@@ -426,7 +452,8 @@ export function GiftRulesForm({
             <Changes
               from={inForce.choices}
               to={choices}
-              newer={newerRulesInWords(inForce, setup.proposed)}
+              newer={newerRulesInWords(inForce, (shown ?? setup).proposed)}
+              costFunds={setup.costFunds}
             />
           ) : null}
           <TextField

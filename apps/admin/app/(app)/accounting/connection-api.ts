@@ -1,3 +1,4 @@
+import { bookChangesAnswerSchema } from "@asym/api/admin/accounting/book-changes-answer";
 import {
   CONNECT_PROVIDER_PARAM,
   CONNECT_RESULT_PARAM,
@@ -37,7 +38,26 @@ export function loadConnection(signal?: AbortSignal) {
   );
 }
 
-const post = (route: string, body: Record<string, string>) =>
+export const BOOK_CHANGES_QUERY_KEY = [
+  ...CONNECTION_QUERY_KEY,
+  "changes",
+] as const;
+
+export function loadBookChanges(signal?: AbortSignal) {
+  return readRoute(
+    () => ownApiFetch(`${ROUTE}/changes`, { signal }),
+    bookChangesAnswerSchema,
+    {
+      refused: "The sets of books couldn’t be read.",
+      unread: "The sets of books couldn’t be read.",
+    },
+  );
+}
+
+const post = (
+  route: string,
+  body: BeginConnection | ReturnType<typeof confirmationOf>,
+) =>
   ownApiFetch(route, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -47,13 +67,14 @@ const post = (route: string, body: Record<string, string>) =>
 export interface BeginConnection {
   legalEntityId: string;
   provider: ConnectionProvider;
+  replacesSequence?: number;
 }
 
-export function beginConnection({ legalEntityId, provider }: BeginConnection) {
-  const { place } = PROVIDER_WORDS[provider];
+export function beginConnection(command: BeginConnection) {
+  const { place } = PROVIDER_WORDS[command.provider];
 
   return writeRoute(
-    () => post(`${ROUTE}/begin`, { legalEntityId, provider }),
+    () => post(`${ROUTE}/begin`, command),
     connectionBegunSchema,
     {
       refused: `${place} didn’t open.`,
@@ -67,32 +88,44 @@ export type ReviewedCompany = Omit<
   "candidateId"
 > & { candidateId?: string };
 
+export interface PlannedMove {
+  firstDay: string;
+  reason: string;
+}
+
 export interface ConfirmConnection {
   legalEntityId: string;
   provider: ConnectionProvider;
   attemptId: string;
   company: ReviewedCompany;
+  move?: PlannedMove;
 }
 
+const confirmationOf = (
+  { company, move, ...command }: ConfirmConnection,
+  commandId: string,
+) => ({ ...command, candidateId: company.candidateId, ...move, commandId });
+
 export function confirmConnection(
-  { legalEntityId, provider, attemptId, company }: ConfirmConnection,
+  command: ConfirmConnection,
   commandId: string,
 ) {
+  const { provider, move } = command;
   const { company: what } = PROVIDER_WORDS[provider];
-  const command = { legalEntityId, provider, attemptId, commandId };
-  const { candidateId } = company;
 
   return writeRoute(
-    () =>
-      post(
-        `${ROUTE}/confirm`,
-        candidateId ? { ...command, candidateId } : command,
-      ),
+    () => post(`${ROUTE}/confirm`, confirmationOf(command, commandId)),
     connectionConfirmedSchema,
-    {
-      refused: `The ${what} wasn’t connected.`,
-      unknown: `We couldn’t tell whether the ${what} was connected. You can try again: it won’t be connected twice.`,
-    },
+    move
+      ? {
+          refused: "The change wasn’t planned.",
+          unknown:
+            "We couldn’t tell whether the change was planned. You can try again: it won’t be planned twice.",
+        }
+      : {
+          refused: `The ${what} wasn’t connected.`,
+          unknown: `We couldn’t tell whether the ${what} was connected. You can try again: it won’t be connected twice.`,
+        },
   );
 }
 

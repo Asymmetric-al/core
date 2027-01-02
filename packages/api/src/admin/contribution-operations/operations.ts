@@ -706,7 +706,7 @@ async function loadContributionOperationDetail(
 
   let postedLines: LineBasedGiftLine[] | undefined;
   let postedCorrectionState: SharedContributionCorrectionState | undefined;
-  let postedCorrectionCents: number | undefined;
+  let postedCorrectionCents: number | null | undefined;
 
   if (isPostedLineBasedGift) {
     const postedClient = input.sessionClient ?? input.postedClient;

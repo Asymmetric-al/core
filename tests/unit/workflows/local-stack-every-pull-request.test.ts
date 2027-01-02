@@ -6,6 +6,7 @@ import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
+  JOURNEY_JOB,
   MAIL_GATE,
   MAIL_GATE_NEEDS,
   MAIL_JOBS,
@@ -29,7 +30,7 @@ import {
 
 const API_CONTRACT_WORKFLOW = ".github/workflows/api-contract.yml";
 
-const LOCAL_STACK_JOBS = ["local-supabase", ...MAIL_JOBS];
+const LOCAL_STACK_JOBS = ["local-supabase", ...MAIL_JOBS, JOURNEY_JOB];
 
 const PULL_REQUEST_FILTERS = [
   "paths",

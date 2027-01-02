@@ -994,7 +994,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     await expect(
       view.findByTestId("operation-result-panel"),
     ).resolves.toBeTruthy();
-    expect(view.getByText(/audit event: audit-9/i)).toBeTruthy();
+    expect(view.getByText(/receipt request ID: audit-9/i)).toBeTruthy();
     expect(routerPushMock).not.toHaveBeenCalled();
 
     // Same shared operation contract as contribution detail.

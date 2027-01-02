@@ -3,6 +3,7 @@
 import { settlesCommand } from "@asym/database/command-keys";
 import { TaskDonorSchema, TaskSchema } from "@asym/database/missionary-tasks";
 import { ownApiFetch } from "@asym/database/own-api";
+import { partnersPageAt } from "@asym/database/partner-gift";
 import {
   forgetTaskCommand,
   rememberTaskCommand,
@@ -84,12 +85,6 @@ const newestTask = z
   .transform(({ task }) => task)
   .nullable()
   .catch(null);
-
-const PartnersPageResponseSchema = z.object({
-  donors: z.array(PartnerSchema).optional(),
-  hasMore: z.boolean().optional(),
-  nextOffset: z.number().nullable().optional(),
-});
 
 async function refused(response: Response, fallback: string) {
   const { error, code } = await readRouteRefusal(response, fallback);
@@ -206,7 +201,9 @@ export async function listMissionaryTaskPartners(
       throw await refused(response, "Failed to load partners");
     }
 
-    const parsed = PartnersPageResponseSchema.safeParse(await response.json());
+    const parsed = partnersPageAt(PartnerSchema, offset).safeParse(
+      await response.json(),
+    );
 
     if (!parsed.success) {
       throw new Error("The partners route returned an invalid partners page");
@@ -214,7 +211,7 @@ export async function listMissionaryTaskPartners(
 
     const page = parsed.data;
 
-    for (const donor of page.donors ?? []) {
+    for (const donor of page.donors) {
       partners.push({
         id: donor.id,
         name: donor.name,
@@ -223,11 +220,7 @@ export async function listMissionaryTaskPartners(
       });
     }
 
-    if (
-      !page.hasMore ||
-      page.nextOffset === null ||
-      page.nextOffset === undefined
-    ) {
+    if (page.nextOffset === null) {
       return partners;
     }
 

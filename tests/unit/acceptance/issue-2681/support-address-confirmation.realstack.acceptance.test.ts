@@ -418,6 +418,7 @@ describe.skipIf(!ADMIN_URL)(
         [id, new Date(Date.now() - DAY)],
       );
 
+      await expect(shownFor(setup)).resolves.toBeNull();
       await expireSupportMail(mail.worker);
 
       await expect(shownFor(setup)).resolves.toBeNull();

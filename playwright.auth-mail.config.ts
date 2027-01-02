@@ -197,6 +197,7 @@ export default defineConfig({
     "**/auth-bank-evidence.spec.ts",
     "**/auth-card-fee-setting.spec.ts",
     "**/auth-field-accounts-doorway.spec.ts",
+    "**/auth-field-accounts-expenses.spec.ts",
     "**/auth-field-accounts-publication.spec.ts",
     "**/auth-add-partner.spec.ts",
     "**/auth-without-accounting.spec.ts",

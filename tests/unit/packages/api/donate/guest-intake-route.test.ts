@@ -295,14 +295,19 @@ describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's serv
       const { serviceGivingRpc } = await route();
       const rpc = serviceGivingRpc();
       assert.isNotNull(rpc);
-      await rpc(fn, args);
+
+      const ask = async (given: JsonObject) =>
+        // @ts-expect-error The types refuse a loose pair; the run-time check must refuse it too.
+        await rpc(fn, given);
+
+      await ask(args);
 
       for (const key of Object.keys(args)) {
         const incomplete = Object.fromEntries(
           Object.entries(args).filter(([name]) => name !== key),
         );
 
-        await expect(rpc(fn, incomplete)).rejects.toThrow(key);
+        await expect(ask(incomplete)).rejects.toThrow(key);
       }
 
       expect(intakeCalls).toEqual([{ fn, args }]);

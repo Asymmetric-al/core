@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 import { refundReviewSchema } from "./refund-releases-answer";
-import { recordedRow, shortfallRow } from "./releases-rows";
+import {
+  disputeStepRow,
+  heldRow,
+  recordedRow,
+  shortfallRow,
+} from "./releases-rows";
 
 import type { JsonObject } from "@asym/database/types";
 import type { RefundChoice } from "./refund-releases-answer";
@@ -32,6 +37,7 @@ const reviewedRefundRow = z
     treatment: z.string().nullable(),
     treatments: z.array(z.string()),
     first_open_month: z.string().nullable(),
+    dispute: disputeStepRow.nullish(),
     recorded: z.array(
       z.object({ role: z.string(), fund_id: z.string(), amount: z.number() }),
     ),
@@ -53,6 +59,7 @@ const reviewedRefundRow = z
     treatment: row.treatment,
     treatments: row.treatments,
     firstOpenMonth: row.first_open_month,
+    dispute: row.dispute ?? null,
     recorded: row.recorded.map(
       ({ role: accountRole, fund_id: fundId, amount }) => ({
         accountRole,
@@ -90,19 +97,7 @@ export const refundReviewRow = z
     policy_version: z.number().nullable(),
     correction_version: z.number().nullable(),
     mapping_version: z.number().nullable(),
-    blocks: z.array(
-      z
-        .object({
-          cause: z.string(),
-          reason: z.string(),
-          role: z.string().nullish(),
-        })
-        .transform(({ cause, reason, role: accountRole }) => ({
-          cause,
-          reason,
-          accountRole: accountRole ?? null,
-        })),
-    ),
+    blocks: z.array(heldRow),
     refunds: z.array(reviewedRefundRow),
     recorded: z.array(recordedRow),
     shortfalls: z.array(shortfallRow),

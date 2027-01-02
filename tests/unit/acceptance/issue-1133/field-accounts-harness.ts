@@ -155,6 +155,142 @@ const FIELD_ACCOUNT_CALLS = {
       "p_correlation_id",
     ],
   },
+  read_own_expenses: {
+    sql: "SELECT public.read_own_expenses(p_tenant_id => $1, p_before => $2, p_entry_only => $3) AS r",
+    names: ["p_tenant_id", "p_before", "p_entry_only"],
+  },
+  save_expense_claim: {
+    sql: `SELECT public.save_expense_claim(
+            p_tenant_id => $1, p_claim_id => $2, p_expected_version => $3, p_support_id => $4,
+            p_incurred_on => $5, p_merchant => $6, p_business_purpose => $7, p_currency => $8,
+            p_amount_minor => $9, p_paid_by_claimant => $10,
+            p_command_id => $11, p_correlation_id => $12) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_claim_id",
+      "p_expected_version",
+      "p_support_id",
+      "p_incurred_on",
+      "p_merchant",
+      "p_business_purpose",
+      "p_currency",
+      "p_amount_minor",
+      "p_paid_by_claimant",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  submit_expense_claim: {
+    sql: `SELECT public.submit_expense_claim(
+            p_tenant_id => $1, p_claim_id => $2, p_expected_version => $3,
+            p_command_id => $4, p_correlation_id => $5) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_claim_id",
+      "p_expected_version",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  close_expense_draft: {
+    sql: `SELECT public.close_expense_draft(
+            p_tenant_id => $1, p_claim_id => $2, p_expected_version => $3,
+            p_command_id => $4, p_correlation_id => $5) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_claim_id",
+      "p_expected_version",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  decide_expense_claim: {
+    sql: `SELECT public.decide_expense_claim(
+            p_tenant_id => $1, p_submission_id => $2, p_disposition => $3, p_note => $4,
+            p_command_id => $5, p_correlation_id => $6) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_submission_id",
+      "p_disposition",
+      "p_note",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  record_expense_card_payment: {
+    sql: `SELECT public.record_expense_card_payment(
+            p_tenant_id => $1, p_submission_id => $2, p_claim_id => $3, p_version => $4,
+            p_currency => $5, p_amount_minor => $6, p_command_id => $7,
+            p_correlation_id => $8) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_submission_id",
+      "p_claim_id",
+      "p_version",
+      "p_currency",
+      "p_amount_minor",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  read_submitted_expenses: {
+    sql: "SELECT public.read_submitted_expenses(p_tenant_id => $1, p_before => $2) AS r",
+    names: ["p_tenant_id", "p_before"],
+  },
+  read_reimbursements: {
+    sql: `SELECT public.read_reimbursements(
+            p_tenant_id => $1, p_section => $2, p_before => $3, p_with_amount_id => $4) AS r`,
+    names: ["p_tenant_id", "p_section", "p_before", "p_with_amount_id"],
+  },
+  read_reimbursement_packages: {
+    sql: "SELECT public.read_reimbursement_packages(p_tenant_id => $1, p_package_id => $2, p_before => $3) AS r",
+    names: ["p_tenant_id", "p_package_id", "p_before"],
+  },
+  prepare_reimbursement_package: {
+    sql: `SELECT public.prepare_reimbursement_package(
+            p_tenant_id => $1, p_legal_entity_id => $2,
+            p_obligation_ids => ARRAY(SELECT jsonb_array_elements_text($3::jsonb))::uuid[],
+            p_command_id => $4, p_correlation_id => $5) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_obligation_ids",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  release_reimbursement_package: {
+    sql: `SELECT public.release_reimbursement_package(
+            p_tenant_id => $1, p_package_id => $2, p_handed_to => $3, p_method => $4,
+            p_handed_on => $5, p_reference => $6, p_command_id => $7, p_correlation_id => $8) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_package_id",
+      "p_handed_to",
+      "p_method",
+      "p_handed_on",
+      "p_reference",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+  record_reimbursement_payment: {
+    sql: `SELECT public.record_reimbursement_payment(
+            p_tenant_id => $1, p_kind => $2, p_record_id => $3, p_amounts => $4,
+            p_overpaid_minor => $5, p_happened_on => $6, p_reference => $7,
+            p_command_id => $8, p_correlation_id => $9) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_kind",
+      "p_record_id",
+      "p_amounts",
+      "p_overpaid_minor",
+      "p_happened_on",
+      "p_reference",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
 } as const;
 
 const fieldAccountCall = z.enum([
@@ -172,6 +308,18 @@ const fieldAccountCall = z.enum([
   "save_field_support_updates",
   "read_expense_program",
   "save_expense_program",
+  "read_own_expenses",
+  "save_expense_claim",
+  "submit_expense_claim",
+  "close_expense_draft",
+  "decide_expense_claim",
+  "record_expense_card_payment",
+  "read_submitted_expenses",
+  "read_reimbursements",
+  "read_reimbursement_packages",
+  "prepare_reimbursement_package",
+  "release_reimbursement_package",
+  "record_reimbursement_payment",
 ]);
 
 export async function callFieldAccounts(
@@ -179,6 +327,7 @@ export async function callFieldAccounts(
   who: FieldAccountCaller,
   name: string,
   args: JsonObject,
+  suppliedHeaders?: Record<string, string>,
 ) {
   const { sql, names } = FIELD_ACCOUNT_CALLS[fieldAccountCall.parse(name)];
 
@@ -195,6 +344,7 @@ export async function callFieldAccounts(
 
       return Array.isArray(value) ? JSON.stringify(value) : value;
     }),
+    suppliedHeaders,
   );
 
   return answer.ok

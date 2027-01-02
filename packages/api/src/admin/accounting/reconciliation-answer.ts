@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { BLOCKED, policyBlockSchema } from "./answer";
+import {
+  BLOCKED,
+  BOOKS_HELD,
+  bookHoldSchema,
+  policyBlockSchema,
+} from "./answer";
 import { ENTRY_REFERENCE_LIMIT } from "./entries-answer";
 
 export const RECONCILIATION_CENTS_LIMIT = 99_999_999_999_999;
@@ -244,7 +249,9 @@ export const bookSideSchema = z.object({
   amountCents: cents,
   reference: z.string().nullable(),
   reason: z.string().nullable(),
-  origin: z.enum(["by_hand", "opening", "source_fact"]).nullable(),
+  origin: z
+    .enum(["by_hand", "opening", "source_fact", "fund_transfer"])
+    .nullable(),
   fundName: z.string().nullable(),
   matchId: z.string().nullable(),
   isMatchedLater: z.boolean(),
@@ -373,6 +380,7 @@ export type ReconciliationChanged = z.infer<typeof reconciliationChangedSchema>;
 
 export const reconciliationRefusalSchema = z.enum([
   ...finishRefusals,
+  ...bookHoldSchema.options,
   "books_not_started",
   "currency_not_supported",
   "link_is_used",
@@ -402,6 +410,7 @@ export const reconciliationRefusalSchema = z.enum([
 export type ReconciliationRefusal = z.infer<typeof reconciliationRefusalSchema>;
 
 export const RECONCILIATION_REFUSED: Record<ReconciliationRefusal, string> = {
+  ...BOOKS_HELD,
   books_not_started: RECONCILIATION_BLOCKED.books_not_started,
   currency_not_supported:
     "This bank account isn’t in US dollars. Books in Asym are kept in US dollars.",

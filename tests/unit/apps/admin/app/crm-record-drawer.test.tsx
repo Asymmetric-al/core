@@ -230,6 +230,7 @@ function fullGiftRow(id: string, giftDate: string): CrmGiftHistoryRow {
   return {
     id,
     donationId: id,
+    isAnonymous: false,
     stagedGiftId: null,
     amountCents: 50_000,
     currencyCode: "USD",

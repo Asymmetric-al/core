@@ -51,6 +51,7 @@ describe.skipIf(!ADMIN_URL)(
       const rpc = async (
         fn: GivingConfigCommand | RecurringCommand,
         args: RecurringRpcArgs,
+        _signal?: AbortSignal,
       ) => {
         asked.push(JSON.stringify([fn, args.p_step ?? null]));
         const values = Object.entries(args);

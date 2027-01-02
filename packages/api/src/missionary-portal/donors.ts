@@ -20,86 +20,14 @@ import { readAllPages } from "../shared/read-all-pages";
 import { withOperation } from "../shared/with-operation";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
+import type {
+  PartnerActivity as MissionaryDonorActivity,
+  PartnerAddress as MissionaryDonorAddress,
+  PartnerListPage,
+  PartnerRecurringGift as MissionaryRecurringDonation,
+  PartnerRow as MissionaryDonorRow,
+} from "@asym/database/partner-gift";
 import type { Json } from "@asym/database/types";
-
-export interface MissionaryDonorAddress {
-  street?: string;
-  street2?: string;
-  city?: string;
-  state?: string;
-  zip?: string;
-  country?: string;
-}
-
-export interface MissionaryDonorActivity {
-  id: string;
-  type: string;
-  date: string | null;
-  title: string;
-  description?: string;
-  amount?: number | null;
-  currency: string | null;
-  status?: string;
-  gift_type?: string;
-  note?: string;
-}
-
-export interface MissionaryRecurringDonation {
-  id: string;
-  amount: number;
-  currency: string | null;
-  frequency: string;
-  status: string;
-  start_date: string | null;
-  end_date?: string;
-  next_payment_date?: string;
-  total_paid: number;
-  total_expected: number;
-  payments_completed: number;
-  payments_remaining: number;
-}
-
-export type ContactWish = "no_contact" | "no_email";
-
-export interface MissionaryDonorRow {
-  id: string;
-  name: string;
-  initials: string;
-  type: "Person" | "Household" | "Organization" | "Church" | null;
-  status: "Active" | "Lapsed" | "New" | "At Risk";
-  total_given: number | null;
-  last_gift_date: string | null;
-  last_gift_amount: number | null;
-  has_gift_history: boolean | null;
-  updates_removed: boolean | null;
-  frequency: string;
-  email: string;
-  phone: string;
-  mobile?: string;
-  work_phone?: string;
-  preferred_contact: "email" | "phone" | "text" | null;
-  avatar_url?: string;
-  location: string;
-  address: MissionaryDonorAddress;
-  work_address?: MissionaryDonorAddress;
-  website?: string;
-  legal_name?: string;
-  org_type?: string;
-  title?: string;
-  joined_date: string;
-  birthday?: string;
-  anniversary?: string;
-  notes?: string;
-  tags: string[];
-  score: number;
-  activities: MissionaryDonorActivity[];
-  recurring_donations: MissionaryRecurringDonation[];
-  has_active_pledge: boolean;
-  is_anonymous: boolean;
-  own_partner: boolean;
-  can_edit: boolean;
-  contact_wish: ContactWish | null;
-}
 
 export type MissionaryDonorSourceRow = {
   id: string;
@@ -293,7 +221,7 @@ function normalizePreferredContact(
 
 function normalizeContactWish(
   value: string | null | undefined,
-): ContactWish | null {
+): MissionaryDonorRow["contact_wish"] {
   return value === "no_contact" || value === "no_email" ? value : null;
 }
 
@@ -557,7 +485,7 @@ export function buildMissionaryDonorRows(input: {
         donor.ministry_assignment_id === undefined ||
         donor.ministry_assignment_id === input.workerId,
     )
-    .map((donor) => {
+    .map((donor): MissionaryDonorRow => {
       const { anonymous, fields } = partnerIdentity(donor);
       const pledges = pledgesByDonor.get(donor.id) ?? [];
 
@@ -589,14 +517,18 @@ export function buildMissionaryDonorRows(input: {
           ...stats,
           type: null,
           initials: createInitials(fields.name),
+          email: "",
           phone: "",
           mobile: undefined,
           work_phone: undefined,
-          preferred_contact: "email" as const,
+          preferred_contact: "email",
+          avatar_url: undefined,
           location: "",
           address: {},
           work_address: undefined,
           website: undefined,
+          legal_name: undefined,
+          org_type: undefined,
           title: undefined,
           birthday: undefined,
           anniversary: undefined,
@@ -605,6 +537,7 @@ export function buildMissionaryDonorRows(input: {
           activities: [],
           recurring_donations: [],
           has_gift_history: null,
+          can_edit: false,
           contact_wish: null,
           updates_removed: null,
           is_anonymous: true,
@@ -643,13 +576,6 @@ export function buildMissionaryDonorRows(input: {
       };
     })
     .sort(byPartnerName);
-}
-
-export interface MissionaryDonorRowsPage {
-  donors: MissionaryDonorRow[];
-  hasMore: boolean;
-  nextOffset: number | null;
-  listMark: string | null;
 }
 
 const OLDER_FORMAT_GIFT_STATUSES = ["completed", "refunded"];
@@ -956,7 +882,7 @@ async function getTaskPickerRows(input: DonorRowsInput) {
 
 export async function getMissionaryDonorRows(
   input: DonorRowsInput,
-): Promise<MissionaryDonorRowsPage> {
+): Promise<PartnerListPage> {
   const {
     workerId,
     effectiveAssignment,

@@ -683,7 +683,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     await focused();
   });
 
-  it("names the software that keeps the books, and offers nothing", async () => {
+  it("names the software that keeps the books, and offers only the opening balances", async () => {
     answers.books = json(
       found({
         state: "external",
@@ -695,7 +695,9 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     const view = await section();
     expect(view.getByText("Kept in Xero")).toBeTruthy();
     expect(view.getByText("Why: Our board agreed.")).toBeTruthy();
-    expect(view.queryByRole("button")).toBeNull();
+    expect(
+      view.getAllByRole("button").map(({ textContent }) => textContent),
+    ).toEqual(["Prepare opening balances"]);
   });
 
   it.each([
@@ -1082,6 +1084,51 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     await prepare(view);
     expect(view.getByText("Mission Bank")).toBeTruthy();
     expect(view.getByText("For: Bank account")).toBeTruthy();
+  });
+
+  const openedWithoutBills = async (bankNumber: string) => {
+    const [bank, bills, ...others] = STARTER;
+
+    if (!bank || !bills) {
+      throw new Error("Expected a bank account and bills in the fixture");
+    }
+
+    const last = decided("abandoned");
+    const chart = [{ ...bank, number: bankNumber }, ...others];
+
+    answers.books = json(
+      found({
+        preparations: [{ ...last, answers: { ...last.answers, chart } }],
+      }),
+    );
+
+    const view = await section();
+    await fill(view);
+    click(view, "Change numbers and names");
+
+    const value = inGroup(view, bills.name)
+      .getByLabelText("Number")
+      .getAttribute("value");
+
+    click(view, "Save preparation");
+
+    return { view, value, chart: [...chart, bills] };
+  };
+
+  it("adds an account that Asym asks for since the last answers", async () => {
+    const { value, chart } = await openedWithoutBills("1099");
+    expect(value).toBe("2000");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({ answers: { chart } });
+  });
+
+  it("asks for a number of such an account when its usual one is taken", async () => {
+    const { view, value } = await openedWithoutBills("2000");
+    expect(value).toBe("");
+    expect(sent).not.toHaveBeenCalled();
+    expect(view.getAllByRole("link")).toHaveLength(1);
   });
 
   it("shows the approver the accounts, and offers no approval until they load", async () => {

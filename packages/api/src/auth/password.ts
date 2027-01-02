@@ -1,4 +1,5 @@
 import { loginMailbox, providerAddressOf } from "@asym/auth/login-mailbox";
+import type { MailAddress, ProviderAddress } from "@asym/auth/login-mailbox";
 import {
   keySetWatch,
   readRecoveryWindow,
@@ -283,9 +284,9 @@ export async function checkCurrentPassword(
     loginAddress,
   }: {
     subject: string;
-    mailbox: string;
+    mailbox: MailAddress;
     current: string;
-    loginAddress: string;
+    loginAddress: ProviderAddress;
   },
 ): Promise<Refusal | null> {
   const address = signInClientAddress(request);

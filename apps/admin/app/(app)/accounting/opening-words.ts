@@ -211,6 +211,7 @@ const STARTS_AT_ZERO = new Set([
   "revenue",
   "reduction_of_contributions",
   "reclassification",
+  "transfer",
   "expense",
 ]);
 

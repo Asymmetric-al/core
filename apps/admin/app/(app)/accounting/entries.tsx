@@ -9,6 +9,7 @@ import { AlertCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { inDollars } from "./amounts";
+import { WaitsForCheck } from "./book-check";
 import { ChoiceField } from "./choice-field";
 import {
   CORRECTION_WORDS,
@@ -20,6 +21,8 @@ import {
 import { EntryPage } from "./entry-page";
 import { EntryWriter } from "./entry-writer";
 import { Day, useDayName, useMonthName } from "./moment";
+import { TransferWriter } from "./transfer-writer";
+import { useBookHold } from "./use-book-check";
 import {
   LoadingChoice,
   ReadingStatus,
@@ -31,11 +34,13 @@ import { usePeriods } from "./use-periods";
 import type { EntryFilters, EntryToPost } from "./accounting-api";
 import type { Choice } from "./choice-field";
 import type { Writing } from "./entry-form";
+import type { TransferToPost } from "./transfers-api";
 
 type View =
   | { at: "list" }
-  | { at: "entry"; entryId: string; justPosted: boolean }
-  | { at: "form"; writing: Writing };
+  | { at: "entry"; entryId: string; posted: string | null }
+  | { at: "form"; writing: Writing }
+  | { at: "move" };
 
 const LIST: View = { at: "list" };
 
@@ -202,6 +207,9 @@ export function Entries({
   const [view, setView] = useState<View>(LIST);
   const [filters, setFilters] = useState<EntryFilters>({});
   const [unanswered] = useState(unansweredPostings<EntryToPost>);
+  const [unsureMoves] = useState(unansweredPostings<TransferToPost>);
+  const waitsId = useId();
+  const held = useBookHold() !== null;
   const { legalEntityId } = chart;
   const reading = useEntries({ legalEntityId }, filters);
   const { first, entries } = reading;
@@ -219,14 +227,31 @@ export function Entries({
   const list = (
     <>
       {canManage ? (
-        <Button
-          variant="outline"
-          className="self-start"
-          disabled={first === null}
-          onClick={() => write({ correction: null, original: null })}
-        >
-          New entry
-        </Button>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={first === null || held}
+              focusableWhenDisabled={held}
+              aria-describedby={held ? waitsId : undefined}
+              onClick={() => write({ correction: null, original: null })}
+            >
+              New entry
+            </Button>
+            {chart.funds.length > 1 ? (
+              <Button
+                variant="outline"
+                disabled={first === null || held}
+                focusableWhenDisabled={held}
+                aria-describedby={held ? waitsId : undefined}
+                onClick={() => setView({ at: "move" })}
+              >
+                Move money between funds
+              </Button>
+            ) : null}
+          </div>
+          <WaitsForCheck id={waitsId} />
+        </div>
       ) : (
         <p className="text-sm text-muted-foreground">
           Finance staff and administrators of this organization can post
@@ -262,7 +287,7 @@ export function Entries({
                 show({
                   at: "entry",
                   entryId: entry.entryId,
-                  justPosted: false,
+                  posted: null,
                 })
               }
             />
@@ -313,7 +338,7 @@ export function Entries({
           heading={heading}
           unanswered={unanswered}
           onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, justPosted: true })
+            setView({ at: "entry", entryId, posted: "The entry was posted" })
           }
           onCancel={() => {
             const { original } = view.writing;
@@ -323,11 +348,22 @@ export function Entries({
                 ? {
                     at: "entry",
                     entryId: original.entryId,
-                    justPosted: false,
+                    posted: null,
                   }
                 : LIST,
             );
           }}
+        />
+      ) : null}
+      {view.at === "move" && canManage && first ? (
+        <TransferWriter
+          chart={chart}
+          heading={heading}
+          unanswered={unsureMoves}
+          onPosted={({ entryId }) =>
+            setView({ at: "entry", entryId, posted: "The money was moved" })
+          }
+          onCancel={() => show(LIST)}
         />
       ) : null}
       {view.at === "entry" ? (
@@ -335,11 +371,9 @@ export function Entries({
           key={view.entryId}
           legalEntityId={legalEntityId}
           entryId={view.entryId}
-          justPosted={view.justPosted}
+          posted={view.posted}
           canManage={canManage}
-          onOpen={(entryId) =>
-            show({ at: "entry", entryId, justPosted: false })
-          }
+          onOpen={(entryId) => show({ at: "entry", entryId, posted: null })}
           onCorrect={write}
           onBack={() => show(LIST)}
         />

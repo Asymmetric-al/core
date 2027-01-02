@@ -199,6 +199,7 @@ describe.skipIf(!ADMIN_URL)(
             "treatment",
             "treatments",
             "firstOpenMonth",
+            "dispute",
             "recorded",
           ]),
         );

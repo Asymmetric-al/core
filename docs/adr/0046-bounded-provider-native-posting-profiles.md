@@ -1,6 +1,7 @@
 # ADR-0046: Bounded provider-native Posting Profiles
 
-**Status:** Accepted (founder ruling, Phase 20 grill session — D5)
+**Status:** Accepted (founder ruling, Phase 20 grill session — D5; amended 2027-01-01 by
+[ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md))
 
 > Working record:
 > `docs/prds/sitestacker-parity/phase-20-accounting-exports-reconciliation-decision-log.md`
@@ -39,7 +40,13 @@ The bundle contains source-purpose recipes for online settlements, offline
 Deposit Groups, approved paid expenses, genuine payables, corrections derived
 from their original recipes, and exceptional accountant adjustments. Source
 facts determine cash versus payable and refund versus credit-note behavior.
-Journal entries are an explicit exceptional recipe and never a fallback.
+
+**Amendment, 2027-01-01 ([ADR-0248](./0248-journal-entries-are-the-standard-recipe-for-online-giving.md)).**
+A balanced journal entry at fund summary is the certified standard recipe for online
+giving: gifts, refunds, disputes, processor fees and payouts. Before, journal entries
+were an exceptional recipe only. The accountant's exceptional adjustment stays its own
+family. A journal entry is never a fallback, and nothing is decided here for offline
+deposits or expenses.
 
 Every grain retains the same gift-level Source Coverage Manifest. Fund summary
 is the default for online processor payouts; supported detail remains available

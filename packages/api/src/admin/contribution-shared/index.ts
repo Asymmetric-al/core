@@ -54,6 +54,7 @@ export {
   deriveSharedCorrectionState,
   deriveSharedDonorName,
   deriveSharedRefundState,
+  contributionMajorUnits,
   formatSharedContributionAmount,
   isSharedReceiptSuppressed,
   normalizeSharedCrmPostStatus,

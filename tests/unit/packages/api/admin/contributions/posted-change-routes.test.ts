@@ -701,6 +701,102 @@ test.each([
   expect(rpc).not.toHaveBeenCalled();
 });
 
+const lineId = "10000000-0000-4000-8000-000000000003";
+
+const proposals = [
+  ["amount_correction", { amountCents: 750 }],
+  ["refund", { amountCents: 750 }],
+  ["refund", { amountCents: 750, lines: { [lineId]: 750 } }],
+  ["fund_correction", { fundId: effectId }],
+  ["fund_correction", { fundId: effectId, lineId }],
+  ["designation_correction", { designation: "Field work", lineId }],
+  ["anonymity_correction", { anonymous: false }],
+  ["imported_void", {}],
+] as const;
+
+test.each(proposals)(
+  "passes a %s with its own proposal %j unchanged to the preview and the change",
+  async (action, proposal) => {
+    rpc.mockResolvedValue({ data: { action }, error: null });
+
+    expect(
+      (await sendChange("POST", { ...changed, action, proposal })).status,
+    ).toBe(200);
+    expect(
+      (await effectAs(administrator, { ...proposedEffect, action, proposal }))
+        .status,
+    ).toBe(200);
+    expect(rpc.mock.calls.map(([, args]) => args)).toMatchObject([
+      { p_action: action, p_proposal: proposal },
+      { p_action: action, p_proposal: proposal },
+    ]);
+  },
+);
+
+test.each([
+  ["refund", { anonymous: true }],
+  ["refund", { amountCents: 750, anonymous: true }],
+  ["amount_correction", { amountCents: 750, lines: { [lineId]: 750 } }],
+  ["amount_correction", { amountCents: 0 }],
+  ["anonymity_correction", { amountCents: 5000 }],
+  ["fund_correction", {}],
+  ["designation_correction", { fundId: effectId }],
+  ["imported_void", { amountCents: 750 }],
+])(
+  "refuses a %s that proposes %j before any database call",
+  async (action, proposal) => {
+    rpc.mockResolvedValue({ data: {}, error: null });
+
+    for (const reply of [
+      await sendChange("POST", { ...changed, action, proposal }),
+      await sendChange("POST", {
+        ...changed,
+        action,
+        proposal,
+        execute: true,
+      }),
+      await sendChange("POST", { ...changed, action, proposal, direct: true }),
+      await effectAs(administrator, { ...proposedEffect, action, proposal }),
+    ]) {
+      expect(reply.status).toBe(400);
+    }
+
+    expect(rpc).not.toHaveBeenCalled();
+  },
+);
+
+test("refuses a request that asks for a status and an execution at once", async () => {
+  rpc.mockResolvedValue({ data: {}, error: null });
+
+  expect(
+    (
+      await sendChange("POST", {
+        ...changed,
+        direct: true,
+        execute: true,
+        reviewedVersion: "seen-3",
+      })
+    ).status,
+  ).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test("lets the database answer a replayed approval that carries no version", async () => {
+  rpc.mockResolvedValue({
+    data: { id: changeId, status: "approved" },
+    error: null,
+  });
+
+  const reply = await sendChange("PATCH", { ...decided, decision: "approve" });
+
+  expect(reply.status).toBe(200);
+  await expect(reply.json()).resolves.toMatchObject({ status: "approved" });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith(
+    "decide_reviewed_gift_change",
+    expect.objectContaining({ p_reviewed_version: null }),
+  );
+});
+
 test("a donor cannot ask what a correction would do", async () => {
   const donor = {
     ...administrator,

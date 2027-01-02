@@ -30,7 +30,8 @@ import {
   newSignInAsk,
   selectorOf,
 } from "./sign-in-ask-cookie";
-import { endUnsentLink, mailNotSent } from "./unsent-link";
+import { endUnsentLink, mailNotSent, reportLinkOutcome } from "./unsent-link";
+import type { LinkOutcome } from "./unsent-link";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
 import { issueSignIn, takeSignInMail } from "../identity/protected-links";
 
@@ -79,7 +80,7 @@ async function issueAndMail(
   sender: { id: string; organization: string },
   dispatch: SignInMail,
   holdForSend: () => Promise<boolean>,
-): Promise<string> {
+): Promise<LinkOutcome> {
   const { tenantId, email, selector } = asked;
   const verifier = newLandingId();
   const code = newCode();
@@ -135,7 +136,7 @@ async function issueAndMail(
 async function mailSignIn(
   asked: AskedSignIn,
   dispatch: SignInMail,
-): Promise<string> {
+): Promise<LinkOutcome> {
   const { tenantId, email, address } = asked;
   const sender = await readNamedSender(tenantId);
 
@@ -172,9 +173,7 @@ async function mailQuietly(
   dispatch: SignInMail,
 ): Promise<void> {
   try {
-    if ((await mailSignIn(asked, dispatch)) === "send-failed") {
-      console.error(`[auth] ${LABEL}_link_send_failed`);
-    }
+    reportLinkOutcome(LABEL, await mailSignIn(asked, dispatch));
   } catch {
     console.error(`[auth] ${LABEL}_link_unavailable`);
   }

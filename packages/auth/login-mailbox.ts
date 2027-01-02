@@ -9,6 +9,12 @@ export interface LoginMailboxClient {
   ) => PromiseLike<{ readonly data: unknown; readonly error: unknown }>;
 }
 
+declare const PROVIDER_ADDRESS: unique symbol;
+
+export type ProviderAddress = string & { readonly [PROVIDER_ADDRESS]: true };
+
+export type MailAddress = string & { readonly [PROVIDER_ADDRESS]?: never };
+
 interface LoginAddress {
   readonly email?: string;
 }
@@ -16,12 +22,17 @@ interface LoginAddress {
 export const isDonorLogin = ({ email }: LoginAddress): boolean =>
   isDonorLoginAddress(email ?? "");
 
-export const providerAddressOf = ({ email }: LoginAddress): string | null =>
-  isText(email) && email !== "" ? email : null;
+const isProviderAddress = (email: unknown): email is ProviderAddress =>
+  isText(email) && email !== "";
+
+export const providerAddressOf = ({
+  email,
+}: LoginAddress): ProviderAddress | null =>
+  isProviderAddress(email) ? email : null;
 
 async function readOwnMailbox(
   client: LoginMailboxClient,
-): Promise<string | null> {
+): Promise<MailAddress | null> {
   try {
     const { data, error } = await client.rpc("own_login_mailbox");
 
@@ -38,9 +49,9 @@ async function readOwnMailbox(
 export async function loginMailbox(
   client: LoginMailboxClient,
   user: LoginAddress,
-): Promise<string | null> {
+): Promise<MailAddress | null> {
   if (!isDonorLogin(user)) {
-    return providerAddressOf(user);
+    return isText(user.email) && user.email !== "" ? user.email : null;
   }
 
   const mailbox = await readOwnMailbox(client);

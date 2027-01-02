@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-1141: the commands for a person's own expense say what a used command ID did only to a person who may read that expense now. One postgres-owned invoker, private.own_expense_is_readable, decides that by the conditions of read_own_expenses. It reads only what the guard may already read, under the guard's own row security, and writes nothing."
+  ],
+  "entries": ["private.own_expense_is_readable(uuid,uuid,uuid,bigint) EXECUTE"]
+}
