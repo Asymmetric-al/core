@@ -65,6 +65,7 @@ const NAMED_ROW = new Map<string, string | null>(
     fund_id: "public.funds",
     gift_id: "public.posted_gifts",
     goal_id: "public.member_care_goals",
+    grant_id: "authz.identity_access_grants",
     group: "public.recurring_groups",
     hold_id: "public.staged_gift_holds",
     host: "public.site_domains:host",
@@ -178,6 +179,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
+    "read_sensitive_reads.before_id": "private.sensitive_read_audit",
+    "review_identity_emergency.grant_id": "finance identity emergency",
     "close_field_account_cycle.reviewed_sha256":
       "private.field_account_closes:reviewed_sha256",
     "read_field_account_integrity.before":
@@ -1157,6 +1160,10 @@ const VALUES = new Map<string, Json>(
     "search_support_tickets.term": "subject",
     "create_eve_admin_memory_entry.source": "manual",
     "review_sealed_care_emergency.saw_take_over": false,
+    "decide_identity_access.until_revoked": false,
+    "read_sensitive_reads.before_at": "2100-01-01",
+    "read_sensitive_reads.category": "security",
+    "set_security_clearance_role.role": "staff:hr",
     "save_ministry_update.expected_draft": false,
     "submit_ministry_update.expected_draft": false,
     "sealed_care_case.before_no": 2,

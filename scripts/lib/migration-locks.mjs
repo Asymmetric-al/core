@@ -115,6 +115,10 @@ export const LARGE_TABLES = Object.freeze({
     "one row per authorization attempt, including every uncompleted request",
   "authz.agent_tokens":
     "one row per access token of every agent, several an hour while a program works",
+  "private.sensitive_read_audit":
+    "one row per sensitive opening across organizations, retained for review",
+  "authz.identity_access_grants":
+    "one row per worker access request or emergency, including ended grants",
   "public.audit_logs":
     "one row per audited action in every tenant, kept for the audit trail",
   "public.email_events":

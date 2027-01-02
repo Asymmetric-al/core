@@ -39,8 +39,22 @@ import {
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 const SECRET = "Legal Kestrel";
 
+const NEEDS_ACCESS =
+  "You need security clearance or current access to this worker to see their legal name.";
+
 const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
+
+const CLEARED = {
+  clearance: true,
+  own: [],
+  queue: {
+    counts: { requests: 0, live: 0, reviews: 0 },
+    requests: [],
+    live: [],
+    reviews: [],
+  },
+};
 
 const state = {
   search: "",
@@ -116,6 +130,10 @@ beforeEach(() => {
         });
 
         return respond(await postReply(url));
+      }
+
+      if (url.startsWith("/api/admin/worker-clearance/access?")) {
+        return respond({ status: 200, body: CLEARED });
       }
 
       return respond({
@@ -197,6 +215,18 @@ async function openDialog(name: RegExp) {
   return await screen.findByRole("dialog");
 }
 
+async function checkAccess() {
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Check identity access" }),
+  );
+}
+
+async function openReveal() {
+  await checkAccess();
+
+  return await openDialog(/Show legal name for Worker Kestrel/);
+}
+
 function fillReason(dialog: HTMLElement, value = "Field security") {
   fireEvent.change(within(dialog).getByLabelText("Reason"), {
     target: { value },
@@ -257,10 +287,14 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       "Confirm level for Worker Kestrel",
       "Restrict Worker Kestrel",
       "Lift restriction for Worker Kestrel",
-      "Show legal name for Worker Kestrel",
+      "Check identity access",
     ]) {
       expect(screen.getByRole("button", { name })).toBeTruthy();
     }
+
+    expect(
+      screen.queryByRole("button", { name: /Show legal name/ }),
+    ).toBeNull();
 
     expect(screen.getByText("What a restriction changes.")).toBeTruthy();
     expect(document.body.textContent).toContain(
@@ -318,7 +352,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     ["an empty capability list", { capabilities: [] }],
     ["only an unrelated capability", { capabilities: ["care.access"] }],
   ])(
-    "without the capability (%s) the page is read-only: no control, no Legal name row, the fixed line, and no POST",
+    "without the capability (%s) the safety settings are read-only and checking identity access is separate",
     async (_label, mc) => {
       state.mc = mc;
       current = worker({ hasLegalIdentity: null });
@@ -326,7 +360,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       await screen.findByRole("heading", { name: "Worker Kestrel" });
       expect(screen.getByText(NOT_PERMITTED)).toBeTruthy();
       expect(screen.queryByText("Legal name")).toBeNull();
-      expect(screen.queryAllByRole("button")).toEqual([]);
+      expect(screen.queryAllByRole("button")).toEqual([
+        screen.getByRole("button", { name: "Check identity access" }),
+      ]);
       expect(screen.getByText("Security level unreviewed")).toBeTruthy();
       expect(posts).toEqual([]);
     },
@@ -477,14 +513,15 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         ? {
             status: 200,
             body: {
-              legalName: SECRET,
-              realCountry: "Country Kestrel",
-              preciseLocation: "Place Kestrel",
+              party_id: current.partyId,
+              legal_name: SECRET,
+              real_country: "Country Kestrel",
+              precise_location: "Place Kestrel",
             },
           }
         : { status: 500, body: {} };
     const view = show();
-    let dialog = await openDialog(/Show legal name for Worker Kestrel/);
+    let dialog = await openReveal();
     fillReason(dialog, "Visa paperwork");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Show legal name" }),
@@ -539,6 +576,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     "a dialog dismissed with %s forgets the reason typed into it, so reopening starts empty and nothing is sent (review fix)",
     async (how, opener) => {
       show();
+
+      if (how === "Close") {
+        await checkAccess();
+      }
+
       let dialog = await openDialog(opener);
       fillReason(dialog, "Half-written reason");
 
@@ -702,13 +744,14 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     postReply = () => ({
       status: 200,
       body: {
-        legalName: SECRET,
-        realCountry: null,
-        preciseLocation: null,
+        party_id: current.partyId,
+        legal_name: SECRET,
+        real_country: null,
+        precise_location: null,
       },
     });
     show();
-    const dialog = await openDialog(/Show legal name for Worker Kestrel/);
+    const dialog = await openReveal();
     expect(
       within(dialog)
         .getAllByRole("button")
@@ -954,6 +997,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   it("validates on submit: Confirm, Restrict, Lift and Reveal keep their button enabled, and a submit without a reason marks Reason invalid with its text, moves focus to it and sends nothing (WP5 rest 2b, issue 2835 item 1; red: the button is disabled and nothing says why)", async () => {
     show();
+    await checkAccess();
 
     for (const [trigger, submitName] of [
       [/Confirm level for Worker Kestrel/, "Confirm level"],
@@ -1095,7 +1139,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       posts = [];
       postReply = reply;
       const view = show();
-      const dialog = await openDialog(/Show legal name for Worker Kestrel/);
+      const dialog = await openReveal();
       fillReason(dialog, "Visa paperwork");
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Show legal name" }),
@@ -1987,4 +2031,362 @@ describe("AL-2674: a worker's command reads its route's answer through the route
       expect(restrictButton(dialog).disabled).toBe(false);
     },
   );
+});
+
+describe("Access to a worker’s protected identity", () => {
+  const access = "/api/admin/worker-clearance/access";
+  const grantId = "00000000-0000-4000-8000-00000000d100";
+  const person = "00000000-0000-4000-8000-00000000d101";
+  const requestedAt = "2027-01-01T08:00:00Z";
+
+  function setup(own: boolean, cleared = false, restricts = false) {
+    state.mc = {
+      capabilities: restricts ? ["safety.restrict_publication"] : [],
+    };
+    current = worker({ hasLegalIdentity: restricts ? true : null });
+
+    let asked = false;
+
+    const item = {
+      id: grantId,
+      party_id: current.partyId,
+      user_id: person,
+      person_name: "Requester",
+      grant_type: "requested",
+      state: "requested",
+      requested_at: requestedAt,
+      expires_at: null,
+    };
+
+    const request = {
+      id: item.id,
+      party_id: item.party_id,
+      assignment_id: current.assignmentId,
+      worker_label: current.displayName,
+      user_id: item.user_id,
+      person_name: item.person_name,
+      own,
+      grant_type: item.grant_type,
+      reason: "Arrange a visa",
+      requested_days: 2,
+      requested_at: requestedAt,
+      granted_at: null,
+      expires_at: null,
+      ended_at: null,
+      live: false,
+      reads: 0,
+    };
+
+    fetchMock.mockImplementation(async (path, init) => {
+      if (init?.method === "POST") {
+        posts.push({ path, body: JSON.parse(z.string().parse(init.body)) });
+        asked = true;
+
+        if (path.endsWith("/decision")) {
+          return respond({ status: 200, body: { changed: true } });
+        }
+
+        return respond({
+          status: 200,
+          body: path.endsWith("/emergency")
+            ? { id: grantId, expires_at: "2099-02-01T12:00:00Z" }
+            : { id: grantId },
+        });
+      }
+
+      if (path === `${access}?partyId=${current.partyId}`) {
+        return respond({
+          status: 200,
+          body: {
+            clearance: cleared,
+            own:
+              asked && !cleared
+                ? [
+                    {
+                      id: grantId,
+                      party_id: current.partyId,
+                      state: "requested",
+                      grant_type: "requested",
+                      requested_at: requestedAt,
+                      expires_at: null,
+                    },
+                  ]
+                : [],
+            queue: cleared
+              ? {
+                  counts: { requests: 1, live: 0, reviews: 0 },
+                  requests: [
+                    request,
+                    {
+                      ...request,
+                      id: person,
+                      party_id: person,
+                      reason: "Other worker's reason",
+                    },
+                  ],
+                  live: [],
+                  reviews: [],
+                }
+              : null,
+          },
+        });
+      }
+
+      return respond({ status: 200, body: { worker: current } });
+    });
+
+    show();
+  }
+
+  it("shows no legal name control to somebody who can restrict publication but has neither clearance nor a grant", async () => {
+    setup(false, false, true);
+    await screen.findByRole("button", { name: "Restrict Worker Kestrel" });
+    expect(
+      screen.queryByRole("button", { name: /Show legal name/ }),
+    ).toBeNull();
+
+    await checkAccess();
+    await screen.findByLabelText("Why you need access");
+    expect(
+      screen.queryByRole("button", { name: /Show legal name/ }),
+    ).toBeNull();
+  });
+
+  it.each([
+    [
+      "the clearance refusal in the route's words",
+      {
+        error: "This needs Security Clearance.",
+        code: "SECURITY_CLEARANCE_REQUIRED",
+      },
+      "This needs Security Clearance.",
+    ],
+    [
+      "what gives access when a refusal has no code",
+      { error: "Forbidden" },
+      NEEDS_ACCESS,
+    ],
+    [
+      "the request to confirm a password",
+      {
+        error: "Confirm your password to continue.",
+        code: "FRESH_PROOF_REQUIRED",
+      },
+      "Confirm your password to continue.",
+    ],
+  ])("a refused reveal shows %s", async (_what, body, message) => {
+    postReply = (path) =>
+      path.endsWith("/reveal")
+        ? { status: 403, body }
+        : { status: 500, body: {} };
+    show();
+    const dialog = await openReveal();
+    fillReason(dialog, "Visa paperwork");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Show legal name" }),
+    );
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe(message);
+    expect(posts).toHaveLength(1);
+  });
+
+  it("a reveal refused because no legal name is recorded says so", async () => {
+    postReply = () => ({
+      status: 404,
+      body: {
+        error: "No legal name is recorded for this worker.",
+        code: "NO_IDENTITY",
+      },
+    });
+    show();
+    const dialog = await openReveal();
+    fillReason(dialog, "Visa paperwork");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Show legal name" }),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "No legal name is recorded for this worker.",
+    );
+  });
+
+  it("accepts a reason and a limited duration without giving publication or care rights", async () => {
+    setup(false);
+    await checkAccess();
+
+    fireEvent.change(await screen.findByLabelText("Why you need access"), {
+      target: { value: "Travel papers" },
+    });
+    fireEvent.change(screen.getByLabelText("Days of access"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+
+    await expect(screen.findByText("Waiting for review")).resolves.toBeTruthy();
+
+    const { requestId } = z
+      .object({ requestId: z.uuid() })
+      .parse(posts[0]?.body);
+
+    expect(posts).toEqual([
+      {
+        path: `/api/admin/worker-clearance/workers/${current.partyId}/request`,
+        body: {
+          requestId,
+          reason: "Travel papers",
+          days: 2,
+        },
+      },
+    ]);
+    expect(
+      screen.queryByRole("button", { name: /Show legal name/ }),
+    ).toBeNull();
+    expect(cache()).not.toContain("Travel papers");
+  });
+
+  it("shows only the current worker’s requests and cannot approve the viewer's own request", async () => {
+    setup(true, true);
+    await checkAccess();
+
+    await expect(screen.findByText("Arrange a visa")).resolves.toBeTruthy();
+    expect(screen.queryByText("Other worker's reason")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    expect(cache()).not.toContain("Arrange a visa");
+  });
+
+  it("a second reviewer can approve only the named request for the requested period", async () => {
+    setup(false, true);
+    await checkAccess();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Approve for 2 days" }),
+    );
+
+    await waitFor(() =>
+      expect(posts).toEqual([
+        {
+          path: `${access}/${grantId}/decision`,
+          body: { allow: true, days: 2 },
+        },
+      ]),
+    );
+  });
+
+  it("opens only a matching identity for a staff member who has a grant without safety controls", async () => {
+    state.mc = { capabilities: [] };
+    current = worker({ hasLegalIdentity: null });
+
+    let opened = 0;
+    let granted = true;
+
+    fetchMock.mockImplementation(async (path, init) => {
+      if (path === `${access}?partyId=${current.partyId}`) {
+        return respond({
+          status: 200,
+          body: {
+            clearance: false,
+            queue: null,
+            own: [
+              {
+                id: grantId,
+                party_id: current.partyId,
+                state: granted ? "granted" : "expired",
+                grant_type: "requested",
+                requested_at: requestedAt,
+                expires_at: granted ? null : requestedAt,
+              },
+            ],
+          },
+        });
+      }
+
+      if (
+        init?.method === "POST" &&
+        path === `/api/admin/worker-clearance/workers/${current.partyId}/reveal`
+      ) {
+        opened += 1;
+
+        return respond({
+          status: 200,
+          body: {
+            party_id: opened === 1 ? person : current.partyId,
+            legal_name: SECRET,
+            real_country: null,
+            precise_location: null,
+          },
+        });
+      }
+
+      return respond({ status: 200, body: { worker: current } });
+    });
+
+    show();
+    await checkAccess();
+    await screen.findByText("You have access until revoked.");
+
+    const reveal = async () => {
+      const dialog = await openDialog(/Show legal name for Worker Kestrel/);
+
+      fillReason(dialog, "Travel papers");
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Show legal name" }),
+      );
+
+      return dialog;
+    };
+
+    const wrong = await reveal();
+
+    await waitFor(() => expect(opened).toBe(1));
+    await within(wrong).findByRole("alert");
+    expect(document.body.textContent).not.toContain(SECRET);
+    fireEvent.click(within(wrong).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const correct = await reveal();
+    const name = await within(correct).findByText(SECRET);
+
+    expect(name.closest("[data-sentry-block]")).not.toBeNull();
+    expect(cache()).not.toContain(SECRET);
+    fireEvent.click(within(correct).getByRole("button", { name: "Hide" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    granted = false;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh access" }));
+    await screen.findByLabelText("Why you need access");
+    expect(
+      screen.queryByRole("button", { name: /Show legal name/ }),
+    ).toBeNull();
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it("requests emergency access only with a full reason and never submits twice", async () => {
+    setup(false);
+    await checkAccess();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "I need emergency access" }),
+    );
+
+    const start = screen.getByRole("button", {
+      name: "Start 24-hour emergency access",
+    });
+
+    fireEvent.click(start);
+    expect(posts).toHaveLength(0);
+
+    const reason =
+      "The family needs an emergency medical evacuation and I am arranging travel.";
+
+    fireEvent.change(screen.getByLabelText("Why you need access"), {
+      target: { value: reason },
+    });
+    fireEvent.click(start);
+    fireEvent.click(start);
+    await screen.findByText("Emergency access started.");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      path: `/api/admin/worker-clearance/workers/${current.partyId}/emergency`,
+      body: { reason },
+    });
+    expect(cache()).not.toContain(reason);
+  });
 });

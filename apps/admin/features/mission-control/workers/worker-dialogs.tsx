@@ -1130,10 +1130,7 @@ export function RevealDialog({ worker }: { worker: Worker }) {
 
         latch
           .run(async () => {
-            const revealed = await revealWorkerIdentity(
-              worker.assignmentId,
-              reason,
-            );
+            const revealed = await revealWorkerIdentity(worker.partyId, reason);
 
             setIdentity(revealed);
           })

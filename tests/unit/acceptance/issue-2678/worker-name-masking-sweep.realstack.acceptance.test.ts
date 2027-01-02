@@ -969,7 +969,11 @@ const NOT_CALLED = {
   "tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)":
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
-    "returns a legal name on purpose, to staff holding safety.restrict_publication who give a reason, and records it",
+    "returns a legal name on purpose, to staff with Security Clearance or a live grant for that worker who give a reason, and records it",
+  "tenant_guard.read_identity_access(uuid,uuid)":
+    "names staff through private.support_person_name and workers through private.worker_public_name_in_tenant; the grant-handler tests cover the restricted alias",
+  "tenant_guard.read_sensitive_reads(uuid,text,timestamp with time zone,uuid,uuid)":
+    "names the staff who read, only through private.support_person_name, swept here; names a worker by id only",
   "private.withheld_worker_names(uuid)":
     "the withheld names themselves; only its owner may run it, and issue-2671/fund-names.realstack covers what its two callers answer",
   "public.fund_names_to_review()":

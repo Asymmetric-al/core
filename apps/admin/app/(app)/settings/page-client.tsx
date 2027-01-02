@@ -21,6 +21,7 @@ import {
   ChevronRight,
   CreditCard,
   Landmark,
+  LockKeyhole,
   LayoutTemplate,
   Mail,
   Receipt,
@@ -49,6 +50,13 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
           "Staff and missionaries in this organization, their roles and invitations.",
         href: "/settings/teams",
         icon: Users,
+      },
+      {
+        title: "Security",
+        description:
+          "Requests, active access and emergency reviews for protected workers’ identities. You need Security Clearance to see them.",
+        href: "/settings/security",
+        icon: LockKeyhole,
       },
       {
         title: "Starting guide",
