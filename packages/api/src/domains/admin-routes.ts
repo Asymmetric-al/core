@@ -8,6 +8,8 @@ import {
   adminAddDomainBodySchema,
   adminCancelAttemptBodySchema,
   adminCheckDomainBodySchema,
+  adminFenceBodySchema,
+  adminReplacePrimaryBodySchema,
   decorateDomainView,
   findMatchingAttempt,
   homeDesignationClosed,
@@ -28,6 +30,10 @@ import {
   verifyAndRecordLiveProofs,
 } from "./onboarding-service";
 import { createDefaultDomainOnboardingPorts } from "./ports";
+import {
+  refuseUnprovedActivation,
+  replaceSitePrimary,
+} from "./primary-replacement";
 import type { DomainOnboardingPorts } from "./ports";
 import {
   databaseStaffRefusal,
@@ -54,6 +60,8 @@ export interface AdminDomainRouteHandlers {
   cancelPOST: RouteHandler;
   homePOST: RouteHandler;
   activatePOST: RouteHandler;
+  fencePOST: RouteHandler;
+  replacePOST: RouteHandler;
 }
 
 function mapCommandError(
@@ -142,18 +150,6 @@ interface ActivateDomainOps {
     requestId: string,
   ) => Promise<TenantOnboardingRead>;
   activate: (tenantId: string, host: string) => Promise<DomainRpcResult>;
-}
-
-interface LiveProofFailureBody {
-  error: string;
-  code: string;
-  missingProof: string;
-  requestId: string;
-  hostingProviderVerification?: {
-    label: "Verify with the hosting provider";
-    recordName: string;
-    recordValue: string;
-  };
 }
 
 interface ActivateDomainInputBase {
@@ -270,23 +266,8 @@ async function runAdminActivateDomain(
     );
   }
 
-  const mailReady = await input.ports.authMail.isTenantMailReady(
-    input.auth.tenantId,
-  );
-
-  if (!mailReady) {
-    return NextResponse.json(
-      {
-        error:
-          "Connect and authenticate this organization's own email sender before activating a domain.",
-        code: "MAIL_SENDER_NOT_READY",
-        requestId: input.requestId,
-      },
-      { status: 409 },
-    );
-  }
-
-  const liveCheck = await verifyAndRecordLiveProofs({
+  const unproved = await refuseUnprovedActivation({
+    tenantId: input.auth.tenantId,
     domain,
     actor: {
       kind: "human",
@@ -294,26 +275,13 @@ async function runAdminActivateDomain(
       assignmentId: input.auth.assignmentId,
     },
     ports: input.ports,
-    recheckControl: true,
     env: input.env,
+    requestId: input.requestId,
     workerClient: input.workerClient,
   });
 
-  if (!liveCheck.ok) {
-    const body: LiveProofFailureBody = {
-      error: liveCheck.message,
-      code: liveCheck.code,
-      missingProof: liveCheck.missingProof,
-      requestId: input.requestId,
-    };
-
-    if (liveCheck.hostingProviderVerification) {
-      body.hostingProviderVerification = liveCheck.hostingProviderVerification;
-    }
-
-    return NextResponse.json(body, {
-      status: liveCheck.status === 503 ? 503 : 409,
-    });
+  if (unproved) {
+    return unproved;
   }
 
   const { data, error } = await ops.activate(
@@ -725,6 +693,88 @@ export function createAdminDomainRouteHandlers(options?: {
     ),
   );
 
+  const fencePOST = withDomainNoStore(
+    withOperation(
+      async ({ auth, request, sessionClient, requestId }) => {
+        const body = await parseJsonBody(
+          request,
+          adminFenceBodySchema,
+          requestId,
+        );
+
+        if (!body.ok) {
+          return body.response;
+        }
+
+        const host = normalizeDomainHost(body.data.host);
+
+        if (!host.ok) {
+          return NextResponse.json(
+            { error: host.message, code: host.code, requestId },
+            { status: 400 },
+          );
+        }
+
+        const { data, error } = await sessionClient.rpc("fence_site_domain", {
+          p_tenant_id: auth.tenantId,
+          p_host: host.host,
+          p_generation: body.data.generation,
+          p_kind: body.data.kind,
+          p_reason: body.data.reason,
+        });
+
+        return error
+          ? mapCommandError(error, requestId)
+          : NextResponse.json(data, { status: 200 });
+      },
+      { freshProof: true, capability: SITES_CAPABILITY },
+    ),
+  );
+
+  const replacePOST = withDomainNoStore(
+    withOperation(
+      async ({ auth, request, sessionClient, requestId }) => {
+        const body = await parseJsonBody(
+          request,
+          adminReplacePrimaryBodySchema,
+          requestId,
+        );
+
+        if (!body.ok) {
+          return body.response;
+        }
+
+        const read = await readTenantOnboardingFromSession(
+          sessionClient,
+          auth.tenantId,
+          requestId,
+        );
+
+        if (!read.ok) {
+          return read.response;
+        }
+
+        return await replaceSitePrimary({
+          tenantId: auth.tenantId,
+          onboarding: read.data,
+          body: body.data,
+          actor: {
+            kind: "human",
+            userId: auth.userId,
+            assignmentId: auth.assignment?.assignmentId ?? null,
+          },
+          ports,
+          env: getEnv(),
+          requestId,
+          command: (args) =>
+            sessionClient.rpc("replace_site_primary_domain", args),
+          mapError: mapCommandError,
+        });
+      },
+      { freshProof: true, capability: SITES_CAPABILITY },
+    ),
+  );
+
   return {
     listGET,
     addPOST,
@@ -732,6 +782,8 @@ export function createAdminDomainRouteHandlers(options?: {
     cancelPOST,
     homePOST,
     activatePOST,
+    fencePOST,
+    replacePOST,
   };
 }
 
@@ -743,3 +795,5 @@ export const checkPOST = defaultHandlers.checkPOST;
 export const cancelPOST = defaultHandlers.cancelPOST;
 export const homePOST = defaultHandlers.homePOST;
 export const activatePOST = defaultHandlers.activatePOST;
+export const fencePOST = defaultHandlers.fencePOST;
+export const replacePOST = defaultHandlers.replacePOST;

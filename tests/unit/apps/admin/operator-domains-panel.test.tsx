@@ -570,6 +570,49 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     expect(send).toHaveBeenCalledOnce();
   });
 
+  it("N7: says that a fenced name is no longer served and offers no check of it", async () => {
+    send.mockImplementation(async () =>
+      jsonResponse({
+        onboarding_enabled: true,
+        tenant_status: "active",
+        home_primary_domain: null,
+        sites: [],
+        attempts: [],
+        domains: [
+          {
+            host: "lost.hope-missions.org",
+            generation: 80,
+            site_id: null,
+            surfaces: ["website"],
+            expected_project: "donor",
+            state: "fenced",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            routing_proved_at: "2026-12-01T00:02:00Z",
+            https_proved_at: "2026-12-01T00:03:00Z",
+            sign_in_ready_at: "2026-12-01T00:04:00Z",
+            activation_proved_at: "2026-12-01T00:05:00Z",
+            claim_attempt_id: null,
+            pointing: { visible: false, records: [] },
+            reviewUrl: null,
+          },
+        ],
+        omitted_rows: { domains: 0, attempts: 0 },
+      }),
+    );
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    await view.findByText(/core no longer serves this name/i);
+    expect(view.getByText("fenced")).toBeTruthy();
+    expect(view.queryByRole("button", { name: /check proofs/i })).toBeNull();
+  });
+
   it("G4: renders valid admin and missionary project domains read-only without operator action buttons", async () => {
     send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (

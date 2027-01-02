@@ -7037,6 +7037,46 @@
       }
     },
     "site_domains": {
+      "fenced_at": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "fenced_by": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "fenced_kind": {
+        "type": "text",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "fenced_reason": {
+        "type": "text",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "website_recheck": {
         "type": "jsonb",
         "nullable": true,
@@ -7190,7 +7230,7 @@
       "state": {
         "type": "text",
         "nullable": false,
-        "generated": "\nCASE\n    WHEN (activation_proved_at IS NOT NULL) THEN 'active'::text\n    WHEN (sign_in_ready_at IS NOT NULL) THEN 'ready'::text\n    ELSE 'claimed'::text\nEND",
+        "generated": "\nCASE\n    WHEN (fenced_at IS NOT NULL) THEN 'fenced'::text\n    WHEN (activation_proved_at IS NOT NULL) THEN 'active'::text\n    WHEN (sign_in_ready_at IS NOT NULL) THEN 'ready'::text\n    ELSE 'claimed'::text\nEND",
         "category": "public",
         "mission_control": "v--",
         "donor": "---",

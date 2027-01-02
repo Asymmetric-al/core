@@ -283,9 +283,7 @@ export function createDomainWorld(url: string) {
     return org;
   }
 
-  async function seedClaimedAndAttached(label: string): Promise<Org> {
-    const org = await seedOrganization(label);
-
+  async function claimAndAttach(org: Org): Promise<Org> {
     const started = await inTx(
       s1,
       (c) => asStaff(c, org),
@@ -311,6 +309,10 @@ export function createDomainWorld(url: string) {
     );
 
     return org;
+  }
+
+  async function seedClaimedAndAttached(label: string): Promise<Org> {
+    return await claimAndAttach(await seedOrganization(label));
   }
 
   async function record(
@@ -374,12 +376,25 @@ export function createDomainWorld(url: string) {
     }
   }
 
-  async function seedReady(label: string): Promise<Org> {
-    const org = await seedClaimedAndAttached(label);
+  async function makeReady(org: Org): Promise<Org> {
     await record(s1, org, THROUGH_HTTPS);
     await record(s1, org, [PASS_REFUSALS]);
 
     return org;
+  }
+
+  async function seedReady(label: string): Promise<Org> {
+    return await makeReady(await seedClaimedAndAttached(label));
+  }
+
+  async function seedSecondName(org: Org, label: string): Promise<Org> {
+    return await makeReady(
+      await claimAndAttach({
+        ...org,
+        host: `${label}-${org.tenantId.slice(0, 8)}.hope-missions.org`,
+        generation: 0,
+      }),
+    );
   }
 
   function activate(org: Org, client: Client = s1) {
@@ -404,7 +419,10 @@ export function createDomainWorld(url: string) {
     return readRequiredRow(res.rows[0]);
   }
 
-  function worker(client: Client): DomainWorkerRpcClient {
+  function rpcAs(
+    client: Client,
+    enter: (client: Client) => Promise<void>,
+  ): DomainWorkerRpcClient {
     return {
       rpc: async (fn, args = {}) => {
         const names = Object.keys(args);
@@ -427,7 +445,7 @@ export function createDomainWorld(url: string) {
         try {
           const row = await inTx(
             client,
-            (c) => asCaller(c, "service_role", {}),
+            enter,
             `select to_jsonb(public.${fn}(${names
               .map((name, index) => `${name} => $${index + 1}`)
               .join(", ")})) as result`,
@@ -446,6 +464,10 @@ export function createDomainWorld(url: string) {
         }
       },
     };
+  }
+
+  function worker(client: Client): DomainWorkerRpcClient {
+    return rpcAs(client, (c) => asCaller(c, "service_role", {}));
   }
 
   async function domainRecord(org: Org) {
@@ -501,12 +523,15 @@ export function createDomainWorld(url: string) {
     seedOrganization,
     seedClaimedAndAttached,
     seedReady,
+    seedSecondName,
+    claimAndAttach,
     record,
     recordShifted,
     activate,
     domainRow,
     domainRecord,
     worker,
+    rpcAs,
     clock,
     waitForBlocker,
   };

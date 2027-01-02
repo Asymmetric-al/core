@@ -465,6 +465,7 @@ export function OperatorDomainsPanel() {
               const attachHeld = reread.held(attachThing(domain.host));
               const checkHeld = reread.held(checkThing(domain.host));
               const websiteName = isWebsiteName(domain);
+              const fenced = domain.state === "fenced";
 
               return (
                 <div
@@ -485,7 +486,7 @@ export function OperatorDomainsPanel() {
                     </div>
                   </div>
 
-                  {websiteName && domain.attached_at === null ? (
+                  {websiteName && !fenced && domain.attached_at === null ? (
                     <div className="flex flex-col gap-2">
                       <p className="text-xs text-muted-foreground">
                         {attachHeld
@@ -538,7 +539,7 @@ export function OperatorDomainsPanel() {
                     </div>
                   ) : null}
 
-                  {websiteName && domain.attached_at !== null ? (
+                  {websiteName && !fenced && domain.attached_at !== null ? (
                     <div className="flex flex-col gap-2">
                       <div className="flex flex-wrap gap-2">
                         <Button
@@ -565,6 +566,13 @@ export function OperatorDomainsPanel() {
                         </Button>
                       </div>
                     </div>
+                  ) : null}
+
+                  {fenced ? (
+                    <p className="text-xs text-muted-foreground">
+                      Core no longer serves this name. The claim stays until
+                      Core releases it.
+                    </p>
                   ) : null}
 
                   {websiteName ? null : (

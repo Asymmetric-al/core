@@ -731,9 +731,16 @@ export function DomainOnboardingSection({
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3">
-                  <ProofChecklist domain={domain} />
+                  {domain.state === "fenced" ? (
+                    <p className="text-sm text-muted-foreground">
+                      Core no longer serves this name. To use it again, Core
+                      must release it first.
+                    </p>
+                  ) : (
+                    <ProofChecklist domain={domain} />
+                  )}
 
-                  {isWebsiteName(domain) ? (
+                  {domain.state !== "fenced" && isWebsiteName(domain) ? (
                     <>
                       {domain.pointing.visible &&
                       domain.pointing.records.length > 0 ? (
@@ -803,7 +810,9 @@ export function DomainOnboardingSection({
                         ) : null}
                       </div>
                     </>
-                  ) : (
+                  ) : null}
+
+                  {isWebsiteName(domain) ? null : (
                     <p className="text-sm text-muted-foreground">
                       Read-only here; Core now serves an organization&apos;s
                       name only as its website.

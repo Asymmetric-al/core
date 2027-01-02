@@ -30,7 +30,7 @@ const domainViewSchema = z.object({
   site_id: z.string().nullable(),
   surfaces: z.array(z.enum(DOMAIN_SURFACES)),
   expected_project: z.enum(["donor", "admin", "missionary"]),
-  state: z.enum(["claimed", "ready", "active"]),
+  state: z.enum(["claimed", "ready", "active", "fenced"]),
   is_home: z.boolean(),
   control_proved_at: z.string(),
   attached_at: z.string().nullable(),

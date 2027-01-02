@@ -826,6 +826,17 @@ export async function verifyAndRecordLiveProofs(
   const { domain } = input;
   const env = input.env ?? process.env;
 
+  if (domain.state === "fenced") {
+    return {
+      ok: false,
+      status: 409,
+      code: "DOMAIN_FENCED",
+      missingProof: "control",
+      message:
+        "This domain is fenced and cannot serve a website again under this claim.",
+    };
+  }
+
   if (!isWebsiteName(domain)) {
     return {
       ok: false,

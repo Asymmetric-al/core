@@ -492,6 +492,11 @@ const jsonArguments = {
   "staff_giving_report_snapshot.filters": {
     names: (organization) => ({ fundId: idOf(organization, "worker fund") }),
   },
+  "release_fenced_site_domain.evidence": {
+    namesNoRow:
+      "DNS and hosting results, stored on the evidence row as they are",
+    value: { dns: "not_pointing", hosting: "not_attached" },
+  },
   "stage_accounting_connection.companies": {
     namesNoRow:
       "Companies at the accounting provider, stored on the sign-in and never looked up in Core",

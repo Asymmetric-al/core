@@ -16806,13 +16806,6 @@ export type Database = {
             referencedRelation: "tenants";
             referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "site_domain_proof_evidence_tenant_id_host_generation_fkey";
-            columns: ["tenant_id", "host", "generation"];
-            isOneToOne: false;
-            referencedRelation: "site_domains";
-            referencedColumns: ["tenant_id", "host", "generation"];
-          },
         ];
       };
       site_domain_verification_attempts: {
@@ -16918,6 +16911,10 @@ export type Database = {
           claim_attempt_id: string | null;
           control_proved_at: string;
           expected_project: string;
+          fenced_at: string | null;
+          fenced_by: string | null;
+          fenced_kind: string | null;
+          fenced_reason: string | null;
           generation: number;
           host: string;
           https_proved_at: string | null;
@@ -16938,6 +16935,10 @@ export type Database = {
           claim_attempt_id?: string | null;
           control_proved_at: string;
           expected_project: string;
+          fenced_at?: string | null;
+          fenced_by?: string | null;
+          fenced_kind?: string | null;
+          fenced_reason?: string | null;
           generation?: never;
           host: string;
           https_proved_at?: string | null;
@@ -16957,6 +16958,10 @@ export type Database = {
           claim_attempt_id?: string | null;
           control_proved_at?: string;
           expected_project?: string;
+          fenced_at?: string | null;
+          fenced_by?: string | null;
+          fenced_kind?: string | null;
+          fenced_reason?: string | null;
           generation?: never;
           host?: string;
           https_proved_at?: string | null;
@@ -23412,6 +23417,16 @@ export type Database = {
           post_id: string;
         }[];
       };
+      fence_site_domain: {
+        Args: {
+          p_generation: number | null;
+          p_host: string | null;
+          p_kind: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       file_crm_duplicates: {
         Args: {
           p_acting_profile_id: string | null;
@@ -25679,11 +25694,33 @@ export type Database = {
         Args: { p_file_id: string | null };
         Returns: Json;
       };
+      operator_fence_site_domain: {
+        Args: {
+          p_generation: number | null;
+          p_host: string | null;
+          p_kind: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       operator_handoff_target: {
         Args: {
           p_email: string | null;
           p_kind: string | null;
           p_target_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      operator_replace_site_primary_domain: {
+        Args: {
+          p_fence_kind: string | null;
+          p_generation: number | null;
+          p_host: string | null;
+          p_old_host: string | null;
+          p_reason: string | null;
+          p_site_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -27664,6 +27701,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      release_fenced_site_domain: {
+        Args: {
+          p_evidence: Json | null;
+          p_generation: number | null;
+          p_host: string | null;
+          p_observed_at: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       release_import_legal_hold: {
         Args: {
           p_hold_id: string | null;
@@ -27765,6 +27813,18 @@ export type Database = {
           p_revision: string | null;
           p_site_id: string | null;
           p_target_release_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      replace_site_primary_domain: {
+        Args: {
+          p_fence_kind: string | null;
+          p_generation: number | null;
+          p_host: string | null;
+          p_old_host: string | null;
+          p_reason: string | null;
+          p_site_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;

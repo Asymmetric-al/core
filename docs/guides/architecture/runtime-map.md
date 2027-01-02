@@ -304,7 +304,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/domains/activate`                                  | Node.js (no `runtime` segment export) | Caller-token domain activation with live proof and mail check               |
 | admin      | `/api/admin/domains/cancel`                                    | Node.js (no `runtime` segment export) | Caller-token domain verification attempt cancellation                       |
 | admin      | `/api/admin/domains/check`                                     | Node.js (no `runtime` segment export) | Caller-token domain DNS and signed-probe verification                       |
+| admin      | `/api/admin/domains/fence`                                     | Node.js (no `runtime` segment export) | Caller-token permanent fence of an own website name (`withOperation`)       |
 | admin      | `/api/admin/domains/home`                                      | Node.js (no `runtime` segment export) | Caller-token first home domain designation (`withOperation`)                |
+| admin      | `/api/admin/domains/replace`                                   | Node.js (no `runtime` segment export) | Caller-token switch of a Site’s primary name to a spare or successor        |
 | admin      | `/api/admin/eve/admin-memory`                                  | Node.js (no `runtime` segment export) | Owner-bound private Eve memory and history                                  |
 | admin      | `/api/admin/eve/approval-budget`                               | Node.js (no `runtime` segment export) | Audited trust-zone and hard-budget tracer                                   |
 | admin      | `/api/admin/eve/engineering-monitors`                          | Node.js (no `runtime` segment export) | Safe engineering monitor status and findings                                |
@@ -510,7 +512,10 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/operator/domains`                                        | Node.js (no `runtime` segment export) | AAL2 operator domain onboarding read and first TXT (`OPERATIONS_NAMES`)     |
 | admin      | `/api/operator/domains/attach`                                 | Node.js (no `runtime` segment export) | AAL2 operator manual attachment record (`OPERATIONS_NAMES`)                 |
 | admin      | `/api/operator/domains/check`                                  | Node.js (no `runtime` segment export) | AAL2 operator proof and `/admin/login` check (`OPERATIONS_NAMES`)           |
+| admin      | `/api/operator/domains/fence`                                  | Node.js (no `runtime` segment export) | AAL2 operator permanent fence of a website name (`OPERATIONS_NAMES`)        |
 | admin      | `/api/operator/domains/first-home`                             | Node.js (no `runtime` segment export) | AAL2 operator first-home designation (`OPERATIONS_NAMES`)                   |
+| admin      | `/api/operator/domains/release`                                | Node.js (no `runtime` segment export) | AAL2 operator release after DNS and host removal (`OPERATIONS_NAMES`)       |
+| admin      | `/api/operator/domains/replace`                                | Node.js (no `runtime` segment export) | AAL2 operator switch of a Site’s primary name (`OPERATIONS_NAMES`)          |
 | admin      | `/api/operator/history`                                        | Node.js (no `runtime` segment export) | Platform operator history, read on the server at aal2                       |
 | admin      | `/api/operator/mfa`                                            | Node.js (no `runtime` segment export) | Platform operator second-factor state, read on the server                   |
 | admin      | `/api/operator/mfa/enrol`                                      | Node.js (no `runtime` segment export) | Platform operator TOTP enrolment; the key is answered uncached              |
