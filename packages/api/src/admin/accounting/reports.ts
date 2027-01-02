@@ -6,14 +6,14 @@ import {
 } from "../../command-registry/accounting";
 import { accessOf } from "../../command-registry/entry";
 import { withOperation } from "../../shared/with-operation";
-import { REPORT_REFUSED } from "./reports-answer";
+import { refusalInWords } from "./reports-answer";
 import { gapsAnswerOf, partAnswerOf, reportAnswerOf } from "./reports-results";
 import { NO_STORE, failed, notFound, refuse, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
 import type { AnswerOf } from "../../command-registry/entry";
 import type { OperationContext } from "../../shared/with-operation";
-import type { ReportLinesAnswer, ReportRefusal } from "./reports-answer";
+import type { Refusal, ReportLinesAnswer } from "./reports-answer";
 import type { ReadAnswer } from "./reports-results";
 
 const READ_REPORT = accessOf(ACCOUNTING_REPORT_READ);
@@ -25,11 +25,11 @@ type Answer =
 
 const answer = (body: Answer) => NextResponse.json(body, { headers: NO_STORE });
 
-const refused = (reason: ReportRefusal) =>
+const refused = (refusal: Refusal) =>
   refuse(
-    reason === "report_changed" ? 409 : 422,
-    reason,
-    REPORT_REFUSED[reason],
+    refusal.reason === "report_changed" ? 409 : 422,
+    refusal.reason,
+    refusalInWords(refusal),
   );
 
 const serviceOf = ({
@@ -57,7 +57,7 @@ function answered<Body extends Answer>(
     }
 
     case "refused": {
-      return refused(result.reason);
+      return refused(result);
     }
 
     case "unavailable": {

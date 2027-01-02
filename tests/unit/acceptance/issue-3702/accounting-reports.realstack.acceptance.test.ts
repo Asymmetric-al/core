@@ -80,6 +80,7 @@ import {
   reportsServiceFor,
 } from "./accounting-reports-harness";
 import type { BookEntry, BookLine } from "./accounting-reports-harness";
+import type { Org } from "./chart-of-accounts-harness";
 import { NO_WORDS, decide, termsKit, termsOf } from "./donor-terms-harness";
 import {
   addDonor,
@@ -1078,6 +1079,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("what is missing", () => {
+      const currencyOf = async ({ entity }: Org) =>
+        (
+          await db.query<{ currency: string }>(
+            "SELECT currency FROM public.legal_entities WHERE id = $1",
+            [entity],
+          )
+        ).rows[0]?.currency;
+
       const gapsOf = async (
         { org }: { org: { finance: Staff } },
         lastMonth: string,
@@ -1101,6 +1110,9 @@ describe.skipIf(!ADMIN_URL)(
               placedGiftsNotDecided: 0,
               giftsWithoutTerms: 0,
               sharedCostMonths: 1,
+              sharedCostMonthStarts: [month(-5)],
+              moreSharedCostMonths: false,
+              currency: await currencyOf(org),
               activityLocation: "not_decided",
             },
           });
@@ -1108,21 +1120,132 @@ describe.skipIf(!ADMIN_URL)(
             gaps: { giftsNotReleased: 2 },
           });
           await expect(gapsOf(book, month(-6))).resolves.toMatchObject({
-            gaps: { giftsNotReleased: 0, sharedCostMonths: 0 },
+            gaps: {
+              giftsNotReleased: 0,
+              sharedCostMonths: 0,
+              sharedCostMonthStarts: [],
+              moreSharedCostMonths: false,
+            },
           });
           const report = await reportOf(db, org);
+          expect(report.currency).toBe(await currencyOf(org));
           await expect(gapsOf(book, LAST_MONTH)).resolves.toMatchObject({
             gaps: { entries: report.mark.entries },
           });
 
-          for (const lastMonth of [month(-21), month(24)]) {
+          for (const lastMonth of [month(-21), month(-40)]) {
             await expect(gapsOf(book, lastMonth)).resolves.toEqual({
               outcome: "refused",
-              reason: "month_unknown",
+              reason: "before_opening",
+              openingDate: OPENED,
             });
           }
+
+          await expect(gapsOf(book, month(24))).resolves.toEqual({
+            outcome: "refused",
+            reason: "month_unknown",
+          });
         });
       });
+
+      it("names the newest 24 months of undivided shared costs, and says when there are more", async () => {
+        await inTx(db, async () => {
+          const book = await emptyBook(db, month(-32));
+          const { chart, general, org } = book;
+
+          const pooled = (date: string, cents: number): BookEntry => ({
+            date,
+            origin: "by_hand",
+            lines: [
+              {
+                account: chart.expense,
+                fund: general,
+                cents,
+                restriction: WITHOUT,
+                purpose: "shared_cost_pool",
+              },
+              { account: chart.bank, fund: general, cents: -cents },
+            ],
+          });
+
+          const months = Array.from({ length: 25 }, (_, back) =>
+            month(-1 - back),
+          );
+
+          await fillBooks(db, org, [
+            ...months.map((date) => pooled(date, 900)),
+            pooled(month(-27), 900),
+            pooled(month(-27), -900),
+          ]);
+
+          await expect(gapsOf(book, LAST_MONTH)).resolves.toMatchObject({
+            gaps: {
+              sharedCostMonths: 25,
+              sharedCostMonthStarts: months.slice(0, 24),
+              moreSharedCostMonths: true,
+            },
+          });
+          await expect(gapsOf(book, month(-2))).resolves.toMatchObject({
+            gaps: {
+              sharedCostMonths: 24,
+              sharedCostMonthStarts: months.slice(1),
+              moreSharedCostMonths: false,
+            },
+          });
+        });
+      });
+
+      it.each([
+        ["the shared costs left", "native_shared_cost_left($1, $2, 1, $3)"],
+        ["the figures", "accounting_report_figures($1, $2, 1, $3, $3)"],
+        [
+          "the lines behind a figure",
+          "accounting_report_figure_lines($1, $2, 1, $3, NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+        ],
+      ])(
+        "ends at a date, the only limit that row security lets an index use: %s",
+        async (_read, call) => {
+          const plans: string[] = [];
+
+          const keep = ({ message = "" }: { message?: string }) => {
+            plans.push(message);
+          };
+
+          db.on("notice", keep);
+
+          try {
+            await inTx(db, async () => {
+              const { org } = await sampleBook(db);
+              await role(db, null);
+              await db.query(
+                "SELECT set_config('app.current_tenant_id', $1, true)",
+                [org.tenant],
+              );
+              await db.query(`LOAD 'auto_explain';
+                SET LOCAL auto_explain.log_nested_statements = on;
+                SET LOCAL auto_explain.log_min_duration = 0;
+                SET LOCAL client_min_messages = 'log';
+                SET LOCAL ROLE tenant_guard`);
+              await db.query(`SELECT private.${call}`, [
+                org.tenant,
+                org.entity,
+                OPENED,
+              ]);
+            });
+          } finally {
+            db.off("notice", keep);
+          }
+
+          const ends = plans
+            .join("\n")
+            .match(
+              /entry_date < (?:\(\(?\$\d[^)]*\)+(?:::\w+)?|'[^']+'::\w+)/g,
+            );
+
+          expect(ends?.length).toBeGreaterThan(0);
+          expect(ends?.filter((end) => !end.endsWith("::date"))).toEqual([]);
+        },
+      );
 
       it("counts no gift that was voided or written off", async () => {
         await inTx(db, async () => {

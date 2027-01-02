@@ -14,6 +14,7 @@ import type {
 import type { RecordedLine } from "@asym/api/admin/accounting/releases-answer";
 
 import { inDollars } from "./amounts";
+import { counted } from "./bank-words";
 import {
   DATE_TO_COME,
   NEEDS_SUPPORT,
@@ -87,10 +88,10 @@ export const payoutTotalsInWords = ({
     { tally: returned, counted: payoutsCounted, does: "came back" },
     { tally: takenBack, counted: stepsCounted, does: "taken back" },
   ]
-    .flatMap(({ tally: { payouts, amount }, counted, does }) =>
+    .flatMap(({ tally: { payouts, amount }, counted: countOf, does }) =>
       payouts === 0
         ? []
-        : [`${counted(payouts)} ${does}, ${inDollars(amount)}`],
+        : [`${countOf(payouts)} ${does}, ${inDollars(amount)}`],
     )
     .join("; ");
 
@@ -112,6 +113,18 @@ export function payoutsInWords(steps: readonly Moved[]) {
     returned: tallyOf("payout_returned"),
     takenBack: { payouts: 0, amount: 0 },
   });
+}
+
+const CHECK_DEPOSIT =
+  "Check the deposit date on your bank statement against your opening balances. Contact support to reconcile the payout.";
+
+export function unclearArrival(count: number) {
+  const advice =
+    count === 1
+      ? CHECK_DEPOSIT
+      : "Check the deposit dates on your bank statement against your opening balances. Contact support to reconcile the payouts.";
+
+  return `Asym can’t tell whether ${counted(count, "payout")} reached your bank before your books opened. ${advice}`;
 }
 
 export const PAYOUT_WAITS: Record<
@@ -167,11 +180,11 @@ export const PAYOUT_WAITS: Record<
   payout_arrival_unclear: {
     title:
       "Asym can’t tell whether this payout reached your bank before your books opened",
-    who: "Check the deposit date on your bank statement against your opening balances. Contact support to reconcile the payout.",
+    who: CHECK_DEPOSIT,
   },
   payout_crosses_the_opening: {
     title:
-      "It had arrived at your bank before your books opened, and came back after that",
+      "Asym counts this payout as in your bank before your books opened, but it came back after that",
     who: NOT_RECORDED_YET,
   },
   payout_not_left: {
@@ -294,7 +307,7 @@ export function waitInWords(
 
   const title =
     reason === "payout_crosses_the_opening" && reversesPayoutId !== null
-      ? "The payout it takes back had arrived at your bank before your books opened"
+      ? "Asym counts the payout it takes back as in your bank before your books opened"
       : base.title;
 
   const who = (byHand === null ? undefined : BY_HAND_WHO[reason]) ?? base.who;

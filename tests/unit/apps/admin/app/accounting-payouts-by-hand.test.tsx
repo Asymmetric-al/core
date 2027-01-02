@@ -1015,10 +1015,10 @@ describe("AL-3702: a person says whose money a payout is", () => {
     });
     const view = mount();
     await view.findByText(
-      /The payout it takes back had arrived at your bank before your books opened/u,
+      /Asym counts the payout it takes back as in your bank before your books opened/u,
     );
     expect(says(view)).toContain(
-      "It had arrived at your bank before your books opened, and came back after that",
+      "Asym counts this payout as in your bank before your books opened, but it came back after that",
     );
     expect(says(view)).not.toContain("Nothing for your team to do.");
     expect(says(view)).not.toContain("Your team can’t settle this.");

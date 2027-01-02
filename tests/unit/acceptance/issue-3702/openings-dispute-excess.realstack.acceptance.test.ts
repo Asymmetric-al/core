@@ -13,6 +13,8 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import { month, opensIn } from "./accounting-periods-harness";
 import { addFund } from "./chart-of-accounts-harness";
+import { BOOKS_TIME_ZONE } from "./native-books-answers";
+import { setTaxTimeZone } from "./native-books-harness";
 import {
   FIRST_MOMENT,
   GIVEN,
@@ -28,6 +30,7 @@ import {
   NET_ASSETS,
   carried,
   changeOfGift,
+  openingOrg,
   packageAt,
   rowsIn,
   saved,
@@ -82,9 +85,16 @@ describe.skipIf(!ADMIN_URL)(
         [gift],
       );
 
+    const beforePolicy = async () => {
+      const org = await giving.books({ confirmed: false });
+      await setTaxTimeZone(db, org.entity, BOOKS_TIME_ZONE);
+
+      return org;
+    };
+
     it("keeps a real posted increase in gift history while carrying only the captured payment", async () => {
       await inTx(db, async () => {
-        const org = await ready();
+        const org = await beforePolicy();
         const { stage, gift } = await giving.posted(org, GIVEN);
         await giving.directCorrections(org.admin);
         await expect(
@@ -94,6 +104,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ),
         ).resolves.toMatchObject({ status: "applied" });
+        await openingOrg(db, {}, org);
 
         const { id } = await giving.dispute(org, stage, {
           ...disputed(13_000),
@@ -148,7 +159,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("limits the rounded shares when staff raise the gift while the dispute is open", async () => {
       await inTx(db, async () => {
-        const org = await ready();
+        const org = await beforePolicy();
         const second = await addFund(db, org);
 
         const { stage, gift } = await giving.posted(org, GIVEN, [
@@ -165,6 +176,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ),
         ).resolves.toMatchObject({ status: "applied" });
+        await openingOrg(db, {}, org);
 
         const version = await saved(
           db,

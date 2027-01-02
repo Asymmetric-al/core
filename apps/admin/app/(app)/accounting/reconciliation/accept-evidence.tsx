@@ -9,7 +9,9 @@ import type { ReactNode } from "react";
 import { runDetached } from "../../_lib/route-guards";
 import { WaitsForCheck } from "../book-check";
 import { WAITS_ON_ACCOUNTING } from "../book-check-words";
+import { TickBox } from "../books-form";
 import { ChangeForm } from "../change-form";
+import { ChangedMeanwhile, useChangesSince } from "../changed-meanwhile";
 import { Moment, useMonthName } from "../moment";
 import { ReadingFailed } from "../reading-failed";
 import { useBookHold } from "../use-book-check";
@@ -18,6 +20,11 @@ import { useAcceptance, useEvidence } from "./use-evidence";
 import type { AcceptanceAsked } from "./reconciliation-api";
 
 const ACCEPT = "Accept this change";
+
+const CHECK_AGAIN = "Check the rows listed above again, and confirm it.";
+
+const versionOf = ({ revision, changesSha256 }: BankEvidence) =>
+  `${revision}-${changesSha256}`;
 
 function Accepted({ exceptions }: Pick<BankEvidence, "exceptions">) {
   const titleId = useId();
@@ -64,12 +71,21 @@ function Accepting({
   const waitsId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [asking, setAsking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(0);
   const month = useMonthName()(closedMonth);
   const held = useBookHold() !== null;
   const { isAccepted, mayAccept } = shown;
+  const changes = useChangesSince(asking ? versionOf(shown) : null);
+  const checked = checkedAt === changes;
+  const againId = `${id}-again`;
+
+  const ask = (now: boolean) => {
+    setAsking(now);
+    setCheckedAt(0);
+  };
 
   const { sending, problem, saved, reset } = useAcceptance(shown, heading, () =>
-    setAsking(false),
+    ask(false),
   );
 
   const act = () => {
@@ -90,7 +106,9 @@ function Accepting({
           reasonLabel="Why do you accept it?"
           submitLabel={ACCEPT}
           sending={sending}
-          problems={[]}
+          problems={[
+            { id: againId, message: checked ? undefined : CHECK_AGAIN },
+          ]}
           changeOf={(reason): AcceptanceAsked => ({
             legalEntityId: shown.legalEntityId,
             reconciliationId: shown.reconciliationId,
@@ -100,9 +118,27 @@ function Accepting({
           })}
           onCancel={() => {
             reset();
-            setAsking(false);
+            ask(false);
             heading.current?.focus();
           }}
+          renderQuestion={(problemOf) => (
+            <>
+              <ChangedMeanwhile
+                changes={changes}
+                says="The bank evidence changed while you were writing. The rows listed above are up to date."
+              />
+              {changes > 0 ? (
+                <TickBox
+                  id={againId}
+                  checked={checked}
+                  onChange={(now) => setCheckedAt(now ? changes : 0)}
+                  problem={problemOf(againId)}
+                >
+                  I checked the rows listed above again.
+                </TickBox>
+              ) : null}
+            </>
+          )}
         >
           {problem}
         </ChangeForm>
@@ -121,7 +157,7 @@ function Accepting({
           aria-describedby={held ? waitsId : undefined}
           onClick={() => {
             reset();
-            setAsking(true);
+            ask(true);
           }}
         >
           {ACCEPT}

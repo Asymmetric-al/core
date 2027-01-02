@@ -1,6 +1,9 @@
 export const RECONCILIATION_MIGRATION =
   "20270357366803_al3702_bank_reconciliation.sql";
 
+export const CLEARER_DOORWAY_MIGRATION =
+  "20270357366920_al3702_clearer_doorway.sql";
+
 const FILES = [
   "20270357366772_al3702_dispute_above_balance.sql",
   RECONCILIATION_MIGRATION,
@@ -17,8 +20,9 @@ const FILES = [
   "20270357366891_al3702_payouts_month_end.sql",
   "20270357366892_al3702_payouts_by_balance.sql",
   "20270357366893_al3702_payout_own_costs.sql",
-  "20270357366894_al3702_hard_close.sql",
-  "20270357366895_al3702_year_end_close.sql",
+  "20270357366908_al3702_hard_close.sql",
+  "20270357366909_al3702_year_end_close.sql",
+  CLEARER_DOORWAY_MIGRATION,
   "20270357366921_al3702_instant_payouts.sql",
   "20270357366922_al3702_late_payouts.sql",
   "20270358100000_al3702_disputes_at_the_opening.sql",

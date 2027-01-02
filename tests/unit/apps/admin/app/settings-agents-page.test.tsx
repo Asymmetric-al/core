@@ -607,6 +607,9 @@ test("shows an agent's programs by their host first, and disconnects one or all 
   expect(ended?.querySelector("button")).toBeNull();
 
   fireEvent.click(button("Disconnect program.example"));
+  expect(screen.getByRole("alertdialog").textContent).toContain(
+    "This program can’t read anything new through this connection after this. It may still have what it already read. To end all its connections, use Disconnect everywhere.",
+  );
   fireEvent.click(
     within(screen.getByRole("alertdialog")).getByRole("button", {
       name: "Disconnect",
@@ -619,6 +622,9 @@ test("shows an agent's programs by their host first, and disconnects one or all 
   );
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   fireEvent.click(button("Disconnect everywhere: program.example"));
+  expect(screen.getByRole("alertdialog").textContent).toContain(
+    "This program can’t read anything new after this, unless someone connects it again. It may still have what it already read.",
+  );
   fireEvent.click(
     within(screen.getByRole("alertdialog")).getByRole("button", {
       name: "Disconnect everywhere",

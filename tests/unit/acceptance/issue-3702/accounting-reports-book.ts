@@ -117,9 +117,9 @@ export async function openedEarlier(db: Client, org: Org, opened: string) {
   );
 }
 
-export async function emptyBook(db: Client) {
+export async function emptyBook(db: Client, opened = OPENED) {
   const org = await booksSince(db, 8);
-  await openedEarlier(db, org, OPENED);
+  await openedEarlier(db, org, opened);
   const general = await namedFund(db, org, "General");
   const relief = await namedFund(db, org, "Relief");
 

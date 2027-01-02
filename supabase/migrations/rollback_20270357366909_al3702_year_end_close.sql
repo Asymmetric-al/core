@@ -1,4 +1,4 @@
--- Rollback of 20270357366895_al3702_year_end_close.sql. Operator use only; the migration runner
+-- Rollback of 20270357366909_al3702_year_end_close.sql. Operator use only; the migration runner
 -- never applies it. Run it only while that migration is the newest applied and after the
 -- application that calls these functions is rolled back. It refuses while a person has accepted
 -- an exception. From the functions that the migration changed in named places it takes only the

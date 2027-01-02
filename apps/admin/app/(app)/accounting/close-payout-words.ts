@@ -2,7 +2,11 @@ import type { CloseItem } from "@asym/api/admin/accounting/close-answer";
 import { PAYOUT_EVENTS } from "@asym/api/admin/accounting/processor-payouts";
 
 import { COST_UNREAD } from "./cost-words";
-import { PAYOUT_WAITS, payoutName } from "./payout-release-words";
+import {
+  PAYOUT_WAITS,
+  payoutName,
+  unclearArrival,
+} from "./payout-release-words";
 
 import type { LeftOutWords } from "./release-words";
 
@@ -114,10 +118,18 @@ function accountWords({ state, date }: Told) {
     : "Asym has read your payment processor’s records only up to this day";
 }
 
-const openingWords = ({ state, what }: Told) =>
-  state === "opening_not_read"
+function openingWords({ state, what, unclearPayouts }: Told) {
+  if (state === "payout_arrival_unclear" && unclearPayouts !== undefined) {
+    return [
+      "At your payment processor when your books opened",
+      unclearArrival(unclearPayouts),
+    ];
+  }
+
+  return state === "opening_not_read"
     ? "Asym hasn’t read what your payment processor held when your books opened"
     : (OPENINGS.get(what) ?? DISAGREES);
+}
 
 function payoutWords({ id, state, what, amountCents }: Told) {
   const event = PAYOUT_EVENTS.find((one) => one === what);
