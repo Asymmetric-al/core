@@ -13,7 +13,9 @@ import { sequenceBooks, sequenceIn } from "./settle-money-sequences-harness";
 import { CHANGES, PAIR_NAMES } from "./settle-money-sequences-model";
 import type { Pair } from "./settle-money-sequences-model";
 
-const SEED = 3702;
+const DEFAULT_SEED = 3702;
+
+const SEED = fc.readConfigureGlobal().seed ?? DEFAULT_SEED;
 
 const GROUPS = 8;
 
@@ -222,6 +224,12 @@ describe.skipIf(!ADMIN_URL)(
 
       const total = (of: "taken" | "closed" | "open") =>
         groups.reduce((sum, counted) => sum + counted[of], 0);
+
+      expect(total("closed") + total("open")).toBe(GROUPS * RUNS);
+
+      if (SEED !== DEFAULT_SEED) {
+        return;
+      }
 
       expect(total("taken")).toBeGreaterThan(500);
       expect(total("closed")).toBeGreaterThan(80);

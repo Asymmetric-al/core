@@ -1374,14 +1374,40 @@ $old$),
   ), halved AS MATERIALIZED (
     -- The tries of a payment that a person booked one half of, in whichever month.
     SELECT b.account_id, b.source_id FROM booked_try AS b WHERE b.by_hand
+  ), try_fund AS MATERIALIZED (
+    -- A payout may already have used the Fund of a charge Finance has since taken back.
+    -- A split charge or gift is no proof that the payout took the right Fund.
+    SELECT n.account_id, n.source_id, n.payment_intent_id, i.source_event,
+           pg_catalog.min(l.fund_id::TEXT) AS fund_id,
+           pg_catalog.min(i.posted_gift_id::TEXT)::UUID AS gift_id
+      FROM stands AS s
+      JOIN newest AS n ON n.account_id = s.account_id AND n.id = s.id
+      JOIN private.accounting_posting_intents AS i
+        ON i.tenant_id = p_tenant_id AND i.legal_entity_id = p_legal_entity_id AND i.id = s.intent_id
+      JOIN private.accounting_entries AS e ON e.tenant_id = i.tenant_id AND e.posting_intent_id = i.id
+      JOIN private.accounting_entry_lines AS l ON l.tenant_id = e.tenant_id AND l.entry_id = e.id
+     WHERE n.class = 'charge' AND l.account_role = 'processor_clearing'
+       AND (n.account_id, n.payment_intent_id) IN (
+         SELECT f.account_id, f.payment_intent_id FROM fell AS f)
+       AND (i.source_event = 'money_settled' AND NOT s.now OR i.source_event = 'gift_posted' AND s.now)
+     GROUP BY n.account_id, n.source_id, n.payment_intent_id, i.source_event
+    HAVING pg_catalog.count(DISTINCT l.fund_id) = 1
   ), assigned AS MATERIALIZED (
     -- A failure can arrive after the failure of a later try. When the books name the charge
     -- of the gift, name its own failure, even if a person already settled the other try.
     SELECT t.*,
            -- The gift belongs to a different, successful try. Once neither half of this
            -- failed try stands in the books, a payout between them needs no third entry.
-           b.source_id IS NOT NULL AND NOT EXISTS (
-             SELECT 1 FROM fell AS f WHERE f.account_id = t.account_id AND f.source_id = b.source_id
+           -- The retry proves whose money it was even when it came in a later month.
+           EXISTS (
+             SELECT 1 FROM try_fund AS c
+               JOIN try_fund AS g ON g.account_id = c.account_id AND g.fund_id = c.fund_id
+              WHERE c.account_id = t.account_id AND c.source_id = t.source_id
+                AND c.source_event = 'money_settled'
+                AND g.payment_intent_id = t.payment_intent_id AND g.source_event = 'gift_posted'
+                AND NOT EXISTS (
+                  SELECT 1 FROM fell AS f WHERE f.account_id = g.account_id AND f.source_id = g.source_id)
+                AND (private.accounting_gift_kind(p_tenant_id, g.gift_id)).kind <> 'gift_correction'
            ) AS retry_booked,
            NOT t.again AND COALESCE(b.source_id = t.source_id,
              t.last AND NOT (t.fallen AND t.stood)) AS for_gift
