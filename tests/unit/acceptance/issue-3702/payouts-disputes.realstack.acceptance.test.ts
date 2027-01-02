@@ -720,19 +720,23 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         id: dispute,
       });
       await releaseAll(db, org);
-      await expect(disputesIn(db, org)).resolves.toStrictEqual([]);
-      await expect(atTheEndOf(db, org)).resolves.toMatchObject({
+      await expect(disputesIn(db, org)).resolves.toStrictEqual([
+        ["dispute_lost", "waits", "booked_by_core", 10_000, 10_000, 0],
+      ]);
+      await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      await expect(
+        findingOf(db, org, month(-1), "ended_disputes"),
+      ).resolves.toMatchObject({
         state: "open",
         found: 1,
-        amount: 4000,
-        items: [
-          {
-            kind: "entry",
-            what: "dispute_lost",
-            state: "left_behind",
-            amount: -4000,
-          },
-        ],
+        items: [{ what: "step_not_booked", amount: 10_000, date: ENDED }],
+      });
+      await expect(
+        findingOf(db, org, month(-1), "gift_changes"),
+      ).resolves.toMatchObject({
+        state: "open",
+        found: 1,
+        items: [{ what: "dispute" }],
       });
     });
 
