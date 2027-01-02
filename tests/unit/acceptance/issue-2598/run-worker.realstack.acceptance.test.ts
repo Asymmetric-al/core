@@ -159,8 +159,10 @@ describeRun(
           await db.query(`analyze ${EFFECTS}`);
           await db.query(
             `insert into ${ITEMS}
-             select (jsonb_populate_record(t, jsonb_build_object('item_no', n, 'page_key', gen_random_uuid(),
-                      'row_number', t.row_number + n))).* from ${ITEMS} t ${copies}`,
+             select copy.* from ${ITEMS} t cross join generate_series(2, ${MANY}) n
+              cross join lateral jsonb_populate_record(t, jsonb_build_object('item_no', n, 'page_key', gen_random_uuid(),
+                      'row_number', t.row_number + n)) as copy
+              where t.import_id = $1`,
             [importId],
           );
           await db.query(
