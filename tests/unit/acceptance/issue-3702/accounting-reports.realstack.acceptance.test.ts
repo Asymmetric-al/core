@@ -1107,6 +1107,7 @@ describe.skipIf(!ADMIN_URL)(
               giftsNotReleased: 1,
               giftsChanged: 0,
               termsNotDecided: 0,
+              placedGiftsNotDecided: 0,
               giftsWithoutTerms: 0,
               sharedCostMonths: 1,
               sharedCostMonthStarts: [month(-5)],
@@ -1302,7 +1303,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("counts each set of donor terms nobody decided, and by themselves the gifts without terms", async () => {
+      it("counts each set of donor terms nobody decided, and by themselves the gifts that wait for an answer of their own", async () => {
         await inTx(db, async () => {
           const org = await keptBooks(db);
           const kit = termsKit(db);
@@ -1328,15 +1329,30 @@ describe.skipIf(!ADMIN_URL)(
           for (const [lastMonth, gaps] of [
             [
               month(-3),
-              { giftsNotReleased: 0, termsNotDecided: 0, giftsWithoutTerms: 0 },
+              {
+                giftsNotReleased: 0,
+                termsNotDecided: 0,
+                placedGiftsNotDecided: 0,
+                giftsWithoutTerms: 0,
+              },
             ],
             [
               month(-2),
-              { giftsNotReleased: 5, termsNotDecided: 2, giftsWithoutTerms: 2 },
+              {
+                giftsNotReleased: 5,
+                termsNotDecided: 2,
+                placedGiftsNotDecided: 2,
+                giftsWithoutTerms: 0,
+              },
             ],
             [
               LAST_MONTH,
-              { giftsNotReleased: 8, termsNotDecided: 3, giftsWithoutTerms: 3 },
+              {
+                giftsNotReleased: 8,
+                termsNotDecided: 3,
+                placedGiftsNotDecided: 3,
+                giftsWithoutTerms: 0,
+              },
             ],
           ] as const) {
             await expect(gapsOf({ org }, lastMonth)).resolves.toMatchObject({
@@ -1345,7 +1361,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await expect(termsOf(db, org)).resolves.toMatchObject({
-            other_waiting: [{ gifts: 3 }],
+            other_waiting: [],
           });
         });
       });

@@ -267,8 +267,8 @@ export function sampleEntries({ chart, general, relief }: Book): BookEntry[] {
 
 export async function sampleBook(db: Client) {
   const book = await emptyBook(db);
-  await fillBooks(db, book.org, sampleEntries(book));
   applied(await change(db, book.org, retiring(book.org, book.chart.savings)));
+  await fillBooks(db, book.org, sampleEntries(book));
   applied(await change(db, book.org, retiring(book.org, book.chart.travel)));
 
   for (const [p_name, amount] of [

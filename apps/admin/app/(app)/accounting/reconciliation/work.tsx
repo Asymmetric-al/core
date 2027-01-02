@@ -119,8 +119,9 @@ export function Work({
             today={shown.today}
             after={null}
             opening={
-              editing.number === 1 && editing.figures.hasOpening
+              editing.number === 1
                 ? {
+                    fromNothing: !editing.figures.hasOpening,
                     openingDate: editing.figures.startsOn,
                     bookCents: editing.figures.openingBookCents,
                     items: editing.openingList,

@@ -10,7 +10,7 @@ import { TERMS_CHANGED, TERMS_REFUSED } from "./terms-answer";
 import type { PolicyBlock } from "./answer";
 import type { DonorTermsAnswer } from "./terms-answer";
 
-const TERMS_BLOCKED: Record<PolicyBlock, string> = {
+export const TERMS_BLOCKED: Record<PolicyBlock, string> = {
   ...BLOCKED,
   setup_not_started: "Start accounting setup before you decide any terms.",
 };

@@ -82,7 +82,19 @@ export const BANK_STATUSES = [
   "account_not_linked",
   "account_retired",
   "evidence_changed",
+  "items_open",
+  "not_explained",
 ] as const;
+
+const closeUnexplainedSchema = z.object({
+  why: z.enum(["exception", "unlinked"]),
+  bankAccount: z.string().nullable(),
+  link: z.enum(["linked", "replaced", "unlinked"]),
+  month: z.iso.date().nullable(),
+  amountCents: z.number().int().nullable(),
+});
+
+export type CloseUnexplained = z.infer<typeof closeUnexplainedSchema>;
 
 const closeBankAccountSchema = z.object({
   accountId: z.string(),
@@ -96,6 +108,9 @@ const closeBankAccountSchema = z.object({
       change: z.enum(["gone", "added", "unmatched"]),
     }),
   ),
+  openItemsCents: z.number().int().nonnegative(),
+  takenBackCents: z.number().int().nonnegative(),
+  unexplained: z.array(closeUnexplainedSchema),
   mayAccept: z.boolean(),
 });
 

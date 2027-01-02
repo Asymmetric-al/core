@@ -308,6 +308,7 @@ describe.skipIf(!ADMIN_URL)(
             giftsNotReleased: 0,
             giftsChanged: 0,
             termsNotDecided: 0,
+            placedGiftsNotDecided: 0,
             giftsWithoutTerms: 0,
           },
         });
@@ -318,11 +319,21 @@ describe.skipIf(!ADMIN_URL)(
         for (const [lastMonth, gaps] of [
           [
             OPENS,
-            { giftsNotReleased: 1, termsNotDecided: 1, giftsWithoutTerms: 0 },
+            {
+              giftsNotReleased: 1,
+              termsNotDecided: 1,
+              placedGiftsNotDecided: 0,
+              giftsWithoutTerms: 0,
+            },
           ],
           [
             LAST_MONTH,
-            { giftsNotReleased: 2, termsNotDecided: 1, giftsWithoutTerms: 1 },
+            {
+              giftsNotReleased: 2,
+              termsNotDecided: 1,
+              placedGiftsNotDecided: 1,
+              giftsWithoutTerms: 0,
+            },
           ],
         ] as const) {
           await expect(gapsOf(org, lastMonth)).resolves.toMatchObject({ gaps });

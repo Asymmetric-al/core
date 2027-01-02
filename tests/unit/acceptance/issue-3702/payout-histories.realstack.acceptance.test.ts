@@ -12,6 +12,7 @@ import {
   inTx,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { month } from "./accounting-periods-harness";
+import { filesFrom, undoing } from "./books-files";
 import { disputeTold } from "./dispute-books-harness";
 import { closedForGood, picker } from "./hard-close-harness";
 import { loanOrders, sameSecond, NO_LIST } from "./instant-payouts-harness";
@@ -493,7 +494,9 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           await expect(
             attempt(
               db,
-              sqlOf("rollback_20270357366921_al3702_instant_payouts.sql"),
+              undoing(filesFrom("20270357366921_al3702_instant_payouts.sql"))
+                .map(sqlOf)
+                .join("\n"),
             ),
           ).resolves.toMatchObject({ ok: false, code: "23514" });
         }),

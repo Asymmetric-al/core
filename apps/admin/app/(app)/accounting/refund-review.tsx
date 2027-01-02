@@ -22,6 +22,7 @@ import {
   TREATMENT_WORDS,
   aboveInWords,
   effectInWords,
+  movesInWords,
   listedRefund,
   refundChanges,
   refundsCounted,
@@ -134,6 +135,7 @@ function RefundItem({
   const { happenedOn, recordedOn } = refund;
   const why = state === "in" ? null : whyLeftOut(refund, openingDate);
   const above = aboveInWords(refund);
+  const moves = movesInWords(refund);
   const asks = state === "choose" || chosen !== undefined;
 
   return (
@@ -180,6 +182,7 @@ function RefundItem({
           </span>
         </p>
       ) : null}
+      {moves ? <p>{moves}</p> : null}
       {above ? <p>{above}</p> : null}
       {asks && mayChoose && refund.treatments.length > 0 ? (
         <MonthChoice

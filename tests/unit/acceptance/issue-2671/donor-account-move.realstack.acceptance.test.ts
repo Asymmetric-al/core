@@ -1440,6 +1440,7 @@ describe.skipIf(!ADMIN_URL)("moving one organization's donor logins", () => {
         "private.crm_note_author_names(uuid,uuid[])",
         "private.crm_relationship_problem(uuid,uuid,uuid,uuid,text,boolean)",
         "private.expense_reviewer_problem(uuid,uuid,uuid)",
+        "private.field_account_close_summary(private.field_account_closes)",
         "private.hold_support_reply_author(uuid,uuid)",
         "private.is_logins_gift(uuid,uuid,uuid,uuid)",
         "private.keep_known_logins()",

@@ -14,6 +14,7 @@ import {
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { hardClose, month, softClose } from "./accounting-periods-harness";
+import { filesFrom, undoing } from "./books-files";
 import { YEAR_END_MIGRATION } from "./hard-close-harness";
 import {
   NEXT,
@@ -402,6 +403,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     it("refuses to undo year end first", () =>
       inTx(db, async () => {
         await role(db, null);
+
+        const later = filesFrom(
+          "20270357366921_al3702_instant_payouts.sql",
+        ).slice(1);
+
+        await db.query(undoing(later).map(sqlOf).join("\n"));
         await expect(
           attempt(db, sqlOf(`rollback_${YEAR_END_MIGRATION}`)),
         ).resolves.toMatchObject({ ok: false, code: "2BP01" });

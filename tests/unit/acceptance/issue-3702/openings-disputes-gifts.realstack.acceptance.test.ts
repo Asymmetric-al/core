@@ -57,6 +57,7 @@ describe.skipIf(!ADMIN_URL)(
       ready,
       holding,
       missing,
+      above,
       disputesOf,
       listed,
       opening,
@@ -732,6 +733,7 @@ describe.skipIf(!ADMIN_URL)(
           await raiseRefund(stage, 6000);
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, 4000, org.fund),
+            above(stage.donation, 3500),
           ]);
           await expect(
             listed(org, holding(org.fund, 4000, address)),
@@ -745,7 +747,9 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const cents of [10_000, 12_000]) {
             await raiseRefund(stage, cents);
-            await expect(disputesOf(org, [])).resolves.toEqual([]);
+            await expect(disputesOf(org, [])).resolves.toEqual([
+              above(stage.donation, 7500),
+            ]);
             await expect(listed(org, [])).resolves.toMatchObject([
               { amount: 7500, beyond: 7500, parts: [] },
             ]);

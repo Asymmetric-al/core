@@ -339,6 +339,7 @@ export function PayoutEntries({
                 , in the books <Day on={dates.accountingDate} />
               </>
             )}
+            {payout.byHand ? ", with the funds a person gave" : null}
           </ReleaseEntry>
         );
       })}

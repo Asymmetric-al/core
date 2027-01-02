@@ -17,7 +17,8 @@ import { AlertCircle } from "lucide-react";
 import { useId } from "react";
 import type { ReactNode, Ref } from "react";
 
-import { Day, Moment } from "../moment";
+import { Day, Moment, useDayName } from "../moment";
+import { booksInWords } from "../processor-money-words";
 import { ReadingStatus } from "../use-entries";
 import { payoutsHref } from "./payout-address";
 import { PayoutAmount } from "./payout-amount";
@@ -51,6 +52,7 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 }
 
 function Standing({ detail }: { detail: Detail }) {
+  const dayName = useDayName();
   const { payout, composition } = detail;
   const { label, variant, says } = STATES[payout.state];
 
@@ -79,7 +81,9 @@ function Standing({ detail }: { detail: Detail }) {
       <Fact term="Bank">{bankInWords(detail)}</Fact>
       <Fact term="Fee check">{feeCheckInWords(detail)}</Fact>
       <Fact term="Books">
-        Asym doesn’t enter payouts or their fees in your books yet.
+        {booksInWords(detail, dayName).map((line) => (
+          <span key={line}>{line}</span>
+        ))}
       </Fact>
     </dl>
   );

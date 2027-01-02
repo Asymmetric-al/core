@@ -279,6 +279,9 @@ export const reportGapsSchema = z
     termsNotDecided: count.describe(
       "Sets of donor terms awaiting a decision. A single set can cover several gifts.",
     ),
+    placedGiftsNotDecided: count
+      .optional()
+      .describe("Gifts placed by staff awaiting a decision by Fund."),
     giftsWithoutTerms: count.describe(
       "Gifts waiting because Asym cannot match them to a set of donor terms for a decision. These gifts are also included in giftsNotReleased.",
     ),
@@ -311,8 +314,10 @@ export const reportGapsSchema = z
       ),
   })
   .refine(
-    ({ feesNotReleased, payoutsNotReleased }) =>
-      payoutsNotReleased === undefined || feesNotReleased !== undefined,
+    ({ placedGiftsNotDecided, feesNotReleased, payoutsNotReleased }) =>
+      (placedGiftsNotDecided === undefined ||
+        payoutsNotReleased !== undefined) &&
+      (payoutsNotReleased === undefined || feesNotReleased !== undefined),
   );
 
 export type ReportGaps = z.infer<typeof reportGapsSchema>;

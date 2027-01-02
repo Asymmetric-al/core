@@ -37,13 +37,15 @@ import {
   kindWords,
   restrictionId,
   restrictionLabel,
+  sinceWords,
   setAsideId,
   wordsFor,
 } from "./restrictions-words";
 import { SECTIONS } from "./section-ids";
 import { TransferWriter } from "./transfer-writer";
+import { unansweredPostings } from "./unanswered-postings";
 import { useBookHold } from "./use-book-check";
-import { ReadingStatus, unansweredPostings } from "./use-entries";
+import { ReadingStatus } from "./use-entries";
 import {
   useRestrictions,
   useReview,
@@ -225,9 +227,9 @@ export function Restrictions({
   const headingId = SECTIONS.restrictions;
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<View>(LIST);
+  const waitsId = useId();
   const [unanswered] = useState(unansweredPostings<ReleaseToPost>);
   const [unsureMoves] = useState(unansweredPostings<TransferToPost>);
-  const waitsId = useId();
   const held = useBookHold() !== null;
   const dayName = useDayName();
   const shownTerms = useTermsShown();
@@ -259,9 +261,16 @@ export function Restrictions({
     restriction: Pick<
       Restriction,
       "fundId" | "fundName" | "restrictionKey" | "purpose"
-    >,
+    > &
+      Partial<Pick<Restriction, "firstOn">>,
   ) =>
-    `${names.get(restriction.fundId) ?? restriction.fundName ?? NAMELESS_FUND}, ${restrictionLabel(restriction, terms)}`;
+    [
+      names.get(restriction.fundId) ?? restriction.fundName ?? NAMELESS_FUND,
+      restrictionLabel(restriction, terms, chart.funds),
+      sinceWords(restriction, dayName),
+    ]
+      .filter(Boolean)
+      .join(", ");
 
   const lineTitle = (
     line: Pick<DueRelease, "accountNumber" | "accountName" | "entryDate"> &
@@ -385,7 +394,12 @@ export function Restrictions({
               restriction={restriction}
               name={nameOf(restriction)}
               fundName={names.get(restriction.fundId) ?? NAMELESS_FUND}
-              kind={kindWords(restriction.restrictionKey, terms)}
+              kind={[
+                kindWords(restriction.restrictionKey, terms, chart.funds),
+                sinceWords(restriction, dayName),
+              ]
+                .filter(Boolean)
+                .join(", ")}
               words={wordsFor(terms, restriction)}
               today={first.today}
               canManage={canManage}
@@ -471,6 +485,7 @@ export function Restrictions({
       {view.at === "list" ? list : null}
       {view.at === "release" && canManage && first ? (
         <ReleaseWriter
+          unanswered={unanswered}
           key={restrictionId(view.restriction)}
           name={nameOf(view.restriction)}
           legalEntityId={legalEntityId}
@@ -478,12 +493,14 @@ export function Restrictions({
           funds={chart.funds}
           today={first.today}
           heading={heading}
-          unanswered={unanswered}
-          onPosted={({ entryId }) =>
+          onPosted={({ entryId, outcome }) =>
             setView({
               at: "entry",
               entryId,
-              posted: "The release was posted",
+              posted:
+                outcome === "exact_replay"
+                  ? "The release was already posted"
+                  : "The release was posted",
             })
           }
           onCancel={() => show(LIST)}
@@ -491,6 +508,7 @@ export function Restrictions({
       ) : null}
       {view.at === "move" && canManage && first ? (
         <TransferWriter
+          unanswered={unsureMoves}
           key={restrictionId(view.restriction)}
           chart={chart}
           held={{
@@ -498,9 +516,15 @@ export function Restrictions({
             name: nameOf(view.restriction),
           }}
           heading={heading}
-          unanswered={unsureMoves}
-          onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, posted: "The money was moved" })
+          onPosted={({ entryId, outcome }) =>
+            setView({
+              at: "entry",
+              entryId,
+              posted:
+                outcome === "exact_replay"
+                  ? "The money was already moved"
+                  : "The money was moved",
+            })
           }
           onCancel={() => show(LIST)}
         />

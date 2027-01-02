@@ -32,6 +32,7 @@ import {
   releaseAll,
   stepsIn,
 } from "./payouts-harness";
+import { inBooks, moneyOf } from "./processor-money-harness";
 import { behindTheGuards, faultsIn } from "./restore-check-harness";
 
 const OPENS = dayIn(-3, 1);
@@ -157,6 +158,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
                 WATER,
                 {},
               ]);
+              await expect(inBooks(db, org, payout.id)).resolves.toMatchObject({
+                opening: "payout_in_transit",
+                steps: [],
+              });
+              await expect(moneyOf(db, org)).resolves.toMatchObject({
+                onItsWay: { books: 5000, processor: 5000, unexplained: 0 },
+              });
               await linkedChecking(db, org);
 
               await (status === "paid"
@@ -191,6 +199,24 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
               await expect(money(db, org)).resolves.toStrictEqual(
                 paid ? [{}, {}, WATER] : [WATER, {}, {}],
               );
+              await expect(inBooks(db, org, payout.id)).resolves.toMatchObject({
+                opening: "payout_in_transit",
+                steps: [
+                  [
+                    paid ? "payout_arrived" : "payout_returned",
+                    expect.any(String),
+                    false,
+                  ],
+                ],
+              });
+              await expect(moneyOf(db, org)).resolves.toMatchObject({
+                onItsWay: { books: 0, processor: 0, unexplained: 0 },
+                there: {
+                  books: paid ? 0 : 5000,
+                  processor: paid ? 0 : 5000,
+                  unexplained: 0,
+                },
+              });
               await expect(faultsIn(db, org, 2)).resolves.toStrictEqual([]);
               await expect(
                 atTheEndOf(db, org, month(-3)),
@@ -489,6 +515,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           await expect(figures(org)).resolves.toMatchObject(
             before ? arrived : onItsWay,
           );
+          await expect(inBooks(db, org, payout.id)).resolves.toMatchObject({
+            opening: before ? "bank" : "payout_in_transit",
+            steps: [],
+          });
           await linkedChecking(db, org);
           await releaseAll(db, org);
           await expect(bookedSteps(db, org)).resolves.toMatchObject(
@@ -552,7 +582,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
           const opens = Number(readRow(rows[0]).opens);
 
-          const { org } = await sent(zone, OPENS, "paid", !before, {
+          const { org, payout } = await sent(zone, OPENS, "paid", !before, {
             created: opens + start * 60,
             arrival_date: opens + due * 60,
             method: "instant",
@@ -564,6 +594,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           await expect(figures(org)).resolves.toMatchObject(
             before ? arrived : onItsWay,
           );
+          await expect(inBooks(db, org, payout.id)).resolves.toMatchObject({
+            opening: before ? "bank" : "payout_in_transit",
+            steps: [],
+          });
           await linkedChecking(db, org);
           await releaseAll(db, org);
           await expect(bookedSteps(db, org)).resolves.toMatchObject(
@@ -706,6 +740,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           await observed(org, 2, minutes);
 
           const accepted = minutes === 65;
+          await expect(inBooks(db, org, payout.id)).resolves.toMatchObject({
+            opening: accepted ? "bank" : null,
+            steps: [],
+          });
+          await expect(moneyOf(db, org)).resolves.toMatchObject({
+            onItsWay: { processor: accepted ? 0 : null },
+          });
 
           await expect(figures(org)).resolves.toMatchObject(
             accepted
