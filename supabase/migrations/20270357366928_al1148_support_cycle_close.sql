@@ -1275,7 +1275,8 @@ AS $$
                    SELECT c.posted_gift_line_id, 'source', CASE c.source_kind
                             WHEN 'line' THEN (
                               SELECT l.amount FROM public.posted_gift_lines AS l
-                               WHERE l.tenant_id = c.tenant_id AND l.id = c.source_id)
+                               WHERE l.tenant_id = c.tenant_id AND l.posted_gift_id = c.posted_gift_id
+                                 AND l.id = c.source_id)
                             WHEN 'entry' THEN (
                               SELECT p.amount_delta_cents FROM public.posted_gift_entries AS p
                                WHERE p.tenant_id = c.tenant_id AND p.posted_gift_id = c.posted_gift_id
