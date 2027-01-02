@@ -14,6 +14,7 @@ import {
 import { WEB_STUDIO_SAVE_KEY_HEADER } from "../../../../../apps/admin/src/cms/save-key";
 import { WEB_STUDIO_LOADED_AT_HEADER } from "../../../../../apps/admin/src/cms/stale-document";
 
+import type { JsonBodyValue } from "../../../../../apps/admin/lib/value-guards";
 import type { Editing } from "../../../../../apps/admin/src/cms/editor-calls";
 import type { CmsStack, Person } from "../cms-harness";
 
@@ -44,6 +45,32 @@ const checkForm = withOrganizationLocks(
   ) => (args.returnLockStatus ? await handleFormStateLocking(args) : null),
 );
 
+const signedInAs = (person: Person) =>
+  `__Host-sb-example-auth-token=base64-${Buffer.from(
+    JSON.stringify({
+      access_token: "local",
+      refresh_token: "local",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: person.id },
+    }),
+  ).toString("base64url")}`;
+
+const CORE_ANSWERS = new Map<string, JsonBodyValue>([
+  ["/auth/v1/user", {}],
+  ["/rest/v1/rpc/web_studio_publish_hold", "clear"],
+]);
+
+export const nothingPublished: typeof fetch = async (input, init) => {
+  const { pathname } = new URL(new Request(input, init).url);
+  const answer = CORE_ANSWERS.get(pathname);
+
+  if (answer === undefined) {
+    throw new Error("Unexpected request to Core");
+  }
+
+  return Response.json(answer);
+};
+
 export function editingCalls(stack: () => CmsStack) {
   const ask = async (
     person: Person,
@@ -61,6 +88,28 @@ export function editingCalls(stack: () => CmsStack) {
 
   return {
     ask,
+    changesAll: async (
+      person: Person,
+      kind: EditedKind,
+      ids: readonly string[],
+      text = "Changed in the list",
+    ) =>
+      await stack().restAs(
+        person,
+        "PATCH",
+        `/web-studio/api/${kind}?depth=0&limit=0&${ids
+          .map((id, index) => `where[id][in][${index}]=${id}`)
+          .join("&")}`,
+        { [TEXT[kind]]: text },
+      ),
+    deletes: async (person: Person, kind: EditedKind, id: string) =>
+      await stack().restAs(
+        person,
+        "DELETE",
+        `/web-studio/api/${kind}/${id}?depth=0`,
+        undefined,
+        { extraCookie: signedInAs(person) },
+      ),
     locksOf: async (id: string) =>
       (
         await stack().admin.query<{ id: string; at: Date; holder: string }>(

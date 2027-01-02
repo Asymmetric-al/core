@@ -5,6 +5,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -13,11 +14,17 @@ import {
 } from "vitest";
 
 import { LOCKED_DOCUMENTS_SLUG } from "../../../../apps/admin/src/cms/document-locks";
+import { editingAnswer } from "../../../../apps/admin/src/cms/editor-calls";
 import {
   DOCUMENT_NAMES,
   heldByAnother,
 } from "../../../../apps/admin/src/cms/stale-document";
-import { editedDocuments, editingCalls, KINDS } from "./support/editing-calls";
+import {
+  editedDocuments,
+  editingCalls,
+  KINDS,
+  nothingPublished,
+} from "./support/editing-calls";
 
 import type { CmsStack, Person } from "./cms-harness";
 import type { EditedKind } from "./support/editing-calls";
@@ -27,6 +34,8 @@ const site = randomUUID();
 
 const BATCHES = 6;
 const AT_ONCE = 5;
+const BULK_ROUNDS = 12;
+const IN_THE_LIST = 10;
 
 const PATIENT = { timeout: 20_000 };
 
@@ -51,9 +60,16 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
 
   const make = editedDocuments(() => s, { site, tenant });
 
-  const { leaves, locksOf, saves, seenBy, takeOver, types } = editingCalls(
-    () => s,
-  );
+  const {
+    changesAll,
+    deletes,
+    leaves,
+    locksOf,
+    saves,
+    seenBy,
+    takeOver,
+    types,
+  } = editingCalls(() => s);
 
   beforeAll(async () => {
     s = await bootCmsStack();
@@ -64,8 +80,13 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
     await gate.connect();
   }, 120_000);
 
+  beforeEach(() => {
+    vi.stubGlobal("fetch", nothingPublished);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   afterAll(async () => {
@@ -221,6 +242,94 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
       });
     },
   );
+
+  const LISTED = ["navigation", "media", "forms"] as const;
+
+  it.each(
+    LISTED.flatMap((kind) => [
+      [kind, "just before"] as const,
+      [kind, "during"] as const,
+    ]),
+  )(
+    "refuses a bulk edit of a %s document that arrives %s the handover",
+    async (kind, when) => {
+      const { id } = await make[kind]();
+      const tab = randomUUID();
+      const mine = randomUUID();
+      await types(ana, kind, id, tab);
+      const shown = await seenBy(ben, kind, id);
+      const change = async () => await changesAll(ana, kind, [id]);
+      const handOver = async () => await takeOver(ben, kind, id, shown, mine);
+
+      const [changed, taken] = await (when === "during"
+        ? beginDuring(kind, change, handOver)
+        : beginBefore(
+            ({ req, sort }) => !req && sort === "-updatedAt",
+            change,
+            handOver,
+          ));
+
+      expect(taken).toMatchObject({ status: 200 });
+      expect(changed).toMatchObject({
+        status: 400,
+        json: { docs: [], errors: [{ id }] },
+      });
+      expect((await locksOf(id)).map(({ holder }) => holder)).toEqual([ben.id]);
+      const now = await seenBy(ben, kind, id, mine);
+      expect(now).toMatchObject({ savedAt: shown.savedAt, state: "mine" });
+      await expect(saves(ben, kind, id, now, mine)).resolves.toMatchObject({
+        status: 200,
+      });
+    },
+  );
+
+  it.each(["media", "forms"] as const)(
+    "stores nothing of a bulk edit in a %s document that was handed over",
+    async (kind) => {
+      const handedOver: string[] = [];
+
+      for (let round = 0; round < BULK_ROUNDS; round += 1) {
+        const listed = await Promise.all(
+          Array.from({ length: IN_THE_LIST }, async () => await make[kind]()),
+        );
+
+        const ids = listed.map(({ id }) => id);
+        const id = ids[round % IN_THE_LIST] ?? "";
+        const tab = randomUUID();
+        const mine = randomUUID();
+        await types(ana, kind, id, tab);
+        const shown = await seenBy(ben, kind, id);
+        const changing = changesAll(ana, kind, ids);
+        await pause(round * 5);
+        const taken = await takeOver(ben, kind, id, shown, mine);
+        await changing;
+
+        if (taken.status === 200) {
+          const now = editingAnswer.parse(taken.json);
+          const { state } = await seenBy(ben, kind, id, mine);
+          const saved = await saves(ben, kind, id, now, mine);
+          handedOver.push(`${state} ${saved.status}`);
+        }
+      }
+
+      expect(handedOver).toEqual(handedOver.map(() => "mine 200"));
+    },
+    120_000,
+  );
+
+  it("keeps a menu from another person's Delete after my own bulk edit of it is refused", async () => {
+    const { id } = await make.navigation();
+    await types(ana, "navigation", id, randomUUID());
+    const held = (await locksOf(id)).map((lock) => lock.id);
+
+    await expect(changesAll(ana, "navigation", [id])).resolves.toMatchObject({
+      status: 400,
+    });
+    expect((await locksOf(id)).map((lock) => lock.id)).toEqual(held);
+    await expect(deletes(ben, "navigation", id)).resolves.toMatchObject({
+      status: 423,
+    });
+  });
 
   it.each(
     KINDS.flatMap((kind) => [

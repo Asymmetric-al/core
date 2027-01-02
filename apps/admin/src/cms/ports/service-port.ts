@@ -1623,6 +1623,15 @@ export async function hasEditorLeftSince(
   return departed;
 }
 
+const newestLock = ({ collection, id }: EditedDraft) => sql`
+  select l.id as lock, u.principal_links_id as holder, (extract(epoch from l.updated_at)*1000)::float8 as held_at
+  from cms.payload_locked_documents l
+  join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
+  join cms.payload_locked_documents_rels u on u.parent_id=l.id and u.path='user'
+  where d.${LOCK_COLUMN[collection]}=${id}
+    and l.updated_at > clock_timestamp()-make_interval(secs=>${EDITING_SECONDS})
+  order by l.updated_at desc,l.id limit 1`;
+
 const editingRow = z.object({
   saved_at: z.number(),
   holder: z.guid().nullable(),
@@ -1635,22 +1644,14 @@ const editingRow = z.object({
 async function editingNow(
   db: WriteSession["db"],
   req: PayloadRequest,
-  { collection, id }: EditedDraft,
+  document: EditedDraft,
 ): Promise<Editing | null> {
   const { rows } = await db.execute(sql`
     select s.saved_at, l.holder, l.held_at, h.email as holder_email, k.data as lease, a.email as actor_email
-    from (${NEWEST_SAVE[collection].read(id)}) s
-    left join lateral (
-      select u.principal_links_id as holder, (extract(epoch from l.updated_at)*1000)::float8 as held_at
-      from cms.payload_locked_documents l
-      join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
-      join cms.payload_locked_documents_rels u on u.parent_id=l.id and u.path='user'
-      where d.${LOCK_COLUMN[collection]}=${id}
-        and l.updated_at > clock_timestamp()-make_interval(secs=>${EDITING_SECONDS})
-      order by l.updated_at desc,l.id limit 1
-    ) l on true
+    from (${NEWEST_SAVE[document.collection].read(document.id)}) s
+    left join lateral (${newestLock(document)}) l on true
     left join cms.principal_links h on h.id=l.holder
-    left join cms.payload_kv k on k.key=${leaseKey({ collection, id })}
+    left join cms.payload_kv k on k.key=${leaseKey(document)}
     left join cms.principal_links a on a.id=(k.data->>'actor')::uuid`);
 
   if (!rows[0]) {
@@ -1845,12 +1846,44 @@ export async function takeOverEditing(
   return taken;
 }
 
+const ANOTHER_EDITOR = "Someone else is editing this document.";
+
+const heldLock = z.object({
+  lock: z.guid(),
+  holder: z.guid(),
+  held_at: z.number(),
+});
+
+async function checkEditorLock(
+  db: WriteSession["db"],
+  req: PayloadRequest,
+  document: EditedDraft,
+) {
+  const { rows } = await req.payload.db.drizzle.execute(newestLock(document));
+  const held = heldLock.optional().parse(rows[0]);
+
+  if (held && held.holder !== req.user?.id) {
+    await putLock(db, document, {
+      actor: held.holder,
+      lock: held.lock,
+      until: held.held_at + EDITING_SECONDS * 1000,
+    });
+    throw new Locked(ANOTHER_EDITOR);
+  }
+}
+
 export async function checkEditorLease(
   req: PayloadRequest,
-  document: LockedDraft,
+  document: EditedDraft,
   savedAt: number,
 ) {
   const { db } = await saveTransaction(req);
+
+  if (!keepsTurns(document)) {
+    await checkEditorLock(db, req, document);
+
+    return;
+  }
 
   const { rows } = await db.execute(
     sql`select data from cms.payload_kv where key=${leaseKey(document)} for update`,
@@ -1863,8 +1896,10 @@ export async function checkEditorLease(
     return;
   }
 
+  await putLock(db, document, lease);
+
   if (lease.actor !== req.user?.id) {
-    throw new Locked("Someone else is editing this document.");
+    throw new Locked(ANOTHER_EDITOR);
   }
 
   if (
@@ -1881,8 +1916,6 @@ export async function checkEditorLease(
       savedAt: new Date(savedAt).toISOString(),
     });
   }
-
-  await putLock(db, document, lease);
 }
 
 export async function protectPageDraft(

@@ -593,10 +593,10 @@ document can choose **Take over editing**. On a page or menu this also keeps the
 last saved draft as a checkpoint in the history. A save of the other person that
 arrives before the handover is kept, and the new person starts from it. After
 the handover no save of theirs is stored while the new person holds the
-document, not even one that was already on its way. Their tab says who is
-editing when they next type, save or come back to it, and what they had not
-saved stays in that tab only. Publishing and withdrawing keep working while
-somebody else edits, with the saved draft.
+document, not even one that was already on its way, and no bulk edit from the
+list either. Their tab says who is editing when they next type, save or come
+back to it, and what they had not saved stays in that tab only. Publishing and
+withdrawing keep working while somebody else edits, with the saved draft.
 
 Reading alone does not keep a document. The lock ends when the person leaves, or
 five minutes after their last change. On an image or page form each save ends it
