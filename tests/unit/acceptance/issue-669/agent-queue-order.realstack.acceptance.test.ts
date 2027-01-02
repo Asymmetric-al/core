@@ -96,6 +96,10 @@ const NOT_QUEUED = {
     "only adds a donor's membership",
   "private.lock_donor_move(uuid,uuid,boolean)":
     "locks every membership of one login, staff rows included, in id order to recheck a donor move; waits up to its lock limit",
+  "private.outside_journal_apply_identity(bigint,text,uuid,uuid,uuid,timestamp with time zone,boolean,uuid,uuid)":
+    "the replay after a restore, for the database's owner alone; it ends access while the restored database is offline, before any agent works there",
+  "private.outside_journal_end_donor_account(uuid,uuid,uuid)":
+    "a step of that replay; ends only a donor's membership",
   "private.transfer_donor_rights(uuid,uuid,uuid,boolean,text,text)":
     "moves only the donor membership between logins in one organization",
   "tenant_guard.redeem_account_claim(uuid,text)":

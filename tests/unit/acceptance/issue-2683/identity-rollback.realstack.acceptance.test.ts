@@ -29,6 +29,11 @@ const oldestFirst = [
   "20270357366947_al2687_country_risk_lowering.sql",
 ];
 
+const journalNewestFirst = [
+  "20270357366953_al2683_journal_identity_replay.sql",
+  "20270357366952_al2683_journal_identity_records.sql",
+];
+
 const fingerprintRows = z
   .tuple([z.object({ coalesce: z.string() })])
   .transform(([row]) =>
@@ -75,11 +80,14 @@ describe.skipIf(!ADMIN_URL)(
       await drop();
     }, 90_000);
 
-    it("can reverse an unused installation and bring the migrations back unchanged", () =>
+    it("can reverse an unused installation and bring them back unchanged with the journal on top", () =>
       inTx(db, async () => {
         const installed = await fingerprint(db);
 
-        for (const file of oldestFirst.toReversed()) {
+        for (const file of [
+          ...journalNewestFirst,
+          ...oldestFirst.toReversed(),
+        ]) {
           await db.query(down(file));
         }
 
@@ -111,7 +119,10 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        for (const file of oldestFirst) {
+        for (const file of [
+          ...oldestFirst,
+          ...journalNewestFirst.toReversed(),
+        ]) {
           await db.query(migrationBody(`supabase/migrations/${file}`));
         }
 
@@ -163,7 +174,10 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(`No rollback for ${name}`);
         }
 
-        for (const file of oldestFirst.toReversed()) {
+        for (const file of [
+          ...journalNewestFirst,
+          ...oldestFirst.toReversed(),
+        ]) {
           if (file === guarded) {
             break;
           }

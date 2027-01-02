@@ -119,3 +119,7 @@ Posted facts, historic authorship and withdrawn release bodies remain.
 Erasure is irreversible. After any command has run, repair forward and keep
 the guards. A database rollback cannot recover removed images or restore a
 withdrawn publication. Rehearse on disposable data only.
+
+Roll back the outside journal's identity migrations first: `20270357366953`,
+then `20270357366952`, then `20270357366874` down to `20270357366870`. In another
+order the older files remove tables and columns that the journal still uses.

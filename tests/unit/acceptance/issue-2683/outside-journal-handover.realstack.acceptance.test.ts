@@ -385,9 +385,9 @@ describe.skipIf(!ADMIN_URL)(
         status: 0,
       });
 
-      const check = async () => {
+      const check = async (status: number | "refused" = 1) => {
         const replay = await journal([url, "replay", "--apply"]);
-        expect(replay.status, replay.output).toBe(1);
+        expect(replay.status, replay.output).toBe(status);
         expect(replay.output).not.toContain(KIND);
         await expect(journal([url, "resume-original"])).resolves.toMatchObject({
           status: "refused",
@@ -402,7 +402,7 @@ describe.skipIf(!ADMIN_URL)(
         file.replace(/"subject":"[^"]+"/, `"subject":"${randomUUID()}"`),
       ]) {
         store.held.set(FIRST, wrong);
-        await check();
+        await check("refused");
       }
 
       store.held.set(FIRST, file);

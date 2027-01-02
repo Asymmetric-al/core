@@ -37,6 +37,8 @@ import { REFUSED, accountOf, actAsAgent, memberOf, one } from "./nhi-harness";
 const WRITERS = [
   "private.end_memberships(uuid,uuid[])",
   "private.grant_linked_donor_membership(uuid,uuid,uuid)",
+  "private.outside_journal_apply_identity(bigint,text,uuid,uuid,uuid,timestamp with time zone,boolean,uuid,uuid)",
+  "private.outside_journal_end_donor_account(uuid,uuid,uuid)",
   "private.transfer_donor_rights(uuid,uuid,uuid,boolean,text,text)",
   "tenant_guard.accept_membership_invitation(text,text)",
   "tenant_guard.change_membership_role(uuid,uuid,text,text,boolean,text,timestamp with time zone)",
@@ -428,6 +430,26 @@ describe.skipIf(!ADMIN_URL)("AL-2310: an agent ends with its owner", () => {
         tenant,
         [anna.user],
       ]);
+      await expect(agentRow(db, departing.id)).resolves.toEqual(
+        stoppedBy("owner_left"),
+      );
+      await expect(agentRow(db, staying.id)).resolves.toEqual(LIVE);
+    }));
+
+  it("stops only the departing owner's agents when a replay of the outside journal ends access again", () =>
+    inTx(db, async () => {
+      const { anna, ben, tenant } = await administrators(db);
+      const departing = await made(db, anna);
+      const staying = await made(db, ben, { name: "Another book" });
+      await role(db, null);
+      await expect(
+        one(
+          db,
+          `SELECT private.outside_journal_apply_identity(
+             1, 'access_revoked', $1, $2, $3, now(), false, NULL, NULL) ->> 'answer' AS answer`,
+          [tenant, anna.assignment, anna.user],
+        ),
+      ).resolves.toEqual({ answer: "applied" });
       await expect(agentRow(db, departing.id)).resolves.toEqual(
         stoppedBy("owner_left"),
       );
