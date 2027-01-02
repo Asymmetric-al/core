@@ -22,6 +22,7 @@ import {
 import {
   leavesRecords,
   namesShown,
+  runRemainingStaffReaders,
   runRetainedAuthorNames,
   runWithheldLogins,
 } from "./retained-author-names-harness";
@@ -37,7 +38,10 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => db.connect());
 
-    beforeEach(() => db.query("begin"));
+    beforeEach(async () => {
+      await db.query("begin");
+      await runRemainingStaffReaders(db, true);
+    });
 
     afterEach(() => db.query("rollback"));
 

@@ -1447,7 +1447,7 @@ describe.skipIf(!ADMIN_URL)("moving one organization's donor logins", () => {
         "private.support_address_signs_in(uuid,text)",
         "private.support_person_name(uuid,uuid)",
         "private.support_reply_author(uuid,uuid)",
-        "private.support_staff(uuid,uuid)",
+        "private.unpublished_login(uuid,uuid)",
         "private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)",
         "private.withdraw_site_releases_on_account_link()",
         "private.withdraw_site_releases_on_profile_name()",

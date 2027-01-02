@@ -318,19 +318,11 @@ export async function listEveNotificationRecipients(input: {
     })
   ).filter((member) => member.role === "staff" && member.isTenantAdmin);
 
-  const adminIds = [...new Set(administrators.map((m) => m.profileId))];
-
   const loginByProfile = new Map(
     administrators.map((member) => [member.profileId, member.userId]),
   );
 
-  const [profiles, emails, preferences] = await Promise.all([
-    adminIds.length > 0
-      ? supabaseAdmin
-          .from("profiles")
-          .select("id, display_name, full_name")
-          .in("id", adminIds)
-      : Promise.resolve({ data: [], error: null }),
+  const [emails, preferences] = await Promise.all([
     loginEmails(supabaseAdmin, input.tenantId, loginByProfile.values()),
     readAllPages((from, to) =>
       supabaseAdmin
@@ -341,10 +333,6 @@ export async function listEveNotificationRecipients(input: {
         .range(from, to),
     ),
   ]);
-
-  if (profiles.error) {
-    throw new Error(profiles.error.message);
-  }
 
   const preferenceMap = new Map(
     z
@@ -359,35 +347,26 @@ export async function listEveNotificationRecipients(input: {
       .map((value) => [value.profile_id, value]),
   );
 
-  return z
-    .array(
-      z.object({
-        id: z.guid(),
-        email: z.email(),
-        display_name: z.string().nullable(),
-        full_name: z.string().nullable(),
-      }),
-    )
-    .parse(
-      (profiles.data ?? []).flatMap((profile) => {
-        const email = emails.get(loginByProfile.get(profile.id) ?? "");
+  return [...loginByProfile].flatMap(([profileId, userId]) => {
+    const email = emails.get(userId);
 
-        return email ? [{ ...profile, email }] : [];
-      }),
-    )
-    .map((profile) => {
-      const preference = preferenceMap.get(profile.id);
+    if (!email) {
+      return [];
+    }
 
-      return {
+    const preference = preferenceMap.get(profileId);
+
+    return [
+      {
         tenantId: input.tenantId,
-        profileId: profile.id,
-        email: profile.email,
-        displayName: profile.display_name ?? profile.full_name ?? undefined,
+        profileId,
+        email: z.email().parse(email),
         role: "tenant_admin" as const,
         enabled: preference?.enabled ?? false,
         optedOut: preference?.opted_out ?? true,
-      };
-    });
+      },
+    ];
+  });
 }
 
 function settingRefusal(error: CommandRefusal | null): never {

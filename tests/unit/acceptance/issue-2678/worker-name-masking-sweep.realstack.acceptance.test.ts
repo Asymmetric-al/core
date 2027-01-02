@@ -1020,7 +1020,7 @@ const NOT_CALLED = {
   "tenant_guard.support_admit_reply(uuid,text,uuid,integer,text,jsonb,jsonb)":
     "needs a received email and a reviewed reply; names its writer only through private.support_reply_author, swept here; issue-2681/support-reply-review.realstack covers a restricted writer",
   "private.support_staff(uuid,uuid)":
-    "names staff; a worker who is staff too only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker",
+    "names staff, and a worker or an unpublished person who is staff too only through private.support_person_name, swept here; issue-2681/support-cover.realstack covers a restricted worker and issue-2687/remaining-staff-readers.realstack an unpublished or erased person",
   "tenant_guard.read_support_address_setup(uuid,uuid)":
     "names the people who created, changed or activated an address through private.support_staff, swept here",
   "tenant_guard.read_support_address_setups(uuid)":
@@ -1349,27 +1349,27 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.sealed_care_case(uuid,uuid,integer)":
-    "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
+    "the worker's id, and the shown names of the care staff on the case and of the authors of its notes, as every care note names its author; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
-    "the login names of the care staff who opened or changed the case",
+    "the shown names of the care staff who opened or changed the case; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.add_sealed_care_file(uuid,uuid,uuid,text)":
-    "an id; it stores the login name of who added the file",
+    "an id; it stores the shown name of who added the file; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.sealed_care_case_files(uuid,uuid,timestamp with time zone,uuid)":
-    "the names of the files of a sealed case, as the care staff on it added them, and the login names of who added them",
+    "the names of the files of a sealed case, as the care staff on it added them, and the shown names of who added them; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.open_sealed_care_file(uuid,uuid)":
     "the name of one file of a sealed case, for the care staff who can open it",
   "tenant_guard.sealed_care_intake(uuid,uuid,integer)":
-    "a sealed conversation as its sender and Support wrote it, and the login names of the staff member who handed it over and of the care staff who can open it",
+    "a sealed conversation as its sender and Support wrote it, and the shown names of the staff member who handed it over and of the care staff who can open it; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.sealed_care_intakes(uuid,boolean,timestamp with time zone,uuid)":
     "the name and address the sender of a sealed conversation gave, for the care staff who receive it",
   "tenant_guard.sealed_care_receiving(uuid)":
-    "the login names of the care staff who can receive conversations from Support and of who chose them",
+    "the shown names of the care staff who can receive conversations from Support and of who chose them; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.sealed_care_people(uuid,uuid)":
-    "the login names of the care staff a lead can add to the case",
+    "the shown names of the care staff a lead can add to the case; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.sealed_care_reviews(uuid)":
-    "the login name of the care staff member who used emergency access",
+    "the shown name of the care staff member who used emergency access; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
-    "an id and a number; it stores the login name of the note's author",
+    "an id and a number; it stores the shown name of the note's author; issue-2687/remaining-staff-readers.realstack covers a protected and an erased person",
   "tenant_guard.list_agents(uuid,boolean,timestamp with time zone,uuid)":
     "the names administrators gave agents, and the login name of the staff member who owns each; staff who manage members only (AL-2310, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.make_agent(uuid,uuid,text,text[],timestamp with time zone)":

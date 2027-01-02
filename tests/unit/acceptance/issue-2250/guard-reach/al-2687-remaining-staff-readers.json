@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2687 (FR-124): readers and care commands that run as the guard ask private.shown_staff_name(uuid,uuid,text) for the name they may show for a login, and Support asks private.unpublished_login(uuid,uuid) whether its person must not be published. Both are postgres-owned, run as their caller and write nothing. Row security holds the guard to its own organization in public.account_links, public.parties and private.withheld_logins. Neither reads a legal name or a profile."
+  ],
+  "entries": [
+    "private.shown_staff_name(uuid,uuid,text) EXECUTE",
+    "private.unpublished_login(uuid,uuid) EXECUTE"
+  ]
+}

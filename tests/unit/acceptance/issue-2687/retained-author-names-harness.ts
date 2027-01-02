@@ -41,6 +41,11 @@ export const runRetainedAuthorNames = async (
 export const runWithheldLogins = async (db: pg.Client, rollback: boolean) =>
   await runFile(db, "_al2687_erased_staff_names.sql", rollback);
 
+export const runRemainingStaffReaders = async (
+  db: pg.Client,
+  rollback: boolean,
+) => await runFile(db, "_al2687_remaining_staff_readers.sql", rollback);
+
 export async function leavesRecords(
   db: pg.Client,
   f: StaffNames,
@@ -86,7 +91,7 @@ export async function leavesRecords(
   );
 }
 
-async function inCommand(db: pg.Client, tenant: string, sql: string) {
+export async function inCommand(db: pg.Client, tenant: string, sql: string) {
   await role(db, null);
   await db.query("select set_config('app.current_tenant_id', $1, true)", [
     tenant,

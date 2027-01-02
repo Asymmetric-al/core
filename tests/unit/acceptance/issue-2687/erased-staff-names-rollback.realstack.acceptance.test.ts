@@ -21,7 +21,10 @@ import {
   erasureWorld,
   runErasedStaffNames,
 } from "./erased-staff-names-harness";
-import { runRetainedAuthorNames } from "./retained-author-names-harness";
+import {
+  runRemainingStaffReaders,
+  runRetainedAuthorNames,
+} from "./retained-author-names-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -36,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeEach(async () => {
       await db.query("begin");
+      await runRemainingStaffReaders(db, true);
       await runRetainedAuthorNames(db, true);
     });
 
