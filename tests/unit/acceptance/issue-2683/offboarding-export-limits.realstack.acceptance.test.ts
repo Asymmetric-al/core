@@ -104,14 +104,7 @@ describe.skipIf(!ADMIN_URL)(
       const { exportId } = await world.started(operator, { idempotencyKey });
       await world.runUntilDone(operator, exportId);
 
-      const archive = world.storage.objects.get(
-        `tenant-exports/${world.uuid("TA")}/${exportId}/archive.tar`,
-      );
-
-      if (!archive) {
-        throw new Error("The export has no archive");
-      }
-
+      const archive = world.archive("TA", exportId);
       const size = Number.parseInt(archive.toString("latin1", 124, 135), 8);
 
       const manifest = manifestSchema.parse(

@@ -471,7 +471,12 @@ There is no screen or background worker yet: call the routes from the operations
 1. Start it. `POST /api/operator/offboarding-exports` with `tenantId`, `recipientUserId`, `reason` (1 to 500 characters) and `idempotencyKey`. The same key with the same recipient and reason answers the same export.
 2. Run it. `POST /api/operator/offboarding-exports/{exportId}/step` with `{}` does one step. Repeat while `status` is `running`, including when `step` is `null`. A repeated or interrupted call is safe. The last step builds the archive and needs the longest time.
 3. Read the progress. `GET /api/operator/offboarding-exports?tenantId={tenantId}` gives the steps done, the counts, `missingFileCount` and `refusedFileCount`. A missing file is one that a record or Storage names but that could not be read. A refused file was not asked for, because its name is not plain (`unsafe_key`) or lies outside the organization's own folder (`outside_organization`). The archive's `manifest.json` lists both: a missing file by its name, and a refused one under `refusedFiles` by its bucket, the reason and the SHA-256 digest of its name, since the name may point at another organization.
-4. When `status` is `ready`, tell the recipient to sign in on Core's own admin address with their password and to open `/api/offboarding-exports/{exportId}/download` within ten minutes. Nobody else can download it, operators included. Each download is recorded.
+4. When `status` is `ready`, tell the recipient to sign in with their password on Core's own admin address and to open the download there within ten minutes. Nobody else can download it, operators included. Each download is recorded. The paths depend on `CORE_SERVE_UNDER_PATHS`:
+
+   | `CORE_SERVE_UNDER_PATHS` | Sign in        | Download                                             |
+   | ------------------------ | -------------- | ---------------------------------------------------- |
+   | Off (the default)        | `/login`       | `/api/offboarding-exports/{exportId}/download`       |
+   | `1`                      | `/admin/login` | `/admin/api/offboarding-exports/{exportId}/download` |
 
 | Status   | Meaning                                                                                                                                                                                  |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -492,7 +497,11 @@ The archive is a `.tar` file: `manifest.json` with every digest, `rows/<table>/<
 
 The manifest's `notIncluded` says so in the same words for every organization. It never says whether an organization has such records or how many. Don't add that yourself when you tell the recipient. To hand over Member Care records, the owner must first decide who may receive them and with what clearance. No command does it today, so don't copy them by another way.
 
-Check Storage's upload limit for the project before a large export. An archive above it can't be stored, and the step answers `500`.
+**Large archives are stored in parts.** Supabase Storage takes no object above the project's upload limit, 50 MiB by default (`file_size_limit` in `supabase/config.toml`). Core therefore stores the archive in the private bucket `tenant-exports` as `{tenantId}/{exportId}/archive.part-00001.bin`, `archive.part-00002.bin` and so on, each at most 32 MiB. The export's record lists the parts in order, each with its size and SHA-256 digest, next to the size and digest of the whole archive.
+
+- The recipient still downloads one `.tar` file. The server sends the parts one after another, without a Storage address, and checks each part and then the whole archive against the record. If a part is missing or differs, the download breaks off before its last bytes: the file is incomplete, so tell the recipient not to use it.
+- If the last step is interrupted, run it again. It keeps the parts that are already stored.
+- Keep the project's upload limit at 32 MiB or more. Below that, a full part can't be stored and the step answers `500`. Raise the limit, then run the step again.
 
 ### Check the result
 

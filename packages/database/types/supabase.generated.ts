@@ -19516,6 +19516,7 @@ export type Database = {
       };
       tenant_offboarding_exports: {
         Row: {
+          archive_parts: NonNullable<Json>;
           archive_sha256: string | null;
           archive_size_bytes: number | null;
           archive_storage_key: string | null;
@@ -19542,6 +19543,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          archive_parts?: NonNullable<Json>;
           archive_sha256?: string | null;
           archive_size_bytes?: number | null;
           archive_storage_key?: string | null;
@@ -19567,6 +19569,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          archive_parts?: NonNullable<Json>;
           archive_sha256?: string | null;
           archive_size_bytes?: number | null;
           archive_storage_key?: string | null;
@@ -23648,6 +23651,7 @@ export type Database = {
           p_claim_id: string | null;
           p_export_id: string | null;
           p_files: Json | null;
+          p_parts: Json | null;
           p_problem: string | null;
           p_sha256: string | null;
         };

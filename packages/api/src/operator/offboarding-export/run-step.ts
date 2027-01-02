@@ -4,16 +4,21 @@ import type { z } from "zod";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import {
+  archivePartKey,
   exportKeyRefusal,
-  TENANT_EXPORT_BUCKET,
 } from "../../storage/tenant-export-key";
-import type { ExportKeyRefusal } from "../../storage/tenant-export-key";
+import type {
+  ExportKeyRefusal,
+  ExportOwner,
+} from "../../storage/tenant-export-key";
 import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
 import {
+  archiveByteSize,
   archiveBytes,
   ArchiveSourceChangedError,
   measureBytes,
+  partsOf,
   planArchive,
 } from "./archive";
 import {
@@ -21,7 +26,13 @@ import {
   entriesAnswerSchema,
   finishAnswerSchema,
 } from "./contract";
-import type { OffboardingEntry, OffboardingStep } from "./contract";
+import type {
+  ArchivePart,
+  OffboardingEntry,
+  OffboardingStep,
+} from "./contract";
+
+export const MAX_ARCHIVE_PART_BYTES = 32 * 1024 * 1024;
 
 const ENTRIES_PAGE = 200;
 
@@ -40,6 +51,7 @@ interface StepResult {
     | { missing: true }
     | { missing: false; sha256: string; byteSize: number }
   )[];
+  parts?: ArchivePart[];
   problem?: string;
 }
 
@@ -47,6 +59,7 @@ export interface StepRun {
   client: ExportClient;
   storage: TenantExportStorage;
   exportId: string;
+  maxPartBytes?: number;
 }
 
 export class OffboardingCommandError extends Error {
@@ -75,11 +88,16 @@ export function commandAnswer<Schema extends z.ZodType>(
   return schema.parse(answer.data);
 }
 
-async function storeRows({ storage }: StepRun, step: StepOf<"rows">) {
+async function storeRows(
+  { storage, exportId }: StepRun,
+  step: StepOf<"rows">,
+  tenantId: string,
+) {
   await storage.write(
     step.storageKey,
     Buffer.from(step.content),
     "application/x-ndjson",
+    { tenantId, exportId },
   );
 
   return { sha256: step.sha256, byteSize: step.byteSize };
@@ -140,45 +158,40 @@ async function readEntries({ client, exportId }: StepRun) {
   }
 }
 
-function digested(source: AsyncGenerator<Uint8Array>) {
-  const hash = createHash("sha256");
-  let byteSize = 0;
-  let failure: unknown;
-
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const next = await source.next();
-
-        if (next.done) {
-          controller.close();
-
-          return;
-        }
-
-        hash.update(next.value);
-        byteSize += next.value.byteLength;
-        controller.enqueue(next.value);
-      } catch (error) {
-        failure = error;
-        controller.error(error);
-      }
-    },
-    async cancel() {
-      await source.return(undefined);
-    },
-  });
-
-  return {
-    body,
-    failure: () => failure,
-    measured: () => ({ sha256: hash.digest("hex"), byteSize }),
+async function storePart(
+  { storage }: StepRun,
+  owner: ExportOwner,
+  index: number,
+  bytes: Uint8Array,
+): Promise<ArchivePart | null> {
+  const part = {
+    index,
+    key: archivePartKey(owner, index),
+    bytes: bytes.byteLength,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
   };
+
+  const outcome = await storage.write(
+    part.key,
+    bytes,
+    "application/octet-stream",
+    owner,
+  );
+
+  if (outcome === "stored") {
+    return part;
+  }
+
+  const stored = await storage.readArchivePart(part.key, owner);
+  const found = stored ? await measureBytes(stored) : null;
+
+  return found?.sha256 === part.sha256 ? part : null;
 }
 
 async function storeArchive(
   run: StepRun,
   step: StepOf<"archive">,
+  tenantId: string,
 ): Promise<StepResult | null> {
   const entries = await readEntries(run);
 
@@ -188,42 +201,35 @@ async function storeArchive(
 
   const members = planArchive(step.manifest, entries);
   const writtenAt = Math.floor(Date.parse(step.manifest.startedAt) / 1000);
-  const build = () => archiveBytes(run.storage, members, writtenAt);
-  const upload = digested(build());
+  const byteSize = archiveByteSize(members);
+  const owner = { tenantId, exportId: run.exportId };
+  const whole = createHash("sha256");
+  const parts: ArchivePart[] = [];
 
   try {
-    const outcome = await run.storage.write(
-      step.storageKey,
-      upload.body,
-      "application/x-tar",
-    );
+    for await (const bytes of partsOf(
+      archiveBytes(run.storage, members, writtenAt),
+      byteSize,
+      run.maxPartBytes ?? MAX_ARCHIVE_PART_BYTES,
+    )) {
+      whole.update(bytes);
+      const part = await storePart(run, owner, parts.length + 1, bytes);
 
-    if (outcome === "stored") {
-      return upload.measured();
+      if (!part) {
+        return { problem: "another archive is stored under this export" };
+      }
+
+      parts.push(part);
     }
-
-    const expected = await measureBytes(build());
-
-    const stored = await run.storage.read(
-      TENANT_EXPORT_BUCKET,
-      step.storageKey,
-      step.manifest.tenantId,
-    );
-
-    const found = stored ? await measureBytes(stored) : null;
-
-    return found?.sha256 === expected.sha256
-      ? expected
-      : { problem: "another archive is stored under this export" };
   } catch (error) {
-    const cause = upload.failure() ?? error;
-
-    if (cause instanceof ArchiveSourceChangedError) {
-      return { problem: cause.message };
+    if (error instanceof ArchiveSourceChangedError) {
+      return { problem: error.message };
     }
 
     throw error;
   }
+
+  return { sha256: whole.digest("hex"), byteSize, parts };
 }
 
 async function carryOut(
@@ -233,7 +239,7 @@ async function carryOut(
 ): Promise<StepResult | null> {
   switch (step.kind) {
     case "rows": {
-      return await storeRows(run, step);
+      return await storeRows(run, step, tenantId);
     }
 
     case "files": {
@@ -241,7 +247,7 @@ async function carryOut(
     }
 
     case "archive": {
-      return await storeArchive(run, step);
+      return await storeArchive(run, step, tenantId);
     }
 
     default: {
@@ -279,6 +285,7 @@ export async function runOffboardingStep(run: StepRun) {
       p_sha256: result.sha256 ?? null,
       p_byte_size: result.byteSize ?? null,
       p_files: result.files ?? null,
+      p_parts: result.parts ?? null,
       p_problem: result.problem ?? null,
     }),
     finishAnswerSchema,

@@ -17,13 +17,13 @@ BEGIN
 END $$;
 
 DROP FUNCTION public.read_offboarding_export_for_download(uuid);
-DROP FUNCTION public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text);
+DROP FUNCTION public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text);
 DROP FUNCTION public.tenant_offboarding_entries(uuid, integer);
 DROP FUNCTION public.claim_tenant_offboarding_step(uuid);
 DROP FUNCTION public.list_tenant_offboarding_exports(uuid);
 DROP FUNCTION public.resume_tenant_offboarding_export(uuid, text);
 DROP FUNCTION public.start_tenant_offboarding_export(uuid, uuid, text, text);
-DROP FUNCTION platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text);
+DROP FUNCTION platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text);
 DROP FUNCTION platform.tenant_offboarding_entries(uuid, integer);
 DROP FUNCTION platform.claim_tenant_offboarding_step(uuid);
 DROP FUNCTION platform.tenant_offboarding_exports(uuid);
@@ -52,6 +52,8 @@ DROP FUNCTION private.offboarding_ordinary_pictures(uuid);
 DROP FUNCTION private.offboarding_cms_scope(oid, text, integer);
 DROP TABLE private.tenant_offboarding_export_steps;
 DROP TABLE public.tenant_offboarding_exports;
+DROP FUNCTION private.offboarding_archive_parts_fit(uuid, uuid, jsonb, bigint);
+DROP FUNCTION private.offboarding_archive_part_key(uuid, uuid, bigint);
 
 COMMIT;
 

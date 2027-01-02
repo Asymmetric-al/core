@@ -3,19 +3,21 @@
 | Function                                                                                 | Security | EXECUTE grantees (exact)            |
 | ---------------------------------------------------------------------------------------- | -------- | ----------------------------------- |
 | `platform.claim_tenant_offboarding_step(uuid)`                                           | DEFINER  | `authenticated`, `postgres` (owner) |
-| `platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text)`         | DEFINER  | `authenticated`, `postgres` (owner) |
+| `platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text)`  | DEFINER  | `authenticated`, `postgres` (owner) |
 | `platform.resume_tenant_offboarding_export(uuid, text)`                                  | DEFINER  | `authenticated`, `postgres` (owner) |
 | `platform.start_tenant_offboarding_export(uuid, uuid, text, text)`                       | DEFINER  | `authenticated`, `postgres` (owner) |
 | `platform.tenant_offboarding_entries(uuid, integer)`                                     | DEFINER  | `authenticated`, `postgres` (owner) |
 | `platform.tenant_offboarding_exports(uuid)`                                              | DEFINER  | `authenticated`, `postgres` (owner) |
 | `public.claim_tenant_offboarding_step(uuid)`                                             | INVOKER  | `authenticated`, `postgres` (owner) |
-| `public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text)`           | INVOKER  | `authenticated`, `postgres` (owner) |
+| `public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text)`    | INVOKER  | `authenticated`, `postgres` (owner) |
 | `public.resume_tenant_offboarding_export(uuid, text)`                                    | INVOKER  | `authenticated`, `postgres` (owner) |
 | `public.start_tenant_offboarding_export(uuid, uuid, text, text)`                         | INVOKER  | `authenticated`, `postgres` (owner) |
 | `public.tenant_offboarding_entries(uuid, integer)`                                       | INVOKER  | `authenticated`, `postgres` (owner) |
 | `public.list_tenant_offboarding_exports(uuid)`                                           | INVOKER  | `authenticated`, `postgres` (owner) |
 | `public.read_offboarding_export_for_download(uuid)`                                      | DEFINER  | `authenticated`, `postgres` (owner) |
 | `private.hold_offboarding_export(uuid, uuid)`                                            | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_archive_part_key(uuid, uuid, bigint)`                               | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_archive_parts_fit(uuid, uuid, jsonb, bigint)`                       | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_cms_scope(oid, text, integer)`                                      | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_export_json(public.tenant_offboarding_exports)`                     | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_files_page(uuid, jsonb)`                                            | INVOKER  | `postgres` (owner)                  |

@@ -21,6 +21,11 @@ export class MemoryExportStorage implements TenantExportStorage {
   readonly writes: string[] = [];
   readonly reads: string[] = [];
   beforeWrite: ((key: string) => Promise<void>) | null = null;
+  objectLimit: number;
+
+  constructor(objectLimit = Number.POSITIVE_INFINITY) {
+    this.objectLimit = objectLimit;
+  }
 
   put({ bucket, key, bytes }: StoredObject) {
     this.objects.set(`${bucket}/${key}`, bytes);
@@ -33,18 +38,24 @@ export class MemoryExportStorage implements TenantExportStorage {
     return bytes ? new Blob([new Uint8Array(bytes)]).stream() : null;
   }
 
-  async write(key: string, body: Uint8Array | ReadableStream<Uint8Array>) {
+  async readArchivePart(key: string) {
+    return await this.read("tenant-exports", key);
+  }
+
+  async write(key: string, body: Uint8Array) {
     await this.beforeWrite?.(key);
     const name = `tenant-exports/${key}`;
+    const bytes = Buffer.from(body);
+
+    if (bytes.byteLength > this.objectLimit) {
+      throw new Error("The object exceeded the maximum allowed size");
+    }
 
     if (this.objects.has(name)) {
       return "exists" as const;
     }
 
-    this.objects.set(
-      name,
-      body instanceof Uint8Array ? Buffer.from(body) : await collectBytes(body),
-    );
+    this.objects.set(name, bytes);
     this.writes.push(name);
 
     return "stored" as const;

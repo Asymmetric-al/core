@@ -57,6 +57,7 @@ export class OffboardingWorld {
   readonly id: Record<string, string>;
   private readonly db: pg.Client;
   readonly storage = new MemoryExportStorage();
+  private objectLimit: number | undefined;
   readonly calls: string[] = [];
   private readonly sessions = new Map<string, Login>();
 
@@ -318,7 +319,10 @@ export class OffboardingWorld {
   }
 
   async step(session: string, exportId: string): Promise<Response> {
-    const route = createOffboardingStepRoute(async () => this.storage);
+    const route = createOffboardingStepRoute(
+      async () => this.storage,
+      this.objectLimit,
+    );
 
     return await route(
       this.request(
@@ -400,6 +404,30 @@ export class OffboardingWorld {
       ),
       { params: Promise.resolve({ exportId }) },
     );
+  }
+
+  limitObjects(bytes: number) {
+    this.objectLimit = bytes;
+    this.storage.objectLimit = bytes;
+  }
+
+  archiveParts(tenant: string, exportId: string): Buffer[] {
+    const start = `tenant-exports/${this.uuid(tenant)}/${exportId}/archive.part-`;
+
+    return [...this.storage.objects]
+      .filter(([name]) => name.startsWith(start))
+      .toSorted(([one], [other]) => (one < other ? -1 : 1))
+      .map(([, bytes]) => bytes);
+  }
+
+  archive(tenant: string, exportId: string): Buffer {
+    const parts = this.archiveParts(tenant, exportId);
+
+    if (parts.length === 0) {
+      throw new Error("The export has no archive");
+    }
+
+    return Buffer.concat(parts);
   }
 
   async removeOperator(user: string) {

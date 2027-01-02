@@ -87,7 +87,6 @@ const stepSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("archive"),
     ...claimed,
-    storageKey: z.string().min(1),
     manifest: manifestSchema,
   }),
 ]);
@@ -128,11 +127,20 @@ export const entriesAnswerSchema = z.object({
   entries: z.array(entrySchema),
 });
 
+const archivePartSchema = z.object({
+  index: z.number().int().positive(),
+  key: z.string().min(1),
+  bytes: z.number().int().positive(),
+  sha256,
+});
+
+export type ArchivePart = z.infer<typeof archivePartSchema>;
+
 export const downloadAnswerSchema = z
   .object({
     export_id: z.guid(),
     tenant_id: z.guid(),
-    archive_storage_key: z.string().min(1),
+    archive_parts: z.array(archivePartSchema).min(1),
     archive_sha256: sha256,
     archive_size_bytes: z.number().int().positive(),
   })

@@ -18,7 +18,10 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import type { Json, JsonObject } from "@asym/database/types";
+
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import { readColumn } from "../../../fixtures/pg-results";
 import { createCheckedFetch } from "../../packages/api/checked-fetch";
 import {
   KEPT_CMS_DIGESTS_ONCE_PAYLOAD_IS_MIGRATED,
@@ -27,6 +30,8 @@ import {
 import { OffboardingWorld, offboardingEnv } from "./offboarding-export-harness";
 
 const { checkedFetch, transportFailures } = createCheckedFetch();
+
+const storedName = { bucket: z.string(), key: z.string() };
 
 const manifestSchema = z.looseObject({
   format: z.literal("asym-organization-export"),
@@ -52,14 +57,16 @@ const manifestSchema = z.looseObject({
     }),
   ),
   files: z.array(
-    z.object({
-      path: z.string().optional(),
-      bucket: z.string(),
-      key: z.string(),
-      missing: z.boolean(),
-      sha256: z.string().optional(),
-      byteSize: z.number().optional(),
-    }),
+    z.discriminatedUnion("missing", [
+      z.object({ ...storedName, missing: z.literal(true) }),
+      z.object({
+        ...storedName,
+        missing: z.literal(false),
+        path: z.string(),
+        sha256: z.string(),
+        byteSize: z.number(),
+      }),
+    ]),
   ),
 });
 
@@ -271,12 +278,8 @@ describe.skipIf(!ADMIN_URL)(
         missingFileCount: 1,
       });
 
-      const archive = world.storage.objects.get(
-        `tenant-exports/${world.uuid("TA")}/${exportId}/archive.tar`,
-      );
-
-      expect(archive).toBeDefined();
-      const members = unpack(archive ?? Buffer.alloc(0));
+      const archive = world.archive("TA", exportId);
+      const members = unpack(archive);
       const everything = Buffer.concat([...members.values()]).toString();
 
       const manifest = manifestSchema.parse(
@@ -285,8 +288,8 @@ describe.skipIf(!ADMIN_URL)(
 
       expect([...members.keys()][0]).toBe("manifest.json");
       expect(done).toMatchObject({
-        archiveSha256: digest(archive ?? Buffer.alloc(0)),
-        archiveSizeBytes: archive?.byteLength,
+        archiveSha256: digest(archive),
+        archiveSizeBytes: archive.byteLength,
         rowCount: manifest.rowCount,
       });
       expect(manifest).toMatchObject({
@@ -296,22 +299,19 @@ describe.skipIf(!ADMIN_URL)(
         missingFileCount: 1,
       });
 
-      for (const entry of [...manifest.rows, ...manifest.files]) {
-        if (entry.path === undefined) {
-          continue;
-        }
+      const held = [
+        ...manifest.rows,
+        ...manifest.files.filter((entry) => !entry.missing),
+      ];
 
+      for (const entry of held) {
         const bytes = members.get(entry.path);
         expect(bytes?.byteLength, entry.path).toBe(entry.byteSize);
         expect(digest(bytes ?? Buffer.alloc(0)), entry.path).toBe(entry.sha256);
       }
 
-      const listed = [...manifest.rows, ...manifest.files].flatMap(
-        (entry) => entry.path ?? [],
-      );
-
       expect([...members.keys()].toSorted()).toEqual(
-        ["manifest.json", ...listed].toSorted(),
+        ["manifest.json", ...held.map((entry) => entry.path)].toSorted(),
       );
 
       const rowsOf = (table: string) =>
@@ -443,11 +443,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await world.runUntilDone(alpha.operator, exportId);
 
-      const members = unpack(
-        world.storage.objects.get(
-          `tenant-exports/${world.uuid("TB")}/${exportId}/archive.tar`,
-        ) ?? Buffer.alloc(0),
-      );
+      const members = unpack(world.archive("TB", exportId));
 
       const everything = Buffer.concat([...members.values()]).toString();
 
@@ -584,16 +580,17 @@ describe.skipIf(!ADMIN_URL)(
       const operator = await world.operator();
       const { exportId } = await world.started(operator);
 
-      world.storage.beforeWrite = async (key) => {
-        if (key.endsWith("archive.tar")) {
-          world.storage.put({
-            bucket: "email-assets",
-            key: `email-assets/${world.uuid("TA")}/Alpha-1.png`,
-            bytes: Buffer.from("changed bytes!!"),
-          });
-        }
-      };
+      let answer = await world.stepped(operator, exportId);
 
+      while (answer.step?.name !== "files:storage:000001") {
+        answer = await world.stepped(operator, exportId);
+      }
+
+      world.storage.put({
+        bucket: "email-assets",
+        key: `email-assets/${world.uuid("TA")}/Alpha-1.png`,
+        bytes: Buffer.from("changed bytes!!"),
+      });
       await world.runUntilDone(operator, exportId);
 
       await expect(world.list(operator)).resolves.toMatchObject([
@@ -631,13 +628,7 @@ describe.skipIf(!ADMIN_URL)(
         "content-disposition": `attachment; filename="organization-export-${exportId}.tar"`,
         "content-length": String(bytes.byteLength),
       });
-      expect(
-        bytes.equals(
-          world.storage.objects.get(
-            `tenant-exports/${world.uuid("TA")}/${exportId}/archive.tar`,
-          ) ?? Buffer.alloc(0),
-        ),
-      ).toBe(true);
+      expect(bytes.equals(world.archive("TA", exportId))).toBe(true);
       expect(done).toMatchObject({
         archiveSha256: digest(bytes),
         downloadCount: 1,
@@ -648,6 +639,142 @@ describe.skipIf(!ADMIN_URL)(
       expect((await world.audit(exportId)).at(-1)).toMatchObject({
         action: "tenant_offboarding_export_downloaded",
         user_id: world.uuid("UADM"),
+      });
+    });
+
+    it("stores an archive above Storage's limit in parts, and sends it as one file", async () => {
+      const limit = 400_000;
+      world.limitObjects(limit);
+      await world.store(
+        "email-assets",
+        `email-assets/${world.uuid("TA")}/large.png`,
+        "large picture ".repeat(100_000),
+      );
+      const { operator, exportId } = await finished();
+      const parts = world.archiveParts("TA", exportId);
+      const archive = world.archive("TA", exportId);
+
+      expect(archive.byteLength).toBeGreaterThan(limit * 3);
+      expect(parts).toHaveLength(Math.ceil(archive.byteLength / limit));
+      expect(Math.max(...parts.map((part) => part.byteLength))).toBe(limit);
+      await expect(world.list(operator)).resolves.toMatchObject([
+        {
+          status: "ready",
+          archiveSha256: digest(archive),
+          archiveSizeBytes: archive.byteLength,
+        },
+      ]);
+
+      const { rows } = await db.query(
+        "select archive_storage_key, archive_parts from public.tenant_offboarding_exports where id = $1",
+        [exportId],
+      );
+
+      const folder = `${world.uuid("TA")}/${exportId}/`;
+      expect(rows).toEqual([
+        {
+          archive_storage_key: `${folder}archive.part-00001.bin`,
+          archive_parts: parts.map((part, n) => ({
+            index: n + 1,
+            key: `${folder}archive.part-${String(n + 1).padStart(5, "0")}.bin`,
+            bytes: part.byteLength,
+            sha256: digest(part),
+          })),
+        },
+      ]);
+
+      const response = await world.download(
+        await world.signIn("UADM", { passwordAgeSeconds: 30 }),
+        exportId,
+      );
+
+      const received = Buffer.from(await response.arrayBuffer());
+      expect(response.headers.get("content-length")).toBe(
+        String(archive.byteLength),
+      );
+      expect(received.equals(archive)).toBe(true);
+      expect(unpack(received).size).toBeGreaterThan(28);
+    });
+
+    it("records only parts that lie in the export's own folder and make the whole archive", async () => {
+      const { exportId } = await finished();
+      const tenantId = world.uuid("TA");
+
+      const part = (index: number, changes: JsonObject = {}) => ({
+        index,
+        key: `${tenantId}/${exportId}/archive.part-0000${index}.bin`,
+        bytes: 10,
+        sha256: "a".repeat(64),
+        ...changes,
+      });
+
+      const fits = async (parts: Json, size = 20) => {
+        const { rows } = await db.query(
+          "select private.offboarding_archive_parts_fit($1, $2, $3, $4) as fits",
+          [tenantId, exportId, JSON.stringify(parts), size],
+        );
+
+        return readColumn(rows[0], "fits");
+      };
+
+      await expect(fits([part(1), part(2)])).resolves.toBe(true);
+      await expect(
+        fits([part(1, { bytes: 52_428_800 })], 52_428_800),
+      ).resolves.toBe(true);
+
+      const refused: [string, Json, number?][] = [
+        ["nothing", null, 0],
+        ["no parts", [], 0],
+        ["an object", {}, 0],
+        ["a list of text", ["a"], 0],
+        ["too few bytes", [part(1)]],
+        ["parts out of order", [part(2), part(1)]],
+        ["a part twice", [part(1), part(1)]],
+        ["a gap", [part(1), part(3)]],
+        [
+          "another organization",
+          [
+            part(1, {
+              key: `${world.uuid("TB")}/${exportId}/archive.part-00001.bin`,
+            }),
+          ],
+          10,
+        ],
+        [
+          "another export",
+          [part(1, { key: `${tenantId}/${tenantId}/archive.part-00001.bin` })],
+          10,
+        ],
+        [
+          "a climbing key",
+          [
+            part(1, {
+              key: `${tenantId}/${exportId}/../archive.part-00001.bin`,
+            }),
+          ],
+          10,
+        ],
+        ["an oversized part", [part(1, { bytes: 52_428_801 })], 52_428_801],
+        ["bytes as text", [part(1, { bytes: "10" })], 10],
+        ["words for bytes", [part(1, { bytes: "ten" })], 10],
+        ["an empty part", [part(1), part(2, { bytes: 0 })], 10],
+        ["no digest", [part(1, { sha256: null })], 10],
+        ["a short digest", [part(1, { sha256: "abc" })], 10],
+        ["an extra field", [part(1, { url: "https://example.test" })], 10],
+      ];
+
+      for (const [name, parts, size] of refused) {
+        await expect(fits(parts, size), name).resolves.toBe(false);
+      }
+
+      await expect(
+        db.query(
+          "update public.tenant_offboarding_exports set archive_parts = '[]' where id = $1",
+          [exportId],
+        ),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "tenant_offboarding_exports_parts_fit",
       });
     });
 

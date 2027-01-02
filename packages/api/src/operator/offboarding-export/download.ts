@@ -9,9 +9,11 @@ import {
 } from "../../shared/request-session-client";
 import { openTenantExportStorage } from "../../storage/media-store";
 import { onlyTheRecordedBytes } from "../../storage/private-file-store";
-import { TENANT_EXPORT_BUCKET } from "../../storage/tenant-export-key";
+import type { ExportOwner } from "../../storage/tenant-export-key";
+import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
 import { downloadAnswerSchema } from "./contract";
+import type { ArchivePart } from "./contract";
 import { commandAnswer, OffboardingCommandError } from "./run-step";
 
 interface DownloadRouteContext {
@@ -42,6 +44,61 @@ function commandRefusal({ code, hint }: OffboardingCommandError) {
         "Sign in again with your password, then download the export within ten minutes.",
       )
     : signInFirst();
+}
+
+async function openPart(
+  storage: TenantExportStorage,
+  owner: ExportOwner,
+  part: ArchivePart,
+) {
+  const body = await storage.readArchivePart(part.key, owner);
+
+  if (!body) {
+    throw new Error("A part of a finished export's archive is missing.");
+  }
+
+  return body.pipeThrough(onlyTheRecordedBytes(part.bytes, part.sha256));
+}
+
+function streamOf(
+  chunks: AsyncGenerator<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    async pull(controller) {
+      const next = await chunks.next();
+
+      if (next.done) {
+        controller.close();
+      } else {
+        controller.enqueue(next.value);
+      }
+    },
+    async cancel() {
+      await chunks.return(undefined);
+    },
+  });
+}
+
+async function openArchive(
+  storage: TenantExportStorage,
+  owner: ExportOwner,
+  [first, ...others]: readonly ArchivePart[],
+): Promise<ReadableStream<Uint8Array>> {
+  if (!first) {
+    throw new Error("A finished export has no archive.");
+  }
+
+  const opened = await openPart(storage, owner, first);
+
+  async function* chunks() {
+    yield* opened;
+
+    for (const part of others) {
+      yield* await openPart(storage, owner, part);
+    }
+  }
+
+  return streamOf(chunks());
 }
 
 async function download(
@@ -79,15 +136,11 @@ async function download(
 
   const storage = await openStorage(session);
 
-  const body = await storage.read(
-    TENANT_EXPORT_BUCKET,
-    file.archive_storage_key,
-    file.tenant_id,
+  const body = await openArchive(
+    storage,
+    { tenantId: file.tenant_id, exportId: file.export_id },
+    file.archive_parts,
   );
-
-  if (!body) {
-    throw new Error("The archive of a finished export is missing.");
-  }
 
   return new NextResponse(
     body.pipeThrough(

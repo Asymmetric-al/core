@@ -157,6 +157,12 @@ const disconnectImpact: JsonArgument = {
   }),
 };
 
+const archiveParts: JsonArgument = {
+  namesNoRow:
+    "Names stored objects only, each at the key the database works out from the export itself",
+  value: [],
+};
+
 const exportedFiles: JsonArgument = {
   namesNoRow:
     "Digests and sizes, matched by position to the files the step already holds",
@@ -255,6 +261,7 @@ const jsonArguments = {
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
   "finish_tenant_offboarding_step.files": exportedFiles,
+  "finish_tenant_offboarding_step.parts": archiveParts,
   "resume_data_import.left_out_fields": importFields,
   "confirm_data_import.omitted_rows": {
     namesNoRow:

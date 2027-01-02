@@ -46,5 +46,35 @@ export function exportKeyRefusal(
     : "outside_organization";
 }
 
+export interface ExportOwner {
+  tenantId: string;
+  exportId: string;
+}
+
+const EXPORT_FOLDER = /^(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\/){2}$/;
+const ARCHIVE_PART = /^archive\.part-(?!0{5})\d{5}\.bin$/;
+const ROWS_PAGE = /^parts\/[\w.]+\/\d{6}-[\da-f]{64}\.ndjson$/;
+
+const exportFolder = ({ tenantId, exportId }: ExportOwner) =>
+  `${tenantId}/${exportId}/`.toLowerCase();
+
+function nameInExport(owner: ExportOwner, key: string): string | null {
+  const folder = exportFolder(owner);
+
+  return EXPORT_FOLDER.test(folder) && key.startsWith(folder)
+    ? key.slice(folder.length)
+    : null;
+}
+
+export const archivePartKey = (owner: ExportOwner, index: number) =>
+  `${exportFolder(owner)}archive.part-${String(index).padStart(5, "0")}.bin`;
+
+export const isArchivePartKey = (owner: ExportOwner, key: string) =>
+  ARCHIVE_PART.test(nameInExport(owner, key) ?? "");
+
+export const isExportKey = (owner: ExportOwner, key: string) =>
+  isArchivePartKey(owner, key) ||
+  ROWS_PAGE.test(nameInExport(owner, key) ?? "");
+
 export const encodedExportKey = (key: string) =>
   key.split("/").map(encodeURIComponent).join("/");

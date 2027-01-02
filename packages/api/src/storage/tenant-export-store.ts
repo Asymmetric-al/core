@@ -5,11 +5,11 @@ import { isAlreadyStored } from "./receipt-file-store";
 import {
   encodedExportKey,
   exportKeyRefusal,
+  isArchivePartKey,
+  isExportKey,
   TENANT_EXPORT_BUCKET,
 } from "./tenant-export-key";
-
-const EXPORT_KEY =
-  /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\/(?:archive\.tar|parts\/[\w.]+\/\d{6}-[\da-f]{64}\.ndjson)$/;
+import type { ExportOwner } from "./tenant-export-key";
 
 export interface TenantExportStorage {
   read: (
@@ -17,35 +17,49 @@ export interface TenantExportStorage {
     key: string,
     tenantId: string,
   ) => Promise<ReadableStream<Uint8Array> | null>;
+  readArchivePart: (
+    key: string,
+    owner: ExportOwner,
+  ) => Promise<ReadableStream<Uint8Array> | null>;
   write: (
     key: string,
-    body: Uint8Array | ReadableStream<Uint8Array>,
+    bytes: Uint8Array,
     contentType: string,
+    owner: ExportOwner,
   ) => Promise<"stored" | "exists">;
 }
 
 export function createTenantExportStorage(
   admin: AdminSupabaseClient,
 ): TenantExportStorage {
+  const read: TenantExportStorage["read"] = async (bucket, key, tenantId) => {
+    if (exportKeyRefusal(tenantId, bucket, key)) {
+      throw new Error("An export reads only its organization's own files.");
+    }
+
+    return await openBytes(admin, {
+      bucket,
+      object_key: encodedExportKey(key),
+    });
+  };
+
   return {
-    async read(bucket, key, tenantId) {
-      if (exportKeyRefusal(tenantId, bucket, key)) {
-        throw new Error("An export reads only its organization's own files.");
+    read,
+    async readArchivePart(key, owner) {
+      if (!isArchivePartKey(owner, key)) {
+        throw new Error("An archive is read only from its export's folder.");
       }
 
-      return await openBytes(admin, {
-        bucket,
-        object_key: encodedExportKey(key),
-      });
+      return await read(TENANT_EXPORT_BUCKET, key, owner.tenantId);
     },
-    async write(key, body, contentType) {
-      if (!EXPORT_KEY.test(key)) {
+    async write(key, bytes, contentType, owner) {
+      if (!isExportKey(owner, key)) {
         throw new Error("An export writes only under its own folder.");
       }
 
       const { error } = await admin.storage
         .from(TENANT_EXPORT_BUCKET)
-        .upload(key, body, { contentType, upsert: false, duplex: "half" });
+        .upload(key, bytes, { contentType, upsert: false });
 
       if (!error) {
         return "stored";

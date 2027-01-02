@@ -125,6 +125,14 @@ const DYNAMIC_SQL_ROUTINES = new Map<
     },
   ],
   [
+    "private.offboarding_rows_page(text, uuid, jsonb)",
+    {
+      digest: "e7ac23b3677e6e8f0d8eb0cbbe55a16b",
+      reason:
+        "It pages one table that private.offboarding_sources() finds in the catalog and refuses any other name. Its EXECUTE format() template takes each whole row with to_jsonb(t), orders by key columns it reads from the table's own unique index at run time, and keeps one organization with the predicate that function builds. It names none of the four dropped columns: role and profile_id only leave the JSON, and profiles is filtered by tenant_id only while the catalog shows that column, so after the drop the table leaves the list and no statement fails (AL-2683).",
+    },
+  ],
+  [
     "public.crm_donor_giving_keys(uuid, text, boolean, integer, text, uuid)",
     {
       digest: "a66aa19311343b7e67475eee41c27f5a",

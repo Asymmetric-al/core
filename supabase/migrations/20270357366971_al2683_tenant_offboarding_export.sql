@@ -2,7 +2,9 @@
 -- rows and files are exported to one archive in a private bucket, for one named person.
 --
 -- public.tenant_offboarding_exports holds who started the export, which operator it runs
--- for now, the one person who may fetch it, why, and the finished archive's digest.
+-- for now, the one person who may fetch it, why, and the finished archive's digest and
+-- parts. Storage takes no object above the project's upload limit, 50 MiB by default, so an
+-- archive is stored in ordered parts that each fit, and is sent as one file.
 -- private.tenant_offboarding_export_steps is its step ledger, keyed on the export and the
 -- step name. A completed step is never claimed again, so a resumed export repeats nothing.
 --
@@ -57,6 +59,41 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+CREATE FUNCTION private.offboarding_archive_part_key(p_tenant_id uuid, p_export_id uuid, p_index bigint)
+RETURNS text
+LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT p_tenant_id::text || '/' || p_export_id::text || '/archive.part-'
+    || pg_catalog.lpad(p_index::text, 5, '0') || '.bin';
+$$;
+
+CREATE FUNCTION private.offboarding_archive_parts_fit(
+  p_tenant_id uuid, p_export_id uuid, p_parts jsonb, p_size_bytes bigint
+)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT COALESCE(pg_catalog.count(*) BETWEEN 1 AND 99999 AND pg_catalog.sum(c.bytes) = p_size_bytes
+           AND pg_catalog.bool_and((c.bytes <= 52428800 AND c.part ->> 'sha256' ~ '^[0-9a-f]{64}$'
+             AND c.part = pg_catalog.jsonb_build_object(
+               'index', c.n,
+               'key', private.offboarding_archive_part_key(p_tenant_id, p_export_id, c.n),
+               'bytes', c.bytes,
+               'sha256', c.part ->> 'sha256')) IS TRUE), false)
+    FROM (
+      SELECT p.part, p.n,
+             CASE WHEN p.part ->> 'bytes' ~ '^[1-9][0-9]{0,7}$' THEN (p.part ->> 'bytes')::bigint END AS bytes
+        FROM pg_catalog.jsonb_array_elements(
+               CASE WHEN pg_catalog.jsonb_typeof(p_parts) = 'array' THEN p_parts ELSE '[]'::jsonb END)
+             WITH ORDINALITY AS p (part, n)
+    ) AS c;
+$$;
+
+COMMENT ON FUNCTION private.offboarding_archive_parts_fit(uuid, uuid, jsonb, bigint) IS
+  'Whether a list names every part of one export''s archive in order: counted from 1, each at '
+  'its own key in that export''s folder, each at most 50 MiB with its digest, and together the '
+  'archive''s size.';
+
 CREATE TABLE public.tenant_offboarding_exports (
   id uuid PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -81,6 +118,7 @@ CREATE TABLE public.tenant_offboarding_exports (
     CONSTRAINT tenant_offboarding_exports_digest_form CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
   archive_size_bytes bigint
     CONSTRAINT tenant_offboarding_exports_size_positive CHECK (archive_size_bytes > 0),
+  archive_parts jsonb NOT NULL DEFAULT '[]'::jsonb,
   manifest jsonb,
   paused_reason text,
   failure_reason text,
@@ -102,7 +140,12 @@ CREATE TABLE public.tenant_offboarding_exports (
       AND (status = 'ready') = (archive_sha256 IS NOT NULL)
       AND (status = 'ready') = (archive_size_bytes IS NOT NULL)
       AND (status = 'ready') = (manifest IS NOT NULL)
-    )
+    ),
+  CONSTRAINT tenant_offboarding_exports_parts_fit
+    CHECK (CASE WHEN status = 'ready'
+      THEN private.offboarding_archive_parts_fit(tenant_id, id, archive_parts, archive_size_bytes)
+        AND archive_storage_key = archive_parts -> 0 ->> 'key'
+      ELSE archive_parts = '[]'::jsonb END)
 );
 CREATE UNIQUE INDEX tenant_offboarding_exports_one_unfinished
   ON public.tenant_offboarding_exports (tenant_id)
@@ -116,6 +159,9 @@ REVOKE ALL ON TABLE public.tenant_offboarding_exports
 COMMENT ON TABLE public.tenant_offboarding_exports IS
   'Exports of closed organizations (AL-2683, plan 8.1). Written by the offboarding platform '
   'commands and read_offboarding_export_for_download alone. No role reads it directly.';
+COMMENT ON COLUMN public.tenant_offboarding_exports.archive_parts IS
+  'The Storage objects that make the archive, in order. archive_sha256 and archive_size_bytes '
+  'are those of all parts joined, and archive_storage_key is the key of the first.';
 
 CREATE TABLE private.tenant_offboarding_export_steps (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -318,12 +364,12 @@ AS $$
           OR t.task_id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c))
         AND NOT EXISTS (
           SELECT 1 FROM pg_catalog.regexp_matches(t::text, ''[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'', ''g'') AS named (id)
-           WHERE named.id[1] IN (
+           WHERE (named.id[1] IN (
              SELECT m.id::text FROM public.email_inbound_messages AS m
               WHERE m.tenant_id = $1
                 AND m.id NOT IN (SELECT o.mail_id FROM private.offboarding_ordinary_mail($1) AS o)
              UNION ALL
-             SELECT d.dispatch_id::text FROM private.offboarding_excluded_dispatches($1) AS d))'),
+             SELECT d.dispatch_id::text FROM private.offboarding_excluded_dispatches($1) AS d)) IS TRUE)'),
       ('public.mission_control_automation_activity_logs',
        'pg_catalog.strpos(t::text, ''member_care'') = 0
         AND NOT t.created_tasks OPERATOR(pg_catalog.&&)
@@ -364,7 +410,9 @@ $$;
 COMMENT ON FUNCTION private.offboarding_row_filter(text) IS
   'The rows an offboarding export keeps of an ordinary table that also holds traces of Member '
   'Care. $1 is the organization. A conversation that moved to sealed care leaves a withdrawn '
-  'message, and a reply log no support message names. NULL where a table needs no filter.';
+  'message, and a reply log no support message names. NULL where a table needs no filter. IS '
+  'TRUE in the attention items'' filter makes Postgres hash the left-out IDs once for a page; '
+  'without it they become a join that is read again for every item.';
 
 CREATE FUNCTION private.offboarding_sources()
 RETURNS TABLE (source_name text, table_id oid, scope_sql text)
@@ -904,14 +952,13 @@ BEGIN
          WHERE s.export_id = v_export.id AND s.completed_at IS NULL AND s.kind <> 'archive');
       UPDATE private.tenant_offboarding_export_steps AS s
          SET claim_id = v_claim, claimed_at = pg_catalog.now(), attempts = s.attempts + 1,
-             storage_key = v_folder || 'archive.tar'
+             storage_key = private.offboarding_archive_part_key(v_export.tenant_id, v_export.id, 1)
        WHERE s.export_id = v_export.id AND s.step_name = v_step.step_name
       RETURNING * INTO v_step;
       RETURN pg_catalog.jsonb_build_object(
         'status', v_export.status, 'tenantId', v_export.tenant_id, 'step',
         pg_catalog.jsonb_build_object(
           'kind', 'archive', 'claimId', v_claim, 'name', v_step.step_name,
-          'storageKey', v_step.storage_key,
           'manifest', private.offboarding_manifest(v_export)));
     END IF;
 
@@ -1024,7 +1071,8 @@ END;
 $$;
 
 CREATE FUNCTION platform.finish_tenant_offboarding_step(
-  p_export_id uuid, p_claim_id uuid, p_sha256 text, p_byte_size bigint, p_files jsonb, p_problem text
+  p_export_id uuid, p_claim_id uuid, p_sha256 text, p_byte_size bigint, p_files jsonb, p_parts jsonb,
+  p_problem text
 )
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -1094,8 +1142,10 @@ BEGIN
       INTO v_files, v_missing, v_refused
       FROM pg_catalog.jsonb_array_elements(v_step.files) WITH ORDINALITY AS c (value, n)
       JOIN pg_catalog.jsonb_array_elements(p_files) WITH ORDINALITY AS r (value, n) USING (n);
-  ELSIF (p_sha256 ~ '^[0-9a-f]{64}$' AND p_byte_size > 0) IS NOT TRUE THEN
-    RAISE EXCEPTION 'platform: the archive needs a digest and a size' USING ERRCODE = '22023';
+  ELSIF (p_sha256 ~ '^[0-9a-f]{64}$' AND p_byte_size > 0 AND private.offboarding_archive_parts_fit(
+      v_export.tenant_id, v_export.id, p_parts, p_byte_size)) IS NOT TRUE THEN
+    RAISE EXCEPTION 'platform: the archive needs a digest, a size and the parts that make it'
+      USING ERRCODE = '22023';
   END IF;
 
   UPDATE private.tenant_offboarding_export_steps AS s
@@ -1114,7 +1164,7 @@ BEGIN
   IF v_step.kind = 'archive' THEN
     UPDATE public.tenant_offboarding_exports AS e
        SET status = 'ready', archive_storage_key = v_step.storage_key, archive_sha256 = p_sha256,
-           archive_size_bytes = p_byte_size, manifest = private.offboarding_manifest(v_export),
+           archive_size_bytes = p_byte_size, archive_parts = p_parts, manifest = private.offboarding_manifest(v_export),
            completed_at = pg_catalog.now(), updated_at = pg_catalog.now()
      WHERE e.id = v_export.id
     RETURNING * INTO v_export;
@@ -1197,7 +1247,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'export_id', v_export.id,
     'tenant_id', v_export.tenant_id,
-    'archive_storage_key', v_export.archive_storage_key,
+    'archive_parts', v_export.archive_parts,
     'archive_sha256', v_export.archive_sha256,
     'archive_size_bytes', v_export.archive_size_bytes,
     'manifest', v_export.manifest);
@@ -1232,12 +1282,20 @@ RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
   SELECT platform.tenant_offboarding_entries(p_export_id, p_skip);
 $$;
 CREATE FUNCTION public.finish_tenant_offboarding_step(
-  p_export_id uuid, p_claim_id uuid, p_sha256 text, p_byte_size bigint, p_files jsonb, p_problem text
+  p_export_id uuid, p_claim_id uuid, p_sha256 text, p_byte_size bigint, p_files jsonb, p_parts jsonb,
+  p_problem text
 )
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
-  SELECT platform.finish_tenant_offboarding_step(p_export_id, p_claim_id, p_sha256, p_byte_size, p_files, p_problem);
+  SELECT platform.finish_tenant_offboarding_step(
+    p_export_id, p_claim_id, p_sha256, p_byte_size, p_files, p_parts, p_problem);
 $$;
 
+ALTER FUNCTION private.offboarding_archive_part_key(uuid, uuid, bigint) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_archive_part_key(uuid, uuid, bigint)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_archive_parts_fit(uuid, uuid, jsonb, bigint) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_archive_parts_fit(uuid, uuid, jsonb, bigint)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 ALTER FUNCTION private.offboarding_cms_scope(oid, text, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.offboarding_cms_scope(oid, text, integer)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -1321,10 +1379,10 @@ ALTER FUNCTION platform.tenant_offboarding_entries(uuid, integer) OWNER TO postg
 REVOKE ALL ON FUNCTION platform.tenant_offboarding_entries(uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION platform.tenant_offboarding_entries(uuid, integer) TO authenticated;
-ALTER FUNCTION platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text)
+ALTER FUNCTION platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION platform.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text) TO authenticated;
 ALTER FUNCTION public.start_tenant_offboarding_export(uuid, uuid, text, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.start_tenant_offboarding_export(uuid, uuid, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -1345,10 +1403,10 @@ ALTER FUNCTION public.tenant_offboarding_entries(uuid, integer) OWNER TO postgre
 REVOKE ALL ON FUNCTION public.tenant_offboarding_entries(uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.tenant_offboarding_entries(uuid, integer) TO authenticated;
-ALTER FUNCTION public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text)
+ALTER FUNCTION public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.finish_tenant_offboarding_step(uuid, uuid, text, bigint, jsonb, jsonb, text) TO authenticated;
 ALTER FUNCTION public.read_offboarding_export_for_download(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.read_offboarding_export_for_download(uuid)
   FROM PUBLIC, anon, authenticated, service_role;

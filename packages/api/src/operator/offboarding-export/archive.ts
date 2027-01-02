@@ -208,6 +208,52 @@ export async function* archiveBytes(
   yield new Uint8Array(BLOCK * 2);
 }
 
+export function archiveByteSize(members: readonly ArchiveMember[]): number {
+  return members.reduce(
+    (total, { byteSize }) => total + BLOCK + byteSize + padding(byteSize),
+    BLOCK * 2,
+  );
+}
+
+export async function* partsOf(
+  source: AsyncIterable<Uint8Array>,
+  byteSize: number,
+  maxPartBytes: number,
+): AsyncGenerator<Uint8Array> {
+  let unplanned = byteSize;
+  let part = new Uint8Array(0);
+  let filled = 0;
+
+  for await (const chunk of source) {
+    let rest = chunk;
+
+    while (rest.byteLength > 0) {
+      if (filled === part.byteLength) {
+        part = new Uint8Array(Math.min(maxPartBytes, unplanned));
+        unplanned -= part.byteLength;
+        filled = 0;
+      }
+
+      if (part.byteLength === 0) {
+        throw new Error("An archive is longer than its plan.");
+      }
+
+      const taken = rest.subarray(0, part.byteLength - filled);
+      part.set(taken, filled);
+      filled += taken.byteLength;
+      rest = rest.subarray(taken.byteLength);
+
+      if (filled === part.byteLength) {
+        yield part;
+      }
+    }
+  }
+
+  if (unplanned > 0 || filled < part.byteLength) {
+    throw new Error("An archive is shorter than its plan.");
+  }
+}
+
 export async function measureBytes(
   body: AsyncIterable<Uint8Array>,
 ): Promise<{ sha256: string; byteSize: number }> {
