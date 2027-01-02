@@ -588,8 +588,7 @@ describe("AL-3702: two people at one reconciliation", () => {
       await reload();
     };
 
-    const box = () =>
-      view.findByRole<HTMLInputElement>("checkbox", { name: CHECKED_AGAIN });
+    const box = () => view.findByRole("checkbox", { name: CHECKED_AGAIN });
 
     await changesTo({ revision: 4, figures: FINISHED.figures });
     fireEvent.click(await box());
