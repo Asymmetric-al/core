@@ -7,6 +7,7 @@ import { isSaveCheckedCollection } from "../../../cms/stale-document";
 import { isString } from "../../../../lib/value-guards";
 import { usePathname } from "../routing";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
+import { saveAdvice } from "./web-studio-save-message";
 import { isSaveUnsettled, useOpenSaveStatus } from "./web-studio-save-status";
 import { loadedSaveKey, useLoadedSave } from "./web-studio-loaded-save";
 import { versionsDocumentId } from "./web-studio-document-save";
@@ -39,8 +40,12 @@ export function VersionsLoadedSave() {
         <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
           <Alert variant="warning">
             <AlertDescription>
-              We couldn’t confirm the restore. Choose Restore as a new draft
-              again to check it.
+              {saveAdvice({
+                action: "restore",
+                unconfirmed: status.hasUnconfirmedSave,
+                atRisk: false,
+                reason: status.outcome.cause,
+              })}
             </AlertDescription>
           </Alert>
         </div>

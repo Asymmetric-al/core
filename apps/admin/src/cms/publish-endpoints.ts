@@ -11,6 +11,7 @@ import {
   withdrawToPage,
   readGivingListEmpty,
   readSitePageBranch,
+  prepareSitePageBranch,
   readSitePublishResult,
   readWebStudioReleaseHead,
 } from "@asym/api/cms/publish/reads";
@@ -1584,7 +1585,14 @@ function pagePublicationHandler({
   };
 }
 
+const switchedOn = z
+  .literal("1")
+  .optional()
+  .transform((value) => value === "1");
+
 const reviewQuery = z.object({
+  prepares: switchedOn,
+  resume: switchedOn,
   siteId: uuid,
   docId: uuid,
   search: z
@@ -1598,6 +1606,45 @@ const reviewQuery = z.object({
     .max(budgetLimit("publish.branchPages") + 1)
     .default(0),
 });
+
+const prepareBody = reviewQuery.omit({ prepares: true, resume: true }).extend({
+  path: z.string().min(1).max(2048),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  prepared: z.int().min(0).max(budgetLimit("publish.branchPages")),
+});
+
+function prepareBranchHandler(
+  open: typeof openCoreSession,
+): Endpoint["handler"] {
+  return async (req) => {
+    const actor = requirePublishingActor(req);
+    const body = await readPayloadJsonBody(req, prepareBody, json);
+
+    if (!body.ok) {
+      return body.response;
+    }
+
+    if (outsideWebsite(actor, body.value.siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
+    const session = await openSession(req, open);
+
+    try {
+      const result = await prepareSitePageBranch(session.client, {
+        tenantId: actor.tenantId,
+        ...body.value,
+      });
+
+      return result.error ? mapRpcError(result.error) : json(result.progress);
+    } catch {
+      return json(
+        { error: "We couldn’t prepare these pages. Try again." },
+        503,
+      );
+    }
+  };
+}
 
 async function branchPictureAdvice(
   req: PayloadRequest,
@@ -1800,6 +1847,12 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     handler: pageBranchHandler(ports),
   };
 
+  const webStudioPrepareBranchEndpoint: Endpoint = {
+    method: "post",
+    path: "/web-studio/prepare-branch",
+    handler: prepareBranchHandler(ports.open),
+  };
+
   const webStudioPagePublicationEndpoint: Endpoint = {
     method: "get",
     path: "/web-studio/page-publication",
@@ -1832,6 +1885,7 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
     webStudioPageBranchEndpoint,
+    webStudioPrepareBranchEndpoint,
     webStudioPagePublicationEndpoint,
   };
 }
@@ -1845,5 +1899,6 @@ export const {
   webStudioWithdrawEndpoint,
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
+  webStudioPrepareBranchEndpoint,
   webStudioPagePublicationEndpoint,
 } = createPublishEndpoints(publishPorts);

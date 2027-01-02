@@ -1075,6 +1075,8 @@ const SERVES_NO_WORKER_NAME = {
     "returns the withdrawal receipt with IDs and a revision after checking the destination",
   "public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)":
     "checks an existing parent and returns screened page addresses, covered by issue-2680/publish-endpoint.realstack",
+  "tenant_guard.prepare_site_page_branch(uuid,uuid,uuid,text,text,integer,text,integer)":
+    "Returns only the number of pages prepared by the caller. The branch review owns the screened list.",
   "tenant_guard.review_site_page_branch(uuid,uuid,uuid,text,text,integer)":
     "compares published page titles and addresses and screens planned destinations, covered by issue-2680/branch-publish.realstack",
   "public.read_public_old_address(text,text)":

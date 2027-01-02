@@ -3,6 +3,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { shownAlerts } from "../../helpers/shown-alerts";
 import {
   closeStudio,
@@ -13,7 +14,9 @@ import {
   field,
   asksBeforeUnload,
   failed,
+  formStatePace,
   held,
+  keepFormOpen,
   openStudioEditor,
   payloadForm,
   pass,
@@ -28,6 +31,9 @@ import {
 const KEY = "x-asym-web-studio-save-key";
 const BASE = "x-asym-web-studio-loaded-at";
 const MINUTES = 60_000;
+
+const PAUSED =
+  "We couldn’t confirm your save. Autosave is paused. Keep this page open.";
 
 let network: ReturnType<typeof connectStudio>;
 let isOnline = true;
@@ -87,6 +93,17 @@ async function goOnline() {
   isOnline = true;
   fireEvent(window, new Event("online"));
   await pass(50);
+}
+
+async function saveFromRetry(button: HTMLElement) {
+  formStatePace.ms = 1500;
+  network.otherwise = saved;
+  fireEvent.keyDown(button, { key: "s", code: "KeyS", ctrlKey: true });
+  fireEvent.keyUp(button, { key: "s", code: "KeyS" });
+  await pass(500);
+  expect(button.isConnected).toBe(false);
+  expect(field("title").disabled).toBe(true);
+  expect(document.activeElement).toBe(document.body);
 }
 
 const tryNow = () =>
@@ -156,6 +173,64 @@ describe("FR-88: when a retry is sent", () => {
     await pass(300);
     expect(button.isConnected).toBe(false);
     expect(document.activeElement).toBe(field("title"));
+  });
+
+  it.each(["still present", "gone"])(
+    "returns focus after a shortcut save from Try again with the original field %s",
+    async (origin) => {
+      await openStudioEditor();
+      network.otherwise = failed(503);
+      await typeAndWait("One");
+      await pass(3 * MINUTES);
+      const button = screen.getByRole("button", { name: "Try again" });
+      const title = field("title");
+      title.focus();
+      button.focus();
+      await saveFromRetry(button);
+
+      if (origin === "gone") {
+        title.remove();
+      }
+
+      await pass(3000);
+      expect(asksBeforeUnload()).toBe(false);
+      expect(document.activeElement).toBe(
+        origin === "gone" ? screen.getByRole("heading", { level: 1 }) : title,
+      );
+    },
+  );
+
+  it("keeps focus on Try again through repeated failures and respects a move during recovery", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503);
+    await typeAndWait("One");
+    await pass(3 * MINUTES);
+    const button = screen.getByRole("button", { name: "Try again" });
+    field("title").focus();
+    button.focus();
+
+    for (const saves of [7, 8]) {
+      const words = screen.getByText(PAUSED, { selector: '[role="alert"] *' });
+      const heard = observeAnnouncements();
+      fireEvent.keyDown(button, { key: "s", code: "KeyS", ctrlKey: true });
+      fireEvent.keyUp(button, { key: "s", code: "KeyS" });
+      await pass(300);
+      heard.disconnect();
+      expect(network.saves).toHaveLength(saves);
+      expect(document.activeElement).toBe(button);
+      expect(words.isConnected).toBe(false);
+      expect(heard.messages).toEqual([
+        `${PAUSED}Trying…`,
+        `${PAUSED}Try again`,
+      ]);
+    }
+
+    await saveFromRetry(button);
+    const next = screen.getByRole("link", { name: "Another page" });
+    next.focus();
+    await pass(3000);
+    expect(field("title").disabled).toBe(false);
+    expect(document.activeElement).toBe(next);
   });
 
   it("tries once after the last marked field is corrected during a pause, then pauses again on failure", async () => {
@@ -365,7 +440,7 @@ describe("FR-88: when a retry is sent", () => {
       await openStudioEditor();
       network.answers.push(() => new Response(reply));
       await typeAndWait("One");
-      expect(state().badge).toBe("Not saved");
+      expect(state().badge).toBe("Save unconfirmed");
       expect(asksBeforeUnload()).toBe(true);
       await pass(5500);
       expect(titles()).toEqual(["One", "One"]);
@@ -536,14 +611,206 @@ describe("FR-88: when a retry is sent", () => {
   });
 
   it.each([
+    [401, "Your session has ended"],
+    [403, "You don't have access"],
+    [404, "no longer here"],
+    [400, "refused"],
+  ] as const)(
+    "checks the same page save after a %i before receipt lookup",
+    async (status, reason) => {
+      await openStudioEditor();
+      network.answers.push(disconnected, failed(status));
+      await typeAndWait("One");
+      await pass(5100);
+      expect(state().badge).toBe("Save unconfirmed");
+      expect(fireEvent.click(previewLink())).toBe(false);
+
+      const advice = [...shownAlerts(), ...screen.queryAllByRole("alertdialog")]
+        .map((alert) => alert.textContent)
+        .join(" ");
+
+      keepFormOpen();
+      await pass(100);
+
+      expect(advice).toContain("We couldn’t confirm the save.");
+      expect(advice).toContain(reason);
+      expect(advice).not.toMatch(/not saved/i);
+      type("title", "Two");
+      await pass(30_000);
+      expect(titles()).toEqual(["One", "One"]);
+      fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+      await pass(1500);
+      expect(titles()).toEqual(["One", "One", "One", "Two"]);
+      expect(network.saves[2]?.bytes).toEqual(network.saves[0]?.bytes);
+      expect(network.saves[2]?.headers.get(KEY)).toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(network.saves[3]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(fireEvent.click(previewLink())).toBe(true);
+    },
+  );
+
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+  ] as const)(
+    "sends shorter words after a 413 on the same %s bytes",
+    async (collection, fieldName, button) => {
+      await openStudioEditor({ collection });
+      const long = "a".repeat(4096);
+      network.answers.push(disconnected);
+      network.otherwise = (save) =>
+        save.bytes.length > 2048 ? failed(413)(save) : saved(save);
+
+      const send = async () => {
+        fireEvent.click(screen.getByRole("button", { name: button }));
+        await pass(1000);
+      };
+
+      type(fieldName, long);
+      await send();
+      await send();
+      expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+      expect(network.saves[1]?.headers.get(KEY)).toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(state().badge).toBe("Not saved");
+      expect(asksBeforeUnload()).toBe(true);
+      type(fieldName, "Short");
+      await send();
+      expect(network.saves).toHaveLength(3);
+      expect(network.saves[2]?.body[fieldName]).toBe("Short");
+      expect(network.saves[2]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(network.saves[2]?.headers.get(BASE)).toBe(OPENED);
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
+
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+  ] as const)(
+    "goes on with the shorter %s words once the earlier ones turn out too large",
+    async (collection, fieldName, button) => {
+      await openStudioEditor({ collection });
+      network.answers.push(disconnected);
+      network.otherwise = (save) =>
+        save.bytes.length > 2048 ? failed(413)(save) : saved(save);
+
+      const send = async () => {
+        fireEvent.click(screen.getByRole("button", { name: button }));
+        await pass(1000);
+      };
+
+      type(fieldName, "a".repeat(4096));
+      await send();
+      const heard = observeAnnouncements();
+      type(fieldName, "Short");
+      await send();
+      heard.disconnect();
+      expect(network.saves).toHaveLength(3);
+      expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+      expect(network.saves[2]?.body[fieldName]).toBe("Short");
+      expect(network.saves[2]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(heard.messages).toEqual(["Your changes are saved."]);
+      expect(shownAlerts()).toEqual([]);
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
+
+  it("autosaves shorter words once the earlier ones turn out too large", async () => {
+    await openStudioEditor();
+    network.answers.push(disconnected);
+    network.otherwise = (save) =>
+      save.bytes.length > 2048 ? failed(413)(save) : saved(save);
+    await typeAndWait("a".repeat(4096));
+    type("title", "Short");
+    await pass(5100);
+    expect(titles().map((title) => title?.length)).toEqual([4096, 4096, 5]);
+    expect(shownAlerts()).toEqual([]);
+    expect(asksBeforeUnload()).toBe(false);
+  });
+
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+  ] as const)(
+    "clears the old refusal as soon as the earlier %s save is accepted",
+    async (collection, name, button) => {
+      await openStudioEditor({ collection });
+      network.answers.push(disconnected, failed(403));
+      type(name, "One");
+      const save = screen.getByRole("button", { name: button });
+      const heard = observeAnnouncements();
+      fireEvent.click(save);
+      await pass(1500);
+      fireEvent.click(save);
+      await pass(1500);
+
+      expect(state().badge).toBe("Save unconfirmed");
+      expect(heard.messages.at(-1)).toContain(
+        "We couldn’t confirm the save. You don't have access",
+      );
+      expect(heard.messages.join(" ")).not.toMatch(/not saved/i);
+      const next = held();
+      network.answers.push(saved, next.answer);
+      const before = heard.messages.length;
+      type(name, "Two");
+      fireEvent.click(save);
+      await pass(1500);
+      expect(state().badge).toBe("Saving");
+      expect(state().autosave.join(" ")).not.toContain("access");
+      next.release(saved);
+      await pass(1500);
+      heard.disconnect();
+      expect(heard.messages.slice(before)).toEqual(["Your changes are saved."]);
+      expect(network.saves.map(({ body }) => body[name])).toEqual([
+        "One",
+        "One",
+        "One",
+        "Two",
+      ]);
+      expect(network.saves[2]?.headers.get(KEY)).toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(network.saves[3]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+    },
+  );
+
+  it.each([
     ["a 400 that names a field", invalid],
-    ["a 400 without a field", failed(400)],
-    ["a 403", failed(403)],
-    ["a 404", failed(404)],
+    [
+      "a 400 after lookup",
+      failed(400, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
+    [
+      "a 403 after lookup",
+      failed(403, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
+    [
+      "a 404 after lookup",
+      failed(404, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
     ["a 409 for a newer save", stale()],
-    ["a 410", failed(410)],
-    ["a 413", failed(413)],
-    ["a 423", failed(423)],
+    [
+      "a 410",
+      failed(410, {
+        errors: [{ message: "Gone", data: { code: "saved_document_gone" } }],
+      }),
+    ],
+    ["a size refusal", failed(413)],
+    [
+      "a 423 after lookup",
+      failed(423, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
+    ],
   ])(
     "holds nothing back once the missing answer turned out to be %s",
     async (_name, answer) => {
@@ -727,9 +994,19 @@ describe("FR-88: when a retry is sent", () => {
       await openStudioEditor();
       network.answers.push(
         disconnected,
-        failed(status, {
-          errors: [{ message: "Refused", data: { code: "save_key_used" } }],
-        }),
+        status === 403
+          ? failed(403, undefined, { "x-asym-web-studio-receipt-checked": "1" })
+          : failed(status, {
+              errors: [
+                {
+                  message: "Refused",
+                  data: {
+                    code:
+                      status === 410 ? "saved_document_gone" : "save_key_used",
+                  },
+                },
+              ],
+            }),
       );
       await typeAndWait("One");
       type("title", "Two");
@@ -771,7 +1048,7 @@ describe("FR-88: when a retry is sent", () => {
     await pass(29_000);
     expect(state().autosave[0]).toBe("Saving");
     await pass(1500);
-    expect(state().autosave[0]).toBe("Not saved");
+    expect(state().autosave[0]).toBe("Save unconfirmed");
     await pass(5100);
     expect(titles()).toEqual(["One", "One"]);
     expect(state().autosave[0]).toBe("Saved");
@@ -791,7 +1068,7 @@ describe("FR-88: when a retry is sent", () => {
     await pass(5600);
     expect(network.saves).toHaveLength(2);
     await pass(30_500);
-    expect(state().badge).toBe("Not saved");
+    expect(state().badge).toBe("Save unconfirmed");
     await pass(10_500);
     expect(state().autosave[0]).toBe("Saved");
     expect(new Set(titles())).toEqual(new Set(["One"]));
@@ -834,7 +1111,7 @@ describe("FR-88: when a retry is sent", () => {
     expect(fireEvent.click(link)).toBe(true);
   });
 
-  it("does not retry a menu, which has no autosave, and says it is not saved", async () => {
+  it("does not retry a menu, which has no autosave, and says the save is unconfirmed", async () => {
     await openStudioEditor({ collection: "navigation" });
     network.answers.push(failed(503));
     type("label", "Main menu");
@@ -843,11 +1120,11 @@ describe("FR-88: when a retry is sent", () => {
     await pass(10 * MINUTES);
 
     expect(network.saves).toHaveLength(1);
-    expect(state()).toMatchObject({ badge: "Not saved" });
+    expect(state()).toMatchObject({ badge: "Save unconfirmed" });
     expect(state().autosave[0]).toBe("Off");
   });
 
-  it("keeps saying that a menu is not saved, however often Save fails", async () => {
+  it("keeps saying that a menu save is unconfirmed, however often Save fails", async () => {
     await openStudioEditor({ collection: "navigation" });
     network.otherwise = failed(503);
     type("label", "Main menu");
@@ -857,7 +1134,7 @@ describe("FR-88: when a retry is sent", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await pass(1000);
       expect(network.saves).toHaveLength(tries);
-      expect(state().badge).toBe("Not saved");
+      expect(state().badge).toBe("Save unconfirmed");
     }
   });
 });

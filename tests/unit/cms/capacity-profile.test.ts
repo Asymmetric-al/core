@@ -29,6 +29,7 @@ const source = "packages/lib/cms/capacity-profile.ts";
 
 const FINGERPRINTS = new Map([
   [1, "aac084c70d44ed2813c2a4e69bb5049e811049f52690195a49cffb6e886d032f"],
+  [2, "194dc904d6524aa7f10d0329a3873e0f4e1a24dd8fdb296565ee231ef0432b1a"],
 ]);
 
 const names = Object.keys(CAPACITY_PROFILE.budgets).filter(

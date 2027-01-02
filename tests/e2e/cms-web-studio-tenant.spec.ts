@@ -2436,6 +2436,8 @@ test("@cms Switch website in a second tab refuses a pending page save, then lets
     });
 
     await expect(notice).toContainText("Your changes are still here");
+    await expect(notice).toContainText("We couldn’t confirm the save.");
+    await expect(notice).toContainText("Reloading will discard your changes.");
     await expect(
       notice.getByRole("button", { name: "Reload without saving" }),
     ).toBeVisible();

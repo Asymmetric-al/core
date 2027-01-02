@@ -55,6 +55,7 @@ const DOWN = () =>
 const {
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
+  webStudioPrepareBranchEndpoint,
   webStudioAddressesEndpoint,
   webStudioAddressTargetsEndpoint,
   webStudioRepairEndpoint,
@@ -153,6 +154,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     if (
       [
         "review_site_page_branch",
+        "prepare_site_page_branch",
         "read_cms_picture_uses",
         "record_cms_picture_use",
         "request_site_publish",
@@ -1591,12 +1593,162 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
-  it("rejects a branch offset past the 1,001 rows available for review", async () => {
+  it.each([
+    ["&resume=1", null],
+    ["", ""],
+  ] as const)(
+    "requests the saved list position only for a resumed branch review (%s)",
+    async (query, search) => {
+      mocks.actorFind.mockResolvedValue([
+        { id: PAGE_DOC, slug: "about", family: "standard" },
+      ]);
+
+      const position = {
+        prepared: 250,
+        search: "story",
+        offset: 100,
+        changed: false,
+      };
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          ...position,
+          count: 251,
+          blockerCount: 0,
+          matches: 110,
+          rootBlocker: null,
+          tooLarge: false,
+          rows: [],
+          digest: "a".repeat(64),
+        },
+        error: null,
+      });
+
+      const reply = await webStudioPageBranchEndpoint.handler(
+        await makeReq(
+          `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}${query}`,
+          "GET",
+        ),
+      );
+
+      expect(reply.status).toBe(200);
+      expect(mocks.rpc).toHaveBeenCalledWith("review_site_page_branch", {
+        p_tenant_id: TENANT,
+        p_site_id: SITE,
+        p_page_doc_id: PAGE_DOC,
+        p_path: "/about",
+        p_search: search,
+        p_offset: 0,
+      });
+
+      await expect(reply.json()).resolves.toMatchObject(position);
+    },
+  );
+
+  const branchPage = (pageId: string, oldPath: string) => ({
+    pageId,
+    title: "A letter",
+    oldPath,
+    newPath: `/work${oldPath}`,
+    blocker: null,
+  });
+
+  const lastUnprepared = {
+    count: 1001,
+    matches: 1001,
+    blockerCount: 0,
+    tooLarge: true,
+    rows: [branchPage(PAGE_DOC, "/about/page-907")],
+  };
+
+  const prepared = {
+    count: 1500,
+    matches: 1400,
+    blockerCount: 3,
+    tooLarge: false,
+    rows: [
+      branchPage(SITE, "/about/page-1"),
+      branchPage(TENANT, "/about/page-2"),
+    ],
+  };
+
+  it.each([
+    ["", lastUnprepared],
+    ["&prepares=1", prepared],
+  ] as const)(
+    "gives a tab that can't prepare a large move its own limit, list and counts (%s)",
+    async (query, pages) => {
+      mocks.actorFind.mockResolvedValue([
+        { id: PAGE_DOC, slug: "about", family: "standard" },
+      ]);
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          ...lastUnprepared,
+          withPreparation: prepared,
+          prepared: 0,
+          rootBlocker: null,
+          digest: "a".repeat(64),
+        },
+        error: null,
+      });
+
+      const reply = await webStudioPageBranchEndpoint.handler(
+        await makeReq(
+          `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}${query}`,
+          "GET",
+        ),
+      );
+
+      expect(reply.status).toBe(200);
+      const answer: unknown = await reply.json();
+      expect(answer).toMatchObject(pages);
+      expect(answer).not.toHaveProperty("withPreparation");
+    },
+  );
+
+  it("advances one private batch for the signed-in publisher without opening a confirmation", async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: { prepared: 500 }, error: null });
+
+    const input = {
+      siteId: SITE,
+      docId: PAGE_DOC,
+      path: "/work",
+      digest: "a".repeat(64),
+      prepared: 250,
+      search: "stories",
+      offset: 100,
+    };
+
+    const reply = await webStudioPrepareBranchEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/prepare-branch",
+        "POST",
+        input,
+      ),
+    );
+
+    expect(reply.status).toBe(200);
+    await expect(reply.json()).resolves.toEqual({ prepared: 500 });
+    expect(mocks.rpc).toHaveBeenCalledWith("prepare_site_page_branch", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_page_doc_id: PAGE_DOC,
+      p_path: input.path,
+      p_digest: input.digest,
+      p_prepared: 250,
+      p_search: input.search,
+      p_offset: 100,
+    });
+    expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+  });
+
+  it("rejects a branch offset past the 2,001 rows available for review", async () => {
     const query = `siteId=${SITE}&docId=${PAGE_DOC}`;
 
     const response = await webStudioPageBranchEndpoint.handler(
       await makeReq(
-        `https://admin.test/web-studio/api/web-studio/page-branch?${query}&offset=1002`,
+        `https://admin.test/web-studio/api/web-studio/page-branch?${query}&offset=2002`,
         "GET",
       ),
     );

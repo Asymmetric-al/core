@@ -3,6 +3,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import {
   closeStudio,
   connectStudio,
@@ -49,21 +50,20 @@ async function saveDraft() {
 
 describe("FR-88: what a Save Draft the person asked for is told", () => {
   it.each([
-    [
-      "the server's own words",
-      { errors: [{ message: "This site is being moved." }] },
-      "This site is being moved.",
-    ],
-    [
-      "plain words when the server gives none",
-      { errors: [] },
-      "Couldn't save. The server didn't respond. Try again in a moment.",
-    ],
-  ])("shows %s after a 500", async (_name, body, words) => {
+    ["with a message", { errors: [{ message: "This site is being moved." }] }],
+    ["without a message", { errors: [] }],
+  ])("uses one announcement after a 500 %s", async (_name, body) => {
     await openStudioEditor();
     network.answers.push(failed(500, body));
+    const heard = observeAnnouncements();
     await saveDraft();
-    expect(toasts()).toEqual([words]);
+    await pass(150);
+    heard.disconnect();
+    expect(heard.messages).toEqual([
+      "We couldn’t confirm the save. The server is busy. We'll keep trying. Keep this page open.",
+    ]);
+    expect(state().badge).toBe("Save unconfirmed");
+    expect(toasts()).toEqual([]);
   });
 
   it("is not cut off by the time limit of an autosave", async () => {
@@ -73,11 +73,12 @@ describe("FR-88: what a Save Draft the person asked for is told", () => {
     await saveDraft();
     await pass(45_000);
     expect(network.saves[0]?.signal?.aborted ?? false).toBe(false);
-    expect(toasts()).toEqual(["Submitting..."]);
+    expect(state().badge).toBe("Saving");
 
     slow.release(saved);
     await pass(1000);
-    expect(toasts()).toEqual(["Updated successfully."]);
+    expect(toasts()).toEqual([]);
+    expect(state().badge).toBe("Draft saved");
     expect(titles()).toEqual(["One"]);
   });
 });

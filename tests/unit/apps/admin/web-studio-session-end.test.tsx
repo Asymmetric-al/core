@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 
-import { SESSION_ENDED_MESSAGE } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-save";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 import {
   LOST_ANSWER_MESSAGE,
@@ -41,6 +41,9 @@ const MINUTES = 60_000;
 
 const NOT_SAVED =
   "Your session ended before your latest changes were saved. Save again to keep them.";
+
+const UNCONFIRMED =
+  "We couldn’t confirm the save. Your session ended. Save again to check it.";
 
 const TOLD = "Your last change may not have been saved";
 
@@ -82,6 +85,13 @@ const newerElsewhere = failed(409, {
     },
   ],
 });
+
+function expiredSave() {
+  endSession();
+  nameTheEnd("expired");
+
+  return webStudioRefusalResponse("no_session");
+}
 
 const expired = () => {
   nameTheEnd("expired");
@@ -169,8 +179,13 @@ async function expectKeptUntilSaved(
   { repeated = [], shown = NEWEST_IS_A_SAVE_DRAFT }: KeptText = {},
 ) {
   expect(field("title").value).toBe(text);
-  expect(state().badge).toBe("Not saved");
-  expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+  expect(state().badge).toBe(
+    repeated.length ? "Save unconfirmed" : "Not saved",
+  );
+  expect(state().autosave).toEqual([
+    "Stopped",
+    repeated.length ? UNCONFIRMED : NOT_SAVED,
+  ]);
   expect(asksBeforeUnload()).toBe(true);
   const attempts = readSaveStatus(`pages/${DOC}`)?.attempt;
   await pass(10 * MINUTES);
@@ -226,17 +241,14 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
   it("holds preview, versions and publishing after signing back in until a repeat interrupted by a 401 is confirmed", async () => {
     network.canPublish = true;
     await open();
-    network.answers.push(disconnected, () => {
-      endSession();
-
-      return expired();
-    });
+    network.answers.push(disconnected, expiredSave);
     await typeUntilSaved(network, "One");
     type("title", "Two");
     await pass(9000);
     await expectCovered("Two");
     await comeBack();
-    expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+    expect(state().badge).toBe("Save unconfirmed");
+    expect(state().autosave).toEqual(["Stopped", UNCONFIRMED]);
 
     const link = document.createElement("a");
     link.href = `/web-studio/preview/pages/${DOC}`;
@@ -285,11 +297,7 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
 
   it("keeps text whose save met the end of the session", async () => {
     await open();
-    network.answers.push(() => {
-      endSession();
-
-      return expired();
-    });
+    network.answers.push(expiredSave);
     await typeUntilSaved(network, "Met the end");
     await pass(4000);
     expect(titles()).toEqual(["Met the end"]);
@@ -388,7 +396,8 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     await pass(1000);
 
     await comeBack();
-    expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+    expect(state().badge).toBe("Save unconfirmed");
+    expect(state().autosave).toEqual(["Stopped", UNCONFIRMED]);
     network.answers.push(newerElsewhere);
     saveDraft();
     await pass(3000);
@@ -398,17 +407,13 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
   });
 
   it.each([
-    ["an autosave", false, []],
-    ["a Save Draft", true, [SESSION_ENDED_MESSAGE]],
+    ["an autosave", false],
+    ["a Save Draft", true],
   ])(
-    "shows an error message at the end of the session only for a save the person asked for: %s",
-    async (_name, isAsked, shown) => {
+    "leaves the session warning to the cover when the session ends during %s",
+    async (_name, isAsked) => {
       await open();
-      network.answers.push(() => {
-        endSession();
-
-        return expired();
-      });
+      network.answers.push(expiredSave);
 
       if (isAsked) {
         type("title", "Met the end");
@@ -420,7 +425,8 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
 
       await pass(500);
       expect(titles()).toEqual(["Met the end"]);
-      expect(toasts()).toEqual(shown);
+      expect(toasts()).toEqual([]);
+      await expectCovered("Met the end");
 
       await comeBack();
       expect(field("title").value).toBe("Met the end");

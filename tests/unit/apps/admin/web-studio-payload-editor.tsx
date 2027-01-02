@@ -36,6 +36,7 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { withOwnEditor } from "../../../../apps/admin/src/cms/own-editor";
 import { CreateRetryEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/CreateRetryEditView";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
@@ -220,11 +221,36 @@ type Refusal = {
 
 export const failed =
   (status: number, body?: Refusal, headers?: Record<string, string>): Answer =>
-  () =>
-    Response.json(body ?? { errors: [{ message: "Something went wrong." }] }, {
-      status,
-      headers,
-    });
+  () => {
+    if (status === 401 && !headers && !body) {
+      return webStudioRefusalResponse("no_session");
+    }
+
+    const data = body?.errors[0]?.data;
+
+    const checked =
+      status === 423 ||
+      (status === 400 && Boolean(data?.errors)) ||
+      (data?.code === "stale_document" && !data.acknowledgedAt);
+
+    return Response.json(
+      body ?? { errors: [{ message: "Something went wrong." }] },
+      {
+        status,
+        headers:
+          headers ??
+          (checked ? { "x-asym-web-studio-receipt-checked": "1" } : undefined),
+      },
+    );
+  };
+
+export function keepFormOpen() {
+  const keep = screen.queryByRole("button", { name: "Keep form open" });
+
+  if (keep) {
+    fireEvent.click(keep);
+  }
+}
 
 export const disconnected: Answer = () => {
   throw new TypeError("Failed to fetch");
@@ -397,6 +423,7 @@ export async function closeStudio() {
 
   openGates.clear();
   formStatePace.ms = 0;
+  formStatePace.failNextDrawer = false;
   formStateServer.answer = null;
   formStateServer.drawerFields = undefined;
   formStateServer.config = undefined;
@@ -458,7 +485,7 @@ function fieldAnswer(
 
 export const serverFunctions: { args: unknown; name: string }[] = [];
 
-export const formStatePace = { ms: 0 };
+export const formStatePace = { ms: 0, failNextDrawer: false };
 
 type FormStateServer = {
   config?: typeof clientConfig;
@@ -626,9 +653,17 @@ const EDIT_VIEWS = {
   pages: PagesNativeEditView,
 } as const;
 
-export function PageLink({ id, name }: { id?: string; name: string }) {
+export function PageLink({
+  id,
+  name,
+  collection = "pages",
+}: {
+  id?: string;
+  name: string;
+  collection?: StudioCollection;
+}) {
   const [DocumentDrawer, , { openDrawer }] = useDocumentDrawer({
-    collectionSlug: "pages",
+    collectionSlug: collection,
     id,
   });
 
@@ -641,6 +676,8 @@ export function PageLink({ id, name }: { id?: string; name: string }) {
     </>
   );
 }
+
+const payloadCreateProps = Object.fromEntries([["initialData", null]]);
 
 function Editor({
   autosaved = false,
@@ -730,7 +767,7 @@ function Editor({
           hasPublishedDoc={isPublished}
           hasPublishPermission
           hasSavePermission
-          initialData={isNew ? {} : document}
+          {...(isNew ? payloadCreateProps : { initialData: document })}
           initialState={initialState}
           isEditing={!isNew}
           isLocked={lockedBy !== undefined}
@@ -763,15 +800,17 @@ function Editor({
 }
 
 const documentRequestSchema = z.object({
+  collectionSlug: z.enum(["forms", "navigation", "pages", "media"]),
   docID: z.string().optional(),
   drawerSlug: z.string(),
 });
 
 const renderDocument = withOwnEditor(
-  async ({ docID }: z.infer<typeof documentRequestSchema>) => ({
+  async ({ collectionSlug, docID }: z.infer<typeof documentRequestSchema>) => ({
     data: {},
     Document: (
       <Editor
+        collection={collectionSlug}
         fields={formStateServer.drawerFields}
         id={docID}
         isNew={docID === undefined}
@@ -793,6 +832,11 @@ const serverFunction: ComponentProps<
   }
 
   if (name === "render-document") {
+    if (formStatePace.failNextDrawer) {
+      formStatePace.failNextDrawer = false;
+      throw new TypeError("Could not open the saved document");
+    }
+
     return await renderDocument(documentRequestSchema.parse(args));
   }
 

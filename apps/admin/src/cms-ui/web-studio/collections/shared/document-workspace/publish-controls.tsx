@@ -60,7 +60,10 @@ import type { Replacement } from "./address-target";
 import { WithdrawalChoice } from "./address-target";
 import {
   BranchReviewPanel,
+  describeOlderList,
   fetchPageBranchReview,
+  prepareBranchBatch,
+  preparationMessage,
 } from "./BranchReviewSection";
 import { DocumentParentBlocker } from "./document-subtitle";
 
@@ -383,13 +386,15 @@ function ScopedPublishControls({
     review: BranchReviewData | null;
     digest: string | null;
     target: string;
+    search: string;
     offset: number;
     error: string | null;
   } | null>(null);
 
+  const announcedReady = useRef<string | null>(null);
   const [branchChange, setBranchChange] = useState<string | null>(null);
   const [branchShowAll, setBranchShowAll] = useState(false);
-  const [branchSearch, setBranchSearch] = useState("");
+  const [branchSearch, setBranchSearch] = useState<string | null>(null);
   const [branchOffset, setBranchOffset] = useState(0);
   const [branchRefreshKey, setBranchRefreshKey] = useState(0);
   const [notice, setNotice] = useState("");
@@ -410,11 +415,28 @@ function ScopedPublishControls({
   const announce = useStatusAnnouncer();
   const target = { apiRoute, siteId, docKind };
 
+  const branchTarget = JSON.stringify([
+    headState.confirmationScope,
+    apiRoute,
+    siteId,
+    docId,
+    headState.plannedPath,
+    latestVersionId,
+    headState.latestVersionUpdatedAt,
+  ]);
+
   function restartBranchReview(message: string) {
+    const search =
+      branchState?.target === branchTarget &&
+      branchState.review?.prepared !== undefined
+        ? (branchSearch ?? branchState.search)
+        : null;
+
     setBranchChange(message);
+    announcedReady.current = null;
     setBranchState(null);
-    setBranchShowAll(false);
-    setBranchSearch("");
+    setBranchShowAll(search !== null);
+    setBranchSearch(search);
     setBranchOffset(0);
     setBranchRefreshKey((current) => current + 1);
   }
@@ -764,15 +786,6 @@ function ScopedPublishControls({
     latestSave === "same" &&
     (isAddressChangingLive || isReturningWithdrawn);
 
-  const branchTarget = JSON.stringify([
-    apiRoute,
-    siteId,
-    docId,
-    headState.plannedPath,
-    latestVersionId,
-    headState.latestVersionUpdatedAt,
-  ]);
-
   const branchQueryKey = needsBranchReview
     ? JSON.stringify([
         branchTarget,
@@ -783,29 +796,63 @@ function ScopedPublishControls({
     : null;
 
   const acceptBranchAnswer = useEffectEvent(
-    (key: string, outcome: BranchReviewOutcome) => {
+    (
+      key: string,
+      outcome: BranchReviewOutcome,
+      previous: BranchReviewData | null = null,
+    ) => {
       if (key !== branchQueryKey) {
-        return;
+        return false;
       }
 
-      const digest = branchState?.digest;
+      if (!outcome.ok && previous && previous.prepared === previous.count) {
+        return false;
+      }
+
+      if (!outcome.ok && !previous && branchState?.target === branchTarget) {
+        setBranchState({
+          ...branchState,
+          key,
+          error: [
+            describeOlderList(branchSearch, branchOffset, branchState),
+            outcome.error,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        });
+
+        return true;
+      }
+
+      const digest = previous?.digest ?? branchState?.digest;
 
       if (outcome.ok && digest && digest !== outcome.review.digest) {
         restartBranchReview(
           "The website changed while you were looking. Check the list again.",
         );
 
-        return;
+        return false;
       }
+
+      if (outcome.ok && outcome.review.changed) {
+        setBranchChange(
+          "The website changed or your review ended. Check the updated list before publishing.",
+        );
+      }
+
+      const review = outcome.ok ? outcome.review : previous;
 
       setBranchState({
         key,
         target: branchTarget,
-        offset: branchOffset,
+        search: branchSearch ?? review?.search ?? "",
+        offset: branchSearch === null ? (review?.offset ?? 0) : branchOffset,
         digest: outcome.ok ? outcome.review.digest : (digest ?? null),
-        review: outcome.ok ? outcome.review : null,
+        review,
         error: outcome.ok ? null : outcome.error,
       });
+
+      return true;
     },
   );
 
@@ -817,7 +864,7 @@ function ScopedPublishControls({
     const controller = new AbortController();
 
     async function load(key: string) {
-      const outcome = await fetchPageBranchReview({
+      let outcome = await fetchPageBranchReview({
         apiRoute,
         siteId,
         docId,
@@ -829,8 +876,76 @@ function ScopedPublishControls({
         ]),
       });
 
-      if (!controller.signal.aborted) {
-        acceptBranchAnswer(key, outcome);
+      if (
+        controller.signal.aborted ||
+        !acceptBranchAnswer(key, outcome) ||
+        !outcome.ok
+      ) {
+        return;
+      }
+
+      const search = branchSearch ?? outcome.review.search ?? "";
+
+      const offset =
+        branchSearch === null ? (outcome.review.offset ?? 0) : branchOffset;
+
+      let initial = true;
+
+      while (
+        outcome.ok &&
+        outcome.review.prepared !== undefined &&
+        !outcome.review.rootBlocker &&
+        !outcome.review.blockerCount &&
+        !outcome.review.tooLarge
+      ) {
+        const { prepared, count, digest } = outcome.review;
+
+        if (prepared === count) {
+          if (announcedReady.current !== digest) {
+            announce(
+              preparationMessage(prepared, count),
+              controller.signal,
+              () => {
+                announcedReady.current = digest;
+              },
+            );
+          }
+        } else {
+          announcedReady.current = null;
+
+          if (initial && branchSearch === null) {
+            announce(preparationMessage(prepared, count), controller.signal);
+          }
+        }
+
+        initial = false;
+
+        if (
+          prepared === count &&
+          search === outcome.review.search &&
+          offset === outcome.review.offset
+        ) {
+          return;
+        }
+
+        const previous = outcome.review;
+
+        outcome = await prepareBranchBatch({
+          apiRoute,
+          siteId,
+          docId,
+          search,
+          offset,
+          review: previous,
+          signal: controller.signal,
+        });
+
+        if (
+          controller.signal.aborted ||
+          !acceptBranchAnswer(key, outcome, previous)
+        ) {
+          return;
+        }
       }
     }
 
@@ -847,6 +962,7 @@ function ScopedPublishControls({
       controller.abort();
     };
   }, [
+    announce,
     apiRoute,
     branchOffset,
     branchQueryKey,
@@ -867,6 +983,16 @@ function ScopedPublishControls({
       : null;
 
   const branchError = branchCurrent ? branchState.error : null;
+  const branchCheckButton = useRef<HTMLButtonElement>(null);
+
+  const { failureView: branchFailureView, ...branchCheck } = useLoadRetry({
+    error: branchError,
+    loading: branchLoading,
+    onRetry: () => setBranchRefreshKey((current) => current + 1),
+    retryRef: branchCheckButton,
+    landing: () => publishTitle.current,
+    resetKey: branchTarget,
+  });
 
   const branchBlocked =
     needsBranchReview &&
@@ -874,6 +1000,8 @@ function ScopedPublishControls({
       Boolean(branchError) ||
       !branchReview ||
       Boolean(branchReview.rootBlocker) ||
+      (branchReview.prepared !== undefined &&
+        branchReview.prepared !== branchReview.count) ||
       branchReview.blockerCount > 0 ||
       branchReview.tooLarge);
 
@@ -894,10 +1022,11 @@ function ScopedPublishControls({
     setPairedNavId("none");
     setMenuLoading(false);
     setMenuRelease(undefined);
+    announcedReady.current = null;
     setBranchState(null);
     setBranchChange(null);
     setBranchShowAll(false);
-    setBranchSearch("");
+    setBranchSearch(null);
     setBranchOffset(0);
     setError(null);
   };
@@ -1175,10 +1304,15 @@ function ScopedPublishControls({
               <BranchReviewPanel
                 currentPath={isLive ? (headState.head?.path ?? null) : null}
                 loading={branchLoading}
-                error={branchError}
+                error={branchLoading ? branchCheck.error : branchError}
+                retrying={branchCheck.retrying}
+                failedRetries={branchCheck.failedRetries}
+                failureView={branchFailureView}
+                retryRef={branchCheckButton}
                 review={branchReview}
-                showAll={branchShowAll}
-                search={branchSearch}
+                showAll={branchShowAll || branchReview?.prepared !== undefined}
+                search={branchSearch ?? branchReview?.search ?? ""}
+                listSearch={branchState?.search ?? ""}
                 offset={branchState?.offset ?? 0}
                 disabled={busy || Boolean(uncertain)}
                 onSearchChange={(next) => {
@@ -1186,12 +1320,16 @@ function ScopedPublishControls({
                   setBranchRefreshKey((current) => current + 1);
                   setBranchOffset(0);
                 }}
-                onOffsetChange={setBranchOffset}
+                onOffsetChange={(next) => {
+                  setBranchSearch(branchSearch ?? branchReview?.search ?? "");
+                  setBranchRefreshKey((current) => current + 1);
+                  setBranchOffset(next);
+                }}
                 onShowAll={() => {
                   setBranchShowAll(true);
                   setBranchOffset(0);
                 }}
-                onRetry={() => setBranchRefreshKey((current) => current + 1)}
+                onRetry={branchCheck.retry}
               />
             ) : null}
             {addressBlocker ? (

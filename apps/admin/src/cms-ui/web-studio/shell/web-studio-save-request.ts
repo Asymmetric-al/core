@@ -25,14 +25,16 @@ export async function content(request: Request) {
   return await copy.text();
 }
 
-export async function sendWithin<T>(
-  request: Request,
-  caller: AbortSignal,
+export async function runWithin<T>(
+  caller: AbortSignal | undefined,
   timeout: number | null,
-  send: (copy: Request) => Promise<T>,
+  run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T | null> {
   const limit = new AbortController();
-  const signal = AbortSignal.any([caller, limit.signal]);
+
+  const signal = caller
+    ? AbortSignal.any([caller, limit.signal])
+    : limit.signal;
 
   const timer =
     timeout === null ? undefined : setTimeout(() => limit.abort(), timeout);
@@ -47,14 +49,22 @@ export async function sendWithin<T>(
   try {
     signal.throwIfAborted();
 
-    return await Promise.race([
-      send(new Request(request.clone(), { signal })),
-      stopped,
-    ]);
+    return await Promise.race([run(signal), stopped]);
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", stop);
   }
+}
+
+export function sendWithin<T>(
+  request: Request,
+  caller: AbortSignal,
+  timeout: number | null,
+  send: (copy: Request) => Promise<T>,
+): Promise<T | null> {
+  return runWithin(caller, timeout, (signal) =>
+    send(new Request(request.clone(), { signal })),
+  );
 }

@@ -209,7 +209,7 @@ const NUMBERS_IN_SQL: SqlNumber[] = [
   [
     "publish.branchPages",
     "tenant_guard.review_site_page_branch",
-    /'count'\)::integer>(\d+)/,
+    /'withPreparation',(\d+)\)/,
   ],
   [
     "publish.branchReviewRows",

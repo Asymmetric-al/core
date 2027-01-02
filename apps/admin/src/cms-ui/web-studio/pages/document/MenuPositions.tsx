@@ -262,7 +262,7 @@ function useReturnFocus(card: RefObject<HTMLElement | null>, ready: boolean) {
       }
 
       url.searchParams.delete(FROM_MENU);
-      window.history.replaceState(window.history.state, "", url);
+      window.history.replaceState(null, "", url);
 
       if (document.activeElement === document.body) {
         const action = card.current?.querySelector<HTMLElement>(

@@ -14,7 +14,7 @@ const documentSchema = z.object({
   updatedAt: z.iso.datetime({ offset: true }),
 });
 
-const saved = z.object({ doc: documentSchema });
+const saved = z.looseObject({ doc: documentSchema.loose() });
 
 const fromTemplate = z.object({
   id: z.guid(),
@@ -30,6 +30,7 @@ export type Submission = {
   scope: string;
   deliver: Deliver;
   isOpen?: () => boolean;
+  redirects?: boolean;
 };
 
 export type Command = { request: Request; text: string };
@@ -81,7 +82,7 @@ async function attempt(request: Request, submission: Submission) {
   const retryAfterMs = saveRetryDelay(response.status, response.headers);
 
   if (retryAfterMs !== null) {
-    return { retryAfterMs };
+    return { retryAfterMs, unknown: response.status >= 500 };
   }
 
   if (!response.ok || submission.isOpen?.() === false) {
@@ -96,11 +97,20 @@ async function attempt(request: Request, submission: Submission) {
     return { response, doc: null };
   }
 
-  const { doc } = saved.parse(json);
+  const body = saved.parse(json);
+  const { doc } = body;
   const stamp = response.headers.get(WEB_STUDIO_ACKNOWLEDGED_AT_HEADER);
 
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+
   return {
-    response,
+    response: submission.redirects
+      ? Response.json(
+          { ...body, message: undefined },
+          { status: response.status, headers },
+        )
+      : response,
     doc:
       stamp === null
         ? doc
@@ -130,6 +140,8 @@ export async function confirm(
   const deadline = Date.now() + budget;
 
   let retryAfterMs = 0;
+  let unconfirmed = false;
+  let busy = false;
 
   for (const backoff of DELAYS) {
     const delay = Math.max(backoff, retryAfterMs);
@@ -158,11 +170,16 @@ export async function confirm(
     );
 
     if (answer && !("retryAfterMs" in answer)) {
-      return { ...answer, retried: delay > 0 };
+      return { ...answer, unconfirmed };
     }
 
+    if (!answer || answer.unknown) {
+      unconfirmed = true;
+    }
+
+    busy = Boolean(answer);
     retryAfterMs = answer?.retryAfterMs ?? 0;
   }
 
-  return null;
+  return { response: null, doc: null, unconfirmed, busy };
 }

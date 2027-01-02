@@ -1,63 +1,66 @@
 "use client";
 
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useDocumentInfo } from "@payloadcms/ui";
+import { focusHeadingIfLost, focusOn, useFocusHandoff } from "@asym/ui/hooks";
+import {
+  useDocumentInfo,
+  useFormModified,
+  useFormProcessing,
+} from "@payloadcms/ui";
 import { useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
-import { loadedSaveKey } from "../../../shell/web-studio-loaded-save";
+import {
+  useWebStudioRefusalNotice,
+  useWebStudioStaleRefusal,
+} from "../../../shell/web-studio-refusal-notice";
+import { useFrontEditor } from "./document-save-button";
+import {
+  loadedSaveKey,
+  useStaleDocument,
+} from "../../../shell/web-studio-loaded-save";
 import { askForRetry } from "../../../shell/web-studio-save-status";
-import { describeStoppedSave, SAVE_PAUSED_MESSAGE } from "./editor-state";
+import { describeStoppedSave } from "./editor-state";
+import { describeSaveProblem } from "../../../shell/web-studio-save-message";
 
+import type { AnnounceStatus } from "@asym/ui/components/primitives/status-announcer";
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
-import type { FocusEvent } from "react";
-
-const SPOKEN: Record<SaveStatus["spoken"], string> = {
-  failing: "Your latest changes are not saved. We'll keep trying.",
-  nothing: "",
-  recovered: "Your changes are saved.",
-  stopped: "",
-};
+import type { FocusEvent, Ref, RefObject } from "react";
 
 const SPOKEN_WHILE_PAUSED =
   "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
 
 function PausedSaveNotice({
+  message,
+  attempt,
   isTrying,
   onTryAgain,
+  originRef,
+  ref,
 }: {
+  message: string;
+  attempt: number;
   isTrying: boolean;
   onTryAgain: () => void;
+  originRef: RefObject<HTMLElement | null>;
+  ref: Ref<HTMLDivElement>;
 }) {
-  const notice = useRef<HTMLDivElement>(null);
-  const cameFrom = useRef<HTMLElement | null>(null);
-
-  useLayoutEffect(() => {
-    const shown = notice.current;
-    const origin = cameFrom;
-
-    return () => {
-      if (shown?.contains(document.activeElement)) {
-        origin.current?.focus();
-      }
-    };
-  }, []);
-
   const rememberOrigin = ({ relatedTarget }: FocusEvent) => {
-    if (relatedTarget instanceof HTMLElement) {
-      cameFrom.current = relatedTarget;
-    }
+    originRef.current =
+      relatedTarget instanceof HTMLElement ? relatedTarget : null;
   };
 
   return (
     <div
-      ref={notice}
+      ref={ref}
       className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg"
       onFocus={rememberOrigin}
     >
       <Alert variant="warning">
         <AlertDescription>
-          {SAVE_PAUSED_MESSAGE}
+          <span key={attempt}>{message}</span>
           <Button
             type="button"
             size="sm"
@@ -73,43 +76,204 @@ function PausedSaveNotice({
   );
 }
 
+function SaveAdvice({
+  message,
+  urgent = false,
+}: {
+  message: string;
+  urgent?: boolean;
+}) {
+  return (
+    <Alert
+      variant="destructive"
+      role={urgent ? "alert" : "none"}
+      data-web-studio-save-announcer=""
+    >
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
+}
+
+function SaveFeedback({
+  announce,
+  message,
+  recovery,
+  lastRecovery,
+}: {
+  announce: AnnounceStatus;
+  message: string | null;
+  recovery: number | null;
+  lastRecovery: RefObject<number | null>;
+}) {
+  const modified = useFormModified();
+  const speech = useRef<AbortController | null>(null);
+
+  useLayoutEffect(
+    () => () => {
+      speech.current?.abort();
+      speech.current = null;
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (
+      !message ||
+      (recovery !== null && (modified || lastRecovery.current === recovery))
+    ) {
+      return () => undefined;
+    }
+
+    speech.current ??= new AbortController();
+    const current = speech.current;
+
+    announce(message, current.signal, () => {
+      if (recovery !== null) {
+        lastRecovery.current = recovery;
+      }
+    });
+
+    return () => {
+      if (recovery !== null) {
+        current.abort();
+        speech.current = null;
+      }
+    };
+  }, [announce, lastRecovery, message, modified, recovery]);
+
+  return null;
+}
+
+function failingMessage(status: SaveStatus, menu: boolean, paused: boolean) {
+  if (paused || status.outcome.kind === "invalid") {
+    if (status.isOutcomeUnknown) {
+      return describeSaveProblem({
+        action: "save",
+        reason: "fields",
+        unconfirmed: true,
+        atRisk: true,
+      }).description;
+    }
+
+    return menu
+      ? "Fix the marked fields and save the menu again."
+      : SPOKEN_WHILE_PAUSED;
+  }
+
+  return status.outcome.kind === "retrying"
+    ? describeSaveProblem({
+        action: menu ? "menu" : "autosave",
+        reason: status.outcome.cause,
+        unconfirmed: status.isOutcomeUnknown,
+        atRisk: true,
+      }).description
+    : null;
+}
+
 export function DocumentSaveAnnouncer({
+  adviceTarget,
   isPaused,
   status,
 }: {
+  adviceTarget: HTMLDivElement | null;
   isPaused: boolean;
   status: SaveStatus | null;
 }) {
-  const { id } = useDocumentInfo();
+  const { collectionSlug, id } = useDocumentInfo();
   const documentId = String(id ?? "");
-  const outcome = status?.outcome;
-  const spoken = status?.spoken ?? "nothing";
+  const announce = useStatusAnnouncer();
+  const lastRecovery = useRef<number | null>(null);
+  const active = useFrontEditor();
+  const modified = useFormModified();
+  const refusal = useWebStudioRefusalNotice();
+  const closed = useWebStudioStaleRefusal();
+  const stale = useStaleDocument();
+  const processing = useFormProcessing();
+  const originRef = useRef<HTMLElement | null>(null);
+  const visible = active && !refusal && !closed && !stale && status !== null;
 
-  const alert =
-    outcome &&
-    (outcome.kind === "ended" || outcome.kind === "stopped") &&
-    !outcome.noticed
-      ? describeStoppedSave({ saveOutcome: outcome })
-      : null;
+  const notice = useFocusHandoff((from) => {
+    if (!visible || status.outcome.kind === "paused") {
+      return true;
+    }
+
+    if (processing) {
+      return false;
+    }
+
+    return (
+      focusOn(originRef.current) ||
+      focusHeadingIfLost(from.closest("[data-web-studio-native-document]"))
+    );
+  });
+
+  if (!visible) {
+    return null;
+  }
+
+  const { outcome, spoken } = status;
+
+  if (outcome.kind === "paused" && documentId) {
+    return (
+      <PausedSaveNotice
+        message={
+          describeSaveProblem({
+            action: "autosave",
+            reason: "paused",
+            unconfirmed: status.isOutcomeUnknown,
+            atRisk: modified,
+          }).description
+        }
+        ref={notice}
+        originRef={originRef}
+        attempt={status.lastExplicit}
+        isTrying={status.inFlight.size > 0}
+        onTryAgain={() => askForRetry(loadedSaveKey("pages", documentId))}
+      />
+    );
+  }
+
+  if (outcome.kind === "ended" || outcome.kind === "stopped") {
+    const advice = describeStoppedSave({
+      modified,
+      saveOutcome: outcome,
+      saveOutcomeUnknown: status.isOutcomeUnknown,
+    });
+
+    return outcome.noticed || !adviceTarget || !advice
+      ? null
+      : createPortal(
+          <SaveAdvice
+            key={status.lastExplicit}
+            urgent
+            message={advice.announcement}
+          />,
+          adviceTarget,
+        );
+  }
+
+  if (spoken === "nothing") {
+    return null;
+  }
+
+  const recovered = spoken === "recovered";
+
+  const message = recovered
+    ? "Your changes are saved."
+    : failingMessage(status, collectionSlug === "navigation", isPaused);
 
   return (
     <>
-      {status?.outcome.kind === "paused" && documentId ? (
-        <PausedSaveNotice
-          isTrying={status.inFlight.size > 0}
-          onTryAgain={() => askForRetry(loadedSaveKey("pages", documentId))}
-        />
-      ) : null}
-      <div data-web-studio-save-announcer="" className="sr-only">
-        <p role="status">
-          {spoken === "failing" && isPaused
-            ? SPOKEN_WHILE_PAUSED
-            : SPOKEN[spoken]}
-        </p>
-        {alert ? (
-          <p role="alert">Your latest changes are not saved. {alert}</p>
-        ) : null}
-      </div>
+      <SaveFeedback
+        key={status.lastExplicit}
+        announce={announce}
+        recovery={recovered ? status.decidedBy : null}
+        lastRecovery={lastRecovery}
+        message={message}
+      />
+      {adviceTarget && message && !recovered
+        ? createPortal(<SaveAdvice message={message} />, adviceTarget)
+        : null}
     </>
   );
 }
