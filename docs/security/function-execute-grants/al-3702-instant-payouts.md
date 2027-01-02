@@ -1,12 +1,20 @@
 ## AL-3702 automatic payouts after an instant payout
 
-| Function                                                                                                                                                           | Security | EXECUTE grantees (exact)           |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------- |
-| `private.accounting_balance_shares(jsonb, bigint, boolean, bigint, jsonb)`                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard` |
-| `private.accounting_before_payout(timestamp with time zone, text, text, timestamp with time zone, text)`                                                           | INVOKER  | `postgres` (owner), `tenant_guard` |
-| `private.accounting_payout_balance(uuid, uuid, uuid, text, date, uuid, jsonb, jsonb)`                                                                              | INVOKER  | `postgres` (owner), `tenant_guard` |
-| `private.accounting_payout_goes_by_balance(uuid, text, text, integer, jsonb)`                                                                                      | INVOKER  | `postgres` (owner), `tenant_guard` |
-| `private.accounting_payout_window(uuid, uuid, date, private.settlement_components, boolean, private.settlement_components, boolean, uuid[], uuid[], jsonb, jsonb)` | INVOKER  | `postgres` (owner), `tenant_guard` |
+| Function                                                                                                                                                           | Security | EXECUTE grantees (exact)               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | -------------------------------------- |
+| `private.accounting_balance_shares(jsonb, bigint, boolean, bigint, jsonb)`                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_before_payout(timestamp with time zone, text, text, timestamp with time zone, text)`                                                           | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_balance(uuid, uuid, uuid, text, date, uuid, jsonb, jsonb)`                                                                              | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_goes_by_balance(uuid, text, text, integer, jsonb)`                                                                                      | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_window(uuid, uuid, date, private.settlement_components, boolean, private.settlement_components, boolean, uuid[], uuid[], jsonb, jsonb)` | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`                                                                                                     | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `private.keep_processor_payouts(uuid, uuid, jsonb)`                                                                                                                | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_days(private.processor_payouts, text, text, date)`                                                                                      | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payouts_open(uuid, uuid, date, uuid[], uuid)`                                                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_candidate(uuid, uuid, tenant_guard.command_context, date, uuid, uuid[], text, text)`                                                    | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_complete(private.accounting_posting_intents)`                                                                                           | INVOKER  | `postgres` (owner)                     |
+| `private.native_opening_at_processor(uuid, uuid, date)`                                                                                                            | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.close_payouts(uuid, uuid, bigint, date)`                                                                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`     |
 
 Migration `20270357366921_al3702_instant_payouts.sql` adds an overload that checks the amount available for an automatic payout before splitting it between Funds. It reads no rows. Review, release and the check after a restore use the same rule.
 
@@ -18,15 +26,4 @@ Two private readers also return the amount still due and its shares by Fund. The
 
 ## AL-3702 evidence for late payouts
 
-Migration `20270357366922_al3702_late_payouts.sql` keeps the last successful observation per open payout on the locked settlement account. The page writer and the seven private functions below keep their signatures, owners and grants. No caller gains direct access to the account or payout rows.
-
-| Function                                                                                                        | Security | EXECUTE grantees (exact)               |
-| --------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
-| `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`                                                  | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `private.keep_processor_payouts(uuid, uuid, jsonb)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`     |
-| `private.accounting_payout_days(private.processor_payouts, text, text, date)`                                   | INVOKER  | `postgres` (owner), `tenant_guard`     |
-| `private.accounting_payouts_open(uuid, uuid, date, uuid[], uuid)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`     |
-| `private.accounting_payout_candidate(uuid, uuid, tenant_guard.command_context, date, uuid, uuid[], text, text)` | INVOKER  | `postgres` (owner), `tenant_guard`     |
-| `private.accounting_payout_complete(private.accounting_posting_intents)`                                        | INVOKER  | `postgres` (owner)                     |
-| `private.native_opening_at_processor(uuid, uuid, date)`                                                         | INVOKER  | `postgres` (owner), `tenant_guard`     |
-| `private.close_payouts(uuid, uuid, bigint, date)`                                                               | INVOKER  | `postgres` (owner), `tenant_guard`     |
+Migration `20270357366922_al3702_late_payouts.sql` keeps the last successful observation per open payout on the locked settlement account. The page writer and the seven private functions listed with it above keep their signatures, owners and grants. No caller gains direct access to the account or payout rows.

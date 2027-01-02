@@ -1,4 +1,4 @@
--- Rollback of 20270358100500_al3702_payout_own_costs.sql. Operator use only; the migration
+-- Rollback of 20270357366938_al3702_payout_own_costs.sql. Operator use only; the migration
 -- runner never applies it. The previous check could not book manual returns with a cost.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

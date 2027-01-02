@@ -70,7 +70,7 @@
 -- private.accounting_gifts_left_stored with SQLSTATE 42723 (duplicate_function), or earlier with 23514
 -- when an admitted gift exists, and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('private.accounting_opening_disputes(uuid,uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270358100000_al3702_disputes_at_the_opening.sql, which refuses while an
+-- Down: rollback_20270357366933_al3702_disputes_at_the_opening.sql, which refuses while an
 -- admitted gift or an entry exists.
 
 BEGIN;

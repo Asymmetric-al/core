@@ -65,7 +65,7 @@
 -- can run again as it is. After a run that committed, a second run stops with 42723
 -- (duplicate_function) and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('public.read_accounting_placed_gifts(uuid,uuid,uuid,boolean,integer)') IS NOT NULL;
--- Down: rollback_20270358100600_al3702_gift_terms_and_kinds.sql, which refuses while a line has a
+-- Down: rollback_20270357366939_al3702_gift_terms_and_kinds.sql, which refuses while a line has a
 -- decision of its own or a released gift isn't tax-deductible.
 
 BEGIN;

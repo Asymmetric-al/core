@@ -21,7 +21,7 @@ import {
 } from "./payouts-harness";
 import type { PayoutBooks } from "./payouts-harness";
 
-export const BY_HAND_MIGRATION = "20270358100300_al3702_settle_payouts.sql";
+export const BY_HAND_MIGRATION = "20270357366936_al3702_settle_payouts.sql";
 
 const ARGUMENTS = {
   preview_settled_payout: ["p_tenant_id", "p_legal_entity_id", "p_payout"],

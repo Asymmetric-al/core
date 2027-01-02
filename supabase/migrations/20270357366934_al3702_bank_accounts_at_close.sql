@@ -40,7 +40,7 @@
 -- can run again as it is. After a run that committed, a second run stops with 42701 (the
 -- column is already there) and changes nothing. Whether the file has committed:
 -- SELECT pg_get_functiondef('tenant_guard.change_accounting_account(uuid,uuid,text,uuid,bigint,text,text,text,text,uuid,uuid)'::regprocedure) LIKE '%account_holds_money%';
--- Down: rollback_20270358100100_al3702_bank_accounts_at_close.sql, which refuses while a close
+-- Down: rollback_20270357366934_al3702_bank_accounts_at_close.sql, which refuses while a close
 -- holds a reason that the older rules don't know, or a statement of books that started from
 -- nothing names an opening balance.
 

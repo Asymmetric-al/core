@@ -24,7 +24,7 @@
 -- can run again as it is. After a run that committed, a second run stops at CREATE FUNCTION
 -- with SQLSTATE 42723 (duplicate_function) and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('public.read_processor_money(uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270358100400_al3702_money_at_the_processor.sql.
+-- Down: rollback_20270357366937_al3702_money_at_the_processor.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

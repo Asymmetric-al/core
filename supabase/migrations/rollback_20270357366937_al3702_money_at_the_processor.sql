@@ -1,4 +1,4 @@
--- Rollback of 20270358100400_al3702_money_at_the_processor.sql. Operator use only; the migration
+-- Rollback of 20270357366937_al3702_money_at_the_processor.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. It only
 -- takes functions away and gives read_payout its older answer, so no row is lost.
 BEGIN;

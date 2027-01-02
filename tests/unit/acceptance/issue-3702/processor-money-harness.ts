@@ -7,7 +7,7 @@ import { readRow, readText } from "../issue-2681/postgres-result";
 import { asCaller, role } from "../issue-2681/wp8a-rest2a-harness";
 
 export const PROCESSOR_MONEY_MIGRATION =
-  "20270358100400_al3702_money_at_the_processor.sql";
+  "20270357366937_al3702_money_at_the_processor.sql";
 
 const CALL = "SELECT public.read_processor_money($1, $2) AS r";
 

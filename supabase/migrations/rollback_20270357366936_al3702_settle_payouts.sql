@@ -1,4 +1,4 @@
--- Rollback of 20270358100300_al3702_settle_payouts.sql. Operator use only; the migration
+-- Rollback of 20270357366936_al3702_settle_payouts.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. It refuses
 -- while an admitted gift exists. From the functions that the migration changed in named places
 -- it takes only the lines that the migration added, and stops when it doesn't find them.

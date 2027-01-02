@@ -1,4 +1,4 @@
--- Rollback of 20270358100100_al3702_bank_accounts_at_close.sql. Operator use only; the migration
+-- Rollback of 20270357366934_al3702_bank_accounts_at_close.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. It refuses
 -- while a close holds a reason for an account that belongs to no bank account, for items of a
 -- first statement or for what an earlier month left unexplained, or a statement of books that

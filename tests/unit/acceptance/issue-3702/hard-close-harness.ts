@@ -21,7 +21,7 @@ export const HARD_CLOSE_MIGRATION = "20270357366908_al3702_hard_close.sql";
 export const YEAR_END_MIGRATION = "20270357366909_al3702_year_end_close.sql";
 
 export const BANK_ACCOUNTS_MIGRATION =
-  "20270358100100_al3702_bank_accounts_at_close.sql";
+  "20270357366934_al3702_bank_accounts_at_close.sql";
 
 export const CLOSE_MIGRATIONS = filesFrom(HARD_CLOSE_MIGRATION);
 

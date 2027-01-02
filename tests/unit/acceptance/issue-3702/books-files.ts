@@ -25,12 +25,12 @@ const FILES = [
   CLEARER_DOORWAY_MIGRATION,
   "20270357366921_al3702_instant_payouts.sql",
   "20270357366922_al3702_late_payouts.sql",
-  "20270358100000_al3702_disputes_at_the_opening.sql",
-  "20270358100100_al3702_bank_accounts_at_close.sql",
-  "20270358100300_al3702_settle_payouts.sql",
-  "20270358100400_al3702_money_at_the_processor.sql",
-  "20270358100500_al3702_payout_own_costs.sql",
-  "20270358100600_al3702_gift_terms_and_kinds.sql",
+  "20270357366933_al3702_disputes_at_the_opening.sql",
+  "20270357366934_al3702_bank_accounts_at_close.sql",
+  "20270357366936_al3702_settle_payouts.sql",
+  "20270357366937_al3702_money_at_the_processor.sql",
+  "20270357366938_al3702_payout_own_costs.sql",
+  "20270357366939_al3702_gift_terms_and_kinds.sql",
 ] as const;
 
 export type BooksFile = (typeof FILES)[number];

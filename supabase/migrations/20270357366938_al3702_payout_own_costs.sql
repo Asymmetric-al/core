@@ -5,7 +5,7 @@
 -- that this query returns true for the manual candidate.
 -- SELECT pg_get_functiondef('private.accounting_payout_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,uuid[],text,text,jsonb)'::regprocedure)
 --   LIKE '%WHEN v_back.amount <> v_step.amount THEN ''amount_differs''%';
--- Undo before 776 with rollback_20270358100500_al3702_payout_own_costs.sql.
+-- Undo before 776 with rollback_20270357366938_al3702_payout_own_costs.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -18,7 +18,7 @@ import type {
 import { PLAIN, RESTRICTED, callTerms } from "./donor-terms-harness";
 import { givingKit } from "./openings-harness";
 
-export const GIFTS_MIGRATION = "20270358100600_al3702_gift_terms_and_kinds.sql";
+export const GIFTS_MIGRATION = "20270357366939_al3702_gift_terms_and_kinds.sql";
 
 export type Choices = {
   donor_restriction: string;

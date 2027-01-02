@@ -77,7 +77,7 @@
 -- private.accounting_posting_intents with SQLSTATE 42701 (duplicate_column), or earlier with
 -- 23514 when an admitted gift exists, and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('public.settle_payout(uuid,uuid,jsonb,text,text,uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270358100300_al3702_settle_payouts.sql, which refuses while an admitted gift
+-- Down: rollback_20270357366936_al3702_settle_payouts.sql, which refuses while an admitted gift
 -- exists.
 
 BEGIN;

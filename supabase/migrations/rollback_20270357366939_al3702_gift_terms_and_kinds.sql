@@ -1,4 +1,4 @@
--- Rollback of 20270358100600_al3702_gift_terms_and_kinds.sql. Operator use only; the migration
+-- Rollback of 20270357366939_al3702_gift_terms_and_kinds.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. It refuses
 -- while a line that staff placed has a decision of its own, because no function would find it
 -- again, and while the books hold a gift that isn't tax-deductible, because the older rules
