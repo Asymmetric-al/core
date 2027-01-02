@@ -25,7 +25,8 @@
 --    stores in person_row which rows stand for one person: rows with one source ID, rows with one address and an
 --    agreeing first name when one of them has no source ID, and everything that these join. Rows of somebody in
 --    Asym belong to them too: another of these rows can add a second person, for example when the source ID may not
---    be saved. Where the file can't tell two people apart, a restriction of one of them holds for both.
+--    be saved. Where the file can't tell two people apart, a restriction of one of them holds for both. Staff can:
+--    what a row asks for that they matched to somebody by hand holds for nobody else in Asym.
 -- 8. read_import_people_restrictions tells the page these restrictions, and after the import the rows that
 --    restored somebody. A colleague can restore a person between the check and the import, and then no row did.
 --
@@ -52,13 +53,13 @@ SELECT 'imports_migration_staged_rows', 'person_row', s.surface, false, false, f
   FROM pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS s (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
--- The rows of a person that somebody decided about or that restrict the person. Few rows do either. A row without
--- the list in its content was planned before the list existed.
-CREATE INDEX IF NOT EXISTS imports_migration_staged_rows_restrictions_idx
+-- All rows of a person in Asym. One that asks for nothing counts too: a row beside it can ask for something.
+CREATE INDEX IF NOT EXISTS imports_migration_staged_rows_record_idx
   ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, record_id)
-  WHERE record_id IS NOT NULL AND (reason_code IS NOT NULL OR (content -> 'restrictions') IS DISTINCT FROM '[]'::jsonb);
+  WHERE record_id IS NOT NULL;
 
--- The same for everybody the file may add or restore, by the first row that stands for them.
+-- The rows that restrict somebody, by the first row that stands for the person. Few rows do. A row without the
+-- list in its content was planned before the list existed.
 CREATE INDEX IF NOT EXISTS imports_migration_staged_rows_person_restrictions_idx
   ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, (coalesce(person_row, row_number)))
   WHERE (content -> 'restrictions') IS DISTINCT FROM '[]'::jsonb;
@@ -419,6 +420,8 @@ END $f$;
 -- or left out asks for nothing. Only somebody whom the import adds or restores gets all of this, so only their rows are given here.
 -- That stays so when the field that links two rows may not be saved: then each of them can add somebody, and the file asks the same
 -- for all of them. Each person is read once: one can have thousands of rows.
+-- A row that staff matched to somebody in Asym by hand asks nothing for anybody else in Asym. So for a row with a person such rows are
+-- left out, also that person's own ones: import_person_restrictions adds them.
 CREATE OR REPLACE FUNCTION tenant_guard.import_new_person_restrictions(p_import public.imports_migration_imports, p_rows integer[])
  RETURNS TABLE(row_number integer, record_id uuid, fields text[])
  LANGUAGE sql
@@ -450,13 +453,15 @@ AS $function$
          ORDER BY s.row_number OFFSET 0) AS r
      GROUP BY r.person
   )
-  SELECT pg_catalog.unnest(p.rows), pg_catalog.unnest(p.records), a.fields
+  SELECT r.row_number, r.record_id, f.fields
     FROM people AS p
    CROSS JOIN plan
    CROSS JOIN LATERAL (
-     SELECT pg_catalog.array_agg(DISTINCT w.field_key ORDER BY w.field_key) AS fields
+     SELECT pg_catalog.array_agg(DISTINCT w.field_key ORDER BY w.field_key) AS of_all,
+            pg_catalog.array_agg(DISTINCT w.field_key ORDER BY w.field_key) FILTER (WHERE NOT r.by_hand) AS of_others
        FROM (
-         SELECT tenant_guard.import_row_restrictions(s.content, plan.restrictions) AS asks
+         SELECT tenant_guard.import_row_restrictions(s.content, plan.restrictions) AS asks,
+                coalesce(s.planned <> 'new' AND s.reason_code <> 'archived_by_import', false) AS by_hand
            FROM public.imports_migration_staged_rows AS s
           WHERE s.tenant_id = p_import.tenant_id
             AND s.environment = p_import.environment
@@ -467,7 +472,9 @@ AS $function$
             AND s.planned IN ('new', 'fill_in', 'no_change', 'kept')
           ORDER BY coalesce(s.person_row, s.row_number) OFFSET 0) AS r
       CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(r.asks) AS w (field_key)) AS a
-   WHERE a.fields IS NOT NULL;
+   CROSS JOIN LATERAL ROWS FROM (pg_catalog.unnest(p.rows), pg_catalog.unnest(p.records)) AS r (row_number, record_id)
+   CROSS JOIN LATERAL (SELECT CASE WHEN r.record_id IS NULL THEN a.of_all ELSE a.of_others END) AS f (fields)
+   WHERE f.fields IS NOT NULL;
 $function$;
 
 REVOKE ALL ON FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[])
@@ -475,7 +482,7 @@ REVOKE ALL ON FUNCTION tenant_guard.import_new_person_restrictions(public.import
 GRANT EXECUTE ON FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[]) TO tenant_guard;
 
 -- What the file asks for these people in Asym: their own rows that the import may write, and for somebody whom a row restores also the
--- rows above, for each of their rows. Staff can have matched some of those to them by hand.
+-- rows above, for each of their rows, whether staff or the check matched it to them.
 CREATE OR REPLACE FUNCTION tenant_guard.import_person_restrictions(p_import public.imports_migration_imports, p_people uuid[])
  RETURNS TABLE(record_id uuid, fields text[])
  LANGUAGE sql
@@ -505,7 +512,6 @@ AS $function$
           AND s.import_id = p_import.id
           AND s.plan_revision = p_import.plan_revision
           AND s.record_id = ANY (p_people)
-          AND (s.reason_code IS NOT NULL OR (s.content -> 'restrictions') IS DISTINCT FROM '[]'::jsonb)
         ORDER BY s.record_id OFFSET 0) AS r
   )
   SELECT k.record_id, pg_catalog.array_agg(DISTINCT w.field_key ORDER BY w.field_key)

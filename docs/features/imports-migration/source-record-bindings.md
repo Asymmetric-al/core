@@ -298,10 +298,12 @@ A wish not to be contacted counts wherever it stands in the file. When several r
 to one archived person, the import saves the restrictions of all of these rows before the
 first of them restores the person. Every row of the person that the import may write
 counts, also one that staff matched by hand and one that the person who pressed Confirm
-can't open. So does a row that would add somebody but stands for the same person in the
-file, such as one with the same email and no source ID. A row that needs fixing, is held or
-is left out asks for nothing. When one of these restrictions can't be saved, the person
-stays archived. None of their rows is written, and the results say so for each of them.
+can't open. So does every other row that stands for the same person in the file, such as
+one with the same email and no source ID, whether it would add somebody or the check found
+somebody else for it. Only a row that staff matched to somebody else by hand doesn't count.
+A row that needs fixing, is held or is left out asks for nothing. When one of these
+restrictions can't be saved, the person stays archived. None of their rows is written, and
+the results say so for each of them.
 
 A held row restores nobody. While its person is archived, the reviewer sees no value to
 fill in. A reversal of the later import archives a restored person again if nothing else

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { importProfiles } from "@asym/lib/import/profiles";
 import { beforeEach, describe, expect, test } from "vitest";
 
+import type { PersonFound } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { drain } from "../issue-2547/harness";
 import { pressConfirm, readImport, saved } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
@@ -66,6 +67,35 @@ export function describeRestoredWishes(
 
     const lock = (...keys: readonly string[]) => {
       s.answers.mayEdit = (field) => !keys.includes(field);
+    };
+
+    const known = (id: string) =>
+      ({
+        id,
+        revision: `r${s.crm.personOf(id).version}`,
+        firstName: "agrees",
+      }) as const;
+
+    const findsAtHome = (found: PersonFound) => {
+      const { find } = s.answers;
+
+      s.answers.find = (person) =>
+        person.values.some(({ value }) => value === SAME_ADDRESS.email)
+          ? found
+          : (find?.(person) ?? { found: "nobody" });
+    };
+
+    const withTwoPeople = async () => {
+      const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);
+      await file.alsoBind({ sourceId: "D-9" });
+      await file.alsoBind({
+        sourceId: "D-9",
+        bindingRole: "contact",
+        target: { kind: "person", id: ben },
+      });
+      s.crm.archive(ana, "import_reversal");
+
+      return { ana, ben };
     };
 
     const noticesIn = async (importId: string) =>
@@ -344,6 +374,38 @@ export function describeRestoredWishes(
       },
     );
 
+    test.each([
+      ["saves", [], [true], false, "added", null],
+      ["needs", ["no_contact"], [], true, "not_added", "restriction_not_saved"],
+    ] as const)(
+      "%s what a row asks for that shares the address of a row matched to the person without a decision",
+      async (_, locked, restored, staysArchived, outcome, reason) => {
+        const ana = await archivedAna();
+        const silent = whenRestored(ana);
+        findsAtHome({ found: "one_person", record: known(ana) });
+
+        const { id } = await file.plan([
+          ANA,
+          SAME_ADDRESS,
+          { ...SAME_ADDRESS, ...WISH, donor: "D-9" },
+          CARA,
+        ]);
+
+        await file.decide(id, "use_match");
+        saved(await file.decideOne(id, 4, "add_as_new"));
+        lock(...locked);
+        await file.run(id, locked);
+
+        expect(silent).toEqual(restored);
+        expect(file.isArchived(ana)).toBe(staysArchived);
+        await expect(file.stored(id)).resolves.toContainEqual([
+          4,
+          outcome,
+          reason,
+        ]);
+      },
+    );
+
     test("takes nothing from the rows beside one that was matched to the person by hand and then left out", async () => {
       const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);
       await file.alsoBind({ sourceId: "D-9" });
@@ -368,6 +430,98 @@ export function describeRestoredWishes(
       expect(file.isArchived(ana)).toBe(false);
       expect(isSilent(ana)).toBe(false);
       expect(isSilent(file.personIn(id, 4))).toBe(true);
+    });
+
+    test.each([
+      [
+        "source ID",
+        [],
+        [ANA, { ...ANA, donor: "D-9" }, { ...BEN, ...WISH, donor: "D-9" }],
+      ],
+      [
+        "source ID",
+        ["no_contact"],
+        [ANA, { ...ANA, donor: "D-9" }, { ...BEN, ...WISH, donor: "D-9" }],
+      ],
+      [
+        "address",
+        [],
+        [ANA, { ...AT_HOME, donor: "D-9" }, { ...SAME_ADDRESS, ...WISH }],
+      ],
+      [
+        "address",
+        ["no_contact"],
+        [ANA, { ...AT_HOME, donor: "D-9" }, { ...SAME_ADDRESS, ...WISH }],
+      ],
+    ] as const)(
+      "asks for nothing that a row with the same %s asks for which staff matched to somebody else, when %j can't be saved",
+      async (_, locked, rows) => {
+        const { ana, ben } = await withTwoPeople();
+        findsAtHome({
+          found: "several_people",
+          records: [known(ana), known(ben)],
+        });
+
+        const { id } = await file.plan(rows);
+        await file.decide(id, "use_match");
+        saved(await file.decideOne(id, 3, "use_match", ana));
+        saved(await file.decideOne(id, 4, "use_match", ben));
+        lock(...locked);
+        await file.run(id, locked);
+
+        expect(file.isArchived(ana)).toBe(false);
+        expect(isSilent(ana)).toBe(false);
+        expect(isSilent(ben)).toBe(locked.length === 0);
+      },
+    );
+
+    test.each([
+      ["saves", [], [true], false],
+      ["needs", ["no_contact"], [], true],
+    ] as const)(
+      "%s what a row with the same address asks for that the check matched to somebody else",
+      async (_, locked, restored, staysArchived) => {
+        const { ana, ben } = await withTwoPeople();
+        const silent = whenRestored(ana);
+        findsAtHome({ found: "one_person", record: known(ben) });
+
+        const { id } = await file.plan([
+          AT_HOME,
+          { ...SAME_ADDRESS, ...WISH },
+          CARA,
+        ]);
+
+        await file.decide(id, "use_match");
+        await file.keepAddress(id, 2);
+        lock(...locked);
+        await file.run(id, locked);
+
+        expect(silent).toEqual(restored);
+        expect(file.isArchived(ana)).toBe(staysArchived);
+        expect(isSilent(ben)).toBe(locked.length === 0);
+      },
+    );
+
+    test("shares a wish between two archived people whom another row of the file joins", async () => {
+      const twin = { first_name: ANA.first_name, donor: "D-7" };
+      const people = await file.importedBefore([ANA, twin]);
+
+      for (const person of people) {
+        s.crm.archive(person, "import_reversal");
+      }
+
+      const { id } = await file.plan([
+        AT_HOME,
+        { ...SAME_ADDRESS, ...twin, ...WISH },
+        SAME_ADDRESS,
+      ]);
+
+      await file.decide(id, "use_match");
+      await file.keepAddress(id, 2);
+      await file.run(id);
+
+      expect(people.map(file.isArchived)).toEqual([false, false]);
+      expect(people.map(isSilent)).toEqual([true, true]);
     });
 
     test("saves what a row matched by hand asks for, also while the person stays archived", async () => {

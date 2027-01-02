@@ -1362,7 +1362,7 @@ DROP FUNCTION tenant_guard.join_address_people(uuid, text, uuid, integer, text[]
 DELETE FROM public.field_policies
  WHERE record_type = 'imports_migration_staged_rows' AND field_key = 'person_row';
 DROP INDEX public.imports_migration_staged_rows_person_idx, public.imports_migration_staged_rows_person_restrictions_idx,
-           public.imports_migration_staged_rows_restrictions_idx;
+           public.imports_migration_staged_rows_record_idx;
 ALTER TABLE public.imports_migration_staged_rows
   DROP CONSTRAINT imports_migration_staged_rows_person_check,
   DROP COLUMN person_row;

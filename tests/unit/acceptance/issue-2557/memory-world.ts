@@ -14,6 +14,7 @@ import {
   isClearConfirmed,
   needSchema,
 } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import { DECIDED_TOGETHER } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
 import { LEASE_LOST } from "../issue-2547/harness";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
@@ -140,12 +141,18 @@ const linkIn = (plan: Plan, leavesOut: LeavesOut) => {
 const mayAsk = ({ planned }: StagedRow) =>
   ["new", "fill_in", "no_change", "kept"].includes(planned);
 
-const askedOfGroups = (plan: Plan) => {
+const isMatchedByHand = ({ planned, reason_code: reason }: StagedRow) =>
+  planned !== "new" && reason !== null && reason !== DECIDED_TOGETHER;
+
+const askedOfGroups = (
+  plan: Plan,
+  counts: (staged: StagedRow) => boolean = mayAsk,
+) => {
   const firstOf = ({ personRow, content }: StagedRow) =>
     personRow ?? content.ordinal;
 
   const asked = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
-    mayAsk(staged) ? firstOf(staged) : null,
+    counts(staged) ? firstOf(staged) : null,
   );
 
   return (staged: StagedRow) => asked.get(firstOf(staged)) ?? [];
@@ -159,7 +166,10 @@ const askedOfNew = (plan: Plan) => {
 };
 
 const askedOfPeople = (plan: Plan): ReadonlyMap<string, readonly string[]> => {
-  const ofGroup = askedOfGroups(plan);
+  const ofGroup = askedOfGroups(
+    plan,
+    (staged) => mayAsk(staged) && !isMatchedByHand(staged),
+  );
 
   const own = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
     staged.planned === "fill_in" || staged.planned === "kept"
