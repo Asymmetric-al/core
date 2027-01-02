@@ -962,6 +962,8 @@ describe.skipIf(!ADMIN_URL)(
     it.each([
       { equal: "gifts", mode: "light" },
       { equal: "gifts", mode: "daily" },
+      { equal: "refunded gifts", mode: "light" },
+      { equal: "refunded gifts", mode: "daily" },
       { equal: "shares of one gift", mode: "light" },
       { equal: "shares of one gift", mode: "daily" },
     ])(
@@ -973,14 +975,20 @@ describe.skipIf(!ADMIN_URL)(
             "2026-10-01",
           );
 
-          if (equal === "gifts") {
-            await give(db, org, ana.fund, 7000, "2026-10-05");
-            await give(db, org, water.fund, 7000, "2026-10-06");
-          } else {
+          if (equal === "shares of one gift") {
             await giveLines(db, org, "2026-10-05", [
               { amount: 7000, fund: ana.fund },
               { amount: 7000, fund: water.fund },
             ]);
+          } else {
+            for (const { fund } of [ana, water]) {
+              const gift = await give(db, org, fund, 7000, "2026-10-05");
+
+              if (equal === "refunded gifts") {
+                await flush(db);
+                await change(db, org, gift, -7000, "2026-10-10");
+              }
+            }
           }
 
           await writtenBefore(db, org.tenant);
