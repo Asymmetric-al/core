@@ -31,7 +31,6 @@ import { cn } from "@asym/ui/lib/utils";
 import { useAuth, useConfig } from "@payloadcms/ui";
 import {
   ArrowLeftRight,
-  Building2,
   ChevronLeft,
   LogOut,
   UserRound,
@@ -45,6 +44,7 @@ import { releaseOwnLocks } from "../collections/shared/document-workspace/use-do
 import { Link } from "../routing";
 import { MissionControlLink } from "./mission-control-link";
 import { clearPayloadClipboard } from "./payload-clipboard";
+import { StudioOrganizationName } from "./studio-organization-name";
 import { useWebStudioOrganization } from "./web-studio-document";
 
 type StudioTopBarProps = {
@@ -61,53 +61,6 @@ function resolveUserLabel(
   user: AuthenticatedUser | null | undefined,
 ): string | null {
   return user?.email || null;
-}
-
-/**
- * The organization Web Studio works in, in the bar itself (council on the
- * joined release, JC3): a person in two organizations sees which one every
- * save goes to without opening the account menu.
- */
-function StudioOrganizationName() {
-  const organization = useWebStudioOrganization();
-
-  if (!organization) {
-    return null;
-  }
-
-  return (
-    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-muted-foreground max-sm:order-last max-sm:basis-full max-sm:px-1 max-sm:text-xs sm:max-w-96">
-      <span className="flex min-w-0 flex-1 items-center gap-1.5 max-sm:basis-full">
-        <Building2 aria-hidden="true" className="size-4 shrink-0" />
-        <span className="sr-only">Working in </span>
-        <span className="truncate" title={organization.name}>
-          {organization.name}
-        </span>
-        {organization.website ? (
-          <>
-            <span aria-hidden="true">/</span>
-            <span className="sr-only">Website </span>
-            <span
-              className="truncate font-medium text-foreground"
-              title={organization.website.label}
-            >
-              {organization.website.label}
-            </span>
-          </>
-        ) : (
-          <span className="shrink-0 font-medium text-foreground">
-            No website to edit
-          </span>
-        )}
-      </span>
-      {organization.website ? <span lang="en">English</span> : null}
-      {organization.testSystem === undefined ? null : (
-        <Badge variant="outline" className="shrink-0">
-          {organization.testSystem ? "Test system" : "Production"}
-        </Badge>
-      )}
-    </p>
-  );
 }
 
 function StudioUserMenu() {
@@ -149,9 +102,11 @@ function StudioUserMenu() {
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
           <DropdownMenuLabel>
-            <span className="block truncate">{label ?? "Your account"}</span>
+            <span className="block max-w-64 wrap-anywhere">
+              {label ?? "Your account"}
+            </span>
             {organization ? (
-              <span className="block truncate font-normal text-muted-foreground">
+              <span className="block max-w-64 font-normal wrap-anywhere text-muted-foreground">
                 {organization.name}
               </span>
             ) : null}
@@ -385,7 +340,7 @@ export function StudioTopBar({
           </div>
         </div>
 
-        <StudioOrganizationName />
+        <StudioOrganizationName className="max-sm:order-last max-sm:basis-full max-sm:px-1 max-sm:text-xs sm:max-w-96" />
         <Badge variant="outline">Staff only</Badge>
       </div>
       <div className="shrink-0 max-sm:w-11">

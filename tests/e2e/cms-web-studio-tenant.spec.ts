@@ -2120,7 +2120,49 @@ async function requestWebsiteSwitch(page: Page) {
   await page.getByRole("menuitem", { name: "Switch website" }).press("Enter");
 }
 
-async function inspectWebsiteChoice(page: Page, element: "header" | "main") {
+async function expectAccessible(page: Page, region: string) {
+  const audit = await new AxeBuilder({ page })
+    .include(region)
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+
+  expect(
+    audit.violations.filter(
+      ({ impact }) => impact === "critical" || impact === "serious",
+    ),
+  ).toEqual([]);
+}
+
+async function inspectAccountMenu(page: Page) {
+  const menu = page.getByRole("menu");
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 940 });
+    await page.getByRole("button", { name: /account menu/ }).press("Enter");
+    await expect(menu).toContainText(organizationLabel(SECOND));
+    await expect(
+      menu.getByRole("menuitem", { name: "Switch website" }),
+    ).toBeVisible();
+    await expectAccessible(page, '[role="menu"]');
+    await page.screenshot({
+      path: test.info().outputPath(`account-menu-${width}.png`),
+    });
+    await expect
+      .poll(() =>
+        page
+          .locator("html")
+          .evaluate((node) => node.scrollWidth <= node.clientWidth),
+      )
+      .toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  }
+}
+
+async function inspectWebsiteChoice(
+  page: Page,
+  element: "header" | "main" | "preview",
+) {
   const region =
     element === "header" ? "[data-web-studio-shell] > header" : "main";
 
@@ -2129,7 +2171,7 @@ async function inspectWebsiteChoice(page: Page, element: "header" | "main") {
     const surface = page.locator(region);
     await expect(surface).toContainText(organizationLabel(SECOND));
 
-    if (element === "header") {
+    if (element !== "main") {
       await expect(
         surface.getByText("Test system", { exact: true }),
       ).toBeVisible();
@@ -2145,16 +2187,7 @@ async function inspectWebsiteChoice(page: Page, element: "header" | "main") {
       )
       .toBe(true);
 
-    const audit = await new AxeBuilder({ page })
-      .include(region)
-      .withTags(["wcag2a", "wcag2aa"])
-      .analyze();
-
-    expect(
-      audit.violations.filter(
-        ({ impact }) => impact === "critical" || impact === "serious",
-      ),
-    ).toEqual([]);
+    await expectAccessible(page, region);
 
     await page.screenshot({
       path: test.info().outputPath(`website-${element}-${width}.png`),
@@ -2209,6 +2242,7 @@ test("@cms Switch website keeps unsaved menu text on Stay, then discards it on L
     const label = page.getByRole("textbox", { name: /^Label/ }).first();
     await expect(label).toHaveValue(name);
     await inspectWebsiteChoice(page, "header");
+    await inspectAccountMenu(page);
     await markDocument(page);
     await label.fill(`Unsaved ${name}`);
     await requestWebsiteSwitch(page);
@@ -2284,6 +2318,7 @@ test("@cms Switch website keeps unsaved menu text on Stay, then discards it on L
     await page.getByRole("button", { name: "Switch to it" }).click();
     await expect(page).toHaveURL(preview);
     await expect(page.getByText("Private preview")).toBeVisible();
+    await inspectWebsiteChoice(page, "preview");
     await page.goto(url);
     await expect(label).toHaveValue(`Saved ${name}`);
     expect(dialogs).toEqual([]);
@@ -2373,6 +2408,7 @@ test("@cms Switch website keeps same-named pages separate in a filtered list, bu
     await expect(
       page.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
+    await inspectWebsiteChoice(page, "preview");
     expect(await siteOf(page, base)).toBe(first);
     expect(await restTitles(page, base, "pages", title)).toEqual([title]);
   } finally {
