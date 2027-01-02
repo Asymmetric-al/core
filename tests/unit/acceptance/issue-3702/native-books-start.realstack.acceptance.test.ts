@@ -1035,6 +1035,18 @@ describe.skipIf(!ADMIN_URL)(
           org.tenant,
         ]);
         await db.query("SET LOCAL enable_seqscan = off");
+        await db.query(
+          `WITH relations AS (
+             SELECT 'private.field_account_occurrences'::regclass AS id
+             UNION ALL
+             SELECT indexrelid FROM pg_index
+              WHERE indrelid = 'private.field_account_occurrences'::regclass
+           ), gone AS (
+             DELETE FROM pg_statistic WHERE starelid IN (SELECT id FROM relations)
+           )
+           UPDATE pg_class SET reltuples = -1, relpages = 0, relallvisible = 0
+            WHERE oid IN (SELECT id FROM relations)`,
+        );
 
         const plan = await db.query(
           `EXPLAIN SELECT 1 FROM private.field_account_occurrences AS o

@@ -1285,6 +1285,18 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_own_support_accounts(uuid)":
     "legal entities' names and currencies of the caller's own support accounts, and the names of givers the caller may see, which issue-1153/recorded-support.realstack covers; no worker's name",
   "tenant_guard.read_field_account_publication(uuid)": "legal entities' names",
+  "tenant_guard.read_field_account_cycles(uuid,uuid,text,bigint)":
+    "legal entities' names, sums, ids of gifts and the login name of the finance staff member who closed a cycle; one who is also a protected worker shows by public alias, which issue-1148/support-cycle-guard.realstack covers",
+  "tenant_guard.read_field_account_close(uuid,uuid,text,bigint,uuid)":
+    "the names finance staff gave support assignments, for finance staff only, sums, and who closed the cycle; one who is also a protected worker shows by public alias, which issue-1148/support-cycle-guard.realstack covers",
+  "tenant_guard.close_field_account_cycle(uuid,uuid,text,bigint,text,uuid,uuid)":
+    "a number, a day and a state",
+  "tenant_guard.choose_field_account_cadence(uuid,text,bigint,uuid,uuid)":
+    "a number",
+  "tenant_guard.read_field_account_integrity(uuid,text,uuid)":
+    "legal entities' names, the names finance staff gave support assignments, for finance staff only, days, counts, ids of gifts and whether Asym or staff repaired a problem, never which person",
+  "tenant_guard.repair_field_account_integrity_case(uuid,uuid,bigint,uuid,uuid)":
+    "a number and why nothing was added",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
   "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":

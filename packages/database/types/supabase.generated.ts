@@ -21504,6 +21504,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      check_field_account_integrity: {
+        Args: { p_currency: string | null; p_legal_entity_id: string | null };
+        Returns: Json;
+      };
       check_ins_offered: { Args: { p_tenant_id: string }; Returns: boolean };
       check_posted_gifts_contract: {
         Args: { p_legal_entity_id: string | null };
@@ -21553,6 +21557,16 @@ export type Database = {
           p_host: string | null;
           p_source_site: string | null;
           p_targets: Json | null;
+        };
+        Returns: Json;
+      };
+      choose_field_account_cadence: {
+        Args: {
+          p_cadence: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -21780,6 +21794,18 @@ export type Database = {
           p_command_id: string | null;
           p_correlation_id: string | null;
           p_expected_version: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      close_field_account_cycle: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_number: number | null;
+          p_reviewed_sha256: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -23382,6 +23408,13 @@ export type Database = {
         Args: { p_limit: number | null };
         Returns: {
           gift_id: string;
+        }[];
+      };
+      due_field_account_integrity_checks: {
+        Args: { p_limit: number | null };
+        Returns: {
+          currency: string;
+          legal_entity_id: string;
         }[];
       };
       due_file_cleanup: {
@@ -26940,6 +26973,33 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_field_account_close: {
+        Args: {
+          p_after: string | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_number: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_field_account_cycles: {
+        Args: {
+          p_before: number | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_field_account_integrity: {
+        Args: {
+          p_before: string | null;
+          p_list: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_field_account_publication: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -28120,6 +28180,24 @@ export type Database = {
           p_expected_tenant_id: string;
           p_fencing_token: number | null;
           p_lease_seconds: number | null;
+        };
+        Returns: Json;
+      };
+      repair_due_field_account_integrity_case: {
+        Args: {
+          p_case_id: string | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+        };
+        Returns: Json;
+      };
+      repair_field_account_integrity_case: {
+        Args: {
+          p_case_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

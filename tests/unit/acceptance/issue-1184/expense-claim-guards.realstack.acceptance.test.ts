@@ -51,7 +51,7 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { filesFrom, undoing } from "../issue-1133/field-files";
+import { filesFrom, redoing, undoing } from "../issue-1133/field-files";
 import {
   CLAIM_TABLES,
   claimOrg,
@@ -928,7 +928,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(insideOneTransaction(MIGRATION));
         await expect(rights()).resolves.toEqual(held);
 
-        for (const later of LATER_MIGRATIONS.toReversed()) {
+        for (const later of redoing(LATER_MIGRATIONS.toReversed())) {
           await db.query(insideOneTransaction(later));
         }
 

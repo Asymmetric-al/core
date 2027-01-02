@@ -178,6 +178,13 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
+    "close_field_account_cycle.reviewed_sha256":
+      "private.field_account_closes:reviewed_sha256",
+    "read_field_account_integrity.before":
+      "private.field_account_integrity_cases",
+    "repair_field_account_integrity_case.case_id":
+      "private.field_account_integrity_cases",
+    "read_field_account_close.after": "private.field_accounts",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
     "read_field_support_people.before":
@@ -608,6 +615,12 @@ const NEW_ROW_ID = new Map(
     "save_expense_claim.command_id":
       "private.expense_claim_versions:command_id",
     "submit_expense_claim.command_id": "private.expense_submissions:command_id",
+    "close_field_account_cycle.command_id":
+      "private.field_account_closes:command_id",
+    "choose_field_account_cadence.command_id":
+      "private.field_account_cadences:command_id",
+    "repair_field_account_integrity_case.command_id":
+      "repaired integrity case:command_id",
     "save_field_account_publication.command_id":
       "private.field_account_publications:command_id",
     "save_field_support_person.command_id":
@@ -1110,6 +1123,16 @@ const VALUES = new Map<string, Json>(
     "submit_expense_claim.expected_version": 1,
     "save_expense_program.expected_version": 1,
     "save_expense_program.state": "on",
+    "choose_field_account_cadence.cadence": "biweekly",
+    "choose_field_account_cadence.expected_version": 1,
+    "close_field_account_cycle.currency": "usd",
+    "close_field_account_cycle.number": 1,
+    "read_field_account_close.currency": "usd",
+    "read_field_account_close.number": 1,
+    "read_field_account_cycles.before": null,
+    "read_field_account_integrity.list": "open",
+    "repair_field_account_integrity_case.expected_version": 2,
+    "read_field_account_cycles.currency": "usd",
     "save_field_account_publication.expected_version": 0,
     "save_field_account_publication.profile": "activity_only",
     "save_field_support_updates.expected_version": 1,
