@@ -65,6 +65,7 @@ import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { MenuHistory } from "../../../pages/document/PageHistory";
 import { EditingNotice } from "./editing-notice";
+import { HeldDelete } from "./held-delete";
 import { DocumentEditor } from "./held-document";
 import { OldAddresses } from "./old-addresses";
 import {
@@ -1034,6 +1035,7 @@ function NativeDocumentFormBridge({
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
   const isHeld = loadedSave?.isHeld ?? false;
+  const deletion = loadedSave?.deletion ?? null;
 
   useDocumentLockRelease({
     apiRoute: releaseHead.apiRoute,
@@ -1132,6 +1134,7 @@ function NativeDocumentFormBridge({
         />
       ) : null}
       <DocumentTextRecord
+        deletion={deletion}
         isSending={
           processing ||
           backgroundProcessing ||
@@ -1146,7 +1149,10 @@ function NativeDocumentFormBridge({
         payloadAsksOnLinks={!studioConfig.hasDrafts}
       />
       {studioConfig.hasDrafts ? (
-        <DocumentUndoneText status={saveStatus} />
+        <DocumentUndoneText
+          isDeleting={deletion !== null}
+          status={saveStatus}
+        />
       ) : null}
       {studioConfig.hasDrafts || saveCheckedSlug === "navigation" ? (
         <DocumentSaveAnnouncer
@@ -1549,6 +1555,7 @@ function NativeCollectionEditor({
             >
               <DocumentEditor collection={studioCollection} isHeld={isHeld}>
                 <ReadableTextInputs root={payloadEditRoot} />
+                <HeldDelete root={payloadEditRoot} />
                 <DefaultEditView
                   {...props}
                   SaveButton={

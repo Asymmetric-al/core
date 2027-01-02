@@ -34,8 +34,11 @@ type DelayedAnswer = {
   stale: StaleDocument | null;
 };
 
+export type Deletion = "failed" | "sent";
+
 export type LoadedSave = {
   readonly conflict: StaleDocument | null;
+  readonly deletion: Deletion | null;
   readonly editing: Editing | null;
   readonly isHeld: boolean;
   readonly refusals: number;
@@ -49,6 +52,7 @@ export type LoadedSave = {
 
 const NEVER_LOADED: LoadedSave = {
   conflict: null,
+  deletion: null,
   editing: null,
   isHeld: false,
   refusals: 0,
@@ -144,6 +148,14 @@ export function refuseEditing(key: string, holds: boolean): void {
       isHeld: holds || current.isHeld,
       refusals: current.refusals + 1,
     });
+  }
+}
+
+export function noteDeletion(key: string, deletion: Deletion | null): void {
+  const current = readLoadedSave(key);
+
+  if (current) {
+    publish(key, { ...current, deletion });
   }
 }
 

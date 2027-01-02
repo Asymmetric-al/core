@@ -9,7 +9,10 @@ import {
 } from "../../../../apps/admin/src/cms/editor-calls";
 import { WEB_STUDIO_SAVE_KEY_HEADER } from "../../../../apps/admin/src/cms/save-key";
 import {
+  DOCUMENT_NAMES,
   EDITING_MOVED_CODE,
+  heldByAnother,
+  isSaveCheckedCollection,
   STALE_DOCUMENT_CODE,
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../../apps/admin/src/cms/stale-document";
@@ -264,6 +267,31 @@ export function startEditingServer(me: Person) {
     return savedDocument(key);
   }
 
+  function remove(key: string, { person }: Session): Response {
+    const [collection] = key.split("/");
+    const active = activeRow(key);
+
+    if (active && active.holder.id !== person.id) {
+      return Response.json(
+        {
+          errors: isSaveCheckedCollection(collection)
+            ? [{ message: heldByAnother(DOCUMENT_NAMES[collection]) }]
+            : [],
+        },
+        { status: 423 },
+      );
+    }
+
+    const removed = savedDocument(key);
+    documents.delete(key);
+
+    for (const row of rowsOf(key)) {
+      rows.delete(row.id);
+    }
+
+    return removed;
+  }
+
   function editingNow(key: string, { person, session }: Session): Editing {
     const lease = liveLease(key);
     const row = activeRow(key);
@@ -385,7 +413,9 @@ export function startEditingServer(me: Person) {
     const asked = new URL(url, "http://localhost").searchParams;
     const key = keyOf(asked.get("collection") ?? "", asked.get("id") ?? "");
 
-    return Response.json(editingNow(key, by));
+    return documents.has(key)
+      ? Response.json(editingNow(key, by))
+      : refused(404, "NotFound");
   }
 
   function serveDocument(request: EditorRequest): Response | null {
@@ -403,6 +433,10 @@ export function startEditingServer(me: Person) {
         id: key.split("/")[1],
         updatedAt: instant(stored.savedAt),
       });
+    }
+
+    if (request.method === "DELETE") {
+      return remove(key, calledFrom(request.headers));
     }
 
     return request.method === "PATCH"

@@ -1,0 +1,301 @@
+// @vitest-environment jsdom
+
+import { fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { installPopovers } from "./web-studio-browser";
+import {
+  asksBeforeUnload,
+  closeStudio,
+  DOC,
+  field,
+  pass,
+  router,
+  state,
+  toasts,
+  type,
+} from "./web-studio-payload-editor";
+import {
+  button,
+  comeBackToTab,
+  connectEditing,
+  fieldIn,
+  KEPT,
+  KIND,
+  KINDS,
+  ME,
+  notices,
+  noticeText,
+  openDocument,
+  openInside,
+  OTHER,
+  press,
+  river,
+  save,
+  saves,
+  sent,
+  watchReload,
+} from "./web-studio-takeover";
+
+import type {
+  EditedCollection,
+  EditingServer,
+} from "./web-studio-editing-server";
+
+const NEWER =
+  "A newer version was saved. Compare or copy your changes, then reload.";
+
+let editing: EditingServer;
+
+beforeAll(installPopovers);
+
+beforeEach(() => {
+  ({ editing } = connectEditing());
+  router.push.mockClear();
+});
+
+afterEach(closeStudio);
+
+const wait = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+const serverError = () => new Response(null, { status: 500 });
+
+const lost = (): Response => {
+  throw new TypeError("Failed to fetch");
+};
+
+const stored = (collection: EditedCollection) =>
+  editing.read(collection, DOC).values[KIND[collection].text];
+
+const deletes = (collection: EditedCollection) =>
+  sent("DELETE", `/api/${collection}/`);
+
+const deleteItem = (place: HTMLElement = document.body) =>
+  within(place).getByRole("menuitem", { hidden: true, name: "Delete" });
+
+const deleteWindow = () =>
+  document.querySelector<HTMLElement>('dialog[open][role="alertdialog"]');
+
+async function askToDelete(place: HTMLElement = document.body) {
+  await press(
+    within(place).getByRole("button", {
+      hidden: true,
+      name: "More options: Document",
+    }),
+  );
+  await press(deleteItem(place));
+  await pass(500);
+}
+
+async function confirmDelete() {
+  const open = deleteWindow();
+
+  if (!open) {
+    throw new Error("No window asks before deleting");
+  }
+
+  await press(
+    within(open).getByRole("button", { hidden: true, name: "Confirm" }),
+  );
+}
+
+async function typeWords(collection: EditedCollection) {
+  await openDocument(collection);
+  type(KIND[collection].text, "My words");
+  await pass(700);
+}
+
+describe("a Delete the server refuses", () => {
+  it.each(KINDS)("leaves my words in the %s unsaved", async (collection) => {
+    const { name, text } = KIND[collection];
+    await typeWords(collection);
+    river(collection).takesOver();
+    await askToDelete();
+    await confirmDelete();
+    await pass(1000);
+    expect(deletes(collection)).toHaveLength(1);
+    expect(toasts()).toEqual([
+      `Someone else is editing this ${name}. Wait until they finish, then try again.`,
+    ]);
+    expect(field(text).value).toBe("My words");
+    expect(noticeText()).toContain(
+      `river@example.org is editing this ${name}.`,
+    );
+    expect(noticeText()).toContain(KEPT);
+    expect(button("Compare changes")).toBeTruthy();
+    expect(asksBeforeUnload()).toBe(true);
+    expect(state().badge).toBe("Not saved");
+
+    await press(button("Take over editing"));
+    await pass(4000);
+    await save(collection);
+    expect(notices()).toEqual([]);
+    expect(field(text).value).toBe("My words");
+    expect(stored(collection)).toBe("My words");
+    expect(asksBeforeUnload()).toBe(false);
+  });
+
+  it.each(KINDS)(
+    "never lets a newer version replace my words in the %s",
+    async (collection) => {
+      const { text } = KIND[collection];
+      await typeWords(collection);
+      river(collection).takesOver();
+      river(collection).saves({ [text]: "River wrote this" });
+      river(collection).types();
+      await askToDelete();
+      await confirmDelete();
+      await pass(1000);
+      expect(noticeText()).toContain(NEWER);
+      expect(button("Compare changes")).toBeTruthy();
+      expect(field(text).value).toBe("My words");
+      const reload = watchReload();
+      await press(button("Reload"));
+      expect(reload).toHaveReturnedWith(true);
+      expect(field(text).value).toBe("My words");
+    },
+  );
+});
+
+describe("a Delete that fails", () => {
+  it.each(
+    KINDS.flatMap((collection) => [
+      { answer: serverError, collection, why: "the server failed" },
+      { answer: lost, collection, why: "the connection was lost" },
+    ]),
+  )(
+    "leaves my words in the $collection unsaved because $why",
+    async ({ answer, collection }) => {
+      const { text } = KIND[collection];
+      await typeWords(collection);
+      editing.meet("DELETE", `/api/${collection}/`, answer);
+      await askToDelete();
+      await confirmDelete();
+      await pass(500);
+      expect(deletes(collection)).toHaveLength(1);
+      expect(field(text).value).toBe("My words");
+      expect(asksBeforeUnload()).toBe(true);
+      expect(state().badge).toBe("Unsaved changes");
+
+      await save(collection);
+      expect(stored(collection)).toBe("My words");
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
+
+  it.each(KINDS)(
+    "never takes my words in the %s for stored meanwhile",
+    async (collection) => {
+      const { text } = KIND[collection];
+      await typeWords(collection);
+      editing.meet("DELETE", `/api/${collection}/`, async () => {
+        await wait(3000);
+
+        return serverError();
+      });
+      await askToDelete();
+      await confirmDelete();
+      router.refresh();
+      await pass(2000);
+      expect(field(text).value).toBe("My words");
+      expect(saves(collection)).toEqual([]);
+      await pass(1500);
+      expect(asksBeforeUnload()).toBe(true);
+      await save(collection);
+      expect(stored(collection)).toBe("My words");
+    },
+  );
+
+  it.each(KINDS)(
+    "asks before the drawer with my words in the %s closes",
+    async (collection) => {
+      const drawer = await openInside("pages", collection);
+      const words = fieldIn(drawer, KIND[collection].text);
+      fireEvent.change(words, { target: { value: "My words" } });
+      await pass(700);
+      editing.meet("DELETE", `/api/${collection}/${OTHER}`, serverError);
+      await askToDelete(drawer);
+      await confirmDelete();
+      await pass(500);
+      fireEvent.click(
+        within(drawer).getByRole("button", { hidden: true, name: "Close" }),
+      );
+      await pass(300);
+      expect(
+        screen.getByRole("button", { hidden: true, name: "Leave anyway" }),
+      ).toBeTruthy();
+      expect(words.value).toBe("My words");
+    },
+  );
+});
+
+describe("a Delete that works", () => {
+  it.each(KINDS)(
+    "asks about and sends nothing more of the %s",
+    async (collection) => {
+      await typeWords(collection);
+      await askToDelete();
+      await confirmDelete();
+      await pass(500);
+      expect(router.push).toHaveBeenCalledExactlyOnceWith(
+        `/web-studio/collections/${collection}`,
+      );
+      expect(asksBeforeUnload()).toBe(false);
+      await pass(8000);
+      expect(saves(collection)).toEqual([]);
+    },
+  );
+});
+
+describe("Delete while I can only read", () => {
+  it.each(KINDS)("is off in the %s", async (collection) => {
+    await openDocument(collection, {
+      before: () => river(collection).types(),
+    });
+    await pass(1000);
+    expect(deleteItem().getAttribute("aria-disabled")).toBe("true");
+    await askToDelete();
+    expect(deleteWindow()).toBeNull();
+
+    await press(button("Take over editing"));
+    await pass(2000);
+    expect(notices()).toEqual([]);
+    expect(deleteItem().hasAttribute("aria-disabled")).toBe(false);
+    await askToDelete();
+    expect(deleteWindow()).not.toBeNull();
+  });
+
+  it.each(KINDS)(
+    "closes its window when somebody takes the %s over",
+    async (collection) => {
+      await typeWords(collection);
+      await askToDelete();
+      expect(deleteWindow()).not.toBeNull();
+      river(collection).takesOver();
+      comeBackToTab();
+      await pass(1500);
+      expect(deleteWindow()).toBeNull();
+      expect(noticeText()).toContain(KEPT);
+      expect(asksBeforeUnload()).toBe(true);
+      expect(deletes(collection)).toEqual([]);
+      expect(editing.holder(collection, DOC)).not.toEqual(ME);
+    },
+  );
+
+  it("stays on in the page above a held one", async () => {
+    const drawer = await openInside("pages", "pages", () =>
+      river("pages").types(),
+    );
+
+    expect(deleteItem(drawer).hasAttribute("aria-disabled")).toBe(false);
+    await askToDelete(drawer);
+    await confirmDelete();
+    await pass(1000);
+    expect(deletes("pages").map(({ url }) => url)).toEqual([
+      `/web-studio/api/pages/${OTHER}`,
+    ]);
+  });
+});

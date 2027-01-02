@@ -115,6 +115,12 @@ async function pendingAutosave(answer = failed(503)) {
 const question = (name: string) =>
   screen.getByRole("button", { name, hidden: true });
 
+const openQuestion = () =>
+  screen.queryByRole("alertdialog", {
+    hidden: true,
+    name: "Leave without saving",
+  });
+
 describe("leaving a document", () => {
   it("keeps the text and retries after Stay on Create New", async () => {
     const drawer = await pendingAutosave();
@@ -166,7 +172,7 @@ describe("leaving a document", () => {
     const drawer = await openDrawer(true);
     await choose(drawer, "create");
     expect(title(drawer)).toHaveProperty("value", "");
-    expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+    expect(openQuestion()).toBeNull();
     await pass(3500);
     expect(network.saves.map(({ body }) => body.title)).toEqual(["Behind"]);
   });
@@ -301,7 +307,7 @@ async function editDrawer() {
 }
 
 function ownQuestion(input: HTMLElement) {
-  const prompt = screen.queryByRole("alertdialog", { hidden: true });
+  const prompt = openQuestion();
 
   expect(prompt).not.toBeNull();
   expect(input.closest(".doc-drawer")?.contains(prompt)).toBe(true);

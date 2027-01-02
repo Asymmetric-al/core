@@ -10,6 +10,7 @@ import { z } from "zod";
 import { isSavedLater } from "../../../../../cms/stale-document";
 import {
   isAnswerAwaited,
+  noteDeletion,
   passOverPageData,
   resumeSave,
   takePageData,
@@ -17,6 +18,7 @@ import {
 import { resumeMenuRestore } from "../../../shell/web-studio-document-save";
 import { useSavedTexts } from "../../../shell/web-studio-saved-texts";
 
+import type { Deletion } from "../../../shell/web-studio-loaded-save";
 import type { RecordedText } from "../../../shell/web-studio-saved-texts";
 import type { FormState } from "payload";
 import type { RefObject } from "react";
@@ -62,11 +64,13 @@ function asFirstValues(fields: FormState): FormState {
 }
 
 export function DocumentTextRecord({
+  deletion,
   isSending,
   savedAt,
   saveKey,
   textRef,
 }: {
+  deletion: Deletion | null;
   isSending: boolean;
   savedAt: string | null;
   saveKey: string | null;
@@ -78,6 +82,19 @@ export function DocumentTextRecord({
 
   useEffect(() => {
     const { hasLeft, typed } = textRef.current;
+
+    if (deletion && !modified && typed) {
+      if (deletion === "failed") {
+        setModified(true);
+      }
+
+      return;
+    }
+
+    if (deletion === "failed" && saveKey) {
+      noteDeletion(saveKey, null);
+    }
+
     const now = { fields, isSending, savedAt };
     const unsaved = hasLeft && typed?.isSending ? typed : now;
 
@@ -89,6 +106,7 @@ export function DocumentTextRecord({
       saveKey,
     };
   }, [
+    deletion,
     dispatchFields,
     fields,
     isSending,

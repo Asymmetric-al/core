@@ -113,6 +113,7 @@ vi.mock(
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => ({ code: "en" }),
+    useModal: () => ({ closeModal: vi.fn(), modalState: {} }),
     useAllFormFields: () => [{}],
     useForm: () => ({ formRef: { current: null }, isValid: true }),
     useFormBackgroundProcessing: () => false,

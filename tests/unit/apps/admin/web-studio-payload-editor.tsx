@@ -69,6 +69,7 @@ export const PERSON = "00000000-0000-4000-8000-0000000000c1";
 
 const ALL_ALLOWED = {
   create: true,
+  delete: true,
   fields: true,
   read: true,
   update: true,
@@ -368,7 +369,7 @@ function studioNetwork() {
         historyRequests.push(new URLSearchParams(search));
       }
 
-      const method = init?.method ?? request?.method ?? "GET";
+      const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
       const headers = new Headers(init?.headers ?? request?.headers);
 
       const { editing } = formStateServer;
@@ -417,7 +418,7 @@ function studioNetwork() {
           throw new TypeError("Failed to fetch");
         }
 
-        if (method.toUpperCase() === "POST") {
+        if (method === "POST") {
           const { value } = preferenceSchema.parse(
             await new Request(
               request ?? new URL(pathname, window.location.href),
