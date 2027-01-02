@@ -1,10 +1,14 @@
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
-import { newPublicForm } from "@asym/lib/cms/public-form";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { editingAnswer } from "../../../../apps/admin/src/cms/editor-calls";
-import { editingCalls } from "./support/editing-calls";
+import {
+  editedDocuments,
+  editingCalls,
+  KINDS,
+  LOCK_ROWS,
+} from "./support/editing-calls";
 
 import type { CmsStack, Person } from "./cms-harness";
 import type { EditedKind } from "./support/editing-calls";
@@ -12,8 +16,6 @@ import type { EditedKind } from "./support/editing-calls";
 const tenant = randomUUID();
 const site = randomUUID();
 const otherSite = randomUUID();
-
-const KINDS = ["pages", "navigation", "media", "forms"] as const;
 
 const keepsSessions = (kind: EditedKind) =>
   kind === "pages" || kind === "navigation";
@@ -29,33 +31,6 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
   let ana: Person;
   let ben: Person;
 
-  const make: Record<EditedKind, () => Promise<{ id: string }>> = {
-    forms: async () => {
-      const form = await s.service.serviceCreate(s.payload, {
-        collection: "forms",
-        data: {
-          site,
-          tenant,
-          title: "Contact",
-          definition: newPublicForm("general_inquiry"),
-        },
-      });
-
-      s.created.push(["forms", form.id]);
-
-      return form;
-    },
-    media: async () => await s.media(tenant),
-    navigation: async () => {
-      await s.admin.query("delete from cms.navigation where site_id=$1", [
-        site,
-      ]);
-
-      return await s.navigation(tenant, site);
-    },
-    pages: async () => await s.page(tenant, site),
-  };
-
   beforeAll(async () => {
     s = await bootCmsStack();
     ana = { ...(await s.person(tenant)), selectedWebsite: site };
@@ -70,25 +45,24 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
     await s?.cleanup();
   });
 
-  const { ask, leaves, seenBy, takeOver, types } = editingCalls(() => s);
+  const make = editedDocuments(() => s, { site, tenant });
+
+  const {
+    ask,
+    leaves,
+    locksOf: rows,
+    seenBy,
+    takeOver,
+    types,
+  } = editingCalls(() => s);
 
   const signIn = async (person: Person) =>
     await ask(person, "pages", randomUUID());
 
-  const locks = `select l.id, l.updated_at as at, u.principal_links_id as holder
-    from cms.payload_locked_documents l
-    join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
-    join cms.payload_locked_documents_rels u on u.parent_id=l.id and u.path='user'
-    where $1 in (d.pages_id,d.navigation_id,d.media_id,d.forms_id) order by l.updated_at desc`;
-
-  const rows = async (id: string) =>
-    (await s.admin.query<{ id: string; at: Date; holder: string }>(locks, [id]))
-      .rows;
-
   const age = async (id: string) =>
     await s.admin.query(
       `update cms.payload_locked_documents set updated_at=clock_timestamp()-interval '301 seconds'
-       where id in (select id from (${locks}) as held)`,
+       where id in (select id from (${LOCK_ROWS}) as held)`,
       [id],
     );
 
@@ -258,7 +232,7 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
       expect(late).toMatchObject({ holder: ana.id, state: "another" });
 
       await s.admin.query(
-        `delete from cms.payload_locked_documents where id in (select id from (${locks}) as held)`,
+        `delete from cms.payload_locked_documents where id in (select id from (${LOCK_ROWS}) as held)`,
         [id],
       );
       await expect(seenBy(ben, kind, id)).resolves.toEqual(late);

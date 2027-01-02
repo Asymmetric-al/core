@@ -1,0 +1,163 @@
+import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import { randomUUID } from "node:crypto";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+
+import { LOCKED_DOCUMENTS_SLUG } from "../../../../apps/admin/src/cms/document-locks";
+import { editedDocuments, editingCalls, KINDS } from "./support/editing-calls";
+
+import type { CmsStack, Person } from "./cms-harness";
+
+const tenant = randomUUID();
+const site = randomUUID();
+
+const BATCHES = 6;
+const AT_ONCE = 5;
+
+const pause = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+type Find = CmsStack["payload"]["db"]["find"];
+
+test.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
+  expect(ADMIN_URL).not.toBe("");
+});
+
+describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
+  let s: CmsStack;
+  let ana: Person;
+  let ben: Person;
+
+  const make = editedDocuments(() => s, { site, tenant });
+
+  const { locksOf, saves, seenBy, takeOver, types } = editingCalls(() => s);
+
+  beforeAll(async () => {
+    s = await bootCmsStack();
+    ana = { ...(await s.person(tenant)), selectedWebsite: site };
+    ben = { ...(await s.person(tenant)), selectedWebsite: site };
+    await s.site(tenant, site);
+  }, 120_000);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await s?.cleanup();
+  });
+
+  function stopAfterReading(which: (args: Parameters<Find>[0]) => boolean) {
+    const { db } = s.payload;
+    const find = db.find.bind(db);
+    const reached = Promise.withResolvers<undefined>();
+    const released = Promise.withResolvers<undefined>();
+    let isArmed = true;
+
+    vi.spyOn(db, "find").mockImplementation(async (args) => {
+      const found = await find(args);
+
+      if (isArmed && args.collection === LOCKED_DOCUMENTS_SLUG && which(args)) {
+        isArmed = false;
+        reached.resolve(undefined);
+        await released.promise;
+      }
+
+      return found;
+    });
+
+    return {
+      goOn: () => released.resolve(undefined),
+      reached: reached.promise,
+    };
+  }
+
+  it.each(KINDS)(
+    "hands a %s document over although a typing check is under way",
+    async (kind) => {
+      const { id } = await make[kind]();
+      const tab = randomUUID();
+      const mine = randomUUID();
+      await types(ana, kind, id, tab);
+      const shown = await seenBy(ben, kind, id);
+
+      const check = stopAfterReading(
+        ({ where }) => Object.keys(where ?? {}).length === 0,
+      );
+
+      const typing = types(ana, kind, id, tab);
+      await check.reached;
+      const taken = await takeOver(ben, kind, id, shown, mine);
+      check.goOn();
+      await typing;
+
+      expect(taken.status, JSON.stringify(taken.json)).toBe(200);
+      const held = await locksOf(id);
+      expect(held.map(({ holder }) => holder)).toEqual([ben.id]);
+      const now = await seenBy(ben, kind, id, mine);
+      expect(now).toMatchObject({ holder: ben.id, state: "mine" });
+      await expect(seenBy(ana, kind, id, tab)).resolves.toMatchObject({
+        holder: ben.id,
+        state: "another",
+      });
+      await expect(saves(ana, kind, id, shown, tab)).resolves.toMatchObject({
+        status: 423,
+      });
+      await expect(saves(ben, kind, id, now, mine)).resolves.toMatchObject({
+        status: 200,
+      });
+    },
+  );
+
+  it.each(["pages", "forms"] as const)(
+    "never gives a %s document back while the other person types on",
+    async (kind) => {
+      async function round() {
+        const { id } = await make[kind]();
+        const tab = randomUUID();
+        const mine = randomUUID();
+        await types(ana, kind, id, tab);
+        const work = new AbortController();
+
+        const typing = (async () => {
+          while (!work.signal.aborted) {
+            await types(ana, kind, id, tab);
+          }
+        })();
+
+        await pause(Math.random() * 100);
+        const shown = await seenBy(ben, kind, id);
+        const { status } = await takeOver(ben, kind, id, shown, mine);
+        await pause(50);
+        work.abort();
+        await typing;
+        const { state } = await seenBy(ben, kind, id, mine);
+
+        return `${status} ${state}`;
+      }
+
+      const rounds: string[] = [];
+
+      for (let batch = 0; batch < BATCHES; batch += 1) {
+        rounds.push(
+          ...(await Promise.all(Array.from({ length: AT_ONCE }, round))),
+        );
+      }
+
+      expect(rounds).toEqual(
+        Array.from({ length: BATCHES * AT_ONCE }, () => "200 mine"),
+      );
+    },
+    120_000,
+  );
+});

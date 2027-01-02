@@ -1,3 +1,4 @@
+import { newPublicForm } from "@asym/lib/cms/public-form";
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 
@@ -8,12 +9,30 @@ import {
   editingAnswer,
   EDITOR_CALL_HEADER,
   EDITOR_LEFT_HEADER,
+  LOCK_GENERATION_HEADER,
 } from "../../../../../apps/admin/src/cms/editor-calls";
+import { WEB_STUDIO_SAVE_KEY_HEADER } from "../../../../../apps/admin/src/cms/save-key";
+import { WEB_STUDIO_LOADED_AT_HEADER } from "../../../../../apps/admin/src/cms/stale-document";
 
 import type { Editing } from "../../../../../apps/admin/src/cms/editor-calls";
 import type { CmsStack, Person } from "../cms-harness";
 
 export type EditedKind = "forms" | "media" | "navigation" | "pages";
+
+export const KINDS = ["pages", "navigation", "media", "forms"] as const;
+
+const TEXT: Record<EditedKind, string> = {
+  forms: "title",
+  media: "alt",
+  navigation: "label",
+  pages: "title",
+};
+
+export const LOCK_ROWS = `select l.id, l.updated_at as at, u.principal_links_id as holder
+  from cms.payload_locked_documents l
+  join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
+  join cms.payload_locked_documents_rels u on u.parent_id=l.id and u.path='user'
+  where $1 in (d.pages_id,d.navigation_id,d.media_id,d.forms_id) order by l.updated_at desc`;
 
 const address = `/web-studio/api${EDITING_PATH}`;
 
@@ -42,6 +61,13 @@ export function editingCalls(stack: () => CmsStack) {
 
   return {
     ask,
+    locksOf: async (id: string) =>
+      (
+        await stack().admin.query<{ id: string; at: Date; holder: string }>(
+          LOCK_ROWS,
+          [id],
+        )
+      ).rows,
     leaves: async (
       person: Person,
       kind: EditedKind,
@@ -55,6 +81,28 @@ export function editingCalls(stack: () => CmsStack) {
         `/web-studio/api/payload-locked-documents?depth=0&where[document.value][equals]=${id}&where[document.relationTo][equals]=${kind}&where[user.value][equals]=${person.id}`,
         undefined,
         { headers: { [EDITOR_LEFT_HEADER]: `${tab}:${order}` } },
+      ),
+    saves: async (
+      person: Person,
+      kind: EditedKind,
+      id: string,
+      { generation, savedAt }: Pick<Editing, "generation" | "savedAt">,
+      tab: string,
+      text = "My words",
+    ) =>
+      await stack().restAs(
+        person,
+        "PATCH",
+        `/web-studio/api/${kind}/${id}?depth=0&draft=true`,
+        { [TEXT[kind]]: text },
+        {
+          headers: {
+            [EDITOR_CALL_HEADER]: `${tab}:3`,
+            [LOCK_GENERATION_HEADER]: String(generation),
+            [WEB_STUDIO_LOADED_AT_HEADER]: savedAt,
+            [WEB_STUDIO_SAVE_KEY_HEADER]: randomUUID(),
+          },
+        },
       ),
     seenBy: async (
       person: Person,
@@ -92,5 +140,37 @@ export function editingCalls(stack: () => CmsStack) {
         returnLockStatus: true,
         updateLastEdited: true,
       }),
+  };
+}
+
+export function editedDocuments(
+  stack: () => CmsStack,
+  { site, tenant }: { site: string; tenant: string },
+): Record<EditedKind, () => Promise<{ id: string }>> {
+  return {
+    forms: async () => {
+      const form = await stack().service.serviceCreate(stack().payload, {
+        collection: "forms",
+        data: {
+          site,
+          tenant,
+          title: "Contact",
+          definition: newPublicForm("general_inquiry"),
+        },
+      });
+
+      stack().created.push(["forms", form.id]);
+
+      return form;
+    },
+    media: async () => await stack().media(tenant),
+    navigation: async () => {
+      await stack().admin.query("delete from cms.navigation where site_id=$1", [
+        site,
+      ]);
+
+      return await stack().navigation(tenant, site);
+    },
+    pages: async () => await stack().page(tenant, site),
   };
 }

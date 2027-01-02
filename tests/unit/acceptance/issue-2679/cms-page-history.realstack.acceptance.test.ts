@@ -394,7 +394,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
 
         for (const target of [
           `insert on cms.page_checkpoints for each row when (new.page_id='${id}' and new.cause='taken_over')`,
-          `insert on cms.payload_locked_documents_rels for each row when (new.pages_id='${id}')`,
+          `update on cms.payload_locked_documents_rels for each row when (new.principal_links_id='${editor.id}')`,
           `update on cms.payload_kv for each row when (new.key='studio-lease:pages:${id}')`,
         ]) {
           await s.admin

@@ -132,41 +132,55 @@ export function startEditingServer(me: Person) {
     return row;
   }
 
-  function checkForm(key: string, { person, session }: Session, renews = true) {
-    const active = activeRow(key);
+  function startCheck(
+    key: string,
+    { person, session }: Session,
+    renews = true,
+  ) {
+    const readable = new Set(rows.keys());
 
-    if (active && renews && active.holder.id === person.id) {
-      rows.set(active.id, { ...active, updatedAt: now() });
-    }
+    return () => {
+      const active = rowsOf(key).find(
+        (row) => readable.has(row.id) && isActive(row),
+      );
 
-    if (!active) {
-      for (const row of rows.values()) {
-        if (row.key.split("/")[0] === key.split("/")[0] && !isActive(row)) {
-          rows.delete(row.id);
+      if (active && renews && active.holder.id === person.id) {
+        rows.set(active.id, { ...active, updatedAt: now() });
+      }
+
+      if (!active) {
+        for (const row of rows.values()) {
+          if (row.key.split("/")[0] === key.split("/")[0] && !isActive(row)) {
+            rows.delete(row.id);
+          }
+        }
+
+        addRow(key, person, now());
+      }
+
+      const own = rowsOf(key).find(({ holder }) => holder.id === person.id);
+
+      if (own && keepsSessions(key)) {
+        const lease = liveLease(key);
+        const until = now() + LOCK_MS;
+
+        if (!lease) {
+          leases.set(key, {
+            actor: person,
+            generation: 0,
+            lock: own.id,
+            session,
+            until,
+          });
+        } else if (lease.session === session) {
+          leases.set(key, { ...lease, lock: own.id, until });
         }
       }
+    };
+  }
 
-      addRow(key, person, now());
-    }
-
-    const own = rowsOf(key).find(({ holder }) => holder.id === person.id);
-
-    if (own && keepsSessions(key)) {
-      const lease = liveLease(key);
-      const until = now() + LOCK_MS;
-
-      if (!lease) {
-        leases.set(key, {
-          actor: person,
-          generation: 0,
-          lock: own.id,
-          session,
-          until,
-        });
-      } else if (lease.session === session) {
-        leases.set(key, { ...lease, lock: own.id, until });
-      }
-    }
+  function checkForm(key: string, by: Session, renews?: boolean) {
+    startCheck(key, by, renews)();
   }
 
   function refusal(
@@ -338,11 +352,13 @@ export function startEditingServer(me: Person) {
       return refused(409, "APIError");
     }
 
-    for (const row of rowsOf(key)) {
+    const [kept, ...others] = rowsOf(key);
+
+    for (const row of others) {
       rows.delete(row.id);
     }
 
-    const { id } = addRow(key, by.person, now());
+    const { id } = addRow(key, by.person, now(), kept?.id);
 
     if (keepsSessions(key)) {
       leases.set(key, {
@@ -516,6 +532,7 @@ export function startEditingServer(me: Person) {
           values,
         });
       },
+      startsTyping: () => startCheck(key, by),
       takesOver: () => takeOver(key, by, editingNow(key, by)),
       types: () => {
         checkForm(key, by);

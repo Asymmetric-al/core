@@ -1744,6 +1744,36 @@ async function putLock(
     select id,'document',${id}::uuid from kept`);
 }
 
+async function passLock(
+  db: WriteSession["db"],
+  { collection, id }: EditedDraft,
+  { actor, until }: Pick<Lease, "actor" | "until">,
+): Promise<string | null> {
+  const at = new Date(until - EDITING_SECONDS * 1000).toISOString();
+
+  const { rows } = await db.execute(sql`
+    with kept as (
+      select l.id from cms.payload_locked_documents l
+      join cms.payload_locked_documents_rels d on d.parent_id=l.id and d.path='document'
+      join cms.payload_locked_documents_rels u on u.parent_id=l.id and u.path='user'
+      where d.${LOCK_COLUMN[collection]}=${id}
+      order by l.updated_at desc,l.id limit 1
+    ), others as (
+      delete from cms.payload_locked_documents where id in (
+        select parent_id from cms.payload_locked_documents_rels
+        where path='document' and ${LOCK_COLUMN[collection]}=${id}
+          and parent_id not in (select id from kept)
+      )
+    ), held as (
+      update cms.payload_locked_documents_rels set principal_links_id=${actor}::uuid
+      where path='user' and parent_id in (select id from kept)
+    )
+    update cms.payload_locked_documents set updated_at=${at}
+    where id in (select id from kept) returning id`);
+
+  return z.object({ id: z.guid() }).optional().parse(rows[0])?.id ?? null;
+}
+
 async function putLease(
   db: WriteSession["db"],
   document: LockedDraft,
@@ -1784,21 +1814,20 @@ export async function takeOverEditing(
   }
 
   await sealDraft(db, actor, document, now.savedAt);
-  await db.execute(sql`
-    delete from cms.payload_locked_documents where id in (
-      select parent_id from cms.payload_locked_documents_rels
-      where path='document' and ${LOCK_COLUMN[document.collection]}=${document.id}
-    )`);
 
-  const lease = {
+  const turn = {
     actor: actor.userId,
     generation: now.generation + 1,
-    lock: crypto.randomUUID(),
     session: call.page,
     until: Date.now() + EDITING_SECONDS * 1000,
   };
 
-  await putLock(db, document, lease);
+  const lock = await passLock(db, document, turn);
+  const lease = { ...turn, lock: lock ?? crypto.randomUUID() };
+
+  if (lock === null) {
+    await putLock(db, document, lease);
+  }
 
   if (keepsTurns(document)) {
     await putLease(db, document, lease);

@@ -302,6 +302,26 @@ describe("taking over", () => {
     return { before, name };
   }
 
+  it.each(KINDS)(
+    "keeps the %s although the other person was typing at that moment",
+    async (collection) => {
+      const name = KIND[collection].text;
+      await openDocument(collection, {
+        before: () => river(collection).types(),
+      });
+      await pass(1500);
+      const finishTyping = river(collection).startsTyping();
+      await press(button("Take over editing"));
+      await pass(500);
+      finishTyping();
+      expect(editing.holder(collection, DOC)).toEqual(ME);
+      type(name, "My words");
+      await save(collection);
+      expect(notices()).toEqual([]);
+      expect(editing.read(collection, DOC).values[name]).toBe("My words");
+    },
+  );
+
   it.each(KEPT_IN_TURNS)(
     "sends my kept words in the %s once more",
     async (collection) => {
