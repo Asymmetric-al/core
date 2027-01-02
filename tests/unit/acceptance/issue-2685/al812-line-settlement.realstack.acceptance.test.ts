@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -13,6 +15,7 @@ import {
   attempt,
   endClean,
   inTx,
+  outcomeOf,
   requiredFixture,
   role,
   staff,
@@ -231,6 +234,165 @@ describe.skipIf(!ADMIN_URL)("AL-812: money around a changed line", () => {
             revision: 2,
           }),
         ).resolves.toMatchObject({ outcome: "recorded" });
+      }));
+
+    it("is enough after the other last date when one is cleared", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db, { cents: [25, 50] });
+        await changed(db, gift, "last_date", { date: gift.next });
+        await changed(db, gift, "last_date", {
+          line: lineOf(gift, 1).id,
+          date: gift.following,
+          revision: 2,
+        });
+
+        for (const ask of [preview, change]) {
+          await expect(
+            ask(db, gift, "last_date", { date: null, revision: 3 }),
+          ).resolves.toMatchObject(TOO_SMALL);
+        }
+
+        await expect(
+          changed(db, gift, "last_date", {
+            line: lineOf(gift, 1).id,
+            date: null,
+            revision: 3,
+          }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+        await expect(
+          changed(db, gift, "last_date", { date: null, revision: 4 }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+      }));
+
+    it("counts the processing fee when a last date is cleared", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db, { cents: [25, 50] });
+        await addFeeLine(db, gift, 33);
+        await changed(db, gift, "last_date", { date: gift.next });
+        await changed(db, gift, "last_date", {
+          line: lineOf(gift, 1).id,
+          date: gift.following,
+          revision: 2,
+        });
+        await expect(
+          changed(db, gift, "last_date", { date: null, revision: 3 }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+      }));
+  });
+
+  describe("a new amount with last dates still to come", () => {
+    async function amount(
+      gift: Gift,
+      line: number,
+      cents: number,
+      { fee = 0, revision = 2 } = {},
+    ) {
+      return await asCaller(
+        db,
+        gift.donor,
+        "SELECT public.change_recurring_amount($1,$2,$3,$4,$5,$6,$7) AS r",
+        [
+          gift.side.tenant,
+          gift.group,
+          lineOf(gift, line).id,
+          cents,
+          fee,
+          revision,
+          randomUUID(),
+        ],
+      );
+    }
+
+    async function cardFee(gift: Gift, cents: number) {
+      const [row] = await rowsOf(
+        db,
+        `SELECT (round(($2::bigint+30)*10000::numeric/(10000-(private.checkout_card_fee($1)->>'rate_bps')::integer))::bigint-$2)::integer AS fee`,
+        [gift.side.tenant, cents],
+      );
+
+      return readInteger(requiredFixture(row).fee);
+    }
+
+    it("leaves enough after another line ends", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db, { cents: [100, 100] });
+        await changed(db, gift, "last_date", { date: gift.following });
+        await expect(amount(gift, 1, 25)).resolves.toMatchObject({
+          ok: false,
+          code: "22023",
+          ...TOO_SMALL,
+        });
+        await expect(terms(db, lineOf(gift, 1).id)).resolves.toHaveLength(1);
+        await expect(
+          rowsOf(
+            db,
+            "SELECT id FROM public.recurring_provider_ops WHERE cohort_id=$1 AND request_kind='update_item_amount'",
+            [gift.cohort],
+          ),
+        ).resolves.toEqual([]);
+        await expect(amount(gift, 1, 49)).resolves.toMatchObject(TOO_SMALL);
+        expect(outcomeOf(await amount(gift, 1, 50))).toMatchObject({
+          outcome: "queued",
+        });
+      }));
+
+    it("leaves enough after every last date, not only the first", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db, { cents: [100, 100] });
+        await addLine(db, gift, 100, await fundOf(db, gift.side));
+        await changed(db, gift, "last_date", { date: gift.next });
+        await changed(db, gift, "last_date", {
+          line: lineOf(gift, 1).id,
+          date: gift.following,
+          revision: 2,
+        });
+        await expect(
+          amount(gift, 2, 25, { revision: 3 }),
+        ).resolves.toMatchObject(TOO_SMALL);
+      }));
+
+    it("may lower the line that ends first, or any line when all end together", () =>
+      inTx(db, async () => {
+        const first = await skippableGift(db, { cents: [100, 100] });
+        await changed(db, first, "last_date", { date: first.following });
+        expect(outcomeOf(await amount(first, 0, 25))).toMatchObject({
+          outcome: "queued",
+        });
+
+        const both = await skippableGift(db, { cents: [100, 100] });
+        await changed(db, both, "last_date", { date: both.following });
+        await changed(db, both, "last_date", {
+          line: lineOf(both, 1).id,
+          date: both.following,
+          revision: 2,
+        });
+        expect(
+          outcomeOf(await amount(both, 1, 25, { revision: 3 })),
+        ).toMatchObject({ outcome: "queued" });
+      }));
+
+    it("counts the new processing fee of that rest, not the one of now", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db, { cents: [100, 100] });
+        await addFeeLine(db, gift, 1);
+        await changed(db, gift, "last_date", { date: gift.following });
+        const fee = await cardFee(gift, 125);
+        expect(outcomeOf(await amount(gift, 1, 25, { fee }))).toMatchObject({
+          outcome: "queued",
+          new_total_cents: 125 + fee,
+        });
+      }));
+
+    it("still needs the smallest charge with the processing fee", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db, { cents: [100, 100] });
+        await addFeeLine(db, gift, 36);
+        await changed(db, gift, "last_date", { date: gift.following });
+        const fee = await cardFee(gift, 110);
+        expect(10 + (await cardFee(gift, 10))).toBeLessThan(50);
+        await expect(amount(gift, 1, 10, { fee })).resolves.toMatchObject(
+          TOO_SMALL,
+        );
       }));
   });
 

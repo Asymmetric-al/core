@@ -424,7 +424,8 @@ BEGIN
       FROM (SELECT r.active_cents, CASE WHEN r.line_id = p_line THEN v_last ELSE r.last_date END AS last_date
               FROM private.recurring_running_lines(p_tenant, p_group) AS r WHERE NOT r.is_fee_cover) AS x;
     -- After every last date, of this line or another, what is left is charged.
-    IF v_last IS NOT NULL AND p_action <> 'destination' AND EXISTS (
+    -- That also holds when this line's own last date is cleared.
+    IF p_action <> 'destination' AND EXISTS (
       WITH ends AS (
         SELECT r.active_cents, CASE WHEN r.line_id = p_line THEN v_last ELSE r.last_date END AS last_date
           FROM private.recurring_running_lines(p_tenant, p_group) AS r WHERE NOT r.is_fee_cover
@@ -1217,6 +1218,20 @@ BEGIN
       IF v_effective IS NULL OR v_total IS NULL OR v_fee IS DISTINCT FROM v_due
          OR v_total+v_fee NOT BETWEEN 50 AND 99999999 OR jsonb_array_length(v_item) IS DISTINCT FROM (CASE WHEN g.cover_fees THEN 2 ELSE 1 END) THEN
         RAISE EXCEPTION 'Invalid monthly amount or line' USING ERRCODE='22023';
+      END IF;
+      -- After every last date still to come, what is left is charged too. Its fee
+      -- never rises above the one this change sets.
+      IF EXISTS (
+        WITH ends AS (
+          SELECT CASE WHEN r.line_id=v_line THEN (p_change->>'cents')::bigint ELSE r.active_cents END AS cents,r.last_date
+            FROM private.recurring_running_lines(p_tenant,p_group) r WHERE NOT r.is_fee_cover
+        )
+        SELECT FROM (SELECT DISTINCT n.last_date FROM ends n WHERE n.last_date IS NOT NULL) b
+         CROSS JOIN LATERAL (
+           SELECT sum(n.cents)::bigint AS cents FROM ends n WHERE n.last_date IS NULL OR n.last_date>b.last_date) rest
+         WHERE rest.cents+least(v_fee,round((rest.cents+30)*10000::numeric
+                 /(10000-(private.checkout_card_fee(p_tenant)->>'rate_bps')::integer))::bigint-rest.cents)<50) THEN
+        RAISE EXCEPTION 'recurring_rest_too_small' USING ERRCODE='22023';
       END IF;
       v_idem := v_idem||':rev:'||(p_rev+1)||':update_amount';
       v_request := v_request||jsonb_build_object('items',v_item,'currency',g.currency,'term_rev',v_term,

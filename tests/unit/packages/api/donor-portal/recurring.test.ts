@@ -887,6 +887,23 @@ test("still calls an amount that can't be right a mistake in the request", async
   });
 });
 
+test("says that an amount leaves too little after another part ends", async () => {
+  const { portal, rpc, dispatch } = fixture();
+  rpc.mockResolvedValueOnce({
+    data: null,
+    error: { code: "22023", message: "recurring_rest_too_small" },
+  });
+
+  await expect(
+    portal.amount(groupId, { revision: 2, key, lineId, cents: 25, fee: 0 }),
+  ).rejects.toMatchObject({
+    status: 409,
+    message:
+      "The rest of your gift would be too small to charge. Raise it first, or stop the monthly gift.",
+  });
+  expect(dispatch.sendOperation).not.toHaveBeenCalled();
+});
+
 test("says why a paused gift cannot be skipped", async () => {
   const { portal, rpc } = fixture();
   rpc.mockResolvedValueOnce({
