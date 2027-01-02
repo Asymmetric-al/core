@@ -46,7 +46,7 @@ export function importingAgain(
   const inAsym = knownPeople(s);
   findKnownPeople(s, inAsym, (name) => name === "Dora");
 
-  const mapped = async (rows: readonly Row[]) => {
+  const mapped = async (rows: readonly Row[], addressService?: boolean) => {
     const { file, columns } = csv(rows);
 
     return saved(
@@ -54,12 +54,13 @@ export function importingAgain(
         ...target(await toColumns(s, file, 1)),
         columns,
         source: { name: "Sitestacker" },
+        addressService,
       }),
     );
   };
 
-  const plan = async (rows: readonly Row[]) =>
-    await checkRows(s, target(await mapped(rows)));
+  const plan = async (rows: readonly Row[], addressService?: boolean) =>
+    await checkRows(s, target(await mapped(rows, addressService)));
 
   const importJob = (owners?: Partial<ImportOwners>) =>
     createPeopleImportJob({

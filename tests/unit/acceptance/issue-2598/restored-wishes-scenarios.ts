@@ -502,6 +502,63 @@ export function describeRestoredWishes(
       },
     );
 
+    test.each([
+      ["saves", [], [true], false],
+      ["needs", ["no_contact"], [], true],
+    ] as const)(
+      "%s what a row of an address service asks for that the check matched to somebody else",
+      async (_, locked, restored, staysArchived) => {
+        const { ana, ben } = await withTwoPeople();
+        const silent = whenRestored(ana);
+        findsAtHome({ found: "one_person", record: known(ben) });
+
+        const { id } = await file.plan(
+          [AT_HOME, { ...SAME_ADDRESS, ...WISH, street: "1 Main St" }, CARA],
+          true,
+        );
+
+        await file.decide(id, "use_match");
+        saved(await file.decideOne(id, 3, "use_match"));
+        await file.keepAddress(id, 2);
+        lock(...locked);
+        await file.run(id, locked);
+
+        expect(silent).toEqual(restored);
+        expect(file.isArchived(ana)).toBe(staysArchived);
+        expect(isSilent(ben)).toBe(locked.length === 0);
+      },
+    );
+
+    test.each([
+      ["saves", [], [true], false],
+      ["needs", ["no_contact"], [], true],
+    ] as const)(
+      "%s what a row matched by hand asks for that the person still had when the file was checked",
+      async (_, locked, restored, staysArchived) => {
+        const { ana } = await withTwoPeople();
+        const silent = whenRestored(ana);
+        s.crm.personOf(ana).restrictions.add("no_contact");
+
+        const { id } = await file.plan([
+          ANA,
+          { ...SILENT, donor: "D-9" },
+          CARA,
+        ]);
+
+        await file.decide(id, "use_match");
+        saved(await file.decideOne(id, 3, "use_match", ana));
+        await expect(file.groupsOf(id)).resolves.toMatchObject({
+          no_change: 1,
+        });
+        s.crm.personOf(ana).restrictions.delete("no_contact");
+        lock(...locked);
+        await file.run(id, locked);
+
+        expect(silent).toEqual(restored);
+        expect(file.isArchived(ana)).toBe(staysArchived);
+      },
+    );
+
     test("shares a wish between two archived people whom another row of the file joins", async () => {
       const twin = { first_name: ANA.first_name, donor: "D-7" };
       const people = await file.importedBefore([ANA, twin]);

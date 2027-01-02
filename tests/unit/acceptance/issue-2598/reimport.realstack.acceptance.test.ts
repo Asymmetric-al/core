@@ -41,6 +41,7 @@ import {
 import { describeAddedWishes } from "./added-wishes-scenarios";
 import { describeGroups } from "./one-person-groups";
 import { describeOnePerson } from "./one-person-scenarios";
+import { describeWishes } from "./person-wishes";
 import { describeReimport } from "./reimport-scenarios";
 import { describeRestoredWishes } from "./restored-wishes-scenarios";
 
@@ -181,6 +182,8 @@ describe.skipIf(!ADMIN_URL)(
     describeOnePerson("the rows that stand for one new person", makeWorld);
 
     describeGroups("random rows", makeWorld, db);
+
+    describeWishes("what random rows ask for", makeWorld, db);
 
     describe("what the database itself accepts", () => {
       const opened = async () => {

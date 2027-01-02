@@ -421,7 +421,8 @@ END $f$;
 -- That stays so when the field that links two rows may not be saved: then each of them can add somebody, and the file asks the same
 -- for all of them. Each person is read once: one can have thousands of rows.
 -- A row that staff matched to somebody in Asym by hand asks nothing for anybody else in Asym. So for a row with a person such rows are
--- left out, also that person's own ones: import_person_restrictions adds them.
+-- left out, also that person's own ones: import_person_restrictions adds them. In a file of an address service staff only confirm the
+-- new address of a person whom the check found, and "restore" says nothing about who a row is, so neither counts as matched by hand.
 CREATE OR REPLACE FUNCTION tenant_guard.import_new_person_restrictions(p_import public.imports_migration_imports, p_rows integer[])
  RETURNS TABLE(row_number integer, record_id uuid, fields text[])
  LANGUAGE sql
@@ -461,7 +462,7 @@ AS $function$
             pg_catalog.array_agg(DISTINCT w.field_key ORDER BY w.field_key) FILTER (WHERE NOT r.by_hand) AS of_others
        FROM (
          SELECT tenant_guard.import_row_restrictions(s.content, plan.restrictions) AS asks,
-                coalesce(s.planned <> 'new' AND s.reason_code <> 'archived_by_import', false) AS by_hand
+                coalesce(s.decision = 'use_match' AND s.reason_code NOT IN ('address_from_service', 'archived_by_import'), false) AS by_hand
            FROM public.imports_migration_staged_rows AS s
           WHERE s.tenant_id = p_import.tenant_id
             AND s.environment = p_import.environment
@@ -481,8 +482,9 @@ REVOKE ALL ON FUNCTION tenant_guard.import_new_person_restrictions(public.import
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[]) TO tenant_guard;
 
--- What the file asks for these people in Asym: their own rows that the import may write, and for somebody whom a row restores also the
--- rows above, for each of their rows, whether staff or the check matched it to them.
+-- What the file asks for these people in Asym: their own rows that the import may write. For somebody whom a row restores all of their
+-- own rows count, also one that found nothing to change when the file was checked, and the rows above for each of them, whether staff or
+-- the check matched it to them.
 CREATE OR REPLACE FUNCTION tenant_guard.import_person_restrictions(p_import public.imports_migration_imports, p_people uuid[])
  RETURNS TABLE(record_id uuid, fields text[])
  LANGUAGE sql
@@ -500,11 +502,12 @@ AS $function$
        AND p.import_id = p_import.id
        AND p.revision = p_import.plan_revision
   ), own AS MATERIALIZED (
-    SELECT r.record_id, r.row_number, r.restores, r.asks
+    SELECT r.record_id, r.row_number, r.restores, r.writes, r.asks
       FROM plan
      CROSS JOIN LATERAL (
        SELECT s.record_id, s.row_number, s.reason_code = 'archived_by_import' AND s.decision = 'use_match' AS restores,
-              CASE WHEN s.planned IN ('fill_in', 'kept')
+              s.planned <> 'no_change' AS writes,
+              CASE WHEN s.planned IN ('fill_in', 'no_change', 'kept')
                    THEN tenant_guard.import_row_restrictions(s.content, plan.restrictions) END AS asks
          FROM public.imports_migration_staged_rows AS s
         WHERE s.tenant_id = p_import.tenant_id
@@ -513,16 +516,21 @@ AS $function$
           AND s.plan_revision = p_import.plan_revision
           AND s.record_id = ANY (p_people)
         ORDER BY s.record_id OFFSET 0) AS r
+  ), restored AS MATERIALIZED (
+    SELECT o.record_id, pg_catalog.array_agg(o.row_number) AS rows
+      FROM own AS o
+     GROUP BY o.record_id
+    HAVING pg_catalog.bool_or(o.restores)
   )
   SELECT k.record_id, pg_catalog.array_agg(DISTINCT w.field_key ORDER BY w.field_key)
     FROM (
-      SELECT o.record_id, o.asks FROM own AS o
+      SELECT o.record_id, o.asks
+        FROM own AS o
+       WHERE o.writes OR o.record_id IN (SELECT r.record_id FROM restored AS r)
        UNION ALL
       SELECT f.record_id, pg_catalog.to_jsonb(f.fields)
         FROM tenant_guard.import_new_person_restrictions(p_import, ARRAY(
-               SELECT pg_catalog.unnest(r.rows)
-                 FROM (SELECT pg_catalog.array_agg(o.row_number) AS rows FROM own AS o
-                        GROUP BY o.record_id HAVING pg_catalog.bool_or(o.restores)) AS r)) AS f
+               SELECT pg_catalog.unnest(r.rows) FROM restored AS r)) AS f
        -- A row can name this person and still add somebody else. What it asks for isn't theirs.
        WHERE f.record_id IS NOT NULL) AS k
    CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(k.asks) AS w (field_key)

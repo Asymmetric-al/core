@@ -14,7 +14,6 @@ import {
   isClearConfirmed,
   needSchema,
 } from "../../../../packages/api/src/admin/imports-migration/import-records";
-import { DECIDED_TOGETHER } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
 import { LEASE_LOST } from "../issue-2547/harness";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
@@ -53,6 +52,7 @@ import {
   clearTargets,
   writesToMatch,
 } from "./memory-plan";
+import { askedOfNew, askedOfPeople } from "./memory-wishes";
 import { linkRows, decideHolder } from "./memory-addresses";
 import {
   choicesUpTo,
@@ -79,7 +79,6 @@ import {
   leftOutAtConfirm,
   requiredIn,
   mappedFieldsIn,
-  restrictionsBy,
   replacedFieldsIn,
   sameFieldsAtConfirm,
   sourceFieldsIn,
@@ -136,74 +135,6 @@ const linkIn = (plan: Plan, leavesOut: LeavesOut) => {
     (item?.relation === "same_person" && email)
       ? undefined
       : samePersonAs(item);
-};
-
-const mayAsk = ({ planned }: StagedRow) =>
-  ["new", "fill_in", "no_change", "kept"].includes(planned);
-
-const isMatchedByHand = ({ planned, reason_code: reason }: StagedRow) =>
-  planned !== "new" && reason !== null && reason !== DECIDED_TOGETHER;
-
-const askedOfGroups = (
-  plan: Plan,
-  counts: (staged: StagedRow) => boolean = mayAsk,
-) => {
-  const firstOf = ({ personRow, content }: StagedRow) =>
-    personRow ?? content.ordinal;
-
-  const asked = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
-    counts(staged) ? firstOf(staged) : null,
-  );
-
-  return (staged: StagedRow) => asked.get(firstOf(staged)) ?? [];
-};
-
-const askedOfNew = (plan: Plan) => {
-  const ofGroup = askedOfGroups(plan);
-
-  return (staged: StagedRow | undefined) =>
-    staged?.planned === "new" ? ofGroup(staged) : [];
-};
-
-const askedOfPeople = (plan: Plan): ReadonlyMap<string, readonly string[]> => {
-  const ofGroup = askedOfGroups(
-    plan,
-    (staged) => mayAsk(staged) && !isMatchedByHand(staged),
-  );
-
-  const own = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
-    staged.planned === "fill_in" || staged.planned === "kept"
-      ? staged.record_id
-      : null,
-  );
-
-  const restored = new Set(
-    [...plan.rows.values()].flatMap((staged) =>
-      restores(staged) ? [staged.record_id] : [],
-    ),
-  );
-
-  const asked = new Map(own);
-
-  for (const staged of plan.rows.values()) {
-    const { record_id: person, planned } = staged;
-
-    if (
-      person !== null &&
-      restored.has(person) &&
-      planned !== "new" &&
-      mayAsk(staged)
-    ) {
-      const known = asked.get(person) ?? [];
-
-      asked.set(
-        person,
-        [...new Set([...known, ...ofGroup(staged)])].toSorted(),
-      );
-    }
-  }
-
-  return asked;
 };
 
 const askedIn = (plan: Plan) => {
