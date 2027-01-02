@@ -21,7 +21,7 @@ import { releaseOrigin } from "./helpers/public-release";
 import type { JsonBodyObject } from "../../apps/admin/lib/value-guards";
 import { budgetLimit } from "../../packages/lib/cms/capacity-profile";
 import { requireValue } from "./helpers/require-value";
-import { storedMenus } from "./helpers/web-studio-records";
+import { documentLocks, storedMenus } from "./helpers/web-studio-records";
 import { localLogin } from "./helpers/cms-local-login";
 import { pairedMenuJourney } from "./helpers/cms-menu-release";
 import {
@@ -32,6 +32,7 @@ import {
   siteOf,
   writeHeaders,
 } from "./helpers/web-studio";
+import { takeOverEditing } from "./helpers/web-studio-editing";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
 const tenantHeaders = {
@@ -3261,7 +3262,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
           await editor.goto(pageEditor(id));
           await expect(title(editor)).toHaveValue(live);
           await publishDraft(editor);
+          await title(editor).fill(`Typing ${stamp}`);
+          await expect.poll(() => documentLocks("pages", id)).toBe(1);
           await save(editor, id, privateTitle);
+          await editor.context().setOffline(true);
 
           return id;
         } finally {
@@ -3284,6 +3288,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
         await checkLive();
         await signInToStudio(page, `/web-studio/collections/pages/${id}`);
         await expect(title(page)).toHaveValue(privateTitle);
+        await takeOverEditing(page, "page");
         await page.goto(`${pageEditor(id)}/versions`);
         await page
           .getByRole("link", { name: new RegExp(`^Compare ${first},`) })
