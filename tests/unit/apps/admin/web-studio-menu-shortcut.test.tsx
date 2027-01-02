@@ -724,10 +724,20 @@ test("says at each page link that it couldn’t be checked when the list after a
     team.getByText(UNCHECKED).id,
   );
 
+  const retry = Promise.withResolvers<undefined>();
+  server.listed = retry.promise;
   server.listStatus = 200;
   fireEvent.click(change);
   await pass(500);
+  expect(server.lists).toBe(3);
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await pass(500);
+  expect(linksSaying(UNCHECKED)).toEqual([
+    "Link 1 — Team",
+    "Link 2 — Our guide",
+  ]);
+
+  retry.resolve(undefined);
   await pass(500);
   expect(linksSaying(UNCHECKED)).toEqual([]);
   expect(marked()).toEqual(["Link 1 — Team"]);
@@ -740,6 +750,7 @@ test("says at each page link that it couldn’t be checked when the list after a
     row(/— Our guide$/).getByRole("button", { name: "Change page" }),
   );
   await pass(500);
+  expect(server.lists).toBe(5);
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   await pass(500);
   expect(linksSaying(UNCHECKED)).toEqual([]);

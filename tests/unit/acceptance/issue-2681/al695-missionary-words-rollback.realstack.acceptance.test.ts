@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { PROTECTED_NAME_JOINERS, undoing } from "../issue-1133/field-files";
 import { transactionBody } from "../shared/migration-sql";
 import {
   MIGRATION,
@@ -66,6 +67,12 @@ describe.skipIf(!ADMIN_URL)(
           { missionary: w.ada, cents: 2500 },
           { fund: w.water, cents: 2500 },
         ];
+
+        for (const later of undoing(PROTECTED_NAME_JOINERS)) {
+          await expect(apply(later)).resolves.toMatchObject({ ok: true });
+        }
+
+        await db.query("set local search_path to default");
 
         const after = await functions();
         const saidAfter = await comments();
