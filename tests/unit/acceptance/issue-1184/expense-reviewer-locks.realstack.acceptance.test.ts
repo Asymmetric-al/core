@@ -384,6 +384,9 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await role(db, null);
+        await db.query(
+          "LOCK TABLE public.account_links IN SHARE UPDATE EXCLUSIVE MODE",
+        );
         await db.query("SAVEPOINT scans");
         await db.query(
           "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off; DISCARD PLANS",
