@@ -336,6 +336,9 @@ function RestoreDraft({
         const result = readSaveStatus(key);
         const reason = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
 
+        const unconfirmed =
+          result?.hasUnconfirmedSave ?? response.status >= 500;
+
         if (isWebStudioRefusal(reason)) {
           setError(reason);
         } else if (
@@ -348,14 +351,14 @@ function RestoreDraft({
             Boolean(menu),
             selected,
             {
-              busy: result?.outcome.kind === "retrying",
-              unconfirmed: Boolean(result?.hasUnconfirmedSave),
+              busy: saveRetryDelay(response.status, response.headers) !== null,
+              unconfirmed,
             },
           );
 
           report(
             problem,
-            saveRetryDelay(response.status, response.headers) !== null,
+            unconfirmed,
             response.status === 409 && problem !== MENU_MOVED
               ? savedAt
               : undefined,

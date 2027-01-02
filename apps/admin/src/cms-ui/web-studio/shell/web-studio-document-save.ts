@@ -550,6 +550,7 @@ export function sendDocumentSave(
       const restoreRefused =
         command.menuRestore &&
         read &&
+        (command === wanted || result.acknowledged) &&
         (isHeld || [400, 404].includes(read.response.status)) &&
         !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER);
 

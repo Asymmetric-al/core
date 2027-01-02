@@ -39,6 +39,7 @@ const VERSION = "77777777-7777-4777-8777-777777777777";
 const OLDER = "2026-12-01T07:00:00.000Z";
 const NEWER = "2026-12-01T09:00:00.000Z";
 const UNCONFIRMED = /choose restore as a new draft again/i;
+const CHECKED = { "x-asym-web-studio-receipt-checked": "1" };
 
 const ME = { id: PERSON, email: "editor@example.org" };
 
@@ -327,10 +328,7 @@ describe("Restore from the page comparison", () => {
 
   it("announces a lost answer once and returns focus to the action that checks it", async () => {
     const trigger = await compare();
-    network.answers.push(
-      disconnected,
-      failed(423, undefined, { "x-asym-web-studio-receipt-checked": "1" }),
-    );
+    network.answers.push(disconnected, failed(423, undefined, CHECKED));
     await confirmRestore(trigger);
     expectUnconfirmed(true);
     expect(pageAlerts()).toHaveLength(1);
@@ -1575,7 +1573,7 @@ test.each([404, 400, 423])(
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await pass(150);
     await editor.leave();
-    gate.release(failed(status));
+    gate.release(failed(status, undefined, CHECKED));
     await pass(150);
     await editor.returnTo();
     await pass(150);
@@ -1622,9 +1620,14 @@ test("resolves an unconfirmed menu restore before accepting more edits", async (
   expect(screen.getByRole("button", { name: "Compare changes" })).toBeTruthy();
 });
 
-test.each([408, 425, 429, 503])(
-  "leaves restore status %i uncertain at the closed trigger",
-  async (status) => {
+test.each([
+  [408, "“Old menu” wasn’t restored. The server is busy."],
+  [425, "“Old menu” wasn’t restored. The server is busy."],
+  [429, "“Old menu” wasn’t restored. The server is busy."],
+  [503, "“Old menu” — We couldn’t confirm the restore. The server is busy."],
+])(
+  "says at the closed trigger what restore status %i means",
+  async (status, words) => {
     await openMenuVersion();
     const gate = held();
     network.answers.push(gate.answer);
@@ -1632,10 +1635,25 @@ test.each([408, 425, 429, 503])(
     await closeMenuHistory();
     gate.release(failed(status));
     await pass(150);
-    const reason = screen.getByText(/Old menu/).textContent;
+    expect(screen.getByText(/Old menu/).textContent).toContain(words);
+  },
+);
 
-    expect(reason).toMatch(/couldn’t confirm/i);
-    expect(reason).not.toMatch(/wasn’t restored/i);
+test.each([400, 404, 423])(
+  "keeps an unanswered restore open when its repeat gets %i without a check",
+  async (status) => {
+    await openMenuVersion();
+    network.answers.push(disconnected, failed(status, undefined, {}));
+    await restoreMenu();
+    await closeMenuHistory();
+    type("label", "New menu label");
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(350);
+    expect(network.saves).toHaveLength(2);
+    expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+    expect(field("label").value).toBe("New menu label");
+    expect(asksBeforeUnload()).toBe(true);
   },
 );
 
@@ -1663,7 +1681,7 @@ test.each([400, 404, 423])(
   "sends the new menu after an earlier restore is refused with %i",
   async (status) => {
     await openMenuVersion();
-    network.answers.push(disconnected, failed(status));
+    network.answers.push(disconnected, failed(status, undefined, CHECKED));
     await restoreMenu();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await pass(150);
