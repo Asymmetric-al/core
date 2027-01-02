@@ -462,6 +462,14 @@ describe.skipIf(!ADMIN_URL)(
                 happened_at: new Date(THIRD_DAY),
               },
             ]);
+            await expect(
+              disputesFrom(org, THIRD_DAY.slice(0, 10)),
+            ).resolves.toStrictEqual([]);
+            await expect(
+              disputesFrom(org, LATER.slice(0, 10)),
+            ).resolves.toMatchObject([
+              { status: "open", opened_on: THIRD_DAY.slice(0, 10) },
+            ]);
             await expect(disputesFrom(org, null)).resolves.toMatchObject([
               { status: "open", opened_on: THIRD_DAY.slice(0, 10) },
             ]);

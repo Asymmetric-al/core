@@ -28,6 +28,7 @@ import {
 import { deriveFundType } from "../../../../packages/api/src/admin/contribution-shared/designation-set";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { checkMigrationOrder } from "../../../../scripts/release/migration-heads.mjs";
+import { createProviderSession } from "../shared/provider-session";
 import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readCommand,
@@ -480,9 +481,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SAVEPOINT prov_call");
         const slug = `wp8d-prov-${randomUUID().slice(0, 8)}`;
         const key = `wp8d-key-${randomUUID()}`;
+        const session = await createProviderSession(db, opUser);
         await db.query(
           `SELECT pg_catalog.set_config('request.jwt.claims', $1, true)`,
-          [JSON.stringify({ sub: opUser, aal: "aal2" })],
+          [JSON.stringify({ session_id: session, sub: opUser, aal: "aal2" })],
         );
         await db.query("SET LOCAL ROLE authenticated");
 

@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-3702: the command that lists the gifts whose split staff placed reads, for each such gift line, its date and amount, the lines the donor gave with their words, and who changed them when, through one postgres-owned definer, because the guard does not read what a gift line was given for. It refuses another organization than the one entered and writes nothing. It never returns a donor or a worker, and for a gift toward a missionary it leaves out the fund's name, the words and the person's reason."
+  ],
+  "entries": [
+    "private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer) EXECUTE"
+  ]
+}

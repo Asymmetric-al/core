@@ -1,20 +1,39 @@
 import { X509Certificate } from "node:crypto";
 
 import { ENVIRONMENT_MARKERS } from "../../../packages/api/src/health/release-contract.mjs";
-import { KNOWN_PROJECT_REFS } from "./database-target.mjs";
+import {
+  KNOWN_PROJECT_REFS,
+  PRODUCTION_CANDIDATE_PROJECT_REF,
+} from "../../lib/database-project-ref.mjs";
 
-export const RELEASE_ENVIRONMENTS = Object.freeze({
-  production: Object.freeze({
-    markers: ENVIRONMENT_MARKERS,
-    forbiddenRefs: Object.freeze([KNOWN_PROJECT_REFS.preview]),
-    rebuild: "first-only",
-  }),
-  preview: Object.freeze({
-    markers: Object.freeze(["disposable"]),
-    forbiddenRefs: Object.freeze([KNOWN_PROJECT_REFS.development]),
-    rebuild: "disposable",
-  }),
-});
+export { PRODUCTION_CANDIDATE_PROJECT_REF } from "../../lib/database-project-ref.mjs";
+
+export function releaseEnvironmentsFor(
+  /** @type {string | null} */ productionCandidateRef,
+) {
+  const candidate =
+    productionCandidateRef === null ? [] : [productionCandidateRef];
+
+  return Object.freeze({
+    production: Object.freeze({
+      markers: ENVIRONMENT_MARKERS,
+      forbiddenRefs: Object.freeze([KNOWN_PROJECT_REFS.preview, ...candidate]),
+      rebuild: "first-only",
+    }),
+    preview: Object.freeze({
+      markers: Object.freeze(["disposable"]),
+      forbiddenRefs: Object.freeze([
+        KNOWN_PROJECT_REFS.development,
+        ...candidate,
+      ]),
+      rebuild: "disposable",
+    }),
+  });
+}
+
+export const RELEASE_ENVIRONMENTS = releaseEnvironmentsFor(
+  PRODUCTION_CANDIDATE_PROJECT_REF,
+);
 
 export class ReleaseStopError extends Error {
   constructor(message) {

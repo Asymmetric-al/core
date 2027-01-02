@@ -254,6 +254,54 @@ specific anonymous metadata or card. No public response may expose an original
 filename or source metadata, and no provider submission, crawl, index, rank,
 cache, share, refresh, or removal result is guaranteed by this local proof.
 
+### Content Library folders (D18)
+
+Ordinary **Pages** (`standard`) and **Articles** (`article`) can be organized
+into optional staff-only folders plus derived **Unfiled**. The [capacity
+profile](../operations/website-capacity.md) sets `folder.depth`,
+`folder.nameCharacters` and `folder.moveItems`. Folders are private to Web
+Studio. They never change `parentPage`, `slug`, navigation, publication status,
+page versions, `updated_at`, releases, release heads, or public output.
+Missionary and project pages stay outside folders.
+
+- **Data model:** Two hidden `cms` tables (`cms.library_folders` and
+  `cms.library_placements`), one append-only privacy-safe audit log
+  (`cms.library_folder_audit`, holding only IDs, counts, and action names—never
+  folder labels), and `cms.save_receipts.result` for idempotent command replay.
+  Payload’s built-in folder feature stays disabled in `4.0.0-beta.9`.
+- **Command boundary:** Every create, rename, folder move, item/bulk move
+  (up to `folder.moveItems` items, all-or-none), removal preview, and safe
+  removal runs through `GET`/`POST /web-studio/api/web-studio/folders` inside
+  one serialized PostgreSQL transaction (`pg_advisory_xact_lock` per tenant and site) using
+  `overrideAccess: false` and `overrideLock: false`. Direct REST or Local API
+  writes against `library-folders` or `library-placements` are refused.
+- **Selected website:** Folders show and change the website chosen in Web
+  Studio. A command for another website answers `409` with `site_mismatch`
+  before anything is read. A folder address of another website answers like one
+  that does not exist, and the list shows all pages of the selected website.
+  Switching website loads the page again without the open folder.
+- **Many rows, one statement:** Moving a group of pages, and emptying a folder
+  before it is removed (its pages and its subfolders), each take one SQL
+  statement in `service-port.ts`, whatever the number of rows. Only one save
+  runs at a time per server, so one write per page would hold up everybody
+  else’s saves. These statements do not pass through Payload’s access rules.
+  They run after the checks, under the same lock, name the organization and the
+  website, and compare the number of changed rows with the expected one. If it
+  differs, nothing is kept and the person reads that the contents changed.
+- **On screen:** A page counts as **Unfiled** only when the server has said so.
+  Until then, or when the answer fails, the list shows “—” and offers no move.
+  The folder column starts closed while a website has no folder and remembers
+  the person’s choice. The page’s own folder stands beside the text from 1280
+  pixels with the inspector open, and below the text otherwise.
+- **Removal safety:** Removing a folder never deletes, trashes, or unpublishes
+  content. Direct items rehome to the parent folder (or **Unfiled**), immediate
+  subfolders move up one level, and sibling name collisions block removal until
+  resolved.
+- **Migration and rollback:** Applied by
+  `20261229_031500_al1376_content_library_folders` (expand-only, no Core
+  migration). Its guarded `down` migration runs only on a disposable database
+  while all folder tables are empty.
+
 ### Preparing forms in a draft
 
 Open **Forms**, choose the website and save a General inquiry or Resource
@@ -400,14 +448,12 @@ picture says **Blocked**.
 The picture’s description and caption stay on every page that uses it. If they
 name somebody, change them and publish the page again, or withdraw the page.
 
-A draft can keep a picture it already has. A picture that comes back into a draft
-counts as new, so it has to be allowed first:
+A draft can keep a picture it already has, and restoring an older version brings
+its pictures back with it. Publishing asks about every one of them again.
 
-- **Undo removal** of a section pauses automatic saving and marks the picture.
-  Answer its questions, choose another picture or remove the section again.
-- Restoring an older version says only that there was a problem. Open that
-  version, answer the questions for its pictures in **Media** and restore it
-  again.
+A picture that **Undo removal** of a section brings back counts as new, so it has
+to be allowed first. Automatic saving pauses and the picture is marked. Answer
+its questions, choose another picture or remove the section again.
 
 ### Other failures
 
@@ -472,10 +518,20 @@ leaves the other in place. A group holds up to eight links. One link at the
 top of the main menu can appear as a button. The footer shows its columns in
 the saved order: each group is a column, and links next to each other share one.
 
-On a saved page, **Where visitors find this page** compares the menus that
-visitors see with the drafts on this website. **Show in the menu** takes you
-to an existing link. **Add to a menu** opens the menu with a new link. Save
-the menu to keep the change. Renaming the page leaves the menu label alone.
+On a saved page, **Where visitors find this page** shows the menu, group and
+label of each link to the page, such as Main menu › About us › Our team. If
+visitors see something different from the draft, the card shows **Live** and
+**Draft** separately. If the live menu or a web address in the draft can’t be
+checked, the card says so and still shows the links it found. **Show in the
+menu** takes you to an existing link, also when its web address was typed.
+**Add to a menu** opens the menu with a new link. Save the menu to keep the
+change. **Back to** the page, above the menu items, returns you to the same
+place on the card. If the menu is full, can’t be checked or was saved by
+somebody else, nothing is added and the menu says why.
+
+In the menu, each page link shows the page’s current title and full address. If
+visitors don’t get the link, the menu and the card say why and what to do next.
+Renaming the page leaves the menu label alone.
 Choose **Use the page’s title** to copy the latest title.
 
 Use the arrows to move an item, or move a link into or out of a group. When

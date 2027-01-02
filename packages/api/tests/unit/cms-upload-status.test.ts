@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { loadWithLimits } from "../fixtures/cms-capacity";
+import { afterAll, describe, expect, it, test, vi } from "vitest";
 
 import type { UploadStatus } from "../../src/cms/media/receipt";
 
@@ -110,4 +111,38 @@ describe("the state of unfinished picture uploads", () => {
     );
     expect(asked).toHaveLength(4);
   });
+});
+
+test("the profile bounds simultaneous upload probes and their shared deadline", async ({
+  onTestFinished,
+}) => {
+  const { uploadStatuses: check } = await loadWithLimits(
+    [
+      ["picture.parallelProbes", 2],
+      ["picture.probeTime", 6789],
+    ],
+    () => import("../../src/cms/media/status"),
+  );
+
+  const controller = new AbortController();
+
+  const timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValue(controller.signal);
+
+  onTestFinished(() => timeout.mockRestore());
+
+  const probe = vi.fn(async () => await Promise.race<"uploaded">([]));
+
+  const result = check(
+    auth,
+    Array.from({ length: 5 }, uploading),
+    undefined,
+    probe,
+  );
+
+  controller.abort();
+  await expect(result).resolves.toHaveLength(5);
+  expect(timeout).toHaveBeenCalledWith(6789);
+  expect(probe).toHaveBeenCalledTimes(2);
 });

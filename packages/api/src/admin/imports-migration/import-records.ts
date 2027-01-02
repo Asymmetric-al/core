@@ -9,8 +9,12 @@ import {
 } from "./column-schemas";
 import type { SentRules } from "./column-schemas";
 import { COLUMN_MODES, LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
-import type { ColumnMode } from "./column-labels";
-import { columnModesSchema, withModes } from "./column-modes";
+import type { ClearAction, ColumnMode } from "./column-labels";
+import {
+  columnClearsSchema,
+  columnModesSchema,
+  withModes,
+} from "./column-modes";
 import { DATA_TOOLS_KEYS } from "./data-tools-levels";
 import type { DataToolsKey } from "./data-tools-levels";
 import { historySchema } from "./import-history";
@@ -59,7 +63,9 @@ const replacedSchema = z.object({
   left_out: count,
   held: count,
   replaces: z.record(z.string(), count).optional(),
-} satisfies Record<ReviewGroup, typeof count> & { replaces: z.ZodType });
+  clears: z.record(z.string(), count).optional(),
+} satisfies Record<ReviewGroup, typeof count> &
+  Record<"clears" | "replaces", z.ZodType>);
 
 const fileChoiceSchema = z
   .object({
@@ -103,6 +109,11 @@ const importSchema = z
     expired_count: count,
     reviewed_count: count,
     review_left_out_count: count,
+    review_filled_in_count: count.default(0),
+    review_not_filled_in_count: count.default(0),
+    review_no_change_count: count.default(0),
+    review_kept_count: count.default(0),
+    review_saved: z.boolean().default(false),
     replaced_counts: replacedSchema.nullable(),
     update_count: count.nullable(),
     checking_started_at: z.string().nullable(),
@@ -127,6 +138,7 @@ const importSchema = z
     file_choice: fileChoiceSchema.nullish(),
     prepares: z.boolean().optional(),
     column_modes: columnModesSchema.nullish(),
+    column_clears: columnClearsSchema.nullish(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -158,9 +170,17 @@ const importSchema = z
               needs_fixing: row.needs_fixing_count ?? 0,
               needs_decision: row.needs_decision_count ?? 0,
               new: row.new_count ?? 0,
-              fill_in: (row.fill_in_count ?? 0) - row.moved_to_kept_count,
-              no_change: row.no_change_count ?? 0,
-              kept: (row.kept_count ?? 0) + row.moved_to_kept_count,
+              fill_in:
+                (row.fill_in_count ?? 0) -
+                row.moved_to_kept_count +
+                row.review_filled_in_count +
+                row.review_not_filled_in_count,
+              no_change:
+                (row.no_change_count ?? 0) + row.review_no_change_count,
+              kept:
+                (row.kept_count ?? 0) +
+                row.moved_to_kept_count +
+                row.review_kept_count,
               left_out:
                 (row.left_out_count ?? 0) +
                 row.expired_count +
@@ -190,7 +210,11 @@ const importSchema = z
     notReviewedInTime: row.expired_count,
     leftOutInReview: row.review_left_out_count,
     confirmed: row.confirmed_at !== null,
-    hasStartedSaving: row.handed_out_to > 0 || row.saved_before_resume,
+    broughtIn: row.reviewed_count - row.review_left_out_count,
+    inReview: row.review_filled_in_count + row.review_not_filled_in_count,
+    reviewSaved: row.review_saved,
+    hasStartedSaving:
+      row.handed_out_to > 0 || row.saved_before_resume || row.review_saved,
     partSaved: row.part_saved,
     endedAt: row.finished_at ?? undefined,
     actingPersonId: row.acting_profile_id ?? undefined,
@@ -199,6 +223,7 @@ const importSchema = z
     fileChoice: row.file_choice ?? undefined,
     prepares: row.prepares !== false,
     columnModes: row.column_modes ?? [],
+    columnClears: row.column_clears ?? [],
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;
@@ -219,6 +244,7 @@ const columnSchema = z.object({
   rules: rulesSchema.optional(),
   found: findingsSchema.optional(),
   mode: z.enum(COLUMN_MODES).optional(),
+  clears: z.literal(true).optional(),
 });
 
 export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
@@ -366,6 +392,9 @@ const REFUSALS = {
   column_always_used: "column_always_used",
   column_cannot_replace: "column_cannot_replace",
   replace_not_held: "replace_not_held",
+  column_cannot_clear: "column_cannot_clear",
+  clear_not_held: "clear_not_held",
+  clear_not_confirmed: "clear_not_confirmed",
   held_row_not_found: "held_row_not_found",
   already_reviewed: "held_row_already_reviewed",
   review_time_over: "not_reviewed_in_time",
@@ -393,6 +422,9 @@ const refusedSchema = z.object({
     "column_always_used",
     "column_cannot_replace",
     "replace_not_held",
+    "column_cannot_clear",
+    "clear_not_held",
+    "clear_not_confirmed",
     "held_row_not_found",
     "already_reviewed",
     "review_time_over",
@@ -435,15 +467,25 @@ const waitsForSchema = z.object({
 
 export type WaitsFor = Readonly<z.output<typeof waitsForSchema>>;
 
-const replacesSchema = z.record(z.string(), count);
+const valuesPerField = z.record(z.string(), count);
 
 const peopleSchema = z.object({
   new: count,
   updates: count,
   uncertain: z.boolean().optional(),
   source_conflict: z.boolean().optional(),
-  replaces: replacesSchema.optional(),
+  replaces: valuesPerField.optional(),
+  clears: valuesPerField.optional(),
 });
+
+export const clearsConfirmedSchema = z.record(
+  z.string(),
+  z.object({
+    values: count,
+    operation_id: z.guid(),
+    matches_changed: z.boolean().optional(),
+  }),
+);
 
 export const needSchema = z.strictObject({ key: z.enum(DATA_TOOLS_KEYS) });
 
@@ -456,6 +498,7 @@ const confirmationMapping = z
       z.strictObject({
         field: z.string().nullable(),
         mode: z.enum(["ignore", "replace"]).optional(),
+        clears: z.literal(true).optional(),
         override: z
           .strictObject({
             column: z.int().positive(),
@@ -513,6 +556,8 @@ const foundSchema = z
     reversal_deadline: z.string().nullable(),
     review_deadline: z.string().nullable(),
     review_ended: z.boolean(),
+    people_saved: z.boolean().default(false),
+    rows_kept: z.boolean().default(false),
     started_by_name: z.string().nullable(),
     ...discardFields,
     last_rename: renameSchema,
@@ -530,9 +575,16 @@ const foundSchema = z
       .array(needSchema)
       .nullish()
       .transform((needs) => needs?.map(({ key }) => key) ?? ONLY_RUN),
-    replaces: replacesSchema
+    replaces: valuesPerField
       .nullish()
       .transform((replaces) => replaces ?? undefined),
+    clears: valuesPerField.nullish().transform((clears) => clears ?? undefined),
+    clears_since: valuesPerField
+      .nullish()
+      .transform((since) => since ?? undefined),
+    clears_confirmed: clearsConfirmedSchema
+      .nullish()
+      .transform((confirmed) => confirmed ?? undefined),
     check_opened: z.boolean(),
     reading_changed: z.boolean().default(false),
     mapping: z.union([mappingSchema, confirmationMapping]).nullable(),
@@ -556,7 +608,11 @@ const foundSchema = z
       mapping !== null && "version" in mapping
         ? {
             ...mapping,
-            columns: withModes(mapping.columns, rest.import.columnModes),
+            columns: withModes(
+              mapping.columns,
+              rest.import.columnModes,
+              rest.import.columnClears,
+            ),
           }
         : null;
 
@@ -571,6 +627,28 @@ export type FoundImport = Readonly<z.output<typeof foundSchema>>;
 
 export const needsBesideRun = ({ needs }: Pick<FoundImport, "needs">) =>
   needs.filter((key) => key !== "imports.run");
+
+export const isClearConfirmed = (
+  confirmation: z.infer<typeof clearsConfirmedSchema>[string] | undefined,
+  values: number | undefined,
+) =>
+  values !== undefined &&
+  confirmation?.values === values &&
+  !confirmation.matches_changed;
+
+export const isClearOpen = (
+  {
+    clears = {},
+    clears_confirmed: confirmed = {},
+  }: Pick<FoundImport, "clears" | "clears_confirmed">,
+  leftOut: readonly string[],
+): boolean =>
+  Object.entries(clears).some(
+    ([field, values]) =>
+      values > 0 &&
+      !leftOut.includes(field) &&
+      !isClearConfirmed(confirmed[field], values),
+  );
 
 const writableSchema = z.object({
   outcome: z.literal("found"),
@@ -597,6 +675,30 @@ export const ROW_OUTCOMES = [
 ] as const;
 
 export type RowOutcome = (typeof ROW_OUTCOMES)[number];
+
+const OPEN_OUTCOMES = ["partly_saved", "no_result", "not_reached"] as const;
+
+const MISSING_OUTCOMES = [
+  ...OPEN_OUTCOMES,
+  "not_added",
+  "not_filled_in",
+  "left_out",
+  "held",
+] as const;
+
+export interface RowsThatDidNotComeIn {
+  readonly rows: number;
+  readonly open: number;
+}
+
+export function didNotComeIn(
+  outcomes: FoundImport["outcomes"],
+): RowsThatDidNotComeIn {
+  const countOf = (codes: readonly string[]) =>
+    codes.reduce((sum, code) => sum + (outcomes?.[code] ?? 0), 0);
+
+  return { rows: countOf(MISSING_OUTCOMES), open: countOf(OPEN_OUTCOMES) };
+}
 
 export function answered<Answer>(
   schema: z.ZodType<Answer>,
@@ -646,7 +748,9 @@ const sentColumns = (
   remembered?: RememberedVersion,
   mappingOnly = false,
 ) => {
-  const columns = z.json().parse(given.map(({ mode: _, ...column }) => column));
+  const columns = z
+    .json()
+    .parse(given.map(({ mode: _, clears: __, ...column }) => column));
 
   return areChoices ||
     resetEdits ||
@@ -789,6 +893,31 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_plan_revision: choice.planRevision,
               p_column: choice.column,
               p_mode: choice.mode,
+            }),
+          ),
+        ),
+      ),
+
+    clearColumn: async (
+      target: EditTarget,
+      choice: {
+        readonly planRevision: number;
+        readonly column: number;
+        readonly action: ClearAction;
+        readonly values?: number | undefined;
+      },
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "set_data_import_column_clear",
+            rpcArgs("set_data_import_column_clear", {
+              ...edit(target),
+              p_plan_revision: choice.planRevision,
+              p_column: choice.column,
+              p_action: choice.action,
+              p_values: choice.values ?? null,
             }),
           ),
         ),

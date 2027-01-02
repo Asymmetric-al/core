@@ -39,6 +39,8 @@ organizations (the interim single-organization fallback until WP3).
    public-client helper with the three-second abort timeout and no cross-request
    cache, returning either `unavailable` or each requested surface's decision.
    `lookUpVerifiedName` keeps its signature and answers by delegating to it.
+   After a standstill of the process, the timeout follows
+   [0015](0015-organization-from-the-verified-name.md), decision 2.
 
 3. **Strict path form, transport mapping, and pre-lookup refusals in the donor proxy.**
    With the switch on, after `routeToDashboard` returns `null`,

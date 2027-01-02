@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadWithLimits } from "../fixtures/cms-capacity";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { readPublicPageTrail } from "../../src/cms/public/trail";
 
@@ -87,4 +88,18 @@ describe("readPublicPageTrail", () => {
       readPublicPageTrail("hope.example", "/about/team"),
     ).resolves.toEqual([]);
   });
+});
+
+test("accepts at most one fewer ancestors than the profile allows address parts", async () => {
+  const { readPublicPageTrail: read } = await loadWithLimits(
+    [["page.addressParts", 2]],
+    () => import("../../src/cms/public/trail"),
+  );
+
+  const first = { path: "/a", title: "A" };
+  const rows = [first];
+  vi.stubGlobal("fetch", async () => Response.json(rows));
+  await expect(read("hope.example", "/a/b")).resolves.toEqual([first]);
+  rows.push({ path: "/a/b", title: "B" });
+  await expect(read("hope.example", "/a/b/c")).resolves.toEqual([]);
 });

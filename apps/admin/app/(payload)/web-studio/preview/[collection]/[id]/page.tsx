@@ -23,10 +23,15 @@ import { z } from "zod";
 import type { Metadata } from "next";
 import type { PayloadRequest } from "payload";
 
+import { MenuDocument } from "./MenuDocument";
 import { PreviewDocument } from "./PreviewDocument";
 import { LinkedWebsite } from "../../../../../(auth)/web-studio/organization/linked-website";
 import { findLinkedWebsite } from "@/src/cms/website-directory";
-import { actorFind, actorPreviewPage } from "@/src/cms/ports/actor-port";
+import {
+  actorFind,
+  actorPreviewMenu,
+  actorPreviewPage,
+} from "@/src/cms/ports/actor-port";
 import { getPayloadClient } from "@/src/cms/get-payload";
 import { resolvePageTrail } from "@/src/cms/page-address";
 import { readPagePublication } from "@/src/cms/page-publication";
@@ -36,10 +41,13 @@ import {
   isWebStudioPreviewCollection,
 } from "@/src/cms/preview/authenticated-preview";
 import { hideClosedFundButtons } from "@/src/cms/preview/closed-fund-buttons";
+import { previewSavedMenu } from "@/src/cms/preview/saved-menu";
 import { openCoreSession } from "@/src/cms/tenancy/core-session";
 import { idOf } from "@/src/cms/tenancy/reference-id";
 
 import type { PageAddressNode } from "@/src/cms/page-address";
+import type { WebStudioPreviewCollection } from "@/src/cms/preview/authenticated-preview";
+import type { WebStudioAccess } from "@/src/cms/web-studio-access";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
 import { PagePublicationStateBadge } from "@/src/cms-ui/web-studio/collections/shared/page-publication-badge";
 import { WebStudioPageScope } from "@/src/cms-ui/web-studio/shell/web-studio-document";
@@ -231,6 +239,29 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+async function showMissingDocument(
+  access: WebStudioAccess,
+  collection: WebStudioPreviewCollection,
+  id: string,
+) {
+  const linked = await findLinkedWebsite(access.otherWebsites, collection, id);
+
+  if (!linked) {
+    notFound();
+  }
+
+  return (
+    <WebStudioPageScope scope={access.scope}>
+      <LinkedWebsite
+        {...linked}
+        tenantId={access.scope.tenantId}
+        assignmentId={access.scope.assignmentId}
+        preview
+      />
+    </WebStudioPageScope>
+  );
+}
+
 export default async function WebStudioAuthenticatedPreviewPage({
   params,
 }: PageProps) {
@@ -267,29 +298,26 @@ export default async function WebStudioAuthenticatedPreviewPage({
     user: auth.user,
   });
 
+  if (collection === "navigation") {
+    const menu = await actorPreviewMenu(authedReq, id);
+
+    if (!menu) {
+      return await showMissingDocument(access, collection, id);
+    }
+
+    const preview = await previewSavedMenu(authedReq, menu);
+
+    return (
+      <WebStudioPageScope scope={access.scope}>
+        <MenuDocument id={id} preview={preview} />
+      </WebStudioPageScope>
+    );
+  }
+
   const doc = await actorPreviewPage(authedReq, id);
 
   if (!doc) {
-    const linked = await findLinkedWebsite(
-      access.otherWebsites,
-      collection,
-      id,
-    );
-
-    if (linked) {
-      return (
-        <WebStudioPageScope scope={access.scope}>
-          <LinkedWebsite
-            {...linked}
-            tenantId={access.scope.tenantId}
-            assignmentId={access.scope.assignmentId}
-            preview
-          />
-        </WebStudioPageScope>
-      );
-    }
-
-    notFound();
+    return await showMissingDocument(access, collection, id);
   }
 
   const page = buildWebStudioPreviewModel({ collection, doc });
@@ -299,7 +327,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
   const hasParent = Boolean(docParentId);
 
   const readDraftTrail = async () => {
-    if (collection !== "pages" || !siteId || !hasParent) {
+    if (!siteId || !hasParent) {
       return [];
     }
 

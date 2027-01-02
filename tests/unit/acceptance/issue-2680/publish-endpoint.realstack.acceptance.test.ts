@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { newPublicForm } from "@asym/lib/cms/public-form";
 import { isJsonBodyRecord } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
@@ -5,6 +6,7 @@ import { claimSql } from "../issue-2676/site-fixture";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -13,6 +15,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -21,9 +24,11 @@ import {
   IN_MIGRATE_JOB,
   bootCmsStack,
   lexical,
+  textNode,
   typedLink,
 } from "../issue-2679/cms-harness";
 import type { CmsStack } from "../issue-2679/cms-harness";
+import { removePictureEvidence } from "./picture-fixture";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
 import {
@@ -276,6 +281,16 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       afterIntent = null;
 
       if (s?.admin !== undefined) {
+        await removePictureEvidence(s.admin, [A]);
+        await s.admin.query(
+          "delete from public.media_uses where tenant_id=$1",
+          [A],
+        );
+        await s.admin.query(
+          "delete from public.media_assets where tenant_id=$1",
+          [A],
+        );
+
         await s.admin
           .query("delete from public.audit_logs where tenant_id = $1", [A])
           .catch(() => undefined);
@@ -314,11 +329,70 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       vi.unstubAllEnvs();
     });
 
+    async function pageSave(pageId: number | string, versionId?: string) {
+      const { rows } = await s.admin.query(
+        `select id, version_title as title, version_updated_at as saved_at, autosave
+           from cms._pages_v
+          where parent_id = $1
+            and case when $2::uuid is null then latest else id = $2 end`,
+        [pageId, versionId ?? null],
+      );
+
+      expect(rows).toHaveLength(1);
+      const savedAt = readColumn(rows[0], "saved_at");
+
+      if (!(savedAt instanceof Date)) {
+        throw new TypeError("Expected the version's save time");
+      }
+
+      return {
+        versionId: readRowId(rows[0]),
+        title: readText(readColumn(rows[0], "title")),
+        updatedAt: savedAt.toISOString(),
+        autosave: readColumn(rows[0], "autosave"),
+      };
+    }
+
+    async function expectLaterAutosave(
+      pageId: number | string,
+      source: Awaited<ReturnType<typeof pageSave>>,
+      title: string,
+    ) {
+      const latest = await pageSave(pageId);
+
+      expect.soft(latest.versionId).not.toBe(source.versionId);
+      expect(latest).toMatchObject({ title, autosave: true });
+      await expect.soft(pageSave(pageId, source.versionId)).resolves.toEqual({
+        ...source,
+        autosave: false,
+      });
+
+      return latest;
+    }
+
+    const releasesOf = async (docId: number | string) =>
+      (
+        await s.admin.query<{
+          doc_updated_at: Date | null;
+          doc_version_id: string;
+          page_version_updated_at: Date | null;
+          title: string;
+        }>(
+          `select r.doc_version_id, r.doc_updated_at, r.body ->> 'title' as title,
+                  i.page_version_updated_at
+             from public.site_releases as r
+             join public.publish_intents as i on i.id = r.intent_id
+            where r.tenant_id = $1 and r.doc_id = $2
+            order by r.published_at`,
+          [A, docId],
+        )
+      ).rows;
+
     it.each([
       ["listed", "public", "older_version_public"],
       ["link_only", "shared_by_link", "older_version_shared_by_link"],
     ])(
-      "the Pages list distinguishes a later autosave of the same %s version",
+      "the Pages list distinguishes a later autosave from the published %s version",
       async (reach, initial, edited) => {
         const { webStudioPagePublicationEndpoint, webStudioPublishEndpoint } =
           await import("../../../../apps/admin/src/cms/publish-endpoints");
@@ -336,15 +410,6 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             overrideAccess: false,
             user: publisherA,
           });
-
-        const latestVersion = async () => {
-          const result = await s.admin.query(
-            "select id from cms._pages_v where parent_id = $1 and latest and autosave",
-            [page.id],
-          );
-
-          return readRowId(result.rows[0]);
-        };
 
         const base = "https://admin.example.org/web-studio/api/web-studio";
 
@@ -365,7 +430,8 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         };
 
         await autosave("First draft");
-        const versionId = await latestVersion();
+        const source = await pageSave(page.id);
+        expect(source).toMatchObject({ title: "First draft", autosave: true });
 
         const request = await publishRequest(
           new Request(`${base}/publish`, {
@@ -373,7 +439,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             headers,
             body: JSON.stringify({
               siteId: SITE_A,
-              page: { docId: page.id, versionId },
+              page: { docId: page.id, versionId: source.versionId },
               reach,
             }),
           }),
@@ -388,7 +454,10 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         });
 
         await autosave("Later draft");
-        await expect(latestVersion()).resolves.toBe(versionId);
+        await expectLaterAutosave(page.id, source, "Later draft");
+        await expect(releasesOf(page.id)).resolves.toMatchObject([
+          { doc_version_id: source.versionId, title: "First draft" },
+        ]);
         await expect(readList()).resolves.toEqual({
           states: { [page.id]: edited },
           visibility: { [page.id]: "not_shown" },
@@ -600,6 +669,287 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       expect(releases).toEqual([{ addresses: typed }]);
     });
+
+    it("publishes 100 different pictures and refuses 101 before creating any publication records", async () => {
+      const session = SESSION_SPECS.get("pub-a");
+
+      if (!ADMIN_URL || !session) {
+        throw new Error("The publisher must be signed in");
+      }
+
+      const publisher = createRealPgSupabaseClient(ADMIN_URL, {
+        role: "authenticated",
+        session,
+      });
+
+      const host = `pictures-${SITE_A}.example.test`;
+      const ids = Array.from({ length: 101 }, () => randomUUID());
+      const visitor = new Client({ connectionString: ADMIN_URL });
+      await visitor.connect();
+
+      onTestFinished(async () => {
+        await visitor.end();
+        await s.admin.query("delete from public.site_domains where host=$1", [
+          host,
+        ]);
+      });
+
+      await visitor.query("set role anon");
+      await s.admin.query(claimSql({ host, site: SITE_A, tenant: A }));
+
+      await s.admin.query(
+        `insert into public.media_assets(id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,created_by)
+        select id,$1,'ready',1024,'image/webp','image/webp',encode(sha256(convert_to(id::text,'UTF8')),'hex'),id::text,1024,800,600,$2
+        from unnest($3::uuid[]) id`,
+        [A, publisherA.id, ids],
+      );
+
+      for (const id of ids) {
+        await s.media(A, id, "Picture");
+
+        const result = await publisher.rpc("record_cms_picture_use", {
+          p_tenant_id: A,
+          p_site_id: SITE_A,
+          p_asset_id: id,
+          p_expected_revision: 0,
+          p_source: "own",
+          p_last_day: null,
+          p_safety: "no",
+          p_action: "confirm",
+          p_reason: null,
+        });
+
+        expect(result.error).toBeNull();
+      }
+
+      const layout = (count: number) => [
+        {
+          blockType: "gallery",
+          images: ids.slice(0, count).map((media) => ({ media })),
+        },
+      ];
+
+      const page = await s.page(A, SITE_A, {
+        slug: "pictures",
+        layout: layout(100),
+      });
+
+      const publish = async () => {
+        const { rows } = await s.admin.query(
+          "select id from cms._pages_v where parent_id=$1 and latest",
+          [page.id],
+        );
+
+        return await callPublish({
+          siteId: SITE_A,
+          page: { docId: page.id, versionId: readRowId(rows[0]) },
+          reach: "listed",
+        });
+      };
+
+      const live = async () =>
+        readRows(
+          (
+            await visitor.query(
+              `select image->>'mediaId' as media from public.admit_public_request_v2($1,'/pictures') a
+          cross join lateral public.read_public_release($1,'/pictures',a.release_id) r
+          cross join lateral jsonb_array_elements(r.body->'blocks'->0->'images') image`,
+              [host],
+            )
+          ).rows,
+        );
+
+      const state = async () =>
+        readRow(
+          (
+            await s.admin.query(
+              `select h.release_id,h.head_revision,
+          (select count(*)::int from public.publish_intents where tenant_id=$1) intents,
+          (select count(*)::int from public.site_releases where tenant_id=$1) releases,
+          (select count(*)::int from public.media_uses where tenant_id=$1) uses,
+          (select count(*)::int from public.audit_logs where tenant_id=$1 and action='site_release.published') events
+          from public.site_release_heads h where tenant_id=$1 and doc_id=$2`,
+              [A, page.id],
+            )
+          ).rows[0],
+        );
+
+      const accepted = await publish();
+      expect(accepted.status, await accepted.text()).toBe(200);
+      const shown = ids.slice(0, 100).map((media) => ({ media }));
+      await expect(live()).resolves.toEqual(shown);
+
+      const req = await publishRequest(
+        new Request("https://admin.example.org/web-studio/api/pages", {
+          headers: { cookie: "sb-test-user=pub-a" },
+        }),
+      );
+
+      await s.payload.update({
+        collection: "pages",
+        id: page.id,
+        data: { layout: layout(101) },
+        draft: true,
+        overrideAccess: false,
+        user: publisherA,
+        req,
+      });
+      const before = await state();
+      const refused = await publish();
+      expect(refused.status).toBe(400);
+
+      await expect(refused.json()).resolves.toEqual({
+        error:
+          "This page has too many pictures to publish. It has 101, and a page can have up to 100.",
+      });
+
+      await expect(state()).resolves.toEqual(before);
+      await expect(live()).resolves.toEqual(shown);
+    }, 120_000);
+
+    it("saves, publishes and answers a page at its limits with its menu, then refuses one more section and keeps both live", async () => {
+      const siteId = randomUUID();
+      const host = `full-page-${siteId}.example.test`;
+
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Full Site', false, 'active')",
+        [siteId, A],
+      );
+      await s.site(A, siteId);
+      await s.admin.query(claimSql({ host, site: siteId, tenant: A }));
+
+      const visitor = new Client({ connectionString: ADMIN_URL });
+      await visitor.connect();
+      onTestFinished(async () => {
+        await visitor.end();
+        await s.admin.query("delete from public.site_domains where host = $1", [
+          host,
+        ]);
+      });
+      await visitor.query("set role anon");
+
+      const characters = budgetLimit("page.textCharacters");
+
+      const quote = {
+        blockType: "testimonial",
+        quote: "Thank you",
+        attribution: "Ruth",
+      };
+
+      const words = (length: number) => ({
+        blockType: "rich-text",
+        body: lexical([textNode("ก".repeat(length))]),
+      });
+
+      const full = [
+        words(characters),
+        words(characters),
+        words(characters),
+        words(40_000),
+        ...Array.from(
+          { length: budgetLimit("page.sections") - 4 },
+          () => quote,
+        ),
+      ];
+
+      const page = await s.page(A, siteId, { slug: "full" });
+      const menu = await s.navigation(A, siteId);
+
+      const save = (title: string, layout: typeof full) =>
+        s.payload.update({
+          collection: "pages",
+          id: page.id,
+          data: { title, layout },
+          draft: true,
+          overrideAccess: false,
+          user: publisherA,
+        });
+
+      const publish = async () => {
+        const { rows } = await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest",
+          [page.id],
+        );
+
+        return await callPublish({
+          siteId,
+          page: { docId: page.id, versionId: readRowId(rows[0]) },
+          navigation: { docId: menu.id, updatedAt: readText(menu.updatedAt) },
+          reach: "listed",
+        });
+      };
+
+      const visit = async () => {
+        const { rows } = await visitor.query(
+          `select r.*, octet_length(to_jsonb(r)::text) as bytes
+             from public.admit_public_request_v2($1, '/full') a
+             cross join lateral public.read_public_release($1, '/full', a.release_id) r`,
+          [host],
+        );
+
+        return readRow(rows[0]);
+      };
+
+      const heads = async () => {
+        const { rows } = await s.admin.query(
+          "select doc_kind, release_id, status, head_revision from public.site_release_heads where site_id = $1 order by doc_kind",
+          [siteId],
+        );
+
+        return readRows(rows);
+      };
+
+      const timed = async <T>(work: () => Promise<T>) => {
+        const start = performance.now();
+        const value = await work();
+
+        return { value, ms: Math.round(performance.now() - start) };
+      };
+
+      const runs: Record<string, number>[] = [];
+
+      for (const title of ["One", "Two", "Three"]) {
+        const saved = await timed(() => save(title, full));
+        const published = await timed(publish);
+
+        expect(published.value.status).toBe(200);
+
+        const answered = await timed(visit);
+
+        runs.push({
+          save: saved.ms,
+          publish: published.ms,
+          answer: answered.ms,
+          answerBytes: Number(answered.value.bytes),
+        });
+      }
+
+      process.stdout.write(
+        `Website page at its limits ${JSON.stringify(runs)}\n`,
+      );
+
+      const before = await heads();
+      const shown = await visit();
+
+      expect(before).toHaveLength(2);
+
+      const longer = await save("Four", [...full, quote]);
+      const refused = await publish();
+
+      expect(refused.status).toBe(400);
+      await expect(refused.json()).resolves.toEqual({
+        error:
+          "This page is too long to publish. Split it into two pages. It has 51 sections, and a page can have up to 50.",
+      });
+      await expect(heads()).resolves.toEqual(before);
+      await expect(visit()).resolves.toEqual(shown);
+      expect(longer.layout).toHaveLength(full.length + 1);
+
+      await save("Four", full);
+      const recovered = await publish();
+
+      expect(recovered.status).toBe(200);
+    }, 120_000);
 
     it("keeps a new page, a live page, its menu and restored form drafts out of publication until the section is removed", async () => {
       const siteId = randomUUID();
@@ -2227,27 +2577,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           slug: `exact-${randomUUID().slice(0, 8)}`,
         });
 
-        const newest = async () => {
-          const { rows } = await s.admin.query(
-            `select id, version_title as title, version_updated_at as saved_at
-               from cms._pages_v
-              where parent_id = $1 and latest = true`,
-            [page.id],
-          );
-
-          expect(rows).toHaveLength(1);
-          const savedAt = readColumn(rows[0], "saved_at");
-
-          if (!(savedAt instanceof Date)) {
-            throw new TypeError("Expected the version's save time");
-          }
-
-          return {
-            versionId: readRowId(rows[0]),
-            title: readText(readColumn(rows[0], "title")),
-            updatedAt: savedAt.toISOString(),
-          };
-        };
+        const newest = () => pageSave(page.id);
 
         const autosave = async (title: string) => {
           await s.payload.update({
@@ -2304,24 +2634,6 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           body: readRow(await response.json()),
         };
       };
-
-      const releasesOf = async (docId: number | string) =>
-        (
-          await s.admin.query<{
-            doc_updated_at: Date | null;
-            doc_version_id: string;
-            page_version_updated_at: Date | null;
-            title: string;
-          }>(
-            `select r.doc_version_id, r.doc_updated_at, r.body ->> 'title' as title,
-                    i.page_version_updated_at
-               from public.site_releases as r
-               join public.publish_intents as i on i.id = r.intent_id
-              where r.tenant_id = $1 and r.doc_id = $2
-              order by r.published_at`,
-            [A, docId],
-          )
-        ).rows;
 
       it("waits for a committing publish after the draft changes and returns its receipt", async () => {
         const { page, seen, autosave } = await autosavedPage();
@@ -2661,9 +2973,9 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         ["names the save it had open", true],
         ["is a build that names the version id alone", false],
       ])(
-        "refuses when the text is replaced in place after the intent opened and the caller %s",
+        "refuses when a new autosave arrives after the intent opened and the caller %s",
         async (_case, namesSave) => {
-          const { page, seen, newest, autosave } = await autosavedPage();
+          const { page, seen, autosave } = await autosavedPage();
 
           afterIntent = async () => {
             await autosave("Typed while publishing");
@@ -2676,15 +2988,12 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
           expect(afterIntent).toBeNull();
           expect(refused.status, JSON.stringify(refused.body)).toBe(409);
-          await expect(newest()).resolves.toMatchObject({
-            versionId: seen.versionId,
-            title: "Typed while publishing",
-          });
+          await expectLaterAutosave(page.id, seen, "Typed while publishing");
           await expect(releasesOf(page.id)).resolves.toEqual([]);
         },
       );
 
-      it("reports the published save and the newest save apart after a later autosave under the same version id", async () => {
+      it("reports the published save and the newest save apart after a later autosave", async () => {
         const { page, seen, autosave } = await autosavedPage();
         const published = await publishPage(page.id, seen);
 
@@ -2702,13 +3011,26 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           },
         });
 
-        const later = await autosave("Typed after publishing");
+        await autosave("Typed after publishing");
 
-        expect(later.versionId).toBe(seen.versionId);
+        const later = await expectLaterAutosave(
+          page.id,
+          seen,
+          "Typed after publishing",
+        );
+
+        await expect(releasesOf(page.id)).resolves.toEqual([
+          {
+            doc_version_id: seen.versionId,
+            doc_updated_at: new Date(seen.updatedAt),
+            title: "What the publisher saw",
+            page_version_updated_at: new Date(seen.updatedAt),
+          },
+        ]);
         const heads = await readHeads(page.id);
 
         expect(heads).toMatchObject({
-          latestVersionId: seen.versionId,
+          latestVersionId: later.versionId,
           latestVersionUpdatedAt: later.updatedAt,
           head: { sourceVersionId: seen.versionId },
         });

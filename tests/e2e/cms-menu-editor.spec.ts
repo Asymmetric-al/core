@@ -7,6 +7,11 @@ import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { waitForHydratedControl } from "./helpers/auth-mail";
+import {
+  answerForUnpublishedPages,
+  asksForPlacements,
+  placementsForUnpublishedPage,
+} from "./helpers/menu-placements";
 import { TENANTS } from "./helpers/tenant-address";
 import {
   chooseSecondWebsite,
@@ -23,12 +28,6 @@ import type { Browser, Locator, Page, TestInfo } from "@playwright/test";
 const root = `${adminBaseURL}/web-studio`;
 const menus = `${root}/collections/navigation`;
 const created = z.object({ doc: z.object({ id: z.guid() }) });
-
-const placement = z
-  .object({ id: z.guid(), live: z.boolean().nullable() })
-  .loose();
-
-const positions = z.object({ menus: z.array(placement) }).loose();
 
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole("button", { name, exact: true });
@@ -244,8 +243,7 @@ async function checkRefusedShortcuts(
   const shortcut = (id: string) => `${menus}/${id}?addPage=${pageId}`;
 
   const request = (url: URL) =>
-    url.pathname.endsWith("/web-studio/menu-placements") &&
-    url.searchParams.get("menuId") === footer;
+    asksForPlacements(url) && url.searchParams.get("menuId") === footer;
 
   await page.goto(shortcut(main));
   await expect(builder(page).getByText(/This menu is full/)).toBeVisible();
@@ -253,7 +251,7 @@ async function checkRefusedShortcuts(
 
   await page.route(request, async (route) => {
     const response = await route.fetch();
-    const data = positions.parse(await response.json());
+    const data = await placementsForUnpublishedPage(response);
     expect(data.menus.map(({ id }) => id)).toEqual([footer]);
     await route.fulfill({
       response,
@@ -302,6 +300,7 @@ async function checkLockedShortcut(
       .poll(async () => {
         const locks = await page.request.get(
           `${root}/api/payload-locked-documents?where[document.value][equals]=${footer}&where[document.relationTo][equals]=navigation`,
+          { headers: NO_IDLE_CONNECTION },
         );
 
         return z
@@ -314,8 +313,7 @@ async function checkLockedShortcut(
       const url = new URL(response.url());
 
       return (
-        url.pathname.endsWith("/web-studio/menu-placements") &&
-        url.searchParams.get("menuId") === footer
+        asksForPlacements(url) && url.searchParams.get("menuId") === footer
       );
     });
 
@@ -324,6 +322,7 @@ async function checkLockedShortcut(
     await expect(
       other.getByRole("heading", { name: "Document locked" }),
     ).toBeVisible();
+    await other.getByRole("button", { name: "View read-only" }).click();
     const locked = other.locator('fieldset[aria-label="Menu items"]');
 
     const savedLabel = locked.locator('input[id^="menu-label-"]');
@@ -331,8 +330,19 @@ async function checkLockedShortcut(
     await expect(locked).toHaveAttribute("disabled", "");
     await expect(savedLabel).toBeDisabled();
     await expect(savedLabel).toHaveValue("Home");
+    await expect(
+      locked.getByRole("link", { name: `Back to “${title}”`, exact: true }),
+    ).toBeVisible();
+    await other.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve());
+          });
+        }),
+    );
     await expect(locked.locator("fieldset")).toHaveCount(1);
-    await expect(locked).not.toContainText(title);
+    await expect(locked.locator("fieldset")).not.toContainText(title);
     await label(row(page, "Home page")).fill("Home");
     await button(page, "Save").press("Enter");
     await expect(button(page, "Save")).toBeDisabled();
@@ -402,15 +412,14 @@ for (const width of [390, 820, 1440]) {
       await capture(page, info, "footer", 'fieldset[aria-label="Menu items"]');
       const footer = await saveNew(page);
 
+      await answerForUnpublishedPages(page);
       await checkLockedShortcut(browser, page, { footer, pageId, title });
       await checkRefusedShortcuts(page, { main, footer, pageId, title });
       await page.route(
-        (url) =>
-          url.pathname.endsWith("/web-studio/menu-placements") &&
-          !url.searchParams.has("menuId"),
+        (url) => asksForPlacements(url) && !url.searchParams.has("menuId"),
         async (route) => {
           const response = await route.fetch();
-          const body = positions.parse(await response.json());
+          const body = await placementsForUnpublishedPage(response);
 
           expect(body.menus.map((item) => item.id).sort()).toEqual(
             [main, footer].sort(),
@@ -436,7 +445,7 @@ for (const width of [390, 820, 1440]) {
       });
 
       await expect(
-        card.getByText(/Live, removed from the draft/),
+        card.getByText("Live. No link found in the draft."),
       ).toBeVisible();
       await capture(
         page,
@@ -490,7 +499,9 @@ for (const width of [390, 820, 1440]) {
       expect(renamed.status(), await renamed.text()).toBe(200);
       await page.goto(address);
       await expect(
-        card.getByText(/In the draft, not published yet/),
+        card.getByText(
+          "In the draft. Visitors don’t see this link in the menu now.",
+        ),
       ).toBeVisible();
       await card
         .getByRole("link", { name: "Show in the menu — Footer menu" })

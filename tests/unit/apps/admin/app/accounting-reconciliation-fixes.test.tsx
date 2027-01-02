@@ -440,6 +440,196 @@ describe("AL-3702: two people at one reconciliation", () => {
     expect(view.queryByLabelText("What did you check?")).toBeNull();
   });
 
+  const CHECKED_AGAIN = "I checked this reconciliation again.";
+
+  const CHANGED_MEANWHILE =
+    /^This reconciliation changed while you were writing/u;
+
+  const writing = async (
+    step: "finish" | "reopen",
+    from: Parameters<typeof one>,
+  ) => {
+    const isFinishing = step === "finish";
+    answers.one = one(...from);
+
+    const view = await work(
+      "finish",
+      isFinishing ? "Finish this reconciliation" : "This one is finished",
+    );
+
+    const button = isFinishing ? "Finish reconciliation" : "Reopen";
+
+    const why = isFinishing
+      ? "What did you check?"
+      : "Why are you reopening it?";
+
+    click(view, button);
+    type(view, why, "Every open check.");
+    expect(view.queryByText(CHANGED_MEANWHILE)).toBeNull();
+
+    return { view, button, why };
+  };
+
+  it.each([
+    [
+      "finish",
+      "a colleague’s change",
+      [{ figures: FINISHED.figures }],
+      [{ revision: 4, figures: FINISHED.figures }],
+      4,
+    ],
+    [
+      "finish",
+      "an entry that came into the books",
+      [{ figures: FINISHED.figures }],
+      [{ figures: { ...FINISHED.figures, linesOpen: 2, bookCents: 1 } }],
+      3,
+    ],
+    [
+      "reopen",
+      "a colleague who put it right and finished it again",
+      [{}, FINISHED],
+      [{ revision: 7 }, FINISHED],
+      7,
+    ],
+  ] as const)(
+    "asks again before a %s after %s came in unseen",
+    async (step, _, before, after, expectedRevision) => {
+      const { view, button, why } = await writing(step, [...before]);
+      answers.one = one(...after);
+      await reload();
+      await view.findByText(CHANGED_MEANWHILE);
+      click(view, button);
+      await view.findByText("This can’t be saved yet");
+      expect(sent).not.toHaveBeenCalled();
+      expect(view.getByLabelText(why)).toHaveProperty(
+        "value",
+        "Every open check.",
+      );
+      fireEvent.click(view.getByRole("checkbox", { name: CHECKED_AGAIN }));
+      click(view, button);
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledOnce();
+      });
+      expect(lastSent().body).toMatchObject({
+        action: step,
+        reason: "Every open check.",
+        expectedRevision,
+      });
+    },
+  );
+
+  it.each([
+    ["finish", [{ figures: FINISHED.figures }]],
+    ["reopen", [{}, FINISHED]],
+  ] as const)(
+    "asks nothing more before a %s when a reload brings the same",
+    async (step, from) => {
+      const { view, button } = await writing(step, [...from]);
+      await reload();
+      expect(view.queryByRole("checkbox", { name: CHECKED_AGAIN })).toBeNull();
+      click(view, button);
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledOnce();
+      });
+    },
+  );
+
+  it("starts clean after Cancel", async () => {
+    const { view, button } = await writing("finish", [
+      { figures: FINISHED.figures },
+    ]);
+
+    answers.one = one({ revision: 4, figures: FINISHED.figures });
+    await reload();
+    await view.findByText(CHANGED_MEANWHILE);
+    click(view, "Cancel");
+    click(view, button);
+    expect(view.queryByText(CHANGED_MEANWHILE)).toBeNull();
+    expect(view.queryByRole("checkbox", { name: CHECKED_AGAIN })).toBeNull();
+  });
+
+  it("offers no second try of a finish before the new figures are checked", async () => {
+    const { view, button } = await writing("finish", [
+      { figures: FINISHED.figures },
+    ]);
+
+    const again = () => view.getByRole("button", { name: "Try again" });
+    answers.write = lost;
+    click(view, button);
+    await view.findByText("Finishing isn’t confirmed");
+    again().focus();
+    answers.one = one({
+      figures: { ...FINISHED.figures, linesOpen: 2, bookCents: 1 },
+    });
+    await reload();
+    await view.findByText(CHANGED_MEANWHILE);
+    expect(again().getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(again());
+    fireEvent.click(again());
+    click(view, button);
+    await view.findByText("This can’t be saved yet");
+    expect(sent).toHaveBeenCalledOnce();
+    answers.write = saved;
+    fireEvent.click(view.getByRole("checkbox", { name: CHECKED_AGAIN }));
+    expect(again().getAttribute("aria-disabled")).toBe("false");
+    fireEvent.click(again());
+    await view.findByText("The reconciliation is finished");
+    expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
+  });
+
+  it("asks for every change when a colleague finishes and reopens it meanwhile", async () => {
+    const { view, button, why } = await writing("finish", [
+      { figures: FINISHED.figures },
+    ]);
+
+    const changesTo = async (...next: Parameters<typeof one>) => {
+      answers.one = one(...next);
+      await reload();
+    };
+
+    const box = () => view.findByRole("checkbox", { name: CHECKED_AGAIN });
+
+    await changesTo({ revision: 4, figures: FINISHED.figures });
+    fireEvent.click(await box());
+    await changesTo({ revision: 5 }, FINISHED);
+    await view.findByText("This one is finished");
+    await changesTo({ revision: 6, figures: FINISHED.figures });
+    await view.findByText("Finish this reconciliation");
+    expect((await box()).getAttribute("aria-checked")).toBe("false");
+    await changesTo({ revision: 7, figures: FINISHED.figures });
+    expect((await box()).getAttribute("aria-checked")).toBe("false");
+    type(view, why, "Every open check.");
+    click(view, button);
+    await view.findByText("This can’t be saved yet");
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.click(await box());
+    click(view, button);
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(lastSent().body).toMatchObject({ expectedRevision: 7 });
+  });
+
+  it("opens the reopening clean when a colleague finished it meanwhile", async () => {
+    const { view } = await writing("finish", [{ figures: FINISHED.figures }]);
+    answers.one = one({ revision: 4 }, FINISHED);
+    await reload();
+    await view.findByText("This one is finished");
+    click(view, "Reopen");
+    type(view, "Why are you reopening it?", "One check is missing.");
+    expect(view.queryByText(CHANGED_MEANWHILE)).toBeNull();
+    expect(view.queryByRole("checkbox", { name: CHECKED_AGAIN })).toBeNull();
+    click(view, "Reopen");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(lastSent().body).toMatchObject({
+      action: "reopen",
+      expectedRevision: 4,
+    });
+  });
+
   it("says that it was given up when a colleague changed the account", async () => {
     const view = await editing();
     answers.write = refused("not_found", "This isn’t here any more.", 404);

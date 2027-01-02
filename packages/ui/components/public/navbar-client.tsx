@@ -7,12 +7,17 @@ import {
   useRoutePathname,
 } from "@asym/auth/tenant-navigation";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
-import type { PublicMenuItem, PublicMenuLink } from "@asym/lib/cms/public-menu";
+import type {
+  MenuPurpose,
+  PublicMenuItem,
+  PublicMenuLink,
+} from "@asym/lib/cms/public-menu";
 import { ChevronDown, ExternalLink, Menu } from "lucide-react";
 import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -20,7 +25,7 @@ import {
 import type { ComponentProps, MouseEventHandler, ReactNode } from "react";
 
 import { SkipLink } from "../primitives/skip-link";
-import { FooterHeading } from "./footer";
+import { FooterHeading, siteInitials } from "./footer";
 import { Button, buttonVariants } from "../shadcn/button";
 import { cn } from "../../lib/utils";
 import {
@@ -50,6 +55,7 @@ const PUBLIC_SKIP_LINK_CLASS =
   "focus:absolute focus:left-4 focus:outline-none focus:ring-2 focus:ring-ring";
 
 const SkipLinkInLayout = createContext(false);
+const PreviewingMenu = createContext(false);
 
 function PublicSkipLink() {
   return useContext(SkipLinkInLayout) ? null : (
@@ -186,6 +192,32 @@ const linkStyles = {
     "block min-h-11 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-muted focus-visible:bg-muted wrap-anywhere",
 };
 
+function PreviewDestination({
+  link,
+  className,
+}: {
+  link: NavLink;
+  className: string;
+}) {
+  const id = useId();
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-disabled="true"
+        aria-describedby={id}
+        className={className}
+      >
+        <MenuItemContent link={link} />
+      </button>
+      <span className="sr-only" id={id}>
+        {link.href}
+      </span>
+    </>
+  );
+}
+
 function PublicLink({
   link,
   pathname,
@@ -197,17 +229,23 @@ function PublicLink({
   placement: Placement;
   follow?: Follow;
 }) {
+  const className = cn(
+    link.prominent ? buttonVariants() : linkStyles[placement],
+    link.prominent &&
+      "h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere",
+    "aria-[current=page]:underline underline-offset-4",
+  );
+
+  if (useContext(PreviewingMenu)) {
+    return <PreviewDestination link={link} className={className} />;
+  }
+
   return (
     <MenuLink
       href={link.href}
       aria-current={currentPage(pathname, link.href)}
       onClick={follow}
-      className={cn(
-        link.prominent ? buttonVariants() : linkStyles[placement],
-        link.prominent &&
-          "h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere",
-        "aria-[current=page]:underline underline-offset-4",
-      )}
+      className={className}
       {...menuLinkTabProps(link)}
     >
       <MenuItemContent link={link} />
@@ -227,7 +265,7 @@ function GroupLinks({
   follow?: Follow;
 }) {
   return (
-    <ul>
+    <ul className="p-0">
       {items.map((link) => (
         <li key={itemKey(link)}>
           <PublicLink
@@ -363,6 +401,7 @@ export function FooterNavigation({
 }: {
   items: readonly PublicMenuItem[];
 }) {
+  const preview = useContext(PreviewingMenu);
   const isHydrated = useIsHydrated();
   const [pathname, setPathname] = useState<string | null>(null);
 
@@ -375,7 +414,9 @@ export function FooterNavigation({
       aria-label="Footer navigation"
       className="grid min-w-0 grid-cols-1 gap-8 sm:grid-cols-2 lg:flex-1 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none lg:gap-12"
     >
-      {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
+      {isHydrated && !preview ? (
+        <CurrentPathname onChange={setPathname} />
+      ) : null}
       {footerColumns(items).map(({ key, heading, links }) => (
         <div key={key} className="min-w-0">
           {heading ? <FooterHeading>{heading}</FooterHeading> : null}
@@ -395,6 +436,7 @@ function MenuBar({
   brand: ReactNode;
   siteName?: string;
 }) {
+  const preview = useContext(PreviewingMenu);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const isHydrated = useIsHydrated();
   const [pathname, setPathname] = useState<string | null>(null);
@@ -449,10 +491,15 @@ function MenuBar({
         setIsMobileMenuOpen(open);
       }}
     >
-      {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
+      {isHydrated && !preview ? (
+        <CurrentPathname onChange={setPathname} />
+      ) : null}
       <header data-site-header="">
-        <PublicSkipLink />
-        <nav className={BAR_CLASS} aria-label="Main navigation">
+        {preview ? null : <PublicSkipLink />}
+        <nav
+          className={cn(BAR_CLASS, preview && "relative z-auto")}
+          aria-label="Main navigation"
+        >
           <div className={BAR_ROW_CLASS}>
             {brand}
             <div
@@ -463,7 +510,7 @@ function MenuBar({
                 ref={links}
                 data-menu-list=""
                 className={cn(
-                  "hidden w-max shrink-0 items-center gap-2 lg:gap-4",
+                  "hidden w-max shrink-0 items-center gap-2 p-0 lg:gap-4",
                   canShowLinks && "md:flex",
                   !linksFit && "invisible absolute right-0",
                 )}
@@ -511,7 +558,7 @@ function MenuBar({
               </SheetDescription>
             </SheetHeader>
             <div className="container-responsive flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-20 pb-8">
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col gap-2 p-0">
                 {navLinks.map((item) => (
                   <li key={itemKey(item)}>
                     {"items" in item ? (
@@ -573,5 +620,35 @@ export function NavbarClient({
         <div className={BAR_ROW_CLASS}>{brand}</div>
       </Bar>
     </header>
+  );
+}
+
+export function MenuPreview({
+  purpose,
+  items,
+  siteName,
+}: {
+  purpose: MenuPurpose;
+  items: readonly PublicMenuItem[];
+  siteName: string | null;
+}) {
+  if (!items.length) {
+    return null;
+  }
+
+  return (
+    <PreviewingMenu.Provider value={true}>
+      {purpose === "footer" ? (
+        <div className="bg-invert px-4 py-12 text-invert-foreground">
+          <FooterNavigation items={items} />
+        </div>
+      ) : (
+        <NavbarClient
+          navLinks={items}
+          siteName={siteName ?? undefined}
+          shortName={siteName ? siteInitials(siteName) : undefined}
+        />
+      )}
+    </PreviewingMenu.Provider>
   );
 }

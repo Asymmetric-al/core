@@ -6,7 +6,7 @@ import {
   termsRefusalSchema,
 } from "./terms-answer";
 
-const waitingRow = z.array(
+export const waitingRow = z.array(
   z.object({ currency: z.string(), gifts: z.number(), amount: z.number() }),
 );
 

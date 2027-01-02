@@ -112,6 +112,13 @@ const fundTransfer: JsonArgument = {
   }),
 };
 
+const settledPayout: JsonArgument = {
+  names: (organization) => ({
+    fact_id: idOf(organization, "payout that left"),
+    shares: [{ fund_id: idOf(organization, "public.funds"), amount: 1 }],
+  }),
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -317,6 +324,14 @@ const jsonArguments = {
       id: idOf(organization, "other task"),
     }),
   },
+  "decide_accounting_placed_gifts.lines": {
+    names: (organization) => [
+      {
+        terms_key: `line:${idOf(organization, "public.posted_gift_lines")}`,
+        expected_version: 0,
+      },
+    ],
+  },
   "post_accounting_entry.entry": entryByHand,
   "post_fund_transfer.transfer": fundTransfer,
   "post_restriction_release.release": restrictionRelease,
@@ -330,6 +345,8 @@ const jsonArguments = {
     value: {},
   },
   "import_bank_statement.rows": bankRows,
+  "preview_settled_payout.payout": settledPayout,
+  "settle_payout.payout": settledPayout,
   "preview_accounting_entry.entry": entryByHand,
   "preview_fund_transfer.transfer": fundTransfer,
   "preview_restriction_release.release": restrictionRelease,
@@ -337,6 +354,11 @@ const jsonArguments = {
   "create_accounting_release.costs": {
     namesNoRow:
       "A release holds one kind of fact. This sweep sends gifts. The processor-fees test checks who can review and release costs.",
+    value: null,
+  },
+  "create_accounting_release.payouts": {
+    namesNoRow:
+      "A release holds one kind of fact. This sweep sends gifts. The payout-release-routes test submits another organization's payout.",
     value: null,
   },
   "create_accounting_release.refunds": {
@@ -348,6 +370,25 @@ const jsonArguments = {
     names: (organization) => [
       { refund_id: idOf(organization, "recorded refund"), treatment: null },
     ],
+  },
+  "hard_close_accounting_period.attestation": {
+    names: (organization) => ({
+      confirmed: [],
+      cards: [
+        String(
+          seededRow(organization, "private.accounting_accounts").account_id,
+        ),
+      ],
+      cards_text: "The card statement agrees.",
+      exceptions: [
+        {
+          account_id: String(
+            seededRow(organization, "private.accounting_accounts").account_id,
+          ),
+          reason: "The bank owes us an answer.",
+        },
+      ],
+    }),
   },
   "save_bank_reconciliation.statement": {
     names: (organization) => ({
@@ -619,6 +660,19 @@ const jsonArguments = {
   "upsert_workflow_notification_policy.overrides": {
     namesNoRow: "Two lists of workflow names, and other keys are refused",
     value: {},
+  },
+  "web_studio_menu_preview.body": {
+    names: (organization) => ({
+      items: [
+        {
+          label: "Page",
+          href: "/",
+          pageId: String(
+            seededRow(organization, "public.site_releases").doc_id,
+          ),
+        },
+      ],
+    }),
   },
   "write_missionary_task.patch": {
     names: (organization) => ({

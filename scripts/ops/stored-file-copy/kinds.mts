@@ -131,6 +131,12 @@ export const STORED_FILE_KINDS: readonly StoredFileKind[] = [
 export const copiedKinds = (): CopiedKind[] =>
   STORED_FILE_KINDS.filter((kind) => kind.action === "copy");
 
+export function assertSecondStoreBucket(option: string, bucket: string) {
+  if (STORED_FILE_KINDS.some((kind) => kind.bucket === bucket)) {
+    throw new Error(`${option} must not be Core's own bucket ${bucket}.`);
+  }
+}
+
 export function unlistedBuckets(buckets: readonly string[]) {
   const listed = new Set(STORED_FILE_KINDS.map((kind) => kind.bucket));
 

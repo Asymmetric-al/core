@@ -1,3 +1,4 @@
+import { budgetLimit } from "./capacity-profile";
 import { z } from "zod";
 
 import { readPublicLinkAddress } from "../payments/checkout-designations";
@@ -6,9 +7,13 @@ export const MENU_NAMES = { primary: "Main menu", footer: "Footer menu" };
 
 export type MenuPurpose = keyof typeof MENU_NAMES;
 
-export const MENU_LIMIT = { primary: 6, footer: 4 };
-export const GROUP_LIMIT = 8;
-export const LINK_LIMIT = 24;
+export const MENU_LIMIT = {
+  primary: budgetLimit("menu.primaryItems"),
+  footer: budgetLimit("menu.footerItems"),
+};
+
+export const GROUP_LIMIT = budgetLimit("menu.groupLinks");
+export const LINK_LIMIT = budgetLimit("menu.links");
 
 export const SITE_DESTINATIONS = [
   { label: "Home", value: "/" },
@@ -29,8 +34,8 @@ export type PublicMenuItem =
   | PublicMenuLink
   | { label: string; items: readonly PublicMenuLink[] };
 
-export const MAX_LABEL = 60;
-export const MAX_MENU_ITEMS = 12;
+export const MAX_LABEL = budgetLimit("menu.labelCharacters");
+export const MAX_MENU_ITEMS = budgetLimit("menu.olderPrimaryItems");
 export const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
 
 export function codePointCount(value: string): number {
@@ -77,6 +82,9 @@ export function isSafeExternalHref(href: string): boolean {
 }
 
 export const WRITE_VISIBLE_TEXT = "Write the text visitors see.";
+
+export const PAGE_DELETED =
+  "This page was deleted. Choose another one or remove this link.";
 
 function menuLabelProblem(label: string): string | null {
   if (shownText(label, MAX_LABEL) !== null) {
@@ -191,7 +199,7 @@ export function checkMenu(
       path: "items",
       message:
         limit === MAX_MENU_ITEMS
-          ? "A menu shows at most 12 links. Remove some."
+          ? `A menu shows at most ${MAX_MENU_ITEMS} links. Remove some.`
           : `Keep up to ${limit} items at the top of this menu.`,
     });
   }
@@ -275,7 +283,7 @@ export function checkMenu(
       return problem(
         field ?? "page",
         !field && id && row.page === null && savedWithoutPage(savedItems, id)
-          ? "This page was deleted. Choose another one or remove this link."
+          ? PAGE_DELETED
           : "Choose one page, website destination or web address.",
       );
     }

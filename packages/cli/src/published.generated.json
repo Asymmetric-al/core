@@ -6,7 +6,7 @@
       "name": "accounting.report.read",
       "tool": "accounting_report_read",
       "title": "Accounting report",
-      "description": "A working report showing what each account and fund holds in the books kept in Asym for the months you choose in one fiscal year. It isn’t: A tax form; An audited statement. The names of accounts, funds and designations are left out, because people type them and a name can say who a protected worker is. A person sees them on the page.",
+      "description": "A working report showing what each account and fund holds in the books kept in Asym for the months you choose in one fiscal year. Amounts are in cents: 12345 means 123.45. The answer names their currency. It isn’t: A tax form; An audited statement. The names of accounts, funds and designations are left out, because people type them and a name can say who a protected worker is. A person sees them on the page.",
       "readOnly": true,
       "input": {
         "type": "object",
@@ -51,8 +51,10 @@
                 "report.months.fiscalYearStart",
                 "report.months.state",
                 "report.months.outOfDate",
+                "report.currency",
                 "report.firstMonth",
                 "report.lastMonth",
+                "report.periodRevision",
                 "report.mark",
                 "report.mark.entryId",
                 "report.mark.entries",
@@ -150,9 +152,15 @@
                               "type": "boolean"
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
+                      },
+                      "currency": {
+                        "description": "The currency of every amount in this report, as its three-letter code. Amounts are in cents of it.",
+                        "type": "string",
+                        "enum": [
+                          "usd"
+                        ]
                       },
                       "firstMonth": {
                         "type": "string",
@@ -163,6 +171,11 @@
                         "type": "string",
                         "format": "date",
                         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "periodRevision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
                       },
                       "mark": {
                         "type": "object",
@@ -179,8 +192,7 @@
                             "maximum": 9007199254740991
                           }
                         },
-                        "required": [],
-                        "additionalProperties": false
+                        "required": []
                       },
                       "cashDefinition": {
                         "type": "string",
@@ -243,8 +255,7 @@
                               ]
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "accounts": {
@@ -297,8 +308,7 @@
                               "type": "boolean"
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "funds": {
@@ -313,8 +323,7 @@
                               "type": "boolean"
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "designations": {
@@ -331,8 +340,7 @@
                               "maximum": 9007199254740991
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       },
                       "figures": {
@@ -389,19 +397,16 @@
                               "description": "Total credits in cents during the selected months, including any opening balances when firstMonth equals openingDate."
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       }
                     },
-                    "required": [],
-                    "additionalProperties": false
+                    "required": []
                   }
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -453,19 +458,16 @@
                               "type": "boolean"
                             }
                           },
-                          "required": [],
-                          "additionalProperties": false
+                          "required": []
                         }
                       }
                     },
-                    "required": [],
-                    "additionalProperties": false
+                    "required": []
                   }
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -477,8 +479,7 @@
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -498,8 +499,7 @@
                 },
                 "required": [
                   "state"
-                ],
-                "additionalProperties": false
+                ]
               }
             ]
           },
@@ -509,15 +509,14 @@
         },
         "required": [
           "answer"
-        ],
-        "additionalProperties": false
+        ]
       }
     },
     {
       "name": "accounting.report_gaps.read",
       "tool": "accounting_report_gaps_read",
       "title": "What a report may be missing",
-      "description": "Counts what Asym knows to be missing or unfinished in the books up to a month, such as gifts that aren’t released and shared costs that aren’t divided. It isn’t: A list of errors; Proof that nothing else is missing.",
+      "description": "Counts what Asym knows to be missing or unfinished in the books up to a month, such as gifts that aren’t released and shared costs that aren’t divided. It names the currency of the books and the months of those shared costs. It isn’t: A list of errors; Proof that nothing else is missing.",
       "readOnly": true,
       "input": {
         "type": "object",
@@ -528,6 +527,17 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
             "description": "The last month to look at, written as its first day: 2026-03-01."
           },
+          "limit": {
+            "description": "How many rows of each list to answer with. 100 when you leave it out.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "cursor": {
+            "description": "nextCursor of the answer before. You then get the next rows of every list. Leave every other argument except limit as it was.",
+            "type": "string",
+            "pattern": "^(?<from>[1-9]\\d{0,6})\\.(?<mark>[A-Za-z0-9_-]{22})$"
+          },
           "fields": {
             "description": "Only these fields of the answer. You get all of them when you leave it out.",
             "minItems": 1,
@@ -537,14 +547,19 @@
               "enum": [
                 "gaps",
                 "gaps.legalEntityId",
+                "gaps.currency",
                 "gaps.entries",
                 "gaps.openingRecorded",
                 "gaps.giftsNotReleased",
                 "gaps.giftsChanged",
                 "gaps.termsNotDecided",
+                "gaps.placedGiftsNotDecided",
                 "gaps.giftsWithoutTerms",
                 "gaps.sharedCostMonths",
+                "gaps.sharedCostMonthStarts",
+                "gaps.moreSharedCostMonths",
                 "gaps.feesNotReleased",
+                "gaps.payoutsNotReleased",
                 "gaps.activityLocation"
               ]
             }
@@ -566,6 +581,13 @@
                 "properties": {
                   "legalEntityId": {
                     "type": "string"
+                  },
+                  "currency": {
+                    "description": "The currency of these books, as its three-letter code. This answer holds counts and no amounts.",
+                    "type": "string",
+                    "enum": [
+                      "usd"
+                    ]
                   },
                   "entries": {
                     "type": "integer",
@@ -595,6 +617,12 @@
                     "maximum": 9007199254740991,
                     "description": "Sets of donor terms awaiting a decision. A single set can cover several gifts."
                   },
+                  "placedGiftsNotDecided": {
+                    "description": "Gifts placed by staff awaiting a decision by Fund.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "giftsWithoutTerms": {
                     "type": "integer",
                     "minimum": 0,
@@ -607,8 +635,27 @@
                     "maximum": 9007199254740991,
                     "description": "Months with shared costs still to divide."
                   },
+                  "sharedCostMonthStarts": {
+                    "description": "The first day of each month with shared costs still to divide, newest first. At most the newest 24.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    }
+                  },
+                  "moreSharedCostMonths": {
+                    "description": "True when older months than the newest 24 also have shared costs still to divide, whichever page you are on. nextCursor brings the rest of those 24. For older ones, ask again with an earlier lastMonth.",
+                    "type": "boolean"
+                  },
                   "feesNotReleased": {
                     "description": "Processing fees still waiting for release to these books. Absent when the confirmed rules don't record fees.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "payoutsNotReleased": {
+                    "description": "Payout steps waiting for release to these books.",
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
@@ -623,12 +670,10 @@
                     "description": "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide."
                   }
                 },
-                "required": [],
-                "additionalProperties": false
+                "required": []
               }
             },
-            "required": [],
-            "additionalProperties": false
+            "required": []
           },
           "nextCursor": {
             "type": "string"
@@ -636,8 +681,7 @@
         },
         "required": [
           "answer"
-        ],
-        "additionalProperties": false
+        ]
       }
     }
   ]

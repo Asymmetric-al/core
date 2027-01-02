@@ -265,24 +265,32 @@ describe("typed video", () => {
     expect(pageProseRefusals({ content: prose(node) })).not.toHaveLength(0);
   });
 
-  it("leaves unfamiliar nodes and long, deep or plentiful text to the existing editor and publisher", () => {
-    let deep: JsonBodyObject = { type: "text", text: "a".repeat(270_000) };
+  it("leaves unfamiliar nodes and long, deep or plentiful text to the editor, and to the size limits of a published page", () => {
+    const written = (characters: number) => {
+      let deep: JsonBodyObject = {
+        type: "text",
+        text: "a".repeat(characters),
+      };
 
-    for (let i = 0; i < 16; i += 1) {
-      deep = { type: "paragraph", children: [deep] };
-    }
+      for (let i = 0; i < 16; i += 1) {
+        deep = { type: "paragraph", children: [deep] };
+      }
 
-    const doc = page(
-      youtube,
-      deep,
-      { type: "custom" },
-      ...Array.from({ length: 5001 }, () => ({ type: "horizontalrule" })),
+      return page(
+        youtube,
+        deep,
+        { type: "custom" },
+        ...Array.from({ length: 5001 }, () => ({ type: "horizontalrule" })),
+      );
+    };
+
+    expect(pageProseRefusals(written(270_000))).toEqual([]);
+    expect(
+      serializePageForPublish(written(90_000), options).body.blocks,
+    ).toMatchObject([{ blockType: "rich-text" }]);
+    expect(() => serializePageForPublish(written(270_000), options)).toThrow(
+      "This page is too long to publish. Split it into two pages. The text in section 1 is too long.",
     );
-
-    expect(pageProseRefusals(doc)).toEqual([]);
-    expect(serializePageForPublish(doc, options).body.blocks).toMatchObject([
-      { blockType: "rich-text" },
-    ]);
   });
 
   it("gives a repair for each text with two videos, including the page body", () => {

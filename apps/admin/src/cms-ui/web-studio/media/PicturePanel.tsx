@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { pictureUse } from "@asym/api/cms/media/picture-use";
 import type {
   PictureAnswer,
@@ -24,7 +25,7 @@ async function send<T>(
   unconfirmed: string,
   signal?: AbortSignal,
 ): Promise<T> {
-  const limit = AbortSignal.timeout(10_000);
+  const limit = AbortSignal.timeout(budgetLimit("picture.answerRequestTime"));
 
   const reply = await fetch(
     withAppBasePath("/web-studio/api/web-studio/media/answers"),

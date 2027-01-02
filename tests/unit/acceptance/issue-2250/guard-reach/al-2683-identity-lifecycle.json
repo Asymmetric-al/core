@@ -1,0 +1,7 @@
+{
+  "pullRequest": 4375,
+  "reasons": [
+    "D-18, AL-2683: after the authenticated erasure command checks the active organization, authority and fresh proof, the private writer records the erasure and all cleanup obligations atomically."
+  ],
+  "entries": ["private.erase_person(uuid,uuid,uuid,uuid,uuid,text) EXECUTE"]
+}

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { WAITS_ON_ACCOUNTING } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
-import { signedCentsOf } from "../../../../../apps/admin/app/(app)/accounting/reconciliation/reconciliation-words";
+import { signedCentsOf } from "../../../../../apps/admin/app/(app)/accounting/amounts";
 import {
   RECONCILIATION_BLOCKED,
   RECONCILIATION_CHANGED,
@@ -30,6 +30,7 @@ import {
   ROWS,
   SECOND_GIFT,
   WORK,
+  WORKING,
 } from "./accounting-reconciliation-fixture";
 
 import {
@@ -102,6 +103,7 @@ describe("AL-3702: the bank accounts on the reconciliation page", () => {
             date: "2026-01-25",
             reference: "Check 502",
             amountCents: -20_000,
+            missingFrom: null,
           },
         ],
         expectedRevision: 0,
@@ -168,6 +170,105 @@ describe("AL-3702: the bank accounts on the reconciliation page", () => {
     });
   });
 
+  it("offers a retired account that has lines, and none that was never used", async () => {
+    const [first] = ALL.bankAccounts;
+    const [ledger] = ALL.ledgerAccounts;
+
+    if (!first || !ledger) {
+      throw new Error("Expected a bank account and its ledger account");
+    }
+
+    answers.all = all({
+      ledgerAccounts: [
+        ledger,
+        {
+          ...ledger,
+          accountId: OTHER_LEDGER,
+          number: "1010",
+          name: "Old savings",
+          isRetired: true,
+        },
+        {
+          ...ledger,
+          accountId: GIFT,
+          number: "1011",
+          name: "Never used",
+          isRetired: true,
+          hasLines: false,
+        },
+        {
+          ...ledger,
+          accountId: SECOND_GIFT,
+          number: "1012",
+          name: "Unknown history",
+          isRetired: true,
+          hasLines: undefined,
+        },
+      ],
+      bankAccounts: [{ ...first, accountId: null, linkRevision: 0 }],
+    });
+
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Choose its account" }),
+    );
+    fireEvent.click(
+      view.getByRole("combobox", { name: "Account of your books" }),
+    );
+    await view.findByRole("option", { name: "1010 Old savings (retired)" });
+    expect(view.queryByRole("option", { name: /Never used/u })).toBeNull();
+    expect(view.queryByRole("option", { name: /Unknown history/u })).toBeNull();
+  });
+
+  it("says what to do with a bank account in another currency", async () => {
+    answers.all = all({
+      bankAccounts: ALL.bankAccounts.map((account) => ({
+        ...account,
+        currency: "kes",
+        accountId: null,
+      })),
+    });
+    const view = show();
+    await view.findByText(
+      "This bank account isn’t in US dollars, and books in Asym are kept in US dollars. So it can’t be one of their bank accounts. Enter the money you send to it as an advance or a cost, in the dollars that left your own bank account.",
+    );
+    expect(view.queryByRole("button")).toBeNull();
+  });
+
+  it.each([
+    [
+      undefined,
+      "The bank evidence changed. This record doesn’t say whether anyone accepted the change.",
+    ],
+    [false, "The bank evidence changed"],
+    [true, "The bank evidence changed, and it was accepted"],
+  ] as const)(
+    "shows the recorded acceptance of changed bank evidence (%s)",
+    async (evidenceAccepted, words) => {
+      answers.all = all({
+        bankAccounts: ALL.bankAccounts.map((account) => ({
+          ...account,
+          reconciliations: [
+            {
+              reconciliationId: WORK,
+              number: 1,
+              endDate: "2026-02-28",
+              closingCents: 1000,
+              changedAt: "2026-03-05T10:00:00Z",
+              changedByName: null,
+              state: "finished",
+              evidenceChanged: true,
+              evidenceAccepted,
+              earlierChangedTo: null,
+            },
+          ],
+        })),
+      });
+      const view = show();
+      await expect(view.findByText(words)).resolves.toBeTruthy();
+    },
+  );
+
   it("lists what was reconciled, newest first, and says when the evidence changed", async () => {
     const past = {
       closingCents: 1000,
@@ -186,6 +287,7 @@ describe("AL-3702: the bank accounts on the reconciliation page", () => {
             endDate: "2026-02-28",
             state: "finished",
             evidenceChanged: true,
+            evidenceAccepted: false,
             earlierChangedTo: null,
           },
           {
@@ -195,6 +297,7 @@ describe("AL-3702: the bank accounts on the reconciliation page", () => {
             endDate: "2026-03-31",
             state: "working",
             evidenceChanged: false,
+            evidenceAccepted: false,
             earlierChangedTo: null,
           },
         ],
@@ -241,6 +344,208 @@ describe("AL-3702: the bank accounts on the reconciliation page", () => {
       page.queryByRole("button", { name: /Match|Enter|Change/u }),
     ).toBeNull();
     expect(page.getAllByRole("checkbox")).toHaveLength(1);
+  });
+});
+
+const HAD_MONEY =
+  "The bank account already had a balance when your books began";
+
+const BALANCE = "The bank’s balance at the end of the day before";
+
+const WHERE = "Where was it when your books began?";
+
+const AT_BANK = "Already at the bank, missing in your books";
+
+const fromNothing = () =>
+  all({
+    hasOpening: false,
+    ledgerAccounts: ALL.ledgerAccounts.map((ledger) => ({
+      ...ledger,
+      openingBookCents: 0,
+    })),
+  });
+
+describe("AL-3702: the first statement of books that began from nothing", () => {
+  it("asks for no balance from before, and sends none", async () => {
+    answers.all = fromNothing();
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Reconcile a statement" }),
+    );
+    expect(view.queryByLabelText(BALANCE)).toBeNull();
+    type(view, "Last day of the statement", "2026-02-28");
+    type(view, "Closing balance", "350.50");
+    click(view, "Save statement");
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    expect(lastSent().body).toMatchObject({
+      openingCents: null,
+      openingList: [],
+    });
+  });
+
+  it("takes the balance the bank already had, with what explains it", async () => {
+    answers.all = fromNothing();
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Reconcile a statement" }),
+    );
+    fireEvent.click(view.getByRole("checkbox", { name: HAD_MONEY }));
+    expect(
+      view.getByText(
+        "Your books began on February 1, 2026 with nothing in this account. List here what the bank’s balance from before is made of. A check or a deposit on its way waits until the bank shows it. What was already at the bank you enter in your books, and then you match the two.",
+      ),
+    ).toBeTruthy();
+    type(view, "Last day of the statement", "2026-02-28");
+    type(view, "Closing balance", "450.50");
+    click(view, "Save statement");
+    expect(sent).not.toHaveBeenCalled();
+    type(view, BALANCE, "100");
+    expect(view.getByText(/so \$100\.00 isn’t explained yet\./u)).toBeTruthy();
+    click(view, "Add an open item");
+    type(view, "Date", "2026-01-25");
+    type(view, "Reference", "Deposit of January");
+    type(view, "Amount", "100");
+    expect(view.getByText(/make \$0\.00, as your books say\./u)).toBeTruthy();
+    click(view, "Save statement");
+    expect(
+      view.getAllByText("Item 1: Say whether it was already at the bank."),
+    ).not.toHaveLength(0);
+    expect(sent).not.toHaveBeenCalled();
+    await choose(view, WHERE, AT_BANK);
+    await choose(view, "What is it?", "Money the bank had received");
+    click(view, "Save statement");
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    expect(lastSent().body).toMatchObject({
+      openingCents: 10_000,
+      openingList: [
+        {
+          openItemId: null,
+          date: "2026-01-25",
+          reference: "Deposit of January",
+          amountCents: -10_000,
+          missingFrom: "books",
+        },
+      ],
+    });
+  });
+
+  it("asks for a check on its way in the words of a check", async () => {
+    answers.all = fromNothing();
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Reconcile a statement" }),
+    );
+    fireEvent.click(view.getByRole("checkbox", { name: HAD_MONEY }));
+    type(view, "Last day of the statement", "2026-02-28");
+    type(view, "Closing balance", "100");
+    type(view, BALANCE, "100");
+    click(view, "Add an open item");
+    await choose(
+      view,
+      WHERE,
+      "Not at the bank yet: a check or a deposit on its way",
+    );
+    await choose(view, "What is it?", "A payment not cashed yet");
+    type(view, "Date", "2026-01-25");
+    type(view, "Reference", "Check 502");
+    type(view, "Amount", "100");
+    click(view, "Save statement");
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    expect(lastSent().body).toMatchObject({
+      openingList: [{ amountCents: -10_000, missingFrom: "bank" }],
+    });
+  });
+
+  it("asks nothing new of books that began with an opening", async () => {
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Reconcile a statement" }),
+    );
+    click(view, "Add an open item");
+    expect(view.queryByLabelText(WHERE)).toBeNull();
+  });
+
+  it("sends nothing of it once the person says that there was none", async () => {
+    answers.all = fromNothing();
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Reconcile a statement" }),
+    );
+    fireEvent.click(view.getByRole("checkbox", { name: HAD_MONEY }));
+    type(view, BALANCE, "100");
+    fireEvent.click(view.getByRole("checkbox", { name: HAD_MONEY }));
+    type(view, "Last day of the statement", "2026-02-28");
+    type(view, "Closing balance", "350.50");
+    click(view, "Save statement");
+    await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    expect(lastSent().body).toMatchObject({
+      openingCents: null,
+      openingList: [],
+    });
+  });
+
+  it("keeps what was named when the statement is changed", async () => {
+    answers.one = one({
+      figures: {
+        ...FIGURES,
+        hasOpening: false,
+        beforeCents: 20_000,
+        openingBookCents: 0,
+      },
+    });
+    const view = await matching();
+    click(view, "Change the statement’s day or balance");
+    expect(
+      view
+        .getByRole("checkbox", { name: HAD_MONEY })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(view.getByLabelText(BALANCE)).toHaveProperty("value", "200.00");
+    expect(view.getByLabelText("Reference")).toHaveProperty(
+      "value",
+      "Check 502",
+    );
+  });
+
+  it("doesn’t take a side for an earlier opening item without one in books that started from nothing", async () => {
+    answers.one = one({
+      figures: {
+        ...FIGURES,
+        hasOpening: false,
+        beforeCents: 20_000,
+        openingBookCents: 0,
+      },
+      openingList: WORKING.openingList.map((item) => ({
+        ...item,
+        missingFrom: null,
+      })),
+    });
+    const view = await work("finish", "Finish this reconciliation");
+    await view.findByText("From before your books began");
+    expect(view.queryByText("Payment not cashed yet")).toBeNull();
+    expect(view.queryByText(AT_BANK)).toBeNull();
+  });
+
+  it("never calls what the bank already had a payment that isn’t cashed", async () => {
+    answers.one = one({
+      figures: {
+        ...FIGURES,
+        hasOpening: false,
+        beforeCents: 20_000,
+        openingBookCents: 0,
+        refusals: ["opening_item_not_entered"],
+      },
+      openingList: WORKING.openingList.map((item) => ({
+        ...item,
+        missingFrom: "books",
+      })),
+    });
+    const view = await work("finish", "Finish this reconciliation");
+    await view.findByText(AT_BANK);
+    expect(
+      view.getByText(RECONCILIATION_REFUSED.opening_item_not_entered),
+    ).toBeTruthy();
+    expect(view.queryByText("Payment not cashed yet")).toBeNull();
   });
 });
 

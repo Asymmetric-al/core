@@ -1,0 +1,29 @@
+{
+  "reasons": [
+    "AL-3702: the review and the release of the payment processor's payouts ask through postgres-owned private functions which steps of a payout the books don't hold yet, on which days they fall, what every movement of a payout's kept list left at the processor for each Fund, which movements still wait, which steps of a dispute belong to which of its movements, how much of the opening balances no payout has taken yet, which bank account a person said a destination is, and what of the processor keeps a month from closing for good. All of them run as their caller, so the guard sees only what its own rights show. Only private.accounting_store_payout writes: one intent, its lines, and the booked movements the payout took with it, each once. The guard adds the rows of private.accounting_payout_sources and private.payout_destination_links and reads them; nobody can change or remove one."
+  ],
+  "entries": [
+    "private.accounting_dispute_moves(uuid,uuid[],text[]) EXECUTE",
+    "private.accounting_opening_part(jsonb,jsonb,bigint) EXECUTE",
+    "private.accounting_opening_rest(uuid,uuid,bigint,text,uuid) EXECUTE",
+    "private.accounting_opening_shares(uuid,uuid,bigint,text) EXECUTE",
+    "private.accounting_payout_content(jsonb) EXECUTE",
+    "private.accounting_payout_days(private.processor_payouts,text,text,date) EXECUTE",
+    "private.accounting_payout_detail(uuid,uuid,uuid,text,integer,date,uuid) EXECUTE",
+    "private.accounting_payout_fact_id(uuid,text,text) EXECUTE",
+    "private.accounting_payout_first_step(uuid,uuid,text) EXECUTE",
+    "private.accounting_payout_ids(jsonb) EXECUTE",
+    "private.accounting_payout_shares(uuid,uuid) EXECUTE",
+    "private.accounting_payout_sources_sha256(jsonb) EXECUTE",
+    "private.accounting_payout_totals(jsonb) EXECUTE",
+    "private.accounting_payouts_open(uuid,uuid,date,uuid[],uuid) EXECUTE",
+    "private.accounting_shares_joined(jsonb,jsonb,integer) EXECUTE",
+    "private.accounting_shares_total(jsonb) EXECUTE",
+    "private.accounting_store_payout(uuid,uuid,bigint,text,jsonb,uuid) EXECUTE",
+    "private.close_payouts(uuid,uuid,bigint,date) EXECUTE",
+    "private.native_opening_at_processor(uuid,uuid,date) EXECUTE",
+    "private.payout_bank_account(uuid,uuid,bigint,uuid,text) EXECUTE",
+    "private.settlement_exact_snapshot(uuid,text) EXECUTE",
+    "private.settlement_payout_state(uuid,text,jsonb,boolean,text,text,integer,text[]) EXECUTE"
+  ]
+}

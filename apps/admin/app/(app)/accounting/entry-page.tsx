@@ -2,6 +2,8 @@
 
 import { ENTRY_REFUSED } from "@asym/api/admin/accounting/entries-answer";
 import type { EntryDetail } from "@asym/api/admin/accounting/entries-answer";
+import { BOOKED_PAYOUT_EVENTS } from "@asym/api/admin/accounting/processor-payouts";
+import type { PayoutOfEntry } from "@asym/api/admin/accounting/processor-payouts";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { Alert, AlertTitle } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -16,10 +18,14 @@ import { costName, revisedInWords } from "./cost-words";
 import { CORRECTION_WORDS, KIND_WORDS, SOURCE_WORDS } from "./entries-words";
 import { EntryLines } from "./entry-lines";
 import { Day, Moment } from "./moment";
+import { payoutName } from "./payout-release-words";
+import { TAKE_BACK_WORDS, settledBecause } from "./payouts-by-hand-words";
 import { useBookHold } from "./use-book-check";
+import { payoutsHref } from "./settlements/payout-address";
 import { ReadingStatus, useEntry } from "./use-entries";
 
 import type { Writing } from "./entry-form";
+import type { BookedStep } from "./payouts-by-hand";
 
 const TITLES = {
   loading: "Loading this entry",
@@ -36,16 +42,47 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
+const payoutEventOf = (event: NonNullable<EntryDetail["source"]>["event"]) =>
+  BOOKED_PAYOUT_EVENTS.find((one) => one === event);
+
 function Source({
-  source: { event, contributionId, cost, releaseSequence },
+  source: { event, contributionId, cost, payout, releaseSequence },
+  legalEntityId,
 }: {
   source: NonNullable<EntryDetail["source"]>;
+  legalEntityId: string;
 }) {
   const release = `release ${releaseSequence}`;
 
   const what = cost
     ? costName({ class: cost.class, event })
     : `A ${SOURCE_WORDS[event]}`;
+
+  if (payout) {
+    const booked = payoutEventOf(event);
+
+    const label =
+      payout.amount < 0 &&
+      booked !== undefined &&
+      booked !== "payout_taken_back"
+        ? `${payoutName({ event: booked, amount: payout.amount })}, ${inDollars(payout.amount)}`
+        : `${what}${event === "payout_taken_back" ? ", " : " of "}${inDollars(payout.amount)}`;
+
+    return (
+      <>
+        <Link
+          href={payoutsHref({
+            entity: legalEntityId,
+            payout: payout.payoutId,
+          })}
+          className="underline underline-offset-4"
+        >
+          {label}
+        </Link>
+        , posted by {release}
+      </>
+    );
+  }
 
   return contributionId ? (
     <>
@@ -62,15 +99,53 @@ function Source({
   );
 }
 
-function dateTerm(source: EntryDetail["source"]) {
-  if (source?.cost) {
-    return "Date of the fee";
+const DAY_OF: Partial<
+  Record<NonNullable<EntryDetail["source"]>["event"], string>
+> = {
+  processor_cost: "Date of the fee",
+  processor_cost_returned: "Date of the fee",
+  dispute_opened: "Date in the dispute",
+  dispute_won: "Date in the dispute",
+  dispute_called_off: "Date in the dispute",
+  dispute_lost: "Date in the dispute",
+  dispute_won_after_loss: "Date in the dispute",
+  payout_left: "Left your payment processor",
+  payout_arrived: "Arrived, says your payment processor",
+  payout_returned: "Came back",
+  payout_taken_back: "Day of the step it takes back",
+};
+
+const TAKEN_DAY_OF: Partial<
+  Record<NonNullable<EntryDetail["source"]>["event"], string>
+> = {
+  payout_left: "Started at your payment processor",
+  payout_arrived: "Paid, says your payment processor",
+  payout_returned: "Didn’t go through",
+};
+
+function dayLabelOf(source: EntryDetail["source"]) {
+  if (!source) {
+    return "Money moved";
   }
 
-  return source?.dispute ? "Date in the dispute" : "Money moved";
+  if (source.payout && source.payout.amount < 0) {
+    const taken = TAKEN_DAY_OF[source.event];
+
+    if (taken) {
+      return taken;
+    }
+  }
+
+  return DAY_OF[source.event] ?? "Money moved";
 }
 
-function EntryFacts({ entry }: { entry: EntryDetail }) {
+function EntryFacts({
+  entry,
+  legalEntityId,
+}: {
+  entry: EntryDetail;
+  legalEntityId: string;
+}) {
   const dates = entry.source?.dates;
   const cost = entry.source?.cost;
   const revised = cost ? revisedInWords(cost) : null;
@@ -83,12 +158,12 @@ function EntryFacts({ entry }: { entry: EntryDetail }) {
       <Fact term="Kind">{KIND_WORDS[entry.entryKind]}</Fact>
       {entry.source ? (
         <Fact term="Comes from">
-          <Source source={entry.source} />
+          <Source source={entry.source} legalEntityId={legalEntityId} />
         </Fact>
       ) : null}
       {dates ? (
         <>
-          <Fact term={dateTerm(entry.source)}>
+          <Fact term={dayLabelOf(entry.source)}>
             <Day on={dates.happenedOn} />
           </Fact>
           <Fact term="Recorded in Asym">
@@ -113,16 +188,120 @@ function EntryFacts({ entry }: { entry: EntryDetail }) {
   );
 }
 
+function sourceInWords(source: EntryDetail["source"]) {
+  if (source?.event === "payout_taken_back") {
+    return "This took back a step of a payout. The step waits again under “Payouts to your bank”, until a person posts it another way or Asym can work it out.";
+  }
+
+  if (source?.payout?.because) {
+    return settledBecause(source.payout.because);
+  }
+
+  if (
+    source?.payout &&
+    (source.payout.takeBack !== null ||
+      source.payout.takeBackProblem !== null ||
+      source.payout.takenBackEntryId !== null)
+  ) {
+    return "This step rests on a payout step that someone on your team booked by hand.";
+  }
+
+  return ENTRY_REFUSED.entry_from_source;
+}
+
+type TakingBack = Pick<EntryDetail, "entryId"> & {
+  source: NonNullable<EntryDetail["source"]>;
+  payout: PayoutOfEntry;
+};
+
+function UndoPayout({
+  taking: { entryId, source, payout },
+  canManage,
+  onTakeBack,
+}: {
+  taking: TakingBack;
+  canManage: boolean;
+  onTakeBack: ((step: BookedStep) => void) | undefined;
+}) {
+  const waitsId = useId();
+  const held = useBookHold() !== null;
+  const { amount, takeBack, takeBackProblem, takenBackEntryId } = payout;
+  const { event } = source;
+
+  if (takenBackEntryId) {
+    return <p>This step was taken back.</p>;
+  }
+
+  if (takeBackProblem) {
+    return (
+      <p className="text-muted-foreground">
+        {TAKE_BACK_WORDS[takeBackProblem]}
+      </p>
+    );
+  }
+
+  if (takeBack === null || !canManage) {
+    return null;
+  }
+
+  return onTakeBack ? (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        disabled={held}
+        focusableWhenDisabled
+        aria-describedby={held ? waitsId : undefined}
+        onClick={() => {
+          const booked = payoutEventOf(event);
+
+          onTakeBack({
+            entryId,
+            factId: takeBack,
+            name: `${booked ? payoutName({ event: booked, amount }) : SOURCE_WORDS[event]}, ${inDollars(amount)}`,
+          });
+        }}
+      >
+        Take it back
+      </Button>
+      <WaitsForCheck id={waitsId} />
+    </>
+  ) : (
+    <p className="text-muted-foreground">
+      To take it back, open it under Entries.
+    </p>
+  );
+}
+
 function FromSource({
-  source,
+  entry: { entryId, source },
+  canManage,
   onOpen,
-}: Pick<EntryDetail, "source"> & { onOpen: (entryId: string) => void }) {
+  onTakeBack,
+}: {
+  entry: Pick<EntryDetail, "entryId" | "source">;
+  canManage: boolean;
+  onOpen: (entryId: string) => void;
+  onTakeBack: ((step: BookedStep) => void) | undefined;
+}) {
   const giftEntryId = source?.giftEntryId;
   const returnsEntryId = source?.returnsEntryId;
+  const payout = source?.payout;
+  const leftEntryId = payout?.leftEntryId;
+  const undoesEntryId = payout?.undoesEntryId;
+  const takenBackEntryId = payout?.takenBackEntryId;
 
   return (
     <div className="flex flex-col gap-3 text-sm">
-      <p className="text-muted-foreground">{ENTRY_REFUSED.entry_from_source}</p>
+      <p className="text-muted-foreground">{sourceInWords(source)}</p>
+      {payout ? (
+        <UndoPayout
+          taking={{ entryId, source, payout }}
+          canManage={canManage}
+          onTakeBack={onTakeBack}
+        />
+      ) : null}
       {source?.dispute && source.dispute.aboveTheGift > 0 ? (
         <p className="text-muted-foreground">
           {inDollars(source.dispute.disputed)} was disputed.{" "}
@@ -130,12 +309,16 @@ function FromSource({
           of this gift, and Asym hasn’t recorded that part in your books yet.
         </p>
       ) : null}
-      {source?.dates && !source.cost && !giftEntryId ? (
+      {source?.dates && !source.cost && !source.payout && !giftEntryId ? (
         <p className="text-muted-foreground">
           Its gift is from before your books opened, so it has no entry here.
         </p>
       ) : null}
-      {giftEntryId || returnsEntryId ? (
+      {giftEntryId ||
+      returnsEntryId ||
+      leftEntryId ||
+      undoesEntryId ||
+      takenBackEntryId ? (
         <div className="flex flex-wrap gap-2">
           {giftEntryId ? (
             <Button
@@ -155,6 +338,33 @@ function FromSource({
               {source.event === "refund_returned"
                 ? "Open the entry of the refund that failed"
                 : "Open the entry before this one in the dispute"}
+            </Button>
+          ) : null}
+          {leftEntryId ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpen(leftEntryId)}
+            >
+              Open the entry of when it left
+            </Button>
+          ) : null}
+          {undoesEntryId ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpen(undoesEntryId)}
+            >
+              Open the entry it took back
+            </Button>
+          ) : null}
+          {takenBackEntryId ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpen(takenBackEntryId)}
+            >
+              Open the entry that took it back
             </Button>
           ) : null}
         </div>
@@ -184,11 +394,13 @@ function Corrections({
   canManage,
   onOpen,
   onCorrect,
+  onTakeBack,
 }: {
   entry: EntryDetail;
   canManage: boolean;
   onOpen: (entryId: string) => void;
   onCorrect?: (writing: Writing) => void;
+  onTakeBack?: (step: BookedStep) => void;
 }) {
   const waitsId = useId();
   const held = useBookHold() !== null;
@@ -203,7 +415,14 @@ function Corrections({
   };
 
   if (entry.origin === "source_fact") {
-    return <FromSource source={entry.source} onOpen={onOpen} />;
+    return (
+      <FromSource
+        entry={entry}
+        canManage={canManage}
+        onOpen={onOpen}
+        onTakeBack={onTakeBack}
+      />
+    );
   }
 
   if (entry.origin === "opening") {
@@ -290,6 +509,7 @@ export function EntryPage({
   canManage,
   onOpen,
   onCorrect,
+  onTakeBack,
   onBack,
   backLabel = "Back to all entries",
 }: {
@@ -299,6 +519,7 @@ export function EntryPage({
   canManage: boolean;
   onOpen: (entryId: string) => void;
   onCorrect?: (writing: Writing) => void;
+  onTakeBack?: (step: BookedStep) => void;
   onBack: () => void;
   backLabel?: string;
 }) {
@@ -339,13 +560,14 @@ export function EntryPage({
               </Badge>
             ) : null}
           </div>
-          <EntryFacts entry={entry} />
+          <EntryFacts entry={entry} legalEntityId={legalEntityId} />
           <EntryLines lines={entry.lines} funds={entry.funds} />
           <Corrections
             entry={entry}
             canManage={canManage}
             onOpen={onOpen}
             onCorrect={onCorrect}
+            onTakeBack={onTakeBack}
           />
         </section>
       ) : null}

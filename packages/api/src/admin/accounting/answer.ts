@@ -108,7 +108,7 @@ export const policyChoicesSchema = z.strictObject({
 
 export type PolicyChoices = z.infer<typeof policyChoicesSchema>;
 
-export const POLICY_RULES_VERSIONS = [1, 2, 3, 4, 5, 6] as const;
+export const POLICY_RULES_VERSIONS = [1, 2, 3, 4, 5, 6, 7] as const;
 
 export const POLICY_EVENTS = [
   "gift_posted",
@@ -123,6 +123,9 @@ export const POLICY_EVENTS = [
   "dispute_won_after_loss",
   "processor_cost",
   "processor_cost_returned",
+  "payout_left",
+  "payout_arrived",
+  "payout_returned",
 ] as const;
 
 export const POLICY_ACCOUNT_ROLES = [
@@ -135,6 +138,8 @@ export const POLICY_ACCOUNT_ROLES = [
   "dispute",
   "processor_fee",
   "dispute_fee",
+  "payout_in_transit",
+  "bank",
 ] as const;
 
 export const POLICY_NOT_COVERED = [
@@ -167,6 +172,7 @@ export const policyEntrySchema = z.union([
       "dispute_opened",
       "dispute_lost",
       "processor_cost",
+      "payout_left",
     ]),
   }),
 ]);

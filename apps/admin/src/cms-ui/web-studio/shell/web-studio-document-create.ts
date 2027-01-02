@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { SCOPE_GENERATION_HEADER } from "@asym/auth/request-headers";
 import { readDocumentScopeForSend } from "@asym/database/document-scope";
 import { isSessionHeld } from "@asym/database/session-hold";
@@ -111,7 +112,7 @@ export function createRequests() {
         command,
         submission,
         form.closed.signal,
-        form.created ? 10_000 : undefined,
+        form.created ? budgetLimit("save.correctionRetryTime") : undefined,
       );
 
     const unconfirmed = (

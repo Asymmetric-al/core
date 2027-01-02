@@ -143,6 +143,9 @@ function Lines({
     );
   }
 
+  const missingRevision =
+    first.periodRevision === undefined || report.periodRevision === undefined;
+
   const addsUp =
     Math.abs(first.debitCents - first.creditCents) === Math.abs(figure.cents);
 
@@ -163,6 +166,24 @@ function Lines({
           </AlertDescription>
         </Alert>
       )}
+      {missingRevision || first.periodRevision !== report.periodRevision ? (
+        <Alert variant="warning">
+          <RefreshCw aria-hidden="true" />
+          <AlertTitle>
+            {missingRevision
+              ? "Asym can’t tell whether a month was closed or reopened"
+              : "A month was closed or reopened"}
+          </AlertTitle>
+          <AlertDescription>
+            <p>
+              {missingRevision
+                ? "The report or its lines lack the record of month changes needed to check this."
+                : "That was after this report was read, so what it says about its months may be old."}
+            </p>
+            {newer === 0 ? <ReadAgain onReadAgain={onReadAgain} /> : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {newer > 0 ? (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-muted-foreground">

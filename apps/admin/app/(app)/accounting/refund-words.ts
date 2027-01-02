@@ -203,10 +203,6 @@ const REFUND_LEFT_OUT: Record<
     title: "Counted in your opening balances",
     who: "Nothing to settle: your books already hold it.",
   },
-  dispute_open_at_the_opening: {
-    title: "This dispute was open when your books opened",
-    who: "Your opening balances hold its money. Asym can’t book yet how it ended, so this waits. Nothing for your team to do.",
-  },
   dispute_above_the_gift: {
     title: "None of it falls on what was left of this gift",
     who: "So it changes nothing in this gift. Nothing for your team to do.",
@@ -325,6 +321,8 @@ const LOWERED: Record<ReleaseRole, string> = {
   promise_receivable: "a promise it had paid",
   processor_fee: "fees of the payment processor",
   dispute_fee: "fees for disputes",
+  payout_in_transit: "payouts on their way to your bank",
+  bank: "your bank account",
 };
 
 const HOLDS: Partial<Record<RefundEvent, (sum: string) => string>> = {
@@ -376,6 +374,26 @@ export const aboveInWords = ({
   dispute && dispute.aboveTheGift > 0
     ? `${inMoney(dispute.aboveTheGift, currency)} of this dispute was above what was left of this gift. Asym hasn’t recorded that part in your books yet.`
     : null;
+
+const fundInWords = (name: string | null) => name ?? "a missionary’s fund";
+
+export function movesInWords({
+  dispute,
+  currency,
+}: Pick<ReviewedRefund, "dispute" | "currency">) {
+  const moves = dispute?.moves ?? [];
+
+  if (moves.length === 0) {
+    return null;
+  }
+
+  const parts = moves.map(
+    ({ fromFundName, fundName, amount }, index) =>
+      `${inMoney(amount, currency)} ${index === 0 ? "goes " : ""}from ${fundInWords(fromFundName)} to ${fundInWords(fundName)}`,
+  );
+
+  return `This gift belongs to another fund now than the one in your opening balances. So ${parts.join(", and ")}.`;
+}
 
 export const TREATMENT_WORDS = {
   first_open_month: (month: string | null) =>

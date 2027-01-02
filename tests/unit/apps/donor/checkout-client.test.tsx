@@ -752,6 +752,10 @@ const inert = (el: Element) =>
 const giveButton = () =>
   screen.getByRole("button", { name: /^Give( \$\S+)?$/ });
 
+async function waitForEnabledGive() {
+  await waitFor(() => expect(inert(giveButton())).toBe(false));
+}
+
 async function fill(
   email = "gail@example.test",
   first = "Gail",
@@ -767,9 +771,7 @@ async function fill(
     target: { value: last },
   });
   await screen.findByTestId("payment-element");
-  await waitFor(() =>
-    expect(giveButton()).not.toHaveProperty("disabled", true),
-  );
+  await waitForEnabledGive();
 }
 
 async function fillAndGive(email?: string, first?: string, last?: string) {
@@ -834,12 +836,6 @@ async function withScroll(
       Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     }
   }
-}
-
-async function waitForEnabledGive() {
-  await waitFor(() =>
-    expect(giveButton()).not.toHaveProperty("disabled", true),
-  );
 }
 
 const unexpected: string[] = [];
@@ -3995,6 +3991,7 @@ describe("AL-2681 B fix round X2: a fresh challenge after every answer, and a se
     await screen.findByText(
       /Your card was declined, and you haven't been charged/,
     );
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await screen.findByText("Your gift was received.");
     expect(donates()).toHaveLength(1);
@@ -4200,6 +4197,7 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
       await screen.findByText(/We lost the connection/);
       paymentAnswers = [status === "processing" ? "pending" : "paid"];
       stripe.intents.set(SECRET, { status });
+      await waitForEnabledGive();
       fireEvent.click(giveButton());
       await expect(screen.findByText(sentence)).resolves.toBeTruthy();
       expect(Boolean(screen.queryByText(CHECKOUT_WORDS.claimOffer))).toBe(
@@ -4802,15 +4800,24 @@ describe("AL-2671: an interrupted payment whose designation this page can't matc
   );
 
   it("a retry of an unpaid payment with a damaged designation asks Core for the same payment again and finishes it", async () => {
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     stripe.outcomes = ["lost"];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
     await screen.findByText(CHECKOUT_WORDS.lostConnection);
     damage(undefined);
+    const deliverChallenge = await refresh.promise;
     await waitForEnabledGive();
-    fireEvent.click(giveButton());
+    act(() => {
+      deliverChallenge();
+      fireEvent.click(giveButton());
+    });
     await screen.findByText(CHECKOUT_WORDS.received);
-    expect(donates()).toHaveLength(2);
+    expect(donates().map(({ body }) => body.challengeToken)).toEqual([
+      "token-0",
+      "token-1",
+    ]);
     expect(donates()[1]?.body.key).toBe(donates()[0]?.body.key);
     expect(
       stripe.confirms.map((confirmation) => confirmation.clientSecret),
@@ -5147,6 +5154,7 @@ describe("AL-2681 closing round Q4: a held payment of this key is read before th
       JSON.stringify({ ...stored, account: "acct_other" }),
     );
     await waitFor(() => expect(turnstile.resets).toBe(1));
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await expect(screen.findByText(ACCOUNT_CHANGED)).resolves.toBeTruthy();
     expect(donates()).toHaveLength(1);
@@ -5160,6 +5168,7 @@ describe("AL-2681 closing round Q4: a held payment of this key is read before th
     await screen.findByText(/We lost the connection/);
     stripe.failLoad = true;
     await waitFor(() => expect(turnstile.resets).toBe(1));
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await waitFor(() => expect(stripe.loads.length).toBeGreaterThan(1));
     await expect(
@@ -5849,6 +5858,7 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
     turnstile.withhold = true;
     await screen.findByText(NOT_STARTED);
     await waitFor(() => expect(turnstile.resets).toBe(1));
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await expect(
       screen.findByText(
@@ -8381,9 +8391,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     expect(donates()).toEqual([]);
     letGo();
     await hold;
-    await waitFor(() =>
-      expect(giveButton()).not.toHaveProperty("disabled", true),
-    );
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await expect(
       screen.findByText("Your gift was received."),
@@ -8433,9 +8441,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
     await screen.findByText(/We lost the connection/);
-    await waitFor(() =>
-      expect(giveButton()).not.toHaveProperty("disabled", true),
-    );
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toBe(UNCONFIRMED_ONLY),
@@ -9111,6 +9117,7 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
     const confirmed = stripe.confirms.length;
 
     const deliverChallenge = await refresh;
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await screen.findByText(UNCONFIRMED_ONLY);
     expect(donates()).toHaveLength(2);
@@ -9118,6 +9125,7 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
     expect(stripe.confirms).toHaveLength(confirmed);
 
     await act(async () => deliverChallenge());
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await waitFor(() => expect(donates()).toHaveLength(3));
     const entry24 = donates()[2];
@@ -10710,6 +10718,7 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     stripe.retrieved = [];
     const readsBefore = configReads().length;
     await waitFor(() => expect(turnstile.resets).toBe(1));
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
 
     const alert = await waitFor(() => {
@@ -10747,6 +10756,7 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     configAnswer = suspended;
     stripe.retrieved = [];
     await waitFor(() => expect(turnstile.resets).toBe(1));
+    await waitForEnabledGive();
     fireEvent.click(giveButton());
     await expect(
       screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed),
@@ -10999,6 +11009,7 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     fireEvent.click(giveButton());
     await screen.findByText(/We lost the connection/);
     await waitFor(() => expect(turnstile.resets).toBe(1));
+    await waitForEnabledGive();
 
     return view;
   }
@@ -13528,5 +13539,66 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     await expect(digestGiftInputs({ ...gift, restart: further })).resolves.toBe(
       key,
     );
+  });
+});
+
+describe("AL-2671: a challenge token that changes while Give is still working", () => {
+  const holdCardStep = () => {
+    const gate = Promise.withResolvers<SubmitResult>();
+    stripe.submit.mockImplementationOnce(async () => await gate.promise);
+
+    return () => gate.resolve({});
+  };
+
+  const sentTokens = () => donates().map(({ body }) => body.challengeToken);
+
+  it("sends a fresh token that arrives while the press waits for the card step", async () => {
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
+    donateAnswers = [
+      { status: 409, body: { error: "payment_unconfirmed" } },
+      created(),
+    ];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await alerted();
+    const deliverChallenge = await refresh.promise;
+    await waitForEnabledGive();
+
+    const finishCardStep = holdCardStep();
+    const earlierSteps = stripe.submit.mock.calls.length;
+    fireEvent.click(giveButton());
+    await waitFor(() =>
+      expect(stripe.submit).toHaveBeenCalledTimes(earlierSteps + 1),
+    );
+    await act(async () => deliverChallenge());
+    await act(async () => finishCardStep());
+
+    await waitFor(() => expect(sentTokens()).toEqual(["token-0", "token-1"]));
+    expect(donates()[1]?.body.key).toBe(donates()[0]?.body.key);
+  });
+
+  it("doesn't send a token that expires while the press waits, and sends the next one once", async () => {
+    const challenge = window.turnstile;
+    assert.isDefined(challenge);
+    const drawn = vi.spyOn(challenge, "render");
+    render(<CheckoutPageClient {...props()} />);
+    await fill();
+    const options = drawn.mock.calls[0]?.[1];
+
+    const finishCardStep = holdCardStep();
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(stripe.submit).toHaveBeenCalledOnce());
+    await act(async () => options?.["expired-callback"]());
+    await act(async () => finishCardStep());
+    await screen.findByText(CHECKOUT_WORDS.challenge);
+    expect(sentTokens()).toEqual([]);
+
+    await act(async () => options?.callback("token-new"));
+    await waitForEnabledGive();
+    fireEvent.click(giveButton());
+    await screen.findByText(CHECKOUT_WORDS.received);
+    expect(sentTokens()).toEqual(["token-new"]);
+    expect(stripe.confirms).toHaveLength(1);
   });
 });

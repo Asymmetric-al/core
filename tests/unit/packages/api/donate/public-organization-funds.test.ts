@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { loadWithLimits } from "../../../../../packages/api/tests/fixtures/cms-capacity";
 import { listPublicOrganizationFundsForHost } from "../../../../../packages/api/src/donate/public-organization-funds";
 import type { PublicOrganizationFundsRpc } from "../../../../../packages/api/src/donate/public-organization-funds";
 
@@ -7,6 +8,29 @@ const FUND_1 = "11111111-1111-4111-8111-111111111111";
 const FUND_2 = "22222222-2222-4222-8222-222222222222";
 
 describe("AL-2681 WP8d PR 1: host-resolved public organization-level funds reader", () => {
+  it("uses the project name and note limits for the public giving list", async () => {
+    const { listPublicOrganizationFundsForHost: list } = await loadWithLimits(
+      [
+        ["public.projectNameCharacters", 4],
+        ["public.projectNoteCharacters", 5],
+      ],
+      () =>
+        import("../../../../../packages/api/src/donate/public-organization-funds"),
+    );
+
+    const rpc = vi.fn<PublicOrganizationFundsRpc>(async () => ({
+      data: [
+        { id: FUND_1, name: "Camp", public_note: "Longer" },
+        { id: FUND_2, name: "Wells", public_note: "Water" },
+      ],
+      error: null,
+    }));
+
+    await expect(list("give.example.test", () => rpc)).resolves.toEqual([
+      { id: FUND_1, name: "Camp", publicNote: null },
+    ]);
+  });
+
   it("returns only safe public display fields (id, name, publicNote) and strips unsafe control/bidi rows", async () => {
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () => ({
       data: [

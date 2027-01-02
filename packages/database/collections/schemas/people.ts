@@ -4,7 +4,6 @@ export const missionarySchema = z.object({
   id: z.string().min(1),
   tenant_id: z.string().min(1),
   legal_entity_id: z.string().min(1),
-  profile_id: z.string().min(1).nullable().optional(),
   bio: z.string().nullable(),
   mission_field: z.string().nullable(),
   funding_goal: z.number(),
@@ -20,7 +19,6 @@ export const missionarySchema = z.object({
 export const donorSchema = z.object({
   id: z.string().min(1),
   tenant_id: z.string().min(1),
-  profile_id: z.string().min(1).nullable().optional(),
   name: z.string().nullable(),
   email: z.string().nullable(),
   phone: z.string().nullable(),

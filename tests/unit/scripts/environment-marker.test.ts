@@ -5,7 +5,13 @@
  * (tests/unit/acceptance/issue-2674) runs the guard against real databases.
  */
 import type { SpawnSyncOptions } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -22,6 +28,10 @@ import {
   requireDisposableDatabase,
   requireDisposableTarget,
 } from "../../../scripts/lib/environment-marker.mjs";
+import {
+  KNOWN_PROJECT_REFS,
+  databaseProjectRef,
+} from "../../../scripts/release/lib/database-target.mjs";
 
 const fakePsqlScripts = vi.hoisted(() => new Set<string>());
 
@@ -153,7 +163,7 @@ console.log(state === "unset" ? "" : state);
           .parse(JSON.parse(line)),
       );
 
-  return { bin, calls };
+  return { bin, log, calls };
 }
 
 describe("requireDisposableDatabase reads the marker from the target (fake psql)", () => {
@@ -251,6 +261,143 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
     expect(verdict(new Error("boom"))).toBe(
       "refusing to reset the linked project abc: boom",
     );
+  });
+});
+
+describe("the production candidate is never reset or seeded (ADR-0226)", () => {
+  const candidate = "abcdefghijklmnopqrst";
+  const other = KNOWN_PROJECT_REFS.preview;
+  const tls = "?sslmode=verify-full";
+
+  const direct = (ref: string) =>
+    `postgresql://postgres:s3cret@db.${ref}.supabase.co:5432/postgres${tls}`;
+
+  const pooled = (ref: string, role = "postgres", port = 6543) =>
+    `postgresql://${role}.${ref}:s3cret@aws-0-us-west-2.pooler.supabase.com:${port}/postgres${tls}`;
+
+  const attempt = (
+    databaseUrl: string,
+    productionCandidateRef: string | null,
+  ) => {
+    const psql = fakeMarkerPsql("disposable");
+    let message = "";
+
+    try {
+      requireDisposableDatabase({
+        databaseUrl,
+        action: "seed",
+        psqlBin: psql.bin,
+        productionCandidateRef,
+      });
+    } catch (error) {
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      message = error.message;
+    }
+
+    return { message, connected: existsSync(psql.log) };
+  };
+
+  it.each([
+    ["direct", direct(candidate)],
+    ["transaction pooler", pooled(candidate)],
+    ["session pooler", pooled(candidate, "postgres", 5432)],
+    ["pooler as another role", pooled(candidate, "cms_owner")],
+  ])(
+    "refuses the candidate through its %s address, still marked disposable, before it connects",
+    (_name, databaseUrl) => {
+      const { message, connected } = attempt(databaseUrl, candidate);
+      expect(message).toMatch(/^refusing to seed .*production candidate/);
+      expect(message).not.toContain("s3cret");
+      expect(connected).toBe(false);
+    },
+  );
+
+  it.each([
+    ["an unknown host", `postgresql://u:s3cret@db.example:5432/d${tls}`],
+    [
+      "a pooler login without a project",
+      `postgresql://postgres:s3cret@aws-0-us-west-2.pooler.supabase.com:6543/postgres${tls}`,
+    ],
+    [
+      "a loopback address with a routing override",
+      `postgresql://u:s3cret@127.0.0.1:5432/d?host=db.${candidate}.supabase.co`,
+    ],
+    [
+      "a direct host with a routing override",
+      `${direct(other)}&host=db.${candidate}.supabase.co`,
+    ],
+  ])(
+    "refuses %s while a candidate is named: the project is unknown",
+    (_name, databaseUrl) => {
+      const { message, connected } = attempt(databaseUrl, candidate);
+      expect(message).toMatch(/^refusing to seed .*cannot be told apart/);
+      expect(message).not.toContain("s3cret");
+      expect(connected).toBe(false);
+    },
+  );
+
+  it.each([
+    "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    "postgresql://postgres:postgres@localhost:54322/postgres",
+    "postgresql://postgres:postgres@[::1]:54322/postgres",
+    direct(other),
+    pooled(other),
+  ])("admits a disposable database that is not the candidate: %s", (url) => {
+    expect(attempt(url, candidate)).toEqual({ message: "", connected: true });
+  });
+
+  it("changes nothing while the repository names no candidate", () => {
+    expect(attempt(direct(candidate), null).message).toBe("");
+    expect(
+      attempt(`postgresql://u:p@db.example:5432/d${tls}`, null).message,
+    ).toBe("");
+  });
+
+  it("still refuses a local database that is not disposable", () => {
+    expect(() =>
+      requireDisposableDatabase({
+        databaseUrl: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+        psqlBin: fakeMarkerPsql("shared").bin,
+        productionCandidateRef: candidate,
+      }),
+    ).toThrow(/is marked shared/);
+  });
+
+  it("refuses everything hosted when the named candidate is not a project ref", () => {
+    expect(attempt(direct(other), "not-a-ref").message).toMatch(
+      /production candidate .*not a valid Supabase project ref/,
+    );
+  });
+
+  it("requireDisposableTarget refuses a target that names no project", () => {
+    const readKind = vi.fn(() => "disposable");
+    expect(() =>
+      requireDisposableTarget({
+        where: "the linked project",
+        readKind,
+        productionCandidateRef: candidate,
+      }),
+    ).toThrow(/cannot be told apart/);
+    expect(readKind).not.toHaveBeenCalled();
+  });
+
+  it("databaseProjectRef names a project only for its direct and pooler addresses", () => {
+    expect(databaseProjectRef(direct(other))).toBe(other);
+    expect(databaseProjectRef(pooled(other, "cms_owner"))).toBe(other);
+
+    for (const databaseUrl of [
+      "not a url",
+      "postgresql://postgres@127.0.0.1:54322/postgres",
+      `postgresql://postgres@db.${other}.supabase.co.example/postgres`,
+      `postgresql://postgres.${other}@pooler.example/postgres`,
+      `postgresql://postgres.${other}.x@aws-0-us-west-2.pooler.supabase.com/postgres`,
+      `postgresql://%ZZ.${other}@aws-0-us-west-2.pooler.supabase.com/postgres`,
+    ]) {
+      expect(databaseProjectRef(databaseUrl), databaseUrl).toBeNull();
+    }
   });
 });
 

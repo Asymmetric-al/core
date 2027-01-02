@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { readHasLiveSiteHead } from "@asym/api/cms/publish/reads";
 import {
   providerDidNotAnswer,
@@ -45,7 +46,7 @@ function createDefaultCoreSessionClient(
   url: string,
   anonKey: string,
   options: CoreSessionClientOptions,
-) {
+): CoreSessionClient {
   return createServerClient<Database>(url, anonKey, options);
 }
 
@@ -385,7 +386,11 @@ export async function readLiveSitePages(
   locale: string,
 ): Promise<Map<string, string>> {
   const paths = new Map<string, string>();
-  const pageSize = 1000;
+  const pageSize = budgetLimit("publish.livePageRows");
+
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1) {
+    throw new Error("Core could not read live site pages.");
+  }
 
   for (let offset = 0; ; offset += pageSize) {
     const query = session.client.rpc("web_studio_live_site_pages", {

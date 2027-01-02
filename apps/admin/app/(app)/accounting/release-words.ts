@@ -35,8 +35,6 @@ export const CLOSED: Record<ReviewMonth["state"], string> = {
 export const giftsInWords = (count: number) =>
   count === 1 ? "1 gift" : `${count.toLocaleString("en-US")} gifts`;
 
-const TEAM = "Your team settles this in Contributions.";
-
 const LATER = "Asym can’t record these yet. Nothing for your team to do.";
 
 const NEVER = "Nothing to settle: they never go into these books.";
@@ -73,8 +71,8 @@ export const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   },
   gift_in_other_currency: { title: "Gifts in another currency", who: LATER },
   contribution_not_confirmed: {
-    title: "Tax status not confirmed",
-    who: TEAM,
+    title: "What the donor received isn’t settled",
+    who: "Your team opens each gift in Contributions and answers “What the donor received” on its lines, or answers it once for a whole fund under “Funds” in Settings. “The gift is an item, not money” is no answer for money paid online. If your team changed the split, every line may need the same answer.",
   },
   gift_date_basis_not_recorded: {
     title: "No record of which date counts",
@@ -82,7 +80,7 @@ export const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   },
   gift_with_undecided_terms: {
     title: "Donor terms not decided",
-    who: "Your team settles this under “Donor terms” on this page. It also counts the gifts nobody can decide there yet.",
+    who: "Your team settles this under “Donor terms” on this page, and at its end for the gifts your team placed. A few gifts can’t be decided there yet, and it says which.",
   },
   conditional_gift: { title: "Gifts with a condition", who: NEWER_RULES },
   gift_held_as_agent: {
@@ -187,6 +185,8 @@ const ROLE_WORDS: Record<ReleaseRole, string> = {
   promise_receivable: "promises donors still owe",
   processor_fee: "fees of the payment processor",
   dispute_fee: "fees for disputes",
+  payout_in_transit: "payouts on their way to your bank",
+  bank: "your bank account",
 };
 
 export const heldInWords = (

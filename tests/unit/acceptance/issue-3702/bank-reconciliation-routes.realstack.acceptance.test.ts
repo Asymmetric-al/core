@@ -10,7 +10,10 @@ import {
   POST as POST_ENTRY,
   PREVIEW,
 } from "../../../../packages/api/src/admin/accounting/entries";
-import { entryPreviewAnswerSchema } from "../../../../packages/api/src/admin/accounting/entries-answer";
+import {
+  balanceIsReconciled,
+  entryPreviewAnswerSchema,
+} from "../../../../packages/api/src/admin/accounting/entries-answer";
 import {
   FINISHED,
   GET,
@@ -76,12 +79,14 @@ const OPENING_LIST = [
     date: day(-4, 25),
     reference: "Check 501",
     amountCents: -30_000,
+    missingFrom: null,
   },
   {
     openItemId: null,
     date: day(-4, 27),
     reference: "Check 502",
     amountCents: -20_000,
+    missingFrom: null,
   },
 ];
 
@@ -204,6 +209,89 @@ describe.skipIf(!ADMIN_URL)(
         await run(given);
       });
     };
+
+    it("saves, reads and replays a statement from before opening items named the missing side", async () => {
+      await inSample(async ({ books }) => {
+        const openingList = OPENING_LIST.map(
+          ({ missingFrom: _side, ...item }) => item,
+        );
+
+        const command = statement(books.bank, { openingList });
+        const saved = await changed(await post(STATEMENT, command));
+
+        await expect(
+          changed(await post(STATEMENT, command)),
+        ).resolves.toMatchObject({
+          ...saved,
+          outcome: "exact_replay",
+        });
+
+        const shown = await one(saved.reconciliationId);
+        expect(
+          shown.openingList.map((item) => item.missingFrom ?? null),
+        ).toEqual([null, null]);
+        expect(shown.openingList.map((item) => item.amountCents)).toEqual([
+          -30_000, -20_000,
+        ]);
+
+        await expect(overview()).resolves.toMatchObject({
+          bankAccounts: [
+            { reconciliations: [{ reconciliationId: saved.reconciliationId }] },
+          ],
+        });
+      });
+    });
+
+    it("asks which side is missing when the books started from nothing", async () => {
+      await inTx(db, async () => {
+        const { org, bank, ledger } = await plainDesk(db);
+        await role(db, null);
+        signIn(org.finance);
+
+        const item = {
+          openItemId: null,
+          date: day(-5, 1),
+          reference: "Earlier deposit",
+          amountCents: 400,
+        };
+
+        const save = (list: JsonObject[]) =>
+          post(
+            STATEMENT,
+            statement(bank, {
+              endDate: lastDay(-4),
+              closingCents: 400,
+              openingCents: 400,
+              openingList: list,
+            }),
+          );
+
+        const refused = await save([item]);
+        expect(refused.status).toBe(422);
+        await expect(refused.json()).resolves.toMatchObject({
+          code: "open_item_kind_missing",
+          error: RECONCILIATION_REFUSED.open_item_kind_missing,
+        });
+        expect((await save([{ ...item, missingFrom: "other" }])).status).toBe(
+          400,
+        );
+
+        const saved = await changed(
+          await save([{ ...item, missingFrom: "books" }]),
+        );
+
+        await expect(one(saved.reconciliationId)).resolves.toMatchObject({
+          openingList: [{ missingFrom: "books" }],
+        });
+        const current = await overview();
+        expect(current.ledgerAccounts).toContainEqual(
+          expect.objectContaining({ accountId: ledger.id, hasLines: false }),
+        );
+        expect(current.bankAccounts).toMatchObject([
+          { reconciliations: [{ evidenceAccepted: false }] },
+        ]);
+      });
+    });
 
     it("takes a month from the statement to a finished reconciliation, and back", async () => {
       await inSample(async ({ books, entries }) => {
@@ -551,20 +639,27 @@ describe.skipIf(!ADMIN_URL)(
 
           const body: unknown = await response.json();
 
-          return { status: response.status, body };
+          return {
+            status: response.status,
+            body,
+            said: preview.preview.refusals.map(
+              ({ reason, reconciled }) =>
+                reconciled && [reason, balanceIsReconciled(reconciled)],
+            ),
+          };
         };
+
+        const protectedWords = `“${label}” is reconciled to ${new Intl.DateTimeFormat(
+          "en-US",
+          { dateStyle: "long", timeZone: "UTC" },
+        ).format(
+          new Date(lastDay(-4)),
+        )}, so nothing dated on or before that day can change its balance. Reopen that reconciliation first, or use a later date.`;
 
         const refusal = {
           status: 422,
-          body: {
-            code: "balance_is_reconciled",
-            error: `“${label}” is reconciled to ${new Intl.DateTimeFormat(
-              "en-US",
-              { dateStyle: "long", timeZone: "UTC" },
-            ).format(
-              new Date(lastDay(-4)),
-            )}, so nothing dated on or before that day can change its balance. Reopen that reconciliation first, or use a later date.`,
-          },
+          body: { code: "balance_is_reconciled", error: protectedWords },
+          said: [["balance_is_reconciled", protectedWords]],
         };
 
         const bill = {
@@ -597,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject(refusal);
         await expect(
           answered({ ...bill, entryDate: day(-3, 1) }),
-        ).resolves.toMatchObject({ status: 200 });
+        ).resolves.toMatchObject({ status: 200, said: [] });
       });
     });
 

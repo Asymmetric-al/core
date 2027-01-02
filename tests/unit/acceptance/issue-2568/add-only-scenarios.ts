@@ -1364,13 +1364,27 @@ export function describeAddOnly(
           employer: "Lindqvist",
         };
 
-        await imported(
+        const { id } = await plan(
           [
             { first_name: "Bo", ...shared },
             { first_name: "Cy", ...shared },
           ],
           false,
         );
+
+        const waiting = await rowsIn(id, "needs_decision");
+        saved(
+          await s.commands.decideHolder(s.caller(), {
+            importId: id,
+            planRevision: 1,
+            row: 2,
+            operationId: randomUUID(),
+            seenAddress: waiting.rows[0]?.sharedAddress?.seen ?? 0,
+            keepsAddress: true,
+          }),
+        );
+        await run(id);
+        expect(s.people.size).toBe(2);
         expect(households()).toEqual([]);
       });
     });

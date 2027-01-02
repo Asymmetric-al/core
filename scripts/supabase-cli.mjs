@@ -17,7 +17,13 @@
 // hosted database is a named step of the release job and does not go through
 // this runner. It refuses `config push` outright until WP3 (guardConfigPush).
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -27,6 +33,7 @@ import {
   requireDisposableTarget,
 } from "./lib/environment-marker.mjs";
 import { invokedDirectly } from "./lib/invoked-directly.mjs";
+import { PRODUCTION_CANDIDATE_PROJECT_REF } from "./release/lib/release-environment.mjs";
 
 const PINNED_SUPABASE_CLI_VERSION = "2.121.0";
 const forcePinned = process.env.SUPABASE_CLI_FORCE_PINNED === "1";
@@ -61,6 +68,8 @@ const VALUE_FLAGS = new Set([
   "--version",
   "--last",
   "--sql-paths",
+  "--password",
+  "-p",
   "--profile",
   "--log-level",
   "--output-format",
@@ -124,24 +133,69 @@ export function guardConfigPush(args) {
   }
 }
 
-/**
- * The database a `db reset` would reset: `{ kind: "local", workdir }`,
- * `{ kind: "db-url", url }` or `{ kind: "linked", projectRef, workdir }`; null
- * for any other command. Throws when the target is ambiguous or incomplete.
- */
-export function parseResetTarget(args) {
-  const { words, flags } = splitArgs(args);
+const RESET_AND_SEED_COMMANDS = Object.freeze({
+  "db reset": { action: "reset", byDefault: "local" },
+  "migration down": { action: "reset", byDefault: "local" },
+  "migrations down": { action: "reset", byDefault: "local" },
+  "seed buckets": { action: "seed", byDefault: "local" },
+  "db push": { action: "seed", byDefault: "linked", flag: "--include-seed" },
+});
 
-  if (words[0] !== "db" || words[1] !== "reset") {
+const lastValue = (flags, name) => flags.get(name)?.at(-1);
+
+const isOn = (flags, name) =>
+  flags.has(name) && lastValue(flags, name) !== "false";
+
+function resetOrSeedCommand(args) {
+  const { words, flags } = splitArgs(args);
+  const name = words.slice(0, 2).join(" ");
+
+  if (!Object.hasOwn(RESET_AND_SEED_COMMANDS, name)) {
     return null;
   }
 
+  const command = RESET_AND_SEED_COMMANDS[name];
+
+  return command.flag && !isOn(flags, command.flag) ? null : command;
+}
+
+function assertNoTargetFlagValue(args, action) {
+  const { flags } = splitArgs(args);
+
+  for (const name of ["--linked", "--local"]) {
+    if (flags.get(name)?.some((value) => value !== true)) {
+      throw new Error(
+        `refusing to ${action}: give ${name} without a value, or leave it out`,
+      );
+    }
+  }
+}
+
+function assertOneReading(args, action) {
+  const { flags } = splitArgs(args);
+
+  const unclear =
+    ["--no-linked", "--no-local"].some((name) => flags.has(name)) ||
+    ["--db-url", "--project-ref", "--workdir"].some(
+      (name) => (flags.get(name)?.length ?? 0) > 1,
+    );
+
+  if (unclear) {
+    throw new Error(
+      `refusing to ${action}: the target flags can be read more than one way; give one of --db-url, --linked and --local, once`,
+    );
+  }
+}
+
+function parseTarget(args, { action, byDefault }) {
+  const { flags } = splitArgs(args);
+
   const refuse = (why) => {
-    throw new Error(`refusing to reset: ${why}`);
+    throw new Error(`refusing to ${action}: ${why}`);
   };
 
-  const last = (name) => flags.get(name)?.at(-1);
-  const on = (name) => flags.has(name) && last(name) !== "false";
+  const last = (name) => lastValue(flags, name);
+  const on = (name) => isOn(flags, name);
 
   const valued = (name) => {
     if (!flags.has(name)) {
@@ -160,9 +214,12 @@ export function parseResetTarget(args) {
   const url = valued("--db-url");
   const projectRef = valued("--project-ref");
   const workdir = valued("--workdir");
-  const linked = on("--linked");
+  const local = on("--local");
 
-  if ([url !== null, linked, on("--local")].filter(Boolean).length > 1) {
+  const linked =
+    on("--linked") || (byDefault === "linked" && url === null && !local);
+
+  if ([url !== null, linked, local].filter(Boolean).length > 1) {
     refuse("the command names more than one of --db-url, --linked and --local");
   }
 
@@ -179,6 +236,19 @@ export function parseResetTarget(args) {
   }
 
   return { kind: "local", workdir };
+}
+
+/**
+ * The database a `db reset` would reset: `{ kind: "local", workdir }`,
+ * `{ kind: "db-url", url }` or `{ kind: "linked", projectRef, workdir }`; null
+ * for any other command. Throws when the target is ambiguous or incomplete.
+ */
+export function parseResetTarget(args) {
+  const { words } = splitArgs(args);
+
+  return words[0] === "db" && words[1] === "reset"
+    ? parseTarget(args, { action: "reset", byDefault: "local" })
+    : null;
 }
 
 /** The rows of `db query -o json` output, ignoring the CLI's progress lines. Throws when there are none. */
@@ -200,6 +270,43 @@ export function parseQueryRows(output) {
   }
 
   return rows;
+}
+
+function findWorkdir(cwd) {
+  let dir = path.resolve(cwd);
+
+  while (
+    !["config.toml", "config.json"].some((file) =>
+      existsSync(path.join(dir, "supabase", file)),
+    )
+  ) {
+    const parent = path.dirname(dir);
+
+    if (parent === dir) {
+      return cwd;
+    }
+
+    dir = parent;
+  }
+
+  return dir;
+}
+
+export function readLinkedProjectRef(
+  { projectRef, workdir },
+  { env = process.env, cwd = process.cwd() } = {},
+) {
+  const named = projectRef || env.SUPABASE_PROJECT_ID?.trim();
+
+  if (named) {
+    return named;
+  }
+
+  const explicit = workdir || env.SUPABASE_WORKDIR;
+  const root = explicit ? path.resolve(cwd, explicit) : findWorkdir(cwd);
+  const file = path.join(root, "supabase", ".temp", "project-ref");
+
+  return existsSync(file) ? readFileSync(file, "utf-8").trim() || null : null;
 }
 
 let invocation;
@@ -263,7 +370,7 @@ function captureCli(args) {
 }
 
 /** The local stack's database URL, from `supabase status`. */
-function readLocalDatabaseUrl({ workdir }) {
+function readLocalDatabaseUrl({ workdir }, action = "reset") {
   const result = captureCli([
     "status",
     "--output",
@@ -276,7 +383,7 @@ function readLocalDatabaseUrl({ workdir }) {
 
   if (!url) {
     throw new Error(
-      "refusing to reset: the local Supabase stack's database URL could not be read (is `bun run supabase -- start` running?)",
+      `refusing to ${action}: the local Supabase stack's database URL could not be read (is \`bun run supabase -- start\` running?)`,
     );
   }
 
@@ -319,37 +426,82 @@ function readLinkedMarker({ projectRef, workdir }) {
   }
 }
 
-/**
- * Refuses (throws) a `db reset` whose target is not marked disposable. Returns
- * the target, or null for any other command.
- */
 export function guardReset(
   args,
   {
     requireUrl = requireDisposableDatabase,
     localUrl = readLocalDatabaseUrl,
     readLinked = readLinkedMarker,
+    linkedRef = readLinkedProjectRef,
+    productionCandidateRef = PRODUCTION_CANDIDATE_PROJECT_REF,
   } = {},
 ) {
-  const target = parseResetTarget(args);
+  const command = resetOrSeedCommand(args);
 
-  if (!target) {
+  if (!command) {
     return null;
   }
 
-  if (target.kind === "db-url") {
-    requireUrl({ databaseUrl: target.url, action: "reset" });
-  } else if (target.kind === "local") {
-    requireUrl({ databaseUrl: localUrl(target), action: "reset" });
-  } else {
-    requireDisposableTarget({
-      where: `the linked project${target.projectRef ? ` ${target.projectRef}` : ""}`,
-      action: "reset",
-      readKind: () => readLinked(target),
-    });
+  const { action } = command;
+
+  assertNoTargetFlagValue(args, action);
+
+  if (productionCandidateRef !== null) {
+    assertOneReading(args, action);
   }
 
-  return target;
+  const target = parseTarget(args, command);
+
+  if (target.kind === "db-url") {
+    requireUrl({ databaseUrl: target.url, action, productionCandidateRef });
+
+    return target;
+  }
+
+  if (target.kind === "local") {
+    requireUrl({
+      databaseUrl: localUrl(target, action),
+      action,
+      productionCandidateRef,
+    });
+
+    return target;
+  }
+
+  const checked =
+    productionCandidateRef === null
+      ? target
+      : { ...target, projectRef: linkedRef(target) };
+
+  requireDisposableTarget({
+    where: `the linked project${checked.projectRef ? ` ${checked.projectRef}` : ""}`,
+    action,
+    projectRef: checked.projectRef,
+    productionCandidateRef,
+    readKind: () => readLinked(checked),
+  });
+
+  return checked;
+}
+
+function withCheckedProject(args, target) {
+  if (
+    target?.kind !== "linked" ||
+    !target.projectRef ||
+    splitArgs(args).flags.has("--project-ref")
+  ) {
+    return args;
+  }
+
+  const end = args.indexOf("--");
+  const at = end === -1 ? args.length : end;
+
+  return [
+    ...args.slice(0, at),
+    "--project-ref",
+    target.projectRef,
+    ...args.slice(at),
+  ];
 }
 
 function printGlobalInstallHint() {
@@ -370,12 +522,19 @@ function printGlobalInstallHint() {
 }
 
 /** Runs the CLI with `args` after the config-push and reset guards; returns its exit status. */
-export function main(args = process.argv.slice(2)) {
+export function main(
+  args = process.argv.slice(2),
+  { productionCandidateRef = PRODUCTION_CANDIDATE_PROJECT_REF } = {},
+) {
   let selected;
+  let checkedArgs;
 
   try {
     guardConfigPush(args);
-    guardReset(args);
+    checkedArgs = withCheckedProject(
+      args,
+      guardReset(args, { productionCandidateRef }),
+    );
     selected = cliInvocation();
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : error}`);
@@ -392,7 +551,7 @@ export function main(args = process.argv.slice(2)) {
     printGlobalInstallHint();
   }
 
-  const result = spawnSync(command, [...prefix, ...args], {
+  const result = spawnSync(command, [...prefix, ...checkedArgs], {
     stdio: "inherit",
     env: process.env,
     shell: useShell,

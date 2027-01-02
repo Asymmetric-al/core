@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import {
   declaration,
   libraryDetails,
@@ -18,9 +19,16 @@ import type { JsonBodyValue } from "../../../../lib/value-guards";
 const HEX_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const MEDIA_UPLOAD_MAX_BYTES = 15_728_640;
+const BYTES_PER_MB = 1024 * 1024;
+
+export const MEDIA_UPLOAD_MAX_BYTES = budgetLimit("picture.uploadBytes");
+export const MEDIA_UPLOAD_MAX_SIZE = `${MEDIA_UPLOAD_MAX_BYTES / BYTES_PER_MB} MB`;
+
+export const MEDIA_UPLOAD_MAX_MEGAPIXELS =
+  budgetLimit("picture.pixels") / 1_000_000;
+
 export const MEDIA_UPLOAD_TYPES = ["image/jpeg", "image/png", "image/webp"];
-export const MEDIA_TEXT_MAX_LENGTH = 500;
+export const MEDIA_TEXT_MAX_LENGTH = budgetLimit("picture.textCharacters");
 
 const REGISTER_PATH = "/web-studio/api/web-studio/media/register";
 const REMOVE_PATH = "/web-studio/api/web-studio/media/remove";
@@ -211,31 +219,42 @@ const recordSchema = z.object({
 });
 
 async function libraryEntries(ids: string[]) {
-  const query = new URLSearchParams({
-    "where[id][in]": ids.join(","),
-    depth: "0",
-    limit: String(ids.length),
-  });
+  const rows = budgetLimit("studio.listRows");
+  const entries = new Map<string, MediaDetails>();
+  let rest = ids;
 
-  const response = await fetch(
-    withAppBasePath(`/web-studio/api/media?${query}`),
-    { cache: "no-store", credentials: "same-origin" },
-  );
+  while (rest.length > 0) {
+    const query = new URLSearchParams({
+      "where[id][in]": rest.slice(0, rows).join(","),
+      depth: "0",
+      limit: String(Math.min(rest.length, rows)),
+    });
 
-  if (!response.ok) {
-    throw new Error("We can’t check the library right now.");
+    const response = await fetch(
+      withAppBasePath(`/web-studio/api/media?${query}`),
+      { cache: "no-store", credentials: "same-origin" },
+    );
+
+    if (!response.ok) {
+      throw new Error("We can’t check the library right now.");
+    }
+
+    const { docs } = z
+      .object({ docs: z.array(recordSchema) })
+      .parse(await response.json());
+
+    for (const doc of docs) {
+      entries.set(doc.id, {
+        alt: doc.alt,
+        credit: doc.credit ?? null,
+        folder: doc.folder ?? null,
+      });
+    }
+
+    rest = rest.slice(rows);
   }
 
-  const { docs } = z
-    .object({ docs: z.array(recordSchema) })
-    .parse(await response.json());
-
-  return new Map(
-    docs.map((doc) => [
-      doc.id,
-      { alt: doc.alt, credit: doc.credit ?? null, folder: doc.folder ?? null },
-    ]),
-  );
+  return entries;
 }
 
 async function readStatus(operationId?: string) {
@@ -245,7 +264,7 @@ async function readStatus(operationId?: string) {
 
   const response = await ownApiFetch(path, {
     method: "GET",
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(budgetLimit("picture.statusRequestTime")),
   });
 
   if (!response.ok) {
@@ -253,7 +272,9 @@ async function readStatus(operationId?: string) {
   }
 
   const { uploads } = z
-    .object({ uploads: z.array(uploadStatus).max(100) })
+    .object({
+      uploads: z.array(uploadStatus).max(budgetLimit("picture.statusRows")),
+    })
     .parse(await response.json());
 
   return uploads;
@@ -347,8 +368,8 @@ export function imageSize(bytes: number) {
     return "<1 KB";
   }
 
-  const mb = bytes >= 1024 * 1024;
-  const size = bytes / (mb ? 1024 * 1024 : 1024);
+  const mb = bytes >= BYTES_PER_MB;
+  const size = bytes / (mb ? BYTES_PER_MB : 1024);
 
   return `${size.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${mb ? "MB" : "KB"}`;
 }
@@ -499,7 +520,7 @@ export async function finishUpload(
   options?.stage?.("Checking the uploaded image…");
 
   const done = watchPreparation(assetId, options);
-  const timeout = AbortSignal.timeout(125_000);
+  const timeout = AbortSignal.timeout(budgetLimit("picture.finishRequestTime"));
 
   const finalized = await attempt(() =>
     ownApiFetch("/api/cms/media/finalize", {
@@ -620,7 +641,7 @@ export async function uploadMediaFile(
     return {
       ok: false,
       stage: "start",
-      message: "This image is larger than 15 MB.",
+      message: `This image is larger than ${MEDIA_UPLOAD_MAX_SIZE}.`,
     };
   }
 

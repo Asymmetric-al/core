@@ -33,7 +33,7 @@ export function ChangeForm<Change>({
   changeOf,
   onCancel,
   renderFields,
-  furtherQuestion,
+  renderQuestion,
   children,
 }: {
   id: string;
@@ -51,7 +51,7 @@ export function ChangeForm<Change>({
   changeOf: (reason: string) => Change | null;
   onCancel: () => void;
   renderFields?: (problemOf: (id: string) => string | undefined) => ReactNode;
-  furtherQuestion?: ReactNode;
+  renderQuestion?: (problemOf: (id: string) => string | undefined) => ReactNode;
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -127,19 +127,21 @@ export function ChangeForm<Change>({
           problems={now}
         />
       ) : null}
-      {renderFields?.(problemOf)}
-      <TextField
-        id={reasonId}
-        required
-        label={reasonLabel}
-        description={reasonDescription}
-        value={reason}
-        onChange={setReason}
-        problem={problemOf(reasonId)}
-        multiline
-        autoFocus={renderFields === undefined}
-      />
-      {furtherQuestion}
+      <div inert={pending} className="contents">
+        {renderFields?.(problemOf)}
+        <TextField
+          id={reasonId}
+          required
+          label={reasonLabel}
+          description={reasonDescription}
+          value={reason}
+          onChange={setReason}
+          problem={problemOf(reasonId)}
+          multiline
+          autoFocus={renderFields === undefined}
+        />
+        {renderQuestion?.(problemOf)}
+      </div>
       {missing ? null : children}
       <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         {held ? null : (

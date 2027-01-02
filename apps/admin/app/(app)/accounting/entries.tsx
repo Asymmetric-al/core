@@ -2,13 +2,17 @@
 
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
 import type { ListedEntry } from "@asym/api/admin/accounting/entries-answer";
+import { BOOKED_PAYOUT_EVENTS } from "@asym/api/admin/accounting/processor-payouts";
 import { Alert, AlertTitle } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { loadEntry } from "./accounting-api";
 import { inDollars } from "./amounts";
+import { SECTIONS } from "./section-ids";
 import { WaitsForCheck } from "./book-check";
 import { ChoiceField } from "./choice-field";
 import {
@@ -21,12 +25,16 @@ import {
 import { EntryPage } from "./entry-page";
 import { EntryWriter } from "./entry-writer";
 import { Day, useDayName, useMonthName } from "./moment";
+import { payoutName } from "./payout-release-words";
+import { PayoutTakingBack } from "./payouts-by-hand";
 import { TransferWriter } from "./transfer-writer";
+import { unansweredPostings } from "./unanswered-postings";
+import type { PostingAttempts } from "./unanswered-postings";
 import { useBookHold } from "./use-book-check";
 import {
   LoadingChoice,
   ReadingStatus,
-  unansweredPostings,
+  entryQueryKey,
   useEntries,
 } from "./use-entries";
 import { usePeriods } from "./use-periods";
@@ -34,13 +42,16 @@ import { usePeriods } from "./use-periods";
 import type { EntryFilters, EntryToPost } from "./accounting-api";
 import type { Choice } from "./choice-field";
 import type { Writing } from "./entry-form";
+import type { BookedStep } from "./payouts-by-hand";
+import type { PayoutToPost } from "./payouts-by-hand-api";
 import type { TransferToPost } from "./transfers-api";
 
 type View =
   | { at: "list" }
   | { at: "entry"; entryId: string; posted: string | null }
   | { at: "form"; writing: Writing }
-  | { at: "move" };
+  | { at: "move" }
+  | { at: "takeBack"; step: BookedStep; tries: PostingAttempts<PayoutToPost> };
 
 const LIST: View = { at: "list" };
 
@@ -133,6 +144,22 @@ function Filters({
   );
 }
 
+function sourceLine(source: NonNullable<ListedEntry["source"]>) {
+  const { event, payout, releaseSequence } = source;
+  const booked = BOOKED_PAYOUT_EVENTS.find((one) => one === event);
+
+  if (
+    payout &&
+    payout.amount < 0 &&
+    booked !== undefined &&
+    booked !== "payout_taken_back"
+  ) {
+    return `${payoutName({ event: booked, amount: payout.amount })}, in release ${releaseSequence}`;
+  }
+
+  return `From a ${SOURCE_WORDS[event]} in release ${releaseSequence}`;
+}
+
 function EntryRow({
   entry,
   onOpen,
@@ -161,6 +188,9 @@ function EntryRow({
           {entry.correctedByEntryId ? (
             <Badge variant="secondary">Corrected</Badge>
           ) : null}
+          {entry.source?.payout?.takenBackEntryId ? (
+            <Badge variant="secondary">Taken back</Badge>
+          ) : null}
         </div>
         <span className="font-medium tabular-nums">{amount}</span>
         <Button
@@ -173,10 +203,7 @@ function EntryRow({
         </Button>
       </div>
       {entry.source ? (
-        <p className="text-muted-foreground">
-          From a {SOURCE_WORDS[entry.source.event]} in release{" "}
-          {entry.source.releaseSequence}
-        </p>
+        <p className="text-muted-foreground">{sourceLine(entry.source)}</p>
       ) : null}
       {entry.reason ? (
         <p className="wrap-anywhere text-muted-foreground">{entry.reason}</p>
@@ -202,13 +229,19 @@ export function Entries({
   chart: AccountingChart;
   canManage: boolean;
 }) {
-  const headingId = useId();
+  const headingId = SECTIONS.entries;
   const heading = useRef<HTMLHeadingElement>(null);
+  const queryClient = useQueryClient();
   const [view, setView] = useState<View>(LIST);
   const [filters, setFilters] = useState<EntryFilters>({});
-  const [unanswered] = useState(unansweredPostings<EntryToPost>);
-  const [unsureMoves] = useState(unansweredPostings<TransferToPost>);
   const waitsId = useId();
+  const [unanswered] = useState(unansweredPostings<EntryToPost>);
+
+  const [unsureReturns] = useState(
+    () => new Map<string, PostingAttempts<PayoutToPost>>(),
+  );
+
+  const [unsureMoves] = useState(unansweredPostings<TransferToPost>);
   const held = useBookHold() !== null;
   const { legalEntityId } = chart;
   const reading = useEntries({ legalEntityId }, filters);
@@ -332,13 +365,20 @@ export function Entries({
       </div>
       {view.at === "form" && canManage && first ? (
         <EntryWriter
+          unanswered={unanswered}
           writing={view.writing}
           chart={chart}
           entries={first}
           heading={heading}
-          unanswered={unanswered}
-          onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, posted: "The entry was posted" })
+          onPosted={({ entryId, outcome }) =>
+            setView({
+              at: "entry",
+              entryId,
+              posted:
+                outcome === "exact_replay"
+                  ? "The entry was already posted"
+                  : "The entry was posted",
+            })
           }
           onCancel={() => {
             const { original } = view.writing;
@@ -357,13 +397,55 @@ export function Entries({
       ) : null}
       {view.at === "move" && canManage && first ? (
         <TransferWriter
+          unanswered={unsureMoves}
           chart={chart}
           heading={heading}
-          unanswered={unsureMoves}
-          onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, posted: "The money was moved" })
+          onPosted={({ entryId, outcome }) =>
+            setView({
+              at: "entry",
+              entryId,
+              posted:
+                outcome === "exact_replay"
+                  ? "The money was already moved"
+                  : "The money was moved",
+            })
           }
           onCancel={() => show(LIST)}
+        />
+      ) : null}
+      {view.at === "takeBack" && canManage ? (
+        <PayoutTakingBack
+          unanswered={view.tries}
+          key={view.step.entryId}
+          legalEntityId={legalEntityId}
+          step={view.step}
+          heading={heading}
+          onPosted={async ({ outcome }) => {
+            const scope = { legalEntityId };
+            const key = entryQueryKey(scope, view.step.entryId);
+
+            try {
+              await queryClient.query({
+                queryKey: key,
+                queryFn: ({ signal }) =>
+                  loadEntry(scope, view.step.entryId, signal),
+              });
+            } catch {
+              queryClient.removeQueries({ queryKey: key });
+            }
+
+            setView({
+              at: "entry",
+              entryId: view.step.entryId,
+              posted:
+                outcome === "exact_replay"
+                  ? "The payout step was already taken back"
+                  : "The payout step was taken back",
+            });
+          }}
+          onCancel={() =>
+            show({ at: "entry", entryId: view.step.entryId, posted: null })
+          }
         />
       ) : null}
       {view.at === "entry" ? (
@@ -375,6 +457,14 @@ export function Entries({
           canManage={canManage}
           onOpen={(entryId) => show({ at: "entry", entryId, posted: null })}
           onCorrect={write}
+          onTakeBack={(step) => {
+            const tries =
+              unsureReturns.get(step.entryId) ??
+              unansweredPostings<PayoutToPost>();
+
+            unsureReturns.set(step.entryId, tries);
+            setView({ at: "takeBack", step, tries });
+          }}
           onBack={() => show(LIST)}
         />
       ) : null}

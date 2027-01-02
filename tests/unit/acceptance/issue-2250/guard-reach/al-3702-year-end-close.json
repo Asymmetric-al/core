@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-3702: the close of a month and the two commands about changed bank evidence ask postgres-owned private functions how far each bank account is reconciled, what a person accepted, and which amount the accounting policy allows at the end of a fiscal year. All run as their caller, so the guard sees only what its own rights show. One of them, private.accept_bank_evidence, adds the rows a person accepted, for the organization of the command context it gets."
+  ],
+  "entries": [
+    "private.accept_bank_evidence(tenant_guard.command_context,uuid,date,text,uuid,uuid) EXECUTE",
+    "private.bank_evidence_accepted(uuid,uuid) EXECUTE",
+    "private.bank_evidence_change_list(uuid,uuid,uuid) EXECUTE",
+    "private.close_year_end_exception(uuid,uuid) EXECUTE"
+  ]
+}

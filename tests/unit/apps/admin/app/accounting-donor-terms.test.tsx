@@ -380,7 +380,7 @@ describe("AL-3702: the terms of the donors", () => {
   it("keeps every earlier decision", async () => {
     answers.terms = found([{ ...water, decisions: [versionTwo, versionOne] }]);
     const view = await section();
-    expect(view.getByText("All decided")).toBeTruthy();
+    expect(view.getByText("All terms decided")).toBeTruthy();
     const earlier = view.getByText("Earlier decisions (1)").closest("details");
     expect(earlier?.textContent).toContain("Yes, with donor restrictions");
     expect(earlier?.textContent).toContain(REASON);
@@ -403,6 +403,11 @@ describe("AL-3702: the terms of the donors", () => {
     expect(view.getByText("A missionary’s fund")).toBeTruthy();
     expect(view.queryByText(/gift is waiting|books yet/u)).toBeNull();
     expect(view.queryByText(/Why:/u)).toBeNull();
+    expect(
+      view.getByText(
+        "A reason is saved. It isn’t shown here, because it could name a missionary.",
+      ),
+    ).toBeTruthy();
     expect(view.queryByRole("button")).toBeNull();
   });
 
@@ -437,7 +442,7 @@ describe("AL-3702: the terms of the donors", () => {
     expect(
       view.getByText("There are no donor terms to decide yet."),
     ).toBeTruthy();
-    expect(view.queryByText("All decided")).toBeNull();
+    expect(view.queryByText("All terms decided")).toBeNull();
     cleanup();
     client.clear();
     answers.terms = refused("unavailable", "no", 503);

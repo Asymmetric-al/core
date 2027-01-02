@@ -1,7 +1,10 @@
 import type { ImportTargetField } from "@asym/lib/import/text";
 
 import type { AccessSubject } from "./data-tools-access";
-import type { UntargetedBinding } from "./source-binding-ports";
+import type {
+  SourceNamespace,
+  UntargetedBinding,
+} from "./source-binding-ports";
 import type { Identifier } from "./telemetry";
 
 export interface HeldFile {
@@ -89,12 +92,14 @@ export const ROW_REASONS = [
   "restriction_partly_saved",
   "row_unfinished",
   "nothing_written",
+  "same_person_in_file",
   "fields_not_editable",
 ] as const;
 
 export type RowReason = (typeof ROW_REASONS)[number];
 
 export interface ImportWrite {
+  readonly reviewedHeldRow?: true;
   readonly fence: {
     readonly dispatchRequestId: string;
     readonly fencingToken: number;
@@ -109,7 +114,18 @@ export interface ImportWrite {
   };
 }
 
+export interface SharedAddress {
+  readonly keeps: boolean;
+  readonly holder: {
+    readonly row: number;
+    readonly identity: string;
+    readonly sourceId?: string;
+    readonly recordId?: string;
+  };
+}
+
 export interface ImportedPerson extends ImportWrite {
+  readonly sharedAddress?: SharedAddress | undefined;
   readonly values: readonly PersonValue[];
   readonly restrictions: readonly string[];
   readonly binding: UntargetedBinding | undefined;
@@ -167,6 +183,7 @@ export interface BoundWrite extends ImportWrite {
 }
 
 export interface PersonFilledIn extends BoundWrite {
+  readonly sharedAddress?: SharedAddress | undefined;
   readonly record: RecordVersion;
   readonly additions: readonly PersonAddition[];
 }
@@ -176,6 +193,7 @@ export interface PersonWithReplacements extends PersonFilledIn {
 }
 
 export const ADDITION_RESULTS = [
+  "shares_address",
   "added",
   "added_not_main",
   "added_not_current",
@@ -185,11 +203,17 @@ export const ADDITION_RESULTS = [
 
 export type AdditionResult = (typeof ADDITION_RESULTS)[number];
 
-export const FIELD_RESULTS = [...ADDITION_RESULTS, "replaced"] as const;
+export const FIELD_RESULTS = [
+  ...ADDITION_RESULTS,
+  "replaced",
+  "cleared",
+] as const;
 
 export type FieldResult = (typeof FIELD_RESULTS)[number];
 
-export type FillInAnswer<Result extends FieldResult = AdditionResult> =
+export type ReplaceResult = Exclude<FieldResult, "cleared">;
+
+export type FillInAnswer<Result extends ReplaceResult = AdditionResult> =
   | {
       readonly outcome: "answered";
       readonly bindingSaved: boolean;
@@ -225,6 +249,15 @@ export interface HouseholdMember extends AboutPerson {
   readonly household: HouseholdNamed;
 }
 
+export interface FieldToClear extends AboutPerson {
+  readonly revision: string;
+  readonly field: string;
+  readonly confirmation: {
+    readonly operationId: string;
+    readonly values: number;
+  };
+}
+
 export type AdditionAnswer =
   | { readonly outcome: "added" }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
@@ -234,6 +267,12 @@ export type HouseholdAnswer =
   | AdditionAnswer
   | { readonly outcome: "already_there" }
   | { readonly outcome: "kept" };
+
+export type ClearAnswer =
+  | { readonly outcome: "cleared" }
+  | { readonly outcome: "kept" }
+  | { readonly outcome: "refused"; readonly code: PersonRefusal }
+  | { readonly outcome: "authority_lost" };
 
 export const FIRST_NAMES = ["agrees", "differs"] as const;
 
@@ -299,6 +338,7 @@ export interface PersonToValidate {
   readonly values: readonly PersonValue[];
   readonly record?: RecordVersion | undefined;
   readonly replace?: readonly string[] | undefined;
+  readonly clear?: readonly string[] | undefined;
   readonly separateFrom?: readonly string[] | undefined;
 }
 
@@ -312,6 +352,7 @@ export type FieldChange =
       readonly field: string;
       readonly kept: false;
       readonly replaces?: true | undefined;
+      readonly clears?: true | undefined;
       readonly result: string;
     };
 
@@ -330,6 +371,7 @@ export type RecordSight =
       readonly label: string;
       readonly now: readonly PersonValue[];
       readonly doNotContact?: boolean | undefined;
+      readonly restricted?: boolean | undefined;
     }
   | { readonly sight: "alias"; readonly alias: string }
   | { readonly sight: "hidden" };
@@ -361,6 +403,8 @@ export const DUPLICATE_KINDS = [
   "likely_spouses",
 ] as const;
 
+export type DuplicateReason = MatchReason | "same_in_file";
+
 export type DuplicateKind = (typeof DUPLICATE_KINDS)[number];
 
 export interface AddedPerson {
@@ -368,7 +412,7 @@ export interface AddedPerson {
   readonly row: number;
   readonly personId: string;
   readonly matchedId: string | undefined;
-  readonly reason: MatchReason;
+  readonly reason: DuplicateReason;
 }
 
 export interface DuplicateQuestion {
@@ -386,7 +430,7 @@ export type DuplicateAnswer =
     }
   | { readonly outcome: "nothing_to_file" };
 
-export type DuplicateLink =
+export type SeenLink =
   | { readonly sight: "seen"; readonly path: string }
   | { readonly sight: "hidden" };
 
@@ -414,7 +458,26 @@ export type FoundWrite =
   | { readonly outcome: "not_written" }
   | { readonly outcome: "unknown" };
 
+export const ADDRESS_CLAIMS = [
+  "source",
+  "legacy_payer",
+  "source_primary",
+] as const;
+
+export type AddressClaim = (typeof ADDRESS_CLAIMS)[number];
+
 export interface ImportOwners {
+  readonly addressClaims?: (
+    question: PlanQuestion<{
+      readonly row: number;
+      readonly sourceId: string;
+    }> & { readonly namespace: SourceNamespace },
+  ) => Promise<
+    readonly {
+      readonly row: number;
+      readonly claims: readonly AddressClaim[];
+    }[]
+  >;
   readonly custody: {
     readonly take: (file: HeldFile) => Promise<{
       readonly receivedBytes: number;
@@ -458,8 +521,9 @@ export interface ImportOwners {
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
   readonly replacePersonFields: (
     person: PersonWithReplacements,
-  ) => Promise<FillInAnswer<FieldResult>>;
+  ) => Promise<FillInAnswer<ReplaceResult>>;
   readonly fillInPerson: (person: PersonFilledIn) => Promise<FillInAnswer>;
+  readonly clearPersonField: (field: FieldToClear) => Promise<ClearAnswer>;
   readonly restrictPerson: (
     person: PersonRestricted,
   ) => Promise<AdditionAnswer>;
@@ -478,7 +542,15 @@ export interface ImportOwners {
   readonly duplicateLinks: (
     viewer: AccessSubject,
     duplicateIds: readonly string[],
-  ) => Promise<readonly DuplicateLink[]>;
+  ) => Promise<readonly SeenLink[]>;
+  readonly peopleOf?: (
+    viewer: AccessSubject,
+    importId: string,
+  ) => Promise<SeenLink>;
+  readonly personLinks?: (
+    viewer: AccessSubject,
+    personIds: readonly string[],
+  ) => Promise<readonly SeenLink[]>;
 }
 
 export const LIVE_IMPORT_OWNERS: ImportOwners | undefined = undefined;

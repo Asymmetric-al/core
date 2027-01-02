@@ -53,21 +53,23 @@ const FAULTS: Record<BookFault, string> = {
     "This entry uses an account, a fund or a date that isn’t in these books.",
   reversal_differs: "This reversal doesn’t match the entry it reverses.",
   source_differs: "This entry doesn’t match what it was posted from.",
+  terms_decision_differs:
+    "The decision about the donor’s terms that this entry names is missing or says something else.",
   audit_log_differs: "This entry doesn’t match the audit log.",
   corrected_entry_missing:
     "This entry corrects an entry that these books don’t have.",
   entry_in_other_books:
     "This entry belongs to these books but is stored under other books.",
   gift_posted_twice:
-    "This gift, refund, dispute or fee was posted more than once.",
+    "This gift, refund, dispute, fee or payout was posted more than once.",
   opening_missing:
     "The opening balances of these books are approved, but their entry is missing.",
   opening_posted_twice: "The opening balances were posted more than once.",
   lines_without_entry: "Lines of this entry are here, but the entry isn’t.",
   gift_entry_missing:
-    "A gift, refund, dispute or fee was released, but its entry is missing.",
+    "A gift, refund, dispute, fee or payout was released, but its entry is missing.",
   release_incomplete:
-    "A release doesn’t match its own gifts, refunds, disputes or fees, or its record.",
+    "A release doesn’t match its own gifts, refunds, disputes, fees or payouts, or its record.",
   entry_missing: "The audit log names an entry that these books don’t have.",
   source_entry_missing:
     "The audit log names a posted entry that these books don’t have, and it wasn’t entered by hand.",
@@ -84,8 +86,14 @@ const FAULTS: Record<BookFault, string> = {
     "Asym couldn’t test whether this hard-closed month still refuses entries.",
 };
 
-export const faultWords = ({ fault }: Pick<BookFinding, "fault">) =>
-  FAULTS[fault];
+const DECISION_DIFFERS =
+  "This saved decision about the donor’s terms doesn’t match the audit log or the donor’s words.";
+
+export const faultWords = ({
+  fault,
+  decisionId,
+}: Pick<BookFinding, "fault" | "decisionId">) =>
+  decisionId === null ? FAULTS[fault] : DECISION_DIFFERS;
 
 export const REENTER =
   "Your team will enter these again, or close these months again.";

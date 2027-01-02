@@ -1,7 +1,12 @@
 import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
-import { COLUMN_MODES, LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import {
+  CLEAR_ACTIONS,
+  COLUMN_MODES,
+  LEFT_OUT_REASONS,
+  PROPOSED_AS,
+} from "./column-labels";
 import { discardAnswer, renamedAnswer } from "./import-list-answer";
 
 export { matchesSourceLabel } from "./source-names";
@@ -75,6 +80,12 @@ export const editRefusalAnswer = z.object({
 });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
+
+export const broughtInAnswer = savedAnswer.extend({
+  refused: z.array(row).default([]),
+});
+
+export type BroughtInAnswer = z.output<typeof broughtInAnswer>;
 
 export const confirmedAnswer = savedAnswer.extend({ started: z.boolean() });
 
@@ -280,6 +291,18 @@ export const importAnswer = z.object({
         mayChoose: z.boolean(),
         changes: z.string().nullable().optional(),
         note: z.string().nullable(),
+        clear: z
+          .object({
+            isOn: z.boolean(),
+            isConfirmed: z.boolean(),
+            values: count.nullable(),
+            since: count.nullable(),
+            words: z.string().nullable(),
+            note: z.string().nullable(),
+            may: z.array(z.enum(CLEAR_ACTIONS)),
+          })
+          .nullable()
+          .optional(),
       }),
     )
     .optional(),
@@ -300,6 +323,20 @@ export const importAnswer = z.object({
   notReviewedInTime: count.optional(),
   leftOutInReview: count.optional(),
   reviewsHeld: z.literal(true).optional(),
+  ownReviews: z
+    .array(
+      z.object({
+        row,
+        state: z.enum(["open", "stored", "came_back"]),
+        says: z.string(),
+      }),
+    )
+    .max(100)
+    .optional(),
+  stopReviewId: z.guid().optional(),
+  peopleLink: z.object({ path: z.string() }).optional(),
+  resultsDownload: z.literal(true).optional(),
+  didNotComeIn: z.object({ rows: z.number(), open: z.number() }).optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -307,6 +344,7 @@ export const importAnswer = z.object({
     notFilledIn: count,
     kept: count,
     allKept: count,
+    inReview: count.optional(),
   }),
   whatChanged: z
     .array(
@@ -425,6 +463,7 @@ const rowChanges = z
       inYourFile: z.string().nullable(),
       result: z.string().nullable(),
       note: z.string().nullable(),
+      clears: z.literal(true).optional(),
     }),
   )
   .nullable();
@@ -460,6 +499,18 @@ export const heldRowsAnswer = z.object({
     z.object({
       row,
       cells: z.array(cellSchema),
+      choices: z.array(z.enum(["bring_in", "leave_out"])).default([]),
+      changes: rowChanges.unwrap().default([]),
+      notes: z.array(z.string()).default([]),
+      replaces: count.default(0),
+      previewId: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/u)
+        .optional(),
+      open: z.enum(["own", "other"]).optional(),
+      blocked: z
+        .enum(["held_row_has_closed_column", "held_row_cannot_be_used"])
+        .optional(),
       person: z.object({
         label: z.string(),
         now: z.array(
@@ -475,9 +526,34 @@ export const heldRowsAnswer = z.object({
 
 export type HeldRowsAnswer = z.output<typeof heldRowsAnswer>;
 
+export type HeldRowsResponse = z.input<typeof heldRowsAnswer>;
+
+export const sharedAddressSchema = z.object({
+  ownGroup: groupSchema,
+  state: z.enum(["open", "holds", "shares"]),
+  summary: z.string(),
+  seen: row,
+  firstRows: z.array(row),
+  firstGroups: z.array(groupSchema).optional(),
+  holderRow: row.nullable(),
+  yours: z.boolean(),
+  action: z.string().optional(),
+  explain: z.string().optional(),
+  evidence: z.string().optional(),
+});
+
+export const relatedSchema = z.object({
+  group: groupSchema.optional(),
+  row,
+  relation: z.string(),
+  summary: z.string(),
+  household: z.string().optional(),
+});
+
 export const rowsAnswer = z.object({
   cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
+  valuesHidden: z.literal(true).optional(),
   rows: z.array(
     z.object({
       row,
@@ -497,6 +573,8 @@ export const rowsAnswer = z.object({
       problems: z.array(adviceSchema.extend({ label: z.string() })),
       reason: adviceSchema.extend({ code: z.string() }).nullable(),
       address: adviceSchema.optional(),
+      sharedAddress: sharedAddressSchema.optional(),
+      related: relatedSchema.optional(),
       notice: z.string().optional(),
       match: z
         .object({ record: z.string(), how: z.string().nullable() })
@@ -523,6 +601,7 @@ export const rowsAnswer = z.object({
   ),
   nextAfterRow: row.nullable(),
   notOpen: notOpenSchema.nullable(),
+  related: z.object({ label: z.string(), action: z.string() }).optional(),
   reasons: z
     .array(
       adviceSchema.extend({
@@ -557,6 +636,7 @@ export const outcomesAnswer = z.object({
   ),
   nextAfterRow: row.nullable(),
   notOpen: notOpenSchema.nullable(),
+  valuesHidden: z.literal(true).optional(),
 });
 
 export type OutcomesAnswer = z.output<typeof outcomesAnswer>;

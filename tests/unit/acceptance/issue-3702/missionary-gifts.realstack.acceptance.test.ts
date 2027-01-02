@@ -32,6 +32,7 @@ import {
   closeFund,
   mappingOf,
 } from "../issue-1055/fund-mapping-harness";
+import { MIGRATION as STATEMENT_MIGRATION } from "../issue-2681/al695-missionary-words-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -588,10 +589,10 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }));
 
-      it("counts a gift toward a missionary whose split staff changed among those nobody can decide here", () =>
+      it("asks about a gift toward a missionary whose split staff changed by itself, in the Fund of the program", () =>
         inTx(db, async () => {
           const kit = termsKit(db);
-          const { org, ada } = await missionBooks(db);
+          const { org, program, ada } = await missionBooks(db);
 
           const gift = await giftIn(db, org, -1, [
             { amount: 2000, missionary: ada },
@@ -603,8 +604,20 @@ describe.skipIf(!ADMIN_URL)(
           );
           await expect(termsOf(db, org)).resolves.toMatchObject({
             sets: [],
-            other_waiting: [{ gifts: 1, amount: 2000 }],
+            other_waiting: [],
           });
+          await expect(
+            decided(db, org, program, NO_WORDS_TO_MISSIONARIES),
+          ).rejects.toThrow("terms_not_found");
+          await decided(
+            db,
+            org,
+            program,
+            `missionary:line:${await kit.lineId(gift, 1)}`,
+          );
+          await expect(statesOf(db, org)).resolves.toStrictEqual([
+            ["in", null],
+          ]);
         }));
 
       it("counts a gift whose Fund became a missionary's before anybody decided among those nobody can decide here, and shows no words", () =>
@@ -1196,6 +1209,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("the migration", () => {
       const files = [
         MISSIONARY_MIGRATION,
+        STATEMENT_MIGRATION,
         DISPUTE_FUND_MIGRATION,
         LOCKS_MIGRATION,
         ...filesFrom(STEPS_MIGRATION),
@@ -1207,10 +1221,6 @@ describe.skipIf(!ADMIN_URL)(
         .toReversed()
         .map((name) => sqlOf(`rollback_${name}`))
         .join("\n");
-
-      const withoutStatements = sqlOf(
-        "rollback_20270357366784_al695_missionary_words.sql",
-      );
 
       const definitions = async () =>
         readRows(
@@ -1245,7 +1255,6 @@ describe.skipIf(!ADMIN_URL)(
 
       it("goes back and forward while nothing is booked", () =>
         inTx(db, async () => {
-          await db.query(withoutStatements);
           const now = await definitions();
           await db.query(down);
           const before = JSON.stringify(await definitions());
@@ -1262,7 +1271,6 @@ describe.skipIf(!ADMIN_URL)(
           const missionary = sqlOf(MISSIONARY_MIGRATION);
           const undo = sqlOf(`rollback_${MISSIONARY_MIGRATION}`);
 
-          await db.query(withoutStatements);
           await db.query(down);
           const org = await keptBooks(db);
           await giftIn(db, org, -1);

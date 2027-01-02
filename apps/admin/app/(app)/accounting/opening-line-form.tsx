@@ -44,6 +44,12 @@ const GIFT_PLACES = [
   { value: "earlier", title: "No, it’s only in our own records" },
 ];
 
+const ABOVE_A_GIFT = [
+  { value: "asym", title: "Yes, and the gift is in Contributions" },
+  { value: "earlier", title: "Yes, and the gift is only in our own records" },
+  { value: "no", title: "No" },
+];
+
 const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/giu;
 
 const giftIdIn = (text: string) =>
@@ -124,11 +130,28 @@ const opensDifferently = (
   sideOf(closing.debit, closing.credit) !==
     sideOf(opening.debit, opening.credit);
 
-const NO_QUESTIONS = { restricted: false, bills: false, gift: false };
+const NO_QUESTIONS = {
+  restricted: false,
+  bills: false,
+  gift: false,
+  aboveGift: false,
+};
+
+type Questions = ReturnType<typeof questionsOf>;
+
+const namesGift = ({ gift, aboveGift }: Questions) => gift || aboveGift;
+
+const owesNothing = (
+  { opening, giftPlace }: Pick<Draft, "opening" | "giftPlace">,
+  { aboveGift }: Questions,
+) =>
+  aboveGift &&
+  (giftPlace === "asym" || giftPlace === "earlier") &&
+  sideOf(opening.debit, opening.credit) === 0;
 
 function lineOfDraft(
   draft: Draft,
-  asks: ReturnType<typeof questionsOf>,
+  asks: Questions,
   oldBooks: boolean,
 ): OpeningLine {
   const balance = sideOf(draft.opening.debit, draft.opening.credit) ?? null;
@@ -146,7 +169,10 @@ function lineOfDraft(
     balance,
     closingBalance,
     source: oldBooks ? null : words(draft.source),
-    reason: opensDifferently(draft, oldBooks) ? words(draft.reason) : null,
+    reason:
+      opensDifferently(draft, oldBooks) || owesNothing(draft, asks)
+        ? words(draft.reason)
+        : null,
     purpose: asks.restricted ? words(draft.purpose) : null,
     endsOn: asks.restricted && until ? draft.endsOn : null,
     ...(asks.restricted && until && draft.dayEffect !== undefined
@@ -158,9 +184,13 @@ function lineOfDraft(
         : null,
     fileId: draft.fileId || null,
     giftId:
-      asks.gift && draft.giftPlace === "asym" ? giftIdIn(draft.gift) : null,
+      namesGift(asks) && draft.giftPlace === "asym"
+        ? giftIdIn(draft.gift)
+        : null,
     giftReference:
-      asks.gift && draft.giftPlace === "earlier" ? words(draft.gift) : null,
+      namesGift(asks) && draft.giftPlace === "earlier"
+        ? words(draft.gift)
+        : null,
   };
 }
 
@@ -170,7 +200,7 @@ const amountField = (id: string, { debit, credit }: Draft["opening"]) =>
 function problemsOf(
   id: string,
   draft: Draft,
-  asks: ReturnType<typeof questionsOf>,
+  asks: Questions,
   oldBooks: boolean,
 ) {
   const amount = ({ debit, credit }: Draft["opening"]) =>
@@ -180,6 +210,10 @@ function problemsOf(
     draft.duration === "until" && !z.iso.date().safeParse(draft.endsOn).success
       ? "Enter the last day of the restriction."
       : undefined;
+
+  const asksWhy = opensDifferently(draft, oldBooks) || owesNothing(draft, asks);
+
+  const names = draft.giftPlace === "asym" || draft.giftPlace === "earlier";
 
   const wrongAddress =
     giftIdIn(draft.gift) === null
@@ -202,7 +236,7 @@ function problemsOf(
     },
     {
       id: `${id}-reason`,
-      message: opensDifferently(draft, oldBooks)
+      message: asksWhy
         ? textProblem(draft.reason, OPENING_TEXT_LIMITS.reason)
         : undefined,
     },
@@ -221,7 +255,7 @@ function problemsOf(
     { id: `${id}-endsOn`, message: asks.restricted ? wrongDay : undefined },
     {
       id: `${id}-gift`,
-      message: asks.gift && draft.giftPlace ? wrongGift : undefined,
+      message: namesGift(asks) && names ? wrongGift : undefined,
     },
   ];
 }
@@ -484,17 +518,21 @@ export function OpeningLineForm({
             ) : null}
           </>
         ) : null}
-        {asks.gift ? (
+        {namesGift(asks) ? (
           <>
             <RadioQuestion
               id={`${id}-giftPlace`}
-              question="Is the gift this is about in Asym?"
-              options={GIFT_PLACES}
+              question={
+                asks.aboveGift
+                  ? "Is this what a dispute took above its gift?"
+                  : "Is the gift this is about in Asym?"
+              }
+              options={asks.aboveGift ? ABOVE_A_GIFT : GIFT_PLACES}
               value={draft.giftPlace}
               onChange={(giftPlace) => change({ giftPlace, gift: "" })}
               problem={undefined}
             />
-            {draft.giftPlace ? (
+            {draft.giftPlace && draft.giftPlace !== "no" ? (
               <TextField
                 id={`${id}-gift`}
                 label={
@@ -510,6 +548,16 @@ export function OpeningLineForm({
                 value={draft.gift}
                 onChange={(gift) => change({ gift })}
                 problem={problems.problemOf(`${id}-gift`)}
+              />
+            ) : null}
+            {owesNothing(draft, asks) && !differs ? (
+              <TextField
+                id={`${id}-reason`}
+                label="Why does nobody owe you this?"
+                value={draft.reason}
+                onChange={(reason) => change({ reason })}
+                problem={problems.problemOf(`${id}-reason`)}
+                multiline
               />
             ) : null}
           </>

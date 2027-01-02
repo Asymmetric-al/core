@@ -1,3 +1,8 @@
+import type { Page, Locator } from "@playwright/test";
+import { withDisclosingCycles } from "./helpers/support-cycle-disclosures";
+import { startSupportCycles } from "./helpers/support-cycles";
+import type { SupportCycles } from "./helpers/support-cycles";
+
 import { randomUUID } from "node:crypto";
 
 import { expect } from "@playwright/test";
@@ -31,6 +36,7 @@ import {
   removeSupportAssignments,
   removeWorker,
   signInPerson,
+  showsWell,
   tabTo,
   warmUpSignedIn,
 } from "./helpers/field-accounts-doorway";
@@ -42,11 +48,20 @@ import {
 import type { Person } from "./helpers/request-scope-reads";
 import { test } from "./helpers/window-test";
 
+const CYCLES = `${API}/cycles`;
+
+async function pressByKeyboard(page: Page, target: Locator) {
+  await expect(target).toBeEnabled();
+  await tabTo(page, target);
+  await page.keyboard.press("Enter");
+}
+
 const runTag = randomUUID().slice(0, 6);
 let finance: Person | null = null;
 let development: Person | null = null;
 let missionary: Person | null = null;
 let outsider: Person | null = null;
+let supportCycles: SupportCycles | null = null;
 const workerId = randomUUID();
 
 test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Accounts doorway in Mission Control", () => {
@@ -93,6 +108,8 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
       `${REIMBURSEMENTS}?section=ready`,
       `${REIMBURSEMENTS}/packages`,
       PUBLICATION,
+      CYCLES,
+      `${CYCLES}/statements`,
     ]);
     await warmUpRoutes(missionaryURL, [
       "/login",
@@ -117,6 +134,7 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     }
 
     await removeSupportAssignments();
+    await supportCycles?.remove();
     await removeWorker(workerId);
     await deletePerson(env, missionary);
     await deletePerson(env, outsider);
@@ -461,6 +479,10 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
 
     const main = page.getByRole("main");
     const opener = main.getByRole("button", { name: /^People & access/u });
+    await expect(
+      main.getByRole("heading", { level: 2, name: NOT_STARTED }),
+    ).toBeVisible();
+
     const label = await main.getByText("Field account in USD").boundingBox();
     const action = await opener.boundingBox();
     expect(action?.y).toBeGreaterThan(label?.y ?? Infinity);
@@ -737,6 +759,278 @@ test.describe("AL-1134, AL-1136, AL-1137, AL-1144 and AL-1184: the Field Account
     await expectFitsAndAccessible(own, "#workspace-content");
     await capture(own, "own-support-not-found");
     await own.context().close();
+  });
+
+  test("a support cycle names what it leaves out, keeps what people are owed apart from what they got too much, and starts no account below zero", async ({
+    page,
+  }) => {
+    test.setTimeout(900_000);
+    await withDisclosingCycles(env, async (cycles) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width: 320, height: 900 });
+      await signInPerson(page, cycles.finance);
+      await page.goto(`/${cycles.belowZero}/field-accounts/cycles`);
+
+      const main = page.getByRole("main");
+      const first = main.getByRole("region", { name: "Support cycle 1" });
+      const next = main.getByRole("region", { name: "Support cycle 2" });
+      const close = main.getByRole("button", { name: "Close support cycle" });
+
+      const says = async (cycle: Locator, sentences: readonly string[]) => {
+        for (const sentence of sentences) {
+          await expect(cycle.getByText(sentence)).toBeVisible();
+        }
+      };
+
+      const checked = (cycle: Locator) =>
+        cycle.getByRole("button", { name: /^What was checked/u });
+
+      await says(first, [
+        "The starting position puts an account below zero",
+        "Asym starts no account below zero, and it doesn’t set the amount to zero either.",
+      ]);
+      await expect(close).toHaveCount(0);
+      await showsWell(page, "cycles-below-zero");
+
+      const otherDay =
+        "1 refund or dispute counts on another day than your payment processor shows.";
+
+      const evidence = [
+        "2 items were cleared, 0 on the way and 0 not in its records.",
+        "1 expense approved by the end of the period and still owed to people when this was checked, $10.00 in all.",
+        "1 expense approved by the end of the period for which people had got more than they were owed when this was checked, $10.00 too much in all.",
+        "1 gift to a fund that counts for no support assignment, $20.00 in all.",
+      ];
+
+      await page.goto(`/${cycles.tenant}/field-accounts/cycles`);
+      await expect(first).toContainText("At the end$85.00");
+      await checked(first).click();
+      await says(first, [otherDay, ...evidence]);
+      await showsWell(page, "cycles-disclosed");
+      await close.click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Close support cycle" })
+        .click();
+      await expect(next).toContainText("At the start$85.00");
+
+      await cycles.countTheOtherFund();
+      await page.reload();
+      await expect(next).toContainText("6 items are dated before");
+      await checked(next).click();
+      await says(next, [
+        otherDay,
+        "5 items were cleared, 0 on the way and 0 not in its records.",
+      ]);
+      await expect(next).not.toContainText("to a fund that counts for no");
+
+      const closed = main.getByRole("listitem", {
+        name: "Support cycle 1",
+        exact: true,
+      });
+
+      await checked(closed).click();
+      await says(closed, evidence);
+      await showsWell(page, "cycles-next-part");
+    });
+  });
+
+  test("finance closes a support cycle by keyboard alone at 320 pixels, and a late gift then changes the balance but not the closed cycle", async ({
+    page,
+  }) => {
+    test.setTimeout(900_000);
+
+    const day = new Intl.DateTimeFormat("en-US", {
+      dateStyle: "long",
+      timeZone: "UTC",
+    });
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/field-accounts`);
+
+    const main = page.getByRole("main");
+    await tabTo(page, main.getByRole("link", { name: "See support cycles" }));
+    await page.keyboard.press("Enter");
+    await expect(
+      main.getByRole("heading", { level: 1, name: "Support cycles" }),
+    ).toBeVisible();
+    await expect(
+      main
+        .getByRole("region", { name: "Open cycle" })
+        .getByText("Not started", { exact: true }),
+    ).toBeVisible();
+
+    const close = main.getByRole("button", { name: "Close support cycle" });
+    await expect(close).toHaveCount(0);
+    await expectFitsAndAccessible(page);
+    await capture(page, "cycles-not-started-320");
+
+    supportCycles = await startSupportCycles(env);
+    const { startsOn, through, postGift, countGift, closes } = supportCycles;
+    const first = day.format(new Date(startsOn));
+    const last = day.format(new Date(through));
+
+    const refresh = main.getByRole("button", { name: "Refresh" });
+    await refresh.focus();
+    await page.keyboard.press("Enter");
+
+    const open = main.getByRole("region", { name: "Support cycle 1" });
+
+    const question = page.getByRole("alertdialog", {
+      name: "Close support cycle 1?",
+    });
+
+    await pressByKeyboard(page, close);
+    await expect(question).toBeVisible();
+    const gift = await postGift(10, 10_000);
+    await pressByKeyboard(
+      page,
+      question.getByRole("button", { name: "Close support cycle" }),
+    );
+    await expect(main.getByRole("alert")).toBeFocused();
+
+    const issue = open.getByRole("listitem", {
+      name: "1 gift isn’t counted in full",
+      exact: true,
+    });
+
+    await expect(issue).toBeVisible();
+    await expect(open).toContainText("Before closing1 issue to resolve");
+    await expect(open).toContainText(
+      "No gifts or reversals have been counted in this cycle.",
+    );
+    await expect(open).toContainText(`${first} to ${last}`);
+    await expect(close).toHaveCount(0);
+    expect(await closes()).toEqual([]);
+    await expectFitsAndAccessible(page);
+    await capture(page, "cycles-held-320");
+    await pressByKeyboard(
+      page,
+      issue.getByRole("link", { name: /^Open the gift of/u }),
+    );
+    await expect(page).toHaveURL(
+      new RegExp(`/${DEMO}/contributions\\?gift=${gift}$`, "u"),
+    );
+    const detail = page.getByRole("dialog", { name: "Contribution details" });
+    await expect(detail).toContainText("$100.00");
+    await page.goBack();
+    await expect(issue).toBeVisible();
+    await countGift(gift);
+    await refresh.focus();
+    await page.keyboard.press("Enter");
+    await expect(issue).toHaveCount(0);
+    await expect(
+      open.getByText("Ready to close", { exact: true }),
+    ).toBeVisible();
+    await expect(open).toContainText(`${first} to ${last}`);
+    await expect(open).toContainText("At the end$100.00");
+    await tabTo(page, close);
+    await page.keyboard.press("Enter");
+
+    await expect(question).toContainText(`${first} to ${last}`);
+    await expect(question).toContainText("It changes no support balance.");
+    await expectFitsAndAccessible(page, "[role=alertdialog]");
+    await capture(page, "cycles-question-320");
+    await page.keyboard.press("Escape");
+    await expect(question).toBeHidden();
+    await expect(close).toBeFocused();
+    expect(await closes()).toEqual([]);
+
+    const checked = open.getByRole("button", { name: /^What was checked/u });
+    await tabTo(page, checked);
+    await page.keyboard.press("Enter");
+    await expect(
+      open.getByText(`Every gift and gift reversal for these accounts`),
+    ).toBeVisible();
+    await showsWell(page, "cycles-ready");
+    await page.setViewportSize({ width: 320, height: 900 });
+
+    await close.focus();
+    await page.keyboard.press("Enter");
+    await tabTo(
+      page,
+      question.getByRole("button", { name: "Close support cycle" }),
+    );
+    await page.keyboard.press("Enter");
+    await expect(
+      main.getByRole("status").filter({
+        hasText: `Support cycle 1 is closed. Its figures through ${last} are locked.`,
+      }),
+    ).toBeFocused();
+
+    const kept = [{ number: "1", closing: "10000" }];
+    expect(await closes()).toEqual(kept);
+
+    const closed = main.getByRole("listitem", {
+      name: "Support cycle 1",
+      exact: true,
+    });
+
+    await tabTo(
+      page,
+      closed.getByRole("button", { name: /^Field accounts in this cycle/u }),
+    );
+    await page.keyboard.press("Enter");
+
+    const account = closed.getByRole("listitem", {
+      name: `Coastal field ${runTag}`,
+    });
+
+    await expect(account).toContainText("At the end$100.00");
+    await expect(account).toContainText("Support balance now$100.00");
+
+    await countGift(await postGift(12, 2500));
+    await refresh.focus();
+    await page.keyboard.press("Enter");
+    await expect(account).toContainText("Support balance now$125.00");
+    await expect(account).toContainText("At the end$100.00");
+    expect(await closes()).toEqual(kept);
+
+    const next = main.getByRole("region", { name: "Support cycle 2" });
+    await expect(next).toContainText("At the start$100.00");
+    await expect(next).toContainText("At the end$125.00");
+    await expect(next).toContainText("1 item is dated before");
+    await showsWell(page, "cycles-closed");
+    await page.setViewportSize({ width: 320, height: 900 });
+
+    await main.getByRole("radio", { name: "Every month" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      main.getByRole("radio", { name: "Every two weeks" }),
+    ).toBeChecked();
+    await tabTo(page, main.getByRole("button", { name: "Save", exact: true }));
+    await page.keyboard.press("Enter");
+    await expect(
+      main.getByRole("status").filter({
+        hasText: "Saved. Cycles that begin from now on end every two weeks.",
+      }),
+    ).toBeFocused();
+    await expectFitsAndAccessible(page);
+  });
+
+  test("staff without the right see no support cycle and cannot read statements", async ({
+    page,
+  }) => {
+    await signInPerson(page, development);
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.startsWith(API)) {
+        asked.push(request.url());
+      }
+    });
+    await page.goto(`/${DEMO}/field-accounts/cycles`);
+    await expect(
+      page.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+    expect(asked).toEqual([]);
+
+    for (const route of [CYCLES, `${CYCLES}/statements`]) {
+      expect(
+        await page.evaluate(async (url) => (await fetch(url)).status, route),
+      ).toBe(403);
+    }
   });
 
   test("staff without the right get no link, and the page asks the server nothing", async ({

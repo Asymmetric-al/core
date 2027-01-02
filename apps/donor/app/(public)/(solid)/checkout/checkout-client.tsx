@@ -28,6 +28,7 @@ import {
 import { loadStripe } from "@stripe/stripe-js";
 import type { Stripe } from "@stripe/stripe-js";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -1372,7 +1373,14 @@ function GiveForm(props: {
   } | null>(null);
 
   const [nameChecked, setNameChecked] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
+  const challengeToken = useRef<string | null>(null);
+  const [challengeReady, setChallengeReady] = useState(false);
+
+  const setToken = useCallback((token: string | null) => {
+    challengeToken.current = token;
+    setChallengeReady(token !== null);
+  }, []);
+
   const [resetSignal, setResetSignal] = useState(0);
   const Challenge = props.client.challenge ?? CheckoutTurnstile;
   const [busy, setBusy] = useState(false);
@@ -2284,6 +2292,8 @@ function GiveForm(props: {
         forgetPayment(tab);
       }
 
+      const token = challengeToken.current;
+
       if (!token) {
         const mayExist =
           props.paymentUnknown || pageGifts.mayHavePayment(shared, key);
@@ -3108,7 +3118,7 @@ function GiveForm(props: {
           text={repeatWords.text}
           confirm={repeatWords.confirm}
           stop={repeatWords.stop}
-          confirmReady={token !== null && cardReady}
+          confirmReady={challengeReady && cardReady}
           busy={busy}
           onConfirm={() => {
             give(

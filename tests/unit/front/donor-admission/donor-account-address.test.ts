@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
+import { stubOpenGuestGiving } from "../../helpers/guest-giving-env";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   D_A,
@@ -707,6 +708,21 @@ describe("the bare address while organizations have their own", () => {
     },
   );
 
+  it.each([
+    ["/%64onor-dashboard?year=2025", "/donor-dashboard?year=2025"],
+    ["/donor-dashboard/%68istory", "/donor-dashboard/history"],
+    ["/donor-dashboard/", "/donor-dashboard"],
+    ["/%6eo-access", "/"],
+  ])(
+    "sends a sole donor at another spelling, %s, to the same page of the current address",
+    async (path, page) => {
+      signedIn([D_A]);
+      const response = await visit(BARE, path);
+
+      expect(response.headers.get("location")).toBe(`https://${AT_A}${page}`);
+    },
+  );
+
   it("lets checkout decide for zero, one and two accounts while giving is open", async () => {
     vi.stubEnv("GUEST_GIVING_ENABLED", "true");
     vi.stubEnv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA");
@@ -931,5 +947,139 @@ describe("while no organization has its own address", () => {
   it("asks an organization's own website name nothing new", async () => {
     const response = await visit("www.give.hope-mission.org", "/login");
     expect(response.status).toBe(404);
+  });
+});
+
+describe.each([
+  ["its own address for each organization", BARE],
+  ["no address of an organization", ""],
+])(
+  "checkout of a person with several donor accounts, with %s (AL-2676)",
+  (_zone, zone) => {
+    const FUND_OF_A = "/checkout?fund_id=40000000-0000-4000-8000-00000000000a";
+    const FUND_OF_B = "/checkout?fund_id=40000000-0000-4000-8000-00000000000b";
+
+    const SITE_OF_OTHER = `${FUND_OF_A}&sourceSiteId=a1a1a1a1-0000-4000-8000-00000000000b`;
+
+    const signInFor = (path: string) =>
+      `/login?next=${encodeURIComponent(path)}`;
+
+    const openProxy = async (giving: string) => {
+      if (giving === "open") {
+        stubOpenGuestGiving();
+      }
+
+      vi.resetModules();
+      const { proxy: fresh } = await import("../../../../apps/donor/proxy");
+      const policy = sessionCookiePolicy({ protocol: "https:", host: BARE });
+
+      return async (path: string, headers: Record<string, string> = {}) =>
+        await fresh(
+          donorRequest(BARE, path, {
+            headers: {
+              cookie: `${policy?.name}=x; ${policy?.signalName}=x`,
+              ...headers,
+            },
+          }),
+        );
+    };
+
+    beforeEach(() => {
+      vi.stubEnv("DONOR_ACCOUNT_ZONE", zone);
+    });
+
+    it.each(["closed", "open"])(
+      "opens the page for either organization's designation and names no organization to the app, while giving is %s",
+      async (giving) => {
+        const open = await openProxy(giving);
+        signedIn([D_A, D_B]);
+
+        for (const path of [FUND_OF_A, FUND_OF_B, SITE_OF_OTHER]) {
+          const response = await open(path, {
+            referer: `https://${AT_B}/`,
+            [ACCOUNT]: TB,
+            "x-asym-tenant": TB,
+            "x-asym-assignment": D_B.id,
+          });
+
+          expect(response.status, path).toBe(200);
+          expect(response.headers.get("location"), path).toBeNull();
+
+          for (const header of [
+            ACCOUNT,
+            "x-asym-name-tenant",
+            "x-asym-tenant",
+            "x-asym-assignment",
+          ]) {
+            expect(forwarded(response, header), `${path} ${header}`).toBeNull();
+          }
+        }
+      },
+    );
+
+    it.each(["closed", "open"])(
+      "returns from sign-in to the gift as it was, while giving is %s",
+      async (giving) => {
+        const open = await openProxy(giving);
+        signedIn([D_A, D_B]);
+        const response = await open(signInFor(SITE_OF_OTHER));
+        const target = new URL(response.headers.get("location") ?? "");
+        expect(target.host).toBe(BARE);
+        expect(target.pathname + target.search).toBe(SITE_OF_OTHER);
+      },
+    );
+
+    it.each(["closed", "open"])(
+      "opens no portal page and no other return address, while giving is %s",
+      async (giving) => {
+        const open = await openProxy(giving);
+        signedIn([D_A, D_B]);
+
+        for (const path of [
+          "/",
+          "/login",
+          "/donor-dashboard",
+          "/donor-dashboard/history",
+          signInFor("/donor-dashboard?next=/checkout"),
+        ]) {
+          expect(landing(await open(path)), path).toBe("/no-access");
+        }
+      },
+    );
+
+    it("still refuses two donor rows of one organization, no donor row, and a failed read while giving is closed", async () => {
+      const open = await openProxy("closed");
+      const again = { ...D_A, id: "00000000-0000-4000-8000-000000000909" };
+
+      for (const rows of [
+        [D_A, again],
+        [D_A, again, D_B],
+        [],
+        [{ ...D_A, role: "missionary" }],
+        [{ ...D_A, role: "staff", staff_role: "development" }],
+      ]) {
+        signedIn(rows, [], [TA, TB]);
+        expect(landing(await open(FUND_OF_A))).toBe("/no-access");
+      }
+
+      signedIn([D_A, D_B]);
+      state.unavailable = "current_user_assignments";
+      expect(landing(await open(FUND_OF_A))).toBe("/no-access");
+    });
+  },
+);
+
+describe("checkout on an organization's own address (AL-2676)", () => {
+  it("is bound to that organization whatever the person holds elsewhere, and refuses a person with no account there", async () => {
+    const path =
+      "/checkout?fund_id=40000000-0000-4000-8000-00000000000b&sourceSiteId=a1a1a1a1-0000-4000-8000-00000000000b";
+
+    signedIn([D_A, D_B]);
+    const response = await visit(AT_A, path, { headers: { [ACCOUNT]: TB } });
+    expect(response.status).toBe(200);
+    expect(forwarded(response, ACCOUNT)).toBe(TA);
+
+    signedIn([D_A, D_B]);
+    expect(landing(await visit(THIRD, path))).toBe("/no-access");
   });
 });

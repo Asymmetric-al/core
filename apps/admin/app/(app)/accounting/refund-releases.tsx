@@ -3,7 +3,7 @@
 import type { RefundTreatment } from "@asym/api/admin/accounting/refund-releases-answer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { focusSoon } from "./books-form";
 import { useMonthName } from "./moment";
@@ -12,6 +12,7 @@ import { ReadingFailed, STILL_THE_LAST } from "./reading-failed";
 import { RefundReviewSteps } from "./refund-review";
 import { openingInWords, refundPartWords } from "./refund-words";
 import { CLOSED } from "./release-words";
+import { SECTIONS } from "./section-ids";
 import {
   useRefundRelease,
   useRefundReview,
@@ -28,7 +29,7 @@ interface Place {
 }
 
 export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
-  const headingId = useId();
+  const headingId = SECTIONS.refunds;
   const heading = useRef<HTMLHeadingElement>(null);
   const nameOf = useMonthName();
   const [place, setPlace] = useState<Place>({ periodStart: null, after: null });

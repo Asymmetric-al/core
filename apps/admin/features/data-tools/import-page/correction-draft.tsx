@@ -5,9 +5,11 @@ import {
   unsavedEdit,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { RowEdit } from "./import-api";
+import { isOnItsWay, useIsChanging, useLostChanges } from "./own-changes";
 
 type Fix = Extract<RowEdit, { action: "fix" }>;
 
@@ -40,11 +42,40 @@ export function correctableColumns({
   );
 }
 
-export function useCorrectionDraft(
-  view: ImportAnswer | undefined,
-  clear: boolean,
-) {
+export function useCorrectionDraft({
+  importId,
+  view,
+}: {
+  importId: string;
+  view: ImportAnswer | undefined;
+}) {
   const [draft, setDraft] = useState<Draft>();
+  const [gone, setGone] = useState(0);
+  const told = useRef(0);
+  const isTrying = useRef(false);
+  const isChanging = useIsChanging(importId);
+
+  const { isLeft, lose, settle, comeBack } = useLostChanges(importId, {
+    hasUnsaved: () => draft !== undefined && !isTrying.current,
+    letGo: () => {
+      told.current = gone;
+      setDraft(undefined);
+    },
+  });
+
+  const onGone = useEffectEvent(() => {
+    if (gone > told.current) {
+      told.current = gone;
+      lose();
+    }
+  });
+
+  useLayoutEffect(() => {
+    if (gone > 0) {
+      onGone();
+    }
+  }, [gone]);
+
   const mapping = view?.prepared?.mapping;
   const fileId = mapping?.fileId;
   const mappingVersion = mapping?.version;
@@ -63,15 +94,32 @@ export function useCorrectionDraft(
     mappingVersion === draft.mappingVersion &&
     visible(draft.column);
 
-  if (draft && (clear || (view !== undefined && !fits))) {
+  if (draft && view !== undefined && !fits && !isChanging) {
     setDraft(undefined);
+    setGone(gone + 1);
   }
 
   return {
-    draft: fits && !clear ? draft : undefined,
-    dismiss: () => setDraft(undefined),
-    keep: ({ row, column, value }: Fix) => {
+    draft: fits ? draft : undefined,
+    onTry: () => {
+      isTrying.current = true;
+    },
+    dismiss: () => {
+      settle();
+      setDraft(undefined);
+    },
+    giveUp: () => {
+      if (comeBack()) {
+        lose();
+      }
+
+      setDraft(undefined);
+    },
+    keep: ({ row, column, value }: Fix, isContested: boolean): boolean => {
+      isTrying.current = false;
+
       if (
+        isContested &&
         fileId &&
         mappingVersion !== undefined &&
         view?.plan &&
@@ -86,7 +134,15 @@ export function useCorrectionDraft(
           revision: view.revision,
           planRevision: view.plan.revision,
         });
+      } else if (draft === undefined) {
+        return false;
       }
+
+      if (isLeft.current) {
+        lose();
+      }
+
+      return true;
     },
   };
 }
@@ -94,18 +150,26 @@ export function useCorrectionDraft(
 export type CorrectionDraft = ReturnType<typeof useCorrectionDraft>;
 
 export function UnsavedCorrection({
+  importId,
   draft,
   dismiss,
+  isChanging,
   latest,
+  offersRetry,
   retry,
   busy,
 }: {
+  importId: string;
   draft: Draft;
   dismiss: () => void;
+  isChanging: boolean;
   latest?: string | undefined;
-  retry?: () => void;
+  offersRetry?: boolean;
+  retry?: (() => void) | undefined;
   busy?: boolean;
 }) {
+  const client = useQueryClient();
+
   return (
     <div className="flex flex-col gap-2 text-sm">
       <p className="font-medium">{unsavedEdit(draft.row, draft.column)}</p>
@@ -127,12 +191,25 @@ export function UnsavedCorrection({
       </dl>
       {retry === undefined ? <p>{CORRECTION_WORDS.copyYourValue}</p> : null}
       <div className="flex flex-wrap gap-2">
-        {retry && latest !== draft.value ? (
-          <Button type="button" disabled={busy} onClick={retry}>
+        {offersRetry ? (
+          <Button
+            type="button"
+            aria-disabled={busy ? true : undefined}
+            onClick={retry}
+          >
             {CORRECTION_WORDS.saveYours}
           </Button>
         ) : null}
-        <Button type="button" variant="outline" onClick={dismiss}>
+        <Button
+          type="button"
+          variant="outline"
+          aria-disabled={isChanging ? true : undefined}
+          onClick={() => {
+            if (!isOnItsWay(client, importId)) {
+              dismiss();
+            }
+          }}
+        >
           {CORRECTION_WORDS.dismissYours}
         </Button>
       </div>
