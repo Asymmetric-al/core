@@ -21,6 +21,7 @@ import React from "react";
 import { isString } from "../../lib/value-guards";
 import { StudioFlowLoading } from "../cms-ui/web-studio/flows/studio-flow-loading";
 import { loadDocument } from "./web-studio-document-load";
+import { StudioRouteTransition } from "./web-studio-route-transition";
 
 import type { RouterAdapterContextValue } from "@payloadcms/ui";
 import type { LinkAdapterProps } from "payload";
@@ -285,7 +286,9 @@ function NextRouterAdapterProvider({
 export const NextRouterAdapter: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => (
-  <React.Suspense fallback={<StudioFlowLoading />}>
-    <NextRouterAdapterProvider>{children}</NextRouterAdapterProvider>
-  </React.Suspense>
+  <StudioRouteTransition>
+    <React.Suspense fallback={<StudioFlowLoading />}>
+      <NextRouterAdapterProvider>{children}</NextRouterAdapterProvider>
+    </React.Suspense>
+  </StudioRouteTransition>
 );
