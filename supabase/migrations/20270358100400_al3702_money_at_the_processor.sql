@@ -368,7 +368,7 @@ AS $$
                           IN ('disposable', 'shared')) IS NOT TRUE THEN NULL
                   WHEN d.returned_before THEN 'processor_clearing'
                   WHEN d.arrived_before THEN 'bank'
-                  WHEN d.left_before THEN 'payout_in_transit' END
+                  WHEN d.left_before AND NOT d.arrived_before THEN 'payout_in_transit' END
         FROM private.processor_payouts AS p
         JOIN private.settlement_accounts AS a ON a.id = p.settlement_account_id
         LEFT JOIN public.legal_entities AS le

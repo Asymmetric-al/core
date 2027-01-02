@@ -494,7 +494,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           await expect(
             attempt(
               db,
-              undoing(filesFrom("20270357366896_al3702_instant_payouts.sql"))
+              undoing(filesFrom("20270357366921_al3702_instant_payouts.sql"))
                 .map(sqlOf)
                 .join("\n"),
             ),

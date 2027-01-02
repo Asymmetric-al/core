@@ -47,7 +47,7 @@ import { faultsIn } from "./restore-check-harness";
 
 const LATER = dayIn(-1, 24);
 const LAST = dayIn(-1, 26);
-const UNDO = "rollback_20270357366896_al3702_instant_payouts.sql";
+const UNDO = "rollback_20270357366921_al3702_instant_payouts.sql";
 
 async function recorded(db: Client, org: Books, payout: string) {
   await role(db, null);
@@ -405,7 +405,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await role(db, null);
 
         const later = filesFrom(
-          "20270357366896_al3702_instant_payouts.sql",
+          "20270357366921_al3702_instant_payouts.sql",
         ).slice(1);
 
         await db.query(undoing(later).map(sqlOf).join("\n"));
