@@ -31,11 +31,12 @@ export function changeWords({ fromState, toState }: PeriodChange) {
   return fromState === "soft_closed" ? "Soft closed again" : "Soft closed";
 }
 
-export type Step = "close" | "close_again" | "reopen";
+export type Step = "close" | "close_again" | "close_for_good" | "reopen";
 
 export const STEP_WORDS: Record<Step, string> = {
   close: "Soft close",
   close_again: "Soft close again",
+  close_for_good: "Close for good",
   reopen: "Reopen",
 };
 
@@ -43,11 +44,15 @@ const cameFromHardClose = ({ state, changes }: Period) =>
   state === "soft_closed" && changes[0]?.fromState === "hard_closed";
 
 export function nextSteps(period: Period, mayOpenFully: boolean): Step[] {
-  const { state, softCloseRefusal } = period;
+  const { state, softCloseRefusal, outOfDate } = period;
   const steps: Step[] = [];
 
   if (softCloseRefusal === null) {
     steps.push(state === "open" ? "close" : "close_again");
+  }
+
+  if (state === "soft_closed" || (state === "hard_closed" && outOfDate)) {
+    steps.push("close_for_good");
   }
 
   if (state !== "open" && (mayOpenFully || !cameFromHardClose(period))) {
@@ -66,7 +71,7 @@ export function waitWords(period: Period, mayOpenFully: boolean) {
 
   if (cameFromHardClose(period)) {
     return mayOpenFully
-      ? "It was hard closed before, so it needs a new hard close. That isn’t available yet."
+      ? "It was hard closed before. Close it for good again when you’re done."
       : "It was hard closed before, so only an administrator of this organization can open it fully.";
   }
 
@@ -76,6 +81,20 @@ export function waitWords(period: Period, mayOpenFully: boolean) {
       (outOfDate && softCloseRefusal !== "period_is_hard_closed"));
 
   return waits ? PERIOD_REFUSED[softCloseRefusal] : null;
+}
+
+export function lastCloseOf(periods: readonly Period[]) {
+  const complete =
+    periods.some(({ numberInYear }) => numberInYear === 12) &&
+    periods.every(
+      ({ state, outOfDate }) => state === "hard_closed" && !outOfDate,
+    );
+
+  return complete
+    ? (periods
+        .flatMap(({ changes }) => changes.slice(0, 1))
+        .sort((one, other) => other.sequence - one.sequence)[0] ?? null)
+    : null;
 }
 
 export function fiscalYears({ periods, today }: AccountingPeriods) {

@@ -123,7 +123,7 @@ const UNCLEAR: LeftOutWords = {
   who: `Asym never guesses a fee. ${READS_AGAIN}`,
 };
 
-const UNREAD: Record<UnreadCost, LeftOutWords> = {
+export const COST_UNREAD: Record<UnreadCost, LeftOutWords> = {
   cost_not_read: {
     title: "Not confirmed by the payment processor yet",
     who: READS_AGAIN,
@@ -155,7 +155,7 @@ export const LATE_COST_WORDS: Record<LateCost, LeftOutWords> = {
 };
 
 const isUnread = (reason: ReviewedCost["reason"]): reason is UnreadCost =>
-  reason !== null && Object.hasOwn(UNREAD, reason);
+  reason !== null && Object.hasOwn(COST_UNREAD, reason);
 
 export interface CostGroup {
   key: string;
@@ -207,7 +207,7 @@ export const costGroups = (costs: readonly ReviewedCost[]) =>
 export const unreadGroups = (costs: readonly ReviewedCost[]) =>
   grouped(
     costs.filter(({ reason }) => isUnread(reason)),
-    ({ reason }) => (isUnread(reason) ? UNREAD[reason] : UNCLEAR),
+    ({ reason }) => (isUnread(reason) ? COST_UNREAD[reason] : UNCLEAR),
   );
 
 export const listedCost = ({

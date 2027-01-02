@@ -79,12 +79,14 @@ export const TABLES = `
    GROUP BY 1 ORDER BY 1`;
 
 export const REACHES_A_BOOKED_GIFT = [
+  "accept_bank_evidence_change",
   "approve_native_books",
   "change_accounting_account",
   "change_bank_matches",
   "check_accounting_books",
   "confirm_accounting_book_check",
   "create_accounting_release",
+  "hard_close_accounting_period",
   "keep_opening_file",
   "post_accounting_entry",
   "post_fund_transfer",
@@ -96,6 +98,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "read_accounting_book_check",
   "read_accounting_books",
   "read_accounting_chart",
+  "read_accounting_close",
   "read_accounting_cost_review",
   "read_accounting_donor_terms",
   "read_accounting_entries",
@@ -111,6 +114,7 @@ export const REACHES_A_BOOKED_GIFT = [
   "read_accounting_report_gaps",
   "read_accounting_report_lines",
   "read_accounting_restrictions",
+  "read_bank_evidence_changes",
   "read_bank_reconciliation",
   "read_bank_reconciliation_list",
   "read_bank_reconciliations",
@@ -167,6 +171,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "donor_own_receipt_file_projections",
   "donor_own_receipt_file_states",
   "end_data_import",
+  "erase_person",
   "finish_data_import_upload",
   "import_bank_statement",
   "invite_member",
@@ -314,6 +319,7 @@ export type Call = { name: string; args: JsonObject; expected?: string };
 
 const SENT_AS_JSON = new Set([
   "p_answers",
+  "p_attestation",
   "p_entry",
   "p_matches",
   "p_release",
@@ -522,6 +528,7 @@ export function callsFor(
       p_entry_id: entry,
       p_source_family: "posted_contributions",
       p_contract_version: 1,
+      p_period_start: month(-1),
       p_first_month: month(-1),
       p_last_month: month(-1),
       p_first_day: month(-1),
@@ -668,9 +675,32 @@ export function callsFor(
       expected: '"outcome":"',
     },
     {
+      name: "accept_bank_evidence_change",
+      args: {
+        ...command(),
+        p_reconciliation_id: reconciliation,
+        p_expected_revision: 1,
+        p_changes_sha256: "0".repeat(64),
+        p_reason: "The bank only corrected the wording.",
+      },
+      expected: '"outcome":"',
+    },
+    {
       name: "settle_bank_reconciliation",
       args: settling(org, old, "reopen"),
       expected: '"outcome":"',
+    },
+    {
+      name: "hard_close_accounting_period",
+      args: {
+        ...command(),
+        p_period_start: month(-1),
+        p_expected_revision: 0,
+        p_view_sha256: "0".repeat(64),
+        p_attestation: { confirmed: [], cards: [], cards_text: "" },
+        p_reason: "The month is checked.",
+      },
+      expected: '"outcome":"stale"',
     },
     {
       name: "change_accounting_account",

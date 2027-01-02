@@ -15,6 +15,7 @@ import {
   readPgFailure,
   waitsOn,
 } from "./harness";
+import { PROTECTED_NAME_JOINERS, undoing } from "../issue-1133/field-files";
 import { afterDonorMoves, migrationBody } from "../issue-2674/harness";
 import {
   GUARD_TEST_REVOKES,
@@ -1002,6 +1003,10 @@ describe.skipIf(!ADMIN_URL)(
     describe("workers restricted before the rule", () => {
       it("the migration changes no worker, and every write that leaves the level and the alias alone still passes: a name edit, an unrelated update, do-not-publish and a lift; the worker is listed until the alias is changed or confirmed", () =>
         inSavepoint(async () => {
+          for (const name of undoing(PROTECTED_NAME_JOINERS)) {
+            await db.query(migrationBody(`supabase/migrations/${name}`));
+          }
+
           await db.query(migrationBody(JOINERS_ROLLBACK));
           await db.query(migrationBody(WRITER_ROLLBACK));
           await db.query(migrationBody(LATER_ROLLBACK));
@@ -1038,6 +1043,11 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migrationBody(LATER_FORWARD));
           await db.query(migrationBody(WRITER_FORWARD));
           await db.query(migrationBody(JOINERS_FORWARD));
+
+          for (const name of PROTECTED_NAME_JOINERS) {
+            await db.query(migrationBody(`supabase/migrations/${name}`));
+          }
+
           await expect(
             Promise.all(seeded.map(({ party }) => partyRow(party))),
           ).resolves.toEqual(before);
@@ -1923,6 +1933,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migrationBody(JOINERS_FORWARD));
           await db.query(migrationBody(LOGINS_FORWARD));
           await db.query(migrationBody(LOGINS_VALID_FORWARD));
+          await db.query(afterDonorMoves.forward);
           await expect(committed()).resolves.toBe(true);
           await expect(catalog(REPLACED)).resolves.toEqual(replaced);
           await expect(catalog(ADDED)).resolves.toEqual(added);
