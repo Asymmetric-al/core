@@ -11,6 +11,7 @@ import {
   isTextList,
   isTruthValue,
 } from "./guards";
+import { READ_DEADLINE_MS, withinReadDeadline } from "./read-deadline";
 
 import type { Database, SiteFunctions } from "@asym/database/types";
 import type { NextRequest } from "next/server";
@@ -43,7 +44,7 @@ export const SURFACE_ADMISSION = {
   { states: readonly VerifiedHostRow["state"][]; home: boolean }
 >;
 
-export const VERIFIED_NAME_TIMEOUT_MS = 3000;
+export const VERIFIED_NAME_TIMEOUT_MS = READ_DEADLINE_MS;
 
 export type VerifiedNameRefusal =
   | "unknown"
@@ -187,27 +188,11 @@ async function askWithin(
   client: VerifiedNameClient,
   host: string,
 ): Promise<LookupAnswer | null> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const timedOut = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve(null);
-    }, VERIFIED_NAME_TIMEOUT_MS);
-  });
-
-  try {
-    const call = Promise.resolve(
-      client
-        .rpc("resolve_verified_host", { p_host: host })
-        .abortSignal(controller.signal),
-    );
-
-    return await Promise.race([call, timedOut]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return await withinReadDeadline(
+    (signal) =>
+      client.rpc("resolve_verified_host", { p_host: host }).abortSignal(signal),
+    VERIFIED_NAME_TIMEOUT_MS,
+  );
 }
 
 async function resolveVerifiedHostRow(

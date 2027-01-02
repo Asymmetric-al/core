@@ -8,6 +8,7 @@ import {
   hasValidStampKey,
 } from "./front-stamp";
 import { isNumeric, isObjectValue, isText, isTruthValue } from "./guards";
+import { withinReadDeadline } from "./read-deadline";
 import { VERIFIED_NAME_TIMEOUT_MS } from "./verified-name";
 
 import { rpcArgs } from "@asym/database/types";
@@ -218,21 +219,7 @@ function createPublicAdmissionClient(): SupabaseClient<Database> | null {
 export async function withinPublicReadDeadline<T>(
   read: (signal: AbortSignal) => PromiseLike<T>,
 ): Promise<T | null> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const timedOut = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve(null);
-    }, VERIFIED_NAME_TIMEOUT_MS);
-  });
-
-  try {
-    return await Promise.race([read(controller.signal), timedOut]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return await withinReadDeadline(read, VERIFIED_NAME_TIMEOUT_MS);
 }
 
 function admittedRow(row: AdmissionRow, path: string | null): PublicAdmission {
