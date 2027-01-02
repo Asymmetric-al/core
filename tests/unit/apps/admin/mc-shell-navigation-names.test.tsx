@@ -401,9 +401,18 @@ describe("Mission Control composed navigation names", () => {
   });
 
   it.each<[StaffPersonaName, string[]]>([
-    ["tenant_admin", ["Account", "Administration", "Members", "About"]],
-    ["finance", ["Account", "About"]],
-    ["mobilizer", ["Account", "About"]],
+    [
+      "tenant_admin",
+      [
+        "Account",
+        "Worker identity access",
+        "Administration",
+        "Members",
+        "About",
+      ],
+    ],
+    ["finance", ["Account", "Worker identity access", "About"]],
+    ["mobilizer", ["Account", "Worker identity access", "About"]],
   ])(
     "offers %s only the profile shortcuts their sidebar shows",
     async (name, expected) => {

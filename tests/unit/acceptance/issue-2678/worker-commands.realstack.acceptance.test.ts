@@ -1,3 +1,4 @@
+import { lowerProtectionSql } from "../shared/lower-protection";
 import { blockedOrSettled } from "../shared/postgres";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
@@ -97,7 +98,14 @@ describe.skipIf(!ADMIN_URL)(
         opened.add(open);
         await c.query("begin");
         await c.query("set local lock_timeout = '20s'");
-        const sessionId = await fixtureSessionId(c, "authenticated", user);
+
+        const sessionId = await fixtureSessionId(
+          c,
+          "authenticated",
+          user,
+          tenant,
+        );
+
         await c.query(
           `set local role authenticated;
            select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: user, role: "authenticated" })}', true),
@@ -127,10 +135,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const lift = (c: Client, party: string) =>
-      c.query(
-        "select public.lift_worker_restriction($1, $2, 'standard', false, 'Back home') as r",
-        [tenant, party],
-      );
+      c.query(lowerProtectionSql(party, "standard", false, "Back home"));
 
     const state = async (party: string) =>
       readRows(
@@ -175,6 +180,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from private.party_restricted where tenant_id = $1",
           [tenant],
         );
+        await admin.query(
+          "delete from private.worker_lowering_consents where tenant_id = $1",
+          [tenant],
+        );
 
         for (const table of [
           "audit_logs",
@@ -191,6 +200,10 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, staff],
+        );
+        await admin.query(
+          "delete from private.staff_session_proofs where tenant_id = $1",
+          [tenant],
         );
         await admin.query("delete from public.tenants where id = $1", [tenant]);
         await admin.query("delete from auth.users where id = any($1::uuid[])", [

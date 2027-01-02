@@ -49,17 +49,14 @@ test("preserves the directory array contract and exposes total and cap headers",
   vi.stubGlobal(
     "fetch",
     callerFetch(caller, async (url) => {
-      if (url.pathname === "/rest/v1/rpc/member_care_directory_rows") {
-        return Response.json(directory);
-      }
-
-      if (
-        [
-          "/rest/v1/member_care_goals",
-          "/rest/v1/member_care_requirements",
-        ].includes(url.pathname)
-      ) {
-        return Response.json([]);
+      if (url.pathname === "/rest/v1/rpc/read_member_care_overview") {
+        return Response.json({
+          people: directory,
+          goals: [],
+          requirements: [],
+          activities: null,
+          last_contacts: null,
+        });
       }
 
       throw new Error(`Unexpected query ${url.pathname}`);
@@ -116,26 +113,18 @@ function nextPage(section: string, time = before) {
   );
 }
 
-test.each([
-  ["activities", "member_care_activities", "occurred_at"],
-  ["thread", "member_care_activities", "occurred_at"],
-  ["goals", "member_care_goals", "updated_at"],
-  ["requirements", "member_care_requirements", "updated_at"],
-  ["privateNotes", "member_care_private_notes", "created_at"],
-])(
-  "continues %s alone within the caller's scope, including ties",
-  async (section, table, column) => {
-    const reads: URL[] = [];
+test.each(["activities", "thread", "goals", "requirements", "privateNotes"])(
+  "continues %s alone, in one recorded read from the caller's page mark",
+  async (section) => {
+    const reads: unknown[] = [];
     vi.stubGlobal(
       "fetch",
-      callerFetch(caller, async (url) => {
-        if (url.pathname === "/rest/v1/rpc/member_care_directory_rows") {
-          return Response.json(directory);
-        }
+      callerFetch(caller, async (url, request) => {
+        reads.push([url.pathname, await request.json()]);
 
-        reads.push(url);
-
-        return Response.json([], { headers: { "Content-Range": "*/0" } });
+        return Response.json({
+          sections: { [section]: { rows: [], has_more: false } },
+        });
       }),
     );
 
@@ -145,43 +134,36 @@ test.each([
       items: [],
       nextCursor: null,
     });
-    expect(reads).toHaveLength(1);
-    const query = reads[0]?.searchParams;
-    expect(reads[0]?.pathname).toBe(`/rest/v1/${table}`);
-    expect(query?.get("tenant_id")).toBe(`eq.${caller.tenantId}`);
-    expect(query?.get("missionary_id")).toBe(`eq.${id}`);
-    expect(query?.get("order")).toBe(`${column}.desc,id.desc`);
-    expect(query?.getAll("or")).toContain(
-      `(${column}.lt.${before},and(${column}.eq.${before},id.lt.${rowId}))`,
-    );
-
-    expect(query?.get("author_user_id")).toBe(
-      section === "privateNotes" ? `eq.${caller.userId}` : null,
-    );
-    expect(query?.get("title")).toBe(
-      section === "thread" ? "eq.Care thread update" : null,
-    );
-    expect(
-      query
-        ?.getAll("or")
-        .includes("(title.is.null,title.neq.Care thread update)"),
-    ).toBe(section === "activities");
+    expect(reads).toEqual([
+      [
+        "/rest/v1/rpc/read_member_care_profile",
+        {
+          p_personnel_id: id,
+          p_section: section,
+          p_before: before,
+          p_before_id: rowId,
+        },
+      ],
+    ]);
   },
 );
 
-test("rejects malformed history cursors and withholds pages when the profile is absent", async () => {
+test("rejects malformed history cursors and answers 404 when the profile is absent", async () => {
   const reads: string[] = [];
   vi.stubGlobal(
     "fetch",
     callerFetch(caller, async (url) => {
       reads.push(url.pathname);
 
-      return Response.json([]);
+      return Response.json(
+        { code: "P0002", message: "Not found" },
+        { status: 400 },
+      );
     }),
   );
 
   expect((await nextPage("privateNotes", "invalid")).status).toBe(400);
   expect((await nextPage("unknown")).status).toBe(400);
   expect((await nextPage("privateNotes")).status).toBe(404);
-  expect(reads).toEqual(["/rest/v1/rpc/member_care_directory_rows"]);
+  expect(reads).toEqual(["/rest/v1/rpc/read_member_care_profile"]);
 });

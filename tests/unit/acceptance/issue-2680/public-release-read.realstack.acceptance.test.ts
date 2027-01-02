@@ -579,6 +579,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(triggers).toEqual([
           {
+            tgname: "refuse_erased_names",
+            tgenabled: "O",
+            def: "CREATE TRIGGER refuse_erased_names BEFORE INSERT ON public.site_releases FOR EACH ROW EXECUTE FUNCTION private.refuse_erased_names()",
+          },
+          {
             tgname: "refuse_erased_person",
             tgenabled: "O",
             def: "CREATE TRIGGER refuse_erased_person BEFORE INSERT ON public.site_releases FOR EACH ROW EXECUTE FUNCTION private.refuse_erased_person()",

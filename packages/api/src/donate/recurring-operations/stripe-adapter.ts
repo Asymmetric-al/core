@@ -7,11 +7,13 @@ import {
   collection,
   creation,
   customerId,
+  dateMove,
   failureCode,
   invalidRequest,
   invoiceId,
   itemId,
   keyRefusal,
+  linesEnd,
   paymentMethod,
   paymentMethodId,
   productId,
@@ -129,7 +131,8 @@ async function readablePage<Page>(
   }
 }
 
-const skippable = z.enum(["active", "past_due"]);
+const running = z.enum(["active", "trialing", "past_due"]);
+const movable = running.exclude(["past_due"]);
 
 function dayIn(timeZone: string, seconds: number) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -910,7 +913,7 @@ export function createStripeRecurringAdapter({
         return read;
       }
 
-      if (!skippable.safeParse(read.sub.status).success) {
+      if (!running.safeParse(read.sub.status).success) {
         return refused("subscription_inactive");
       }
 
@@ -960,7 +963,7 @@ export function createStripeRecurringAdapter({
 
       const pauseCollection = collectionPause(read.sub);
 
-      if (!skippable.safeParse(read.sub.status).success) {
+      if (!running.safeParse(read.sub.status).success) {
         return refused("subscription_inactive");
       }
 
@@ -1022,7 +1025,7 @@ export function createStripeRecurringAdapter({
 
       const pauseCollection = collectionPause(read.sub);
 
-      if (!skippable.safeParse(read.sub.status).success) {
+      if (!running.safeParse(read.sub.status).success) {
         return refused("subscription_inactive");
       }
 
@@ -1098,6 +1101,162 @@ export function createStripeRecurringAdapter({
       );
 
       return "errorCode" in read ? read : collectionSet(read.sub);
+    }),
+    changeNextDate: operation(async (given) => {
+      const input = withDeadline(given);
+      const req = dateMove.parse(input.params);
+
+      const read = await readSubscription(input, req.sub_id, [
+        "latest_invoice",
+      ]);
+
+      if ("errorCode" in read) {
+        return read;
+      }
+
+      const dateSet = (sub: Stripe.Subscription) =>
+        ({
+          result: "succeeded",
+          providerObjectId: sub.id,
+          status: sub.status,
+        }) as const satisfies RecurringProviderAnswer;
+
+      const moved = [
+        read.ends,
+        read.starts,
+        read.sub.billing_cycle_anchor,
+      ].some((moment) => dayIn(req.giving_tz, moment) === req.to_date);
+
+      if (moved && running.safeParse(read.sub.status).success) {
+        return dateSet(read.sub);
+      }
+
+      if (!movable.safeParse(read.sub.status).success) {
+        return refused("subscription_inactive");
+      }
+
+      if (req.confirm_only) {
+        return refused("next_date_not_set");
+      }
+
+      if (read.sub.pause_collection) {
+        return refused("collection_paused");
+      }
+
+      const movedBy =
+        (Date.parse(req.to_date) - Date.parse(req.from_date)) / 1000;
+
+      const renewal = read.ends + movedBy;
+
+      if (
+        dayIn(req.giving_tz, read.ends) !== req.from_date ||
+        dayIn(req.giving_tz, renewal) !== req.to_date
+      ) {
+        return refused("renewal_date_changed");
+      }
+
+      const held = invoiceHold(read, () => true);
+
+      if (held) {
+        return held;
+      }
+
+      if (requestTimeout(input) < 1) {
+        return budgetSpent;
+      }
+
+      const after = await call(input, (s, o) =>
+        s.subscriptions.update(
+          read.sub.id,
+          { trial_end: renewal, proration_behavior: "none" },
+          o,
+        ),
+      );
+
+      check(
+        after.id === read.sub.id &&
+          after.items.data.length > 0 &&
+          after.items.data.every(
+            (entry) => entry.current_period_end === renewal,
+          ),
+      );
+
+      return dateSet(after);
+    }),
+    endLines: operation(async (given) => {
+      const input = withDeadline(given);
+      const req = linesEnd.parse(input.params);
+      const read = await readSubscription(input, req.sub_id, []);
+
+      if ("errorCode" in read) {
+        return read;
+      }
+
+      if (!running.safeParse(read.sub.status).success) {
+        return refused("subscription_inactive");
+      }
+
+      const ended = new Set(req.remove.map((line) => line.item_id));
+      const before = await subscriptionItems(input, read.sub);
+      const present = before.filter((entry) => ended.has(entry.id));
+
+      const repriced = req.items.filter(
+        (line) =>
+          before.find((entry) => entry.id === line.item_id)?.price
+            .unit_amount !== line.amount_cents,
+      );
+
+      const linesEnded = (rows: Stripe.SubscriptionItem[]) => {
+        check(!rows.some((entry) => ended.has(entry.id)));
+
+        return {
+          result: "succeeded",
+          providerObjectId: req.sub_id,
+          items: bindings(
+            rows,
+            req.items,
+            req.recurring_product_id,
+            req.currency,
+          ),
+        } as const satisfies RecurringProviderAnswer;
+      };
+
+      if (present.length === 0 && repriced.length === 0) {
+        return linesEnded(before);
+      }
+
+      if (present.length === before.length) {
+        return refused("no_item_left");
+      }
+
+      if (requestTimeout(input) < 1) {
+        return budgetSpent;
+      }
+
+      const after = await call(input, (s, o) =>
+        s.subscriptions.update(
+          req.sub_id,
+          {
+            proration_behavior: "none",
+            items: [
+              ...present.map(({ id }) => ({ id, deleted: true })),
+              ...repriced.map((line) => ({
+                id: line.item_id,
+                price_data: price(
+                  req.recurring_product_id,
+                  req.currency,
+                  line.amount_cents,
+                ),
+              })),
+            ],
+          },
+          o,
+        ),
+      );
+
+      check(after.id === req.sub_id);
+
+      return linesEnded(await subscriptionItems(input, after));
     }),
     async createSetupIntent(input) {
       const customer = customerId.parse(input.customerId);

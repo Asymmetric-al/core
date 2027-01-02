@@ -425,7 +425,7 @@ describe.skipIf(!ADMIN_URL)(
       const REMOVALS = "removals are read by function";
 
       it.each(H.TABLES)(
-        "1: public.%s has the exact authorized policies and deparsed quals, all PERMISSIVE but one (D-18: WP4b part 1 adds tenant_guard_isolation on missionaries; AL-2681 PR 2a adds a SELECT-only tenant_guard_isolation on funds, which the intake command reads; D-18, AL-2675: WP2c rest B moves each staff read, and follows' staff branch, to the staff-read helper; AL-3534: the partner removal command adds tenant_guard_isolation on follows, and a RESTRICTIVE policy keeps removals out of direct reads)",
+        "1: public.%s has the exact authorized policies and deparsed quals, all PERMISSIVE but one (D-18: WP4b part 1 adds tenant_guard_isolation on missionaries; AL-2681 PR 2a adds a SELECT-only tenant_guard_isolation on funds, which the intake command reads; D-18, AL-2675: WP2c rest B moves each staff read, and follows' staff branch, to the staff-read helper; AL-3534: the partner removal command adds tenant_guard_isolation on follows, and a RESTRICTIVE policy keeps removals out of direct reads; AL-2683: an operator's support grant reads funds of no worker)",
         (t) =>
           tx(async () => {
             const p = await policies(t);
@@ -463,6 +463,17 @@ describe.skipIf(!ADMIN_URL)(
                           cmd: "SELECT",
                           role: "authenticated",
                           qual: "tenant_id = (SELECT authz.current_tenant_id()) AND status <> 'removed'",
+                          withCheck: null,
+                        },
+                      ]
+                    : []),
+                  ...(t === "funds"
+                    ? [
+                        {
+                          name: "operator support read",
+                          cmd: "SELECT",
+                          role: "authenticated",
+                          qual: "tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.support_read()) AND system_purpose IS NULL AND missionary_id IS NULL",
                           withCheck: null,
                         },
                       ]

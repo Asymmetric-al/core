@@ -936,6 +936,18 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "9311d3f8e3580d4fb45c45f0362e118cfb446539c0a5852fcd6e1f759969892e",
   "tenant_guard.resume_recurring_gift(p_tenant uuid, p_group uuid, p_ends_on date, p_rev integer, p_key text)":
     "096a5d686ce3ed9fe18c844aebda96f18ec1c3b0fc84c5141805971dd5157c53",
+  "tenant_guard.change_recurring_destination(p_tenant uuid, p_group uuid, p_line uuid, p_fund uuid, p_missionary uuid, p_next date, p_rev integer, p_key text)":
+    "ae5fe37e130f5392ac37d6b1123cb01c988a708fcc1bae41deb613569cf642cf",
+  "tenant_guard.set_recurring_last_date(p_tenant uuid, p_group uuid, p_line uuid, p_last date, p_next date, p_rev integer, p_key text)":
+    "99a44b7e085f7ddf7dd76cee480750408e048b7bb2066d3f15960b831c7ebe97",
+  "tenant_guard.end_recurring_line(p_tenant uuid, p_group uuid, p_line uuid, p_next date, p_rev integer, p_key text)":
+    "2e28ca1bc79d3f694564182ec9ec606876a298aee0e103653e4f4393e99ab43b",
+  "tenant_guard.change_recurring_next_date(p_tenant uuid, p_group uuid, p_date date, p_next date, p_rev integer, p_key text)":
+    "8f57b3749c94195534c976e29521139a7d643406fcb9de94e41e38a2806e1f1f",
+  "tenant_guard.preview_recurring_change(p_tenant uuid, p_group uuid, p_action text, p_line uuid, p_fund uuid, p_missionary uuid, p_date date)":
+    "5b721acefd5236a045e228198ca21221761fe19136d0f1c323699daae3070845",
+  "tenant_guard.list_recurring_destinations(p_tenant uuid, p_group uuid, p_search text)":
+    "dacf1e1d86dd33bbd993a18ee23343cff7a379c334c668da5c8e8c6f7b9ed6d3",
 });
 
 const importReaders = new Set([

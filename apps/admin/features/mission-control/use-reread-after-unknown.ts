@@ -18,7 +18,7 @@ export interface HeldWrite extends UnconfirmedWrite {
   thing: string;
 }
 
-interface Hold extends UnconfirmedWrite {
+export interface Hold extends UnconfirmedWrite {
   ticket: number;
   failed: boolean;
   lastRead?: number;
@@ -82,6 +82,10 @@ export function forgetUnconfirmedWrites() {
   accounts = new Map();
   readsBegun = new Map();
   notify();
+}
+
+export function heldThingsOf(queryKey: QueryKey): string[] {
+  return Object.keys(stateOf(JSON.stringify(queryKey)).holds);
 }
 
 export function isUnconfirmedWrite(error: unknown): error is Error {

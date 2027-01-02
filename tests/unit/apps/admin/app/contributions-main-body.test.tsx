@@ -422,6 +422,7 @@ describe("staff monthly gifts", () => {
         expected_cents: 2500,
         paid_cents: 3000,
         currency: "usd",
+        lines: gift.lines,
       },
     ],
   };
@@ -917,19 +918,28 @@ describe("staff monthly gifts", () => {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   }
 
+  const coveredLines = [
+    { ...gift.lines[0], amount_cents: 5000 },
+    {
+      line_id: second,
+      label: "Processing Fee Fund",
+      amount_cents: 210,
+      is_fee_cover: true,
+    },
+  ];
+
   const covered = {
     ...gift,
     amount_cents: 5210,
-    lines: [
-      { ...gift.lines[0], amount_cents: 5000 },
+    lines: coveredLines,
+    cases: [
       {
-        line_id: second,
-        label: "Processing Fee Fund",
-        amount_cents: 210,
-        is_fee_cover: true,
+        ...held.cases[0],
+        expected_cents: 5180,
+        paid_cents: 5080,
+        lines: coveredLines,
       },
     ],
-    cases: [{ ...held.cases[0], expected_cents: 5180, paid_cents: 5080 }],
   };
 
   it("shows the collected processing fee as fixed and submits only the balance to the ordinary destination", async () => {
@@ -1001,6 +1011,55 @@ describe("staff monthly gifts", () => {
       expect(fetchMock).toHaveBeenCalledOnce();
     },
   );
+
+  it("offers the destinations the payment was collected for, not the ones the gift has now", async () => {
+    const moved = {
+      ...held,
+      lines: [{ ...gift.lines[0], label: "New Well" }],
+    };
+
+    const result = {
+      ...adopted,
+      outcome: "allocation_conflict",
+      recorded_lines: [{ line_id: first, amount_cents: 3000 }],
+    };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([moved]))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Payment already adopted.", result },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(page([{ ...moved, cases: [] }]));
+
+    await open(fetchMock);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    expect(screen.queryByLabelText("Amount for New Well")).toBeNull();
+    enter("Reason to adopt", "Checked invoice");
+    enter("Amount for General", "30");
+    enter("Amount for Education", "");
+    fireEvent.click(submit);
+    await expect(
+      screen.findByText(/Recorded allocation.*General \$30\.00/),
+    ).resolves.toBeTruthy();
+    const body = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(JSON.parse(body)).toMatchObject({
+      lines: [{ line_id: first, amount_cents: 3000 }],
+    });
+  });
+
+  it("keeps a payment in review when its destinations were not sent", async () => {
+    const unread = { ...held, cases: [{ ...held.cases[0], lines: undefined }] };
+
+    await open(vi.fn<typeof fetch>().mockResolvedValueOnce(page([unread])));
+    await expect(
+      screen.findByText(/destinations of this payment could not be read/i),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Adopt as gift" })).toBeNull();
+  });
 
   it("links amount errors, checks the total, omits an excluded line and refreshes the hub after adoption", async () => {
     const fetchMock = vi

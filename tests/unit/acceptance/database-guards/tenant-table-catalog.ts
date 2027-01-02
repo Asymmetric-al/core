@@ -42,6 +42,10 @@ const outside = new Map([
     "private.mail_receiving_sources tenant_guard",
     "The guard reads which mail servers of Resend the release has tested. It names no organization.",
   ],
+  [
+    "private.platform_country_risk_seed tenant_guard",
+    "The guard reads the country-risk lists that Core offers to every organization. They name no organization.",
+  ],
 ]);
 
 const exceptions = new Map([

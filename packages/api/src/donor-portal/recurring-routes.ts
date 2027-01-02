@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { createSetupAdapter, donorRecurring } from "./recurring";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
+import type { RECURRING_LINE_ACTIONS } from "../donate/recurring-contract";
 import { withOperation } from "../shared/with-operation";
 import { createStripeClient } from "../stripe/client";
 import { assertStripeTestModeKey } from "../stripe/test-mode-key";
@@ -38,6 +39,18 @@ function stripe() {
   );
 }
 
+const CHANGE_REVIEWS = {
+  "review-destination": "destination",
+  "review-last-date": "last_date",
+  "review-end-line": "end",
+  "review-next-date": "next_date",
+} as const satisfies Record<string, (typeof RECURRING_LINE_ACTIONS)[number]>;
+
+const isChangeReview = (
+  action: Action,
+): action is keyof typeof CHANGE_REVIEWS =>
+  Object.hasOwn(CHANGE_REVIEWS, action);
+
 type Action =
   | "list"
   | "live"
@@ -48,6 +61,12 @@ type Action =
   | "resume"
   | "review-pause"
   | "review-resume"
+  | "destination"
+  | "lastDate"
+  | "endLine"
+  | "nextDate"
+  | keyof typeof CHANGE_REVIEWS
+  | "destinations"
   | "setup"
   | "confirm";
 
@@ -129,6 +148,33 @@ function route(action: Action, ports?: typeof SUSPENDED_DONOR) {
         );
       }
 
+      const search = request.nextUrl.searchParams;
+
+      if (isChangeReview(action)) {
+        return NextResponse.json(
+          await portal.previewChange(groupId, {
+            action: CHANGE_REVIEWS[action],
+            lineId: search.get("lineId"),
+            fundId: search.get("fundId"),
+            missionaryId: search.get("missionaryId"),
+            date: search.get("date"),
+          }),
+          { headers: SESSION_CACHE_HEADERS },
+        );
+      }
+
+      if (action === "destinations") {
+        return NextResponse.json(
+          {
+            destinations: await portal.destinations(
+              groupId,
+              search.get("search"),
+            ),
+          },
+          { headers: SESSION_CACHE_HEADERS },
+        );
+      }
+
       const body = await ensureJsonBody(request);
 
       if (action === "setup") {
@@ -178,6 +224,15 @@ export const pauseRecurringGift = route("pause");
 export const previewRecurringPause = route("review-pause");
 export const resumeRecurringGift = route("resume");
 export const previewRecurringResume = route("review-resume");
+export const changeRecurringDestination = route("destination");
+export const previewRecurringDestination = route("review-destination");
+export const setRecurringLastDate = route("lastDate");
+export const previewRecurringLastDate = route("review-last-date");
+export const endRecurringLine = route("endLine");
+export const previewRecurringLineEnd = route("review-end-line");
+export const changeRecurringNextDate = route("nextDate");
+export const previewRecurringNextDate = route("review-next-date");
+export const listRecurringDestinations = route("destinations");
 export const setupRecurringCard = route("setup");
 export const confirmRecurringCard = route("confirm");
 export const getSuspendedDonorRecurring = route("live", SUSPENDED_DONOR);

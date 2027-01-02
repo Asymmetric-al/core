@@ -283,6 +283,59 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      it("leaves out a line that the donor ended before the stop, although that end was not sent", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+
+          const old = await kit.started(A, [
+            { fund: A.fund, cents: 2500 },
+            { fund: await wells(A), cents: 4000 },
+          ]);
+
+          const [line] = await kit.rows(
+            `select l.id, g.commitment_revision as revision, private.recurring_next_date(c.tenant_id,c.id)::text as next
+               from public.recurring_lines l join public.recurring_cohorts c on c.group_id=l.group_id
+               join public.recurring_groups g on g.id=l.group_id
+              where l.group_id=$1 and l.line_num=1`,
+            [old.group],
+          );
+
+          const { id, next, revision } = readRow(line);
+
+          outcomeOf(
+            await asCaller(
+              db,
+              old.donor,
+              "SELECT public.end_recurring_line($1,$2,$3,$4,$5,$6) AS r",
+              [A.tenant, old.group, id, next, revision, randomUUID()],
+            ),
+          );
+          await kit.stop(old);
+
+          await expect(amounts(old)).resolves.toEqual([4000]);
+        }));
+
+      it("keeps the lines that ran until the gift reached its last date", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+
+          const old = await kit.stopped(A, [
+            { fund: A.fund, cents: 2500 },
+            { fund: await wells(A), cents: 4000 },
+          ]);
+
+          await kit.rows(
+            `insert into public.recurring_line_terms
+               (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,amount_cents,effective_date,last_date,by_kind)
+             select t.tenant_id,t.group_id,t.line_id,t.term_rev+1,t.version_num+1,t.fund_id,t.missionary_id,t.is_fee_cover,t.amount_cents,
+                    t.effective_date,(now() at time zone 'UTC')::date,'donor'
+               from public.recurring_line_terms t where t.group_id=$1`,
+            [old.group],
+          );
+
+          await expect(amounts(old)).resolves.toEqual([2500, 4000]);
+        }));
+
       it("leaves out an amount that would have started after the stop", () =>
         inTx(db, async () => {
           const { A } = await kit.world();

@@ -141,14 +141,14 @@ export async function changeAmount(
   );
 }
 
-export async function changeCard(db: Client, gift: Gift) {
+export async function changeCard(db: Client, gift: Gift, revision = 1) {
   const setup = readText(
     outcomeOf(
       await asCaller(
         db,
         gift.donor,
         "SELECT public.prepare_recurring_pm_setup($1,$2,$3) AS r",
-        [gift.side.tenant, gift.group, 1],
+        [gift.side.tenant, gift.group, revision],
       ),
     ).setup_id,
   );
@@ -180,7 +180,7 @@ export async function changeCard(db: Client, gift: Gift) {
             exp_year: 2031,
             setup_intent_id: "seti_Unconfirmed",
           }),
-          1,
+          revision,
           randomUUID(),
         ],
       ),

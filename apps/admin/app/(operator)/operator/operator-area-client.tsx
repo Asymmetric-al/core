@@ -51,6 +51,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { OperatorDomainsPanel } from "./operator-domains-panel";
+import { OperatorOrganizationsPanel } from "./operator-organizations-panel";
 import { PlatformHistoryPanel } from "./platform-history";
 
 import type { FactorState, VerifiedFactor } from "@asym/auth/operator-mfa";
@@ -636,6 +637,7 @@ function AreaPanel({
           onReread={onChanged}
         />
       )}
+      <OperatorOrganizationsPanel onCheckSession={onChanged} />
       <PlatformHistoryPanel />
       <OperatorDomainsPanel />
       <AlertDialog open={dialogOpen} onOpenChange={setDialogOpen}>

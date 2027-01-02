@@ -49,6 +49,7 @@ const NOT_A_TENANT_READER = new Set([
   "crm_duplicate_donors true",
   "crm_note_author_names false",
   "transfer_donor_rights true",
+  "tenant_support_access true",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {
@@ -281,6 +282,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     ).resolves.toEqual(
       [
         "account_links.party_id",
+        "authz.identity_access_grants.party_id",
         "crm_relationships.from_party_id",
         "crm_relationships.to_party_id",
         "household_members.member_party_id",
@@ -290,8 +292,11 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "org_contacts.contact_party_id",
         "org_contacts.org_party_id",
         "parties.merged_into_party_id",
+        "private.country_risk_reviews.party_id",
         "private.expense_claims.claimant_party_id",
         "private.field_support_participants.party_id",
+        "private.worker_countries.party_id",
+        "private.worker_lowering_consents.party_id",
       ].map((reference) => ({ reference })),
     );
   });
@@ -602,8 +607,18 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT prosrc FROM pg_proc WHERE oid='private.crm_note_author_names(uuid,uuid[])'::regprocedure",
       );
 
-      expect(String(noteAuthorNamesSrc)).toMatch(/\ba\.tenant_id\b/);
+      expect(String(noteAuthorNamesSrc)).toContain(
+        "private.withheld_login(p_tenant_id, ",
+      );
       expect(profilesTenantIdReads(String(noteAuthorNamesSrc))).toEqual([]);
+
+      const withheldLoginSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='private.withheld_login(uuid,uuid)'::regprocedure",
+      );
+
+      expect(String(withheldLoginSrc)).toContain("l.tenant_id = p_tenant_id");
+      expect(String(withheldLoginSrc)).toContain("w.tenant_id = p_tenant_id");
+      expect(String(withheldLoginSrc)).not.toMatch(/\bprofiles\b/);
 
       const deriveRunSummaryTenantSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.derive_eve_run_summary_tenant()'::regprocedure",
@@ -613,6 +628,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(profilesTenantIdReads(String(deriveRunSummaryTenantSrc))).toEqual(
         [],
       );
+
+      const supportAccessSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='public.tenant_support_access(uuid)'::regprocedure",
+      );
+
+      expect(String(supportAccessSrc)).toMatch(/\bg\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(supportAccessSrc))).toEqual([]);
       await db.query("SAVEPOINT t26_drop_profiles_tenant_id");
 
       try {

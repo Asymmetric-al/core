@@ -48,6 +48,7 @@ import {
   readRowId,
   readRows,
 } from "../../../fixtures/pg-results";
+import { removeSensitiveReads } from "../../../fixtures/sensitive-reads";
 
 function responseRows(value: unknown) {
   if (!Array.isArray(value)) {
@@ -752,6 +753,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               ],
             ],
           );
+          await removeSensitiveReads(db, createdUserIds);
           await db.query(
             "delete from authz.memberships where user_id = any($1::uuid[])",
             [createdUserIds],
@@ -1197,27 +1199,16 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       const asCare = await readMemberCareDashboardSnapshot(
         await sessionFor(dualRole.assignments.care),
-        tenantA,
       );
 
       expect(asCare.personnel.map((person) => person.id)).toContain(mA1);
       expect(asCare.lastContacts[mA1]).toHaveProperty("Check-in");
 
-      const asFinance = await readMemberCareDashboardSnapshot(
-        await sessionFor(dualRole.assignments.finance),
-        tenantA,
-      );
-
-      expect(asFinance.personnelTotal).toBe(0);
-      expect(asFinance.personnel).toEqual([]);
-      expect(asFinance.activities).toEqual([]);
-      expect(asFinance.goals).toEqual([]);
-      expect(asFinance.requirements).toEqual([]);
-      expect(
-        Object.values(asFinance.lastContacts).filter(
-          (contacts) => Object.keys(contacts).length > 0,
+      await expect(
+        readMemberCareDashboardSnapshot(
+          await sessionFor(dualRole.assignments.finance),
         ),
-      ).toEqual([]);
+      ).rejects.toMatchObject({ code: "42501" });
 
       const careRes = await getDashboard(
         scopedRequest("/api/admin/member-care/dashboard", dualRole, {

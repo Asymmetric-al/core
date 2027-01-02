@@ -75,11 +75,14 @@ export function WorkerBadges({
   );
 }
 
+export const NOT_RECALLED =
+  "Emails already sent, receipts already issued and exports already completed cannot be recalled.";
+
 const DOES_NOT_CHANGE = [
   "A Web Studio giving page made from a template keeps the title and address it was made with.",
   "A fund named after the worker keeps its name. A restriction does not rename a fund; staff rename it.",
   "Notes staff typed on gift allocations stay as written.",
-  "Emails already sent cannot be recalled.",
+  NOT_RECALLED,
   "A donor record entered without a link to this worker, and tasks or notes colleagues wrote before, can still name them. The donor app's data interface still returns their mission field and funding figures.",
   "A page already open elsewhere keeps what it shows until it reloads.",
   "A request already under way finishes with what it read.",

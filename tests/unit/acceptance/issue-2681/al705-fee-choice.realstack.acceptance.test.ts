@@ -19,6 +19,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import {
   MIGRATION,
+  LINE_CONTROLS,
   NEXT_MIGRATION,
   DEFAULT,
   feeChoiceKit,
@@ -338,6 +339,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       await db.query("set constraints all immediate");
       await db.query(transactionBody(file));
+      await db.query("set local search_path to default");
       await role(db, null);
       await db.query("set constraints all deferred");
     };
@@ -347,6 +349,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await world();
         const request = { cents: 10_000, fee: 330, rate: 290 };
         const kept = await given(WAYS[0], w, request);
+        await apply(`rollback_${LINE_CONTROLS}`);
         await apply(`rollback_${NEXT_MIGRATION}`);
         const after = await functions();
         await kit.rows(

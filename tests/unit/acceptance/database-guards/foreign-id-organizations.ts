@@ -56,6 +56,8 @@ const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
 const CHECK_IN_DAYS = 90;
 
+export const OFFERED_COUNTRY_LIST = "sweep-list";
+
 const CYCLE_IS_PROVED = [
   ["private.field_account_closes", "field_account_closes_proved"],
   ["private.field_account_close_lines", "field_account_close_lines_sealed"],
@@ -1540,6 +1542,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         status: "pending",
       };
     },
+    "authz.support_grants": ({ operator, marker }) => ({
+      operator_id: operator.user,
+      granted_by: operator.user,
+      reason: `${marker} asked about a receipt`,
+      opened_at: minutesFromNow(0),
+      expires_at: minutesFromNow(30),
+      ended_at: null,
+      ended_by: null,
+    }),
     "public.workflow_chunk_leases": () => ({
       status: "leased",
       lease_expires_at: minutesFromNow(5),
@@ -1739,6 +1750,47 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       target_id: rows.get("public.donors")?.id,
       donor_id: rows.get("public.donors")?.id,
     }),
+    "authz.security_clearance_roles": () => ({
+      role_key: "staff:finance",
+      holds: true,
+    }),
+    "authz.identity_access_grants": ({ finance, marker }) => ({
+      membership_id: finance.assignment,
+      user_id: finance.user,
+      grant_type: "requested",
+      state: "requested",
+      reason: `${marker} plans a visit`,
+      requested_days: 7,
+    }),
+    "private.sensitive_read_audit": ({ rows, finance, marker }) => ({
+      sensitivity_category: "security",
+      actor_user_id: finance.user,
+      membership_id: finance.assignment,
+      action: "view",
+      access_basis: "requested",
+      grant_id: rows.get("authz.identity_access_grants")?.id,
+      reason: `${marker} checked a visa`,
+      origin: "reveal_worker_identity",
+    }),
+    "private.country_risk_versions": ({ marker }) => ({
+      version: 1,
+      reason: `${marker} yearly review`,
+    }),
+    "private.country_risk": ({ marker }) => ({
+      version: 1,
+      country_code: "QM",
+      default_security_level: "standard",
+      source_ref: `${marker} board decision`,
+    }),
+    "private.worker_countries": ({ rows }) => ({
+      party_id: rows.get("public.parties")?.id,
+      country_code: "QM",
+    }),
+    "private.country_risk_reviews": ({ rows }) => ({
+      party_id: rows.get("public.parties")?.id,
+      kind: "manual_below_country",
+      country_level: "restricted",
+    }),
     "private.sealed_care_cases": ({ staff: lead, marker }) => ({
       purpose: `${marker} sealed case`,
       created_by: lead.user,
@@ -1936,6 +1988,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       donor_id: rows.get("public.donors")?.id,
       title: `${marker} task`,
     }),
+    "public.recurring_item_bindings": () => ({ is_current: true }),
     "public.recurring_execution_legs": ({ side }) => ({
       is_current: true,
       p_status: "active",
@@ -2521,6 +2574,26 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       row_sha256: hexDigest(),
       row_place: 1,
     }),
+  ],
+  [
+    "finance identity emergency",
+    "authz.identity_access_grants",
+    ({ finance, marker }) => {
+      const granted = minutesFromNow(-2 * 24 * 60);
+
+      return {
+        membership_id: finance.assignment,
+        user_id: finance.user,
+        grant_type: "break_glass",
+        state: "granted",
+        reason: `${marker} was detained`,
+        requested_at: granted,
+        decided_at: granted,
+        decided_by: finance.user,
+        granted_at: granted,
+        expires_at: new Date(granted.getTime() + 24 * 60 * 60_000),
+      };
+    },
   ],
   [
     "own care emergency",
@@ -3384,6 +3457,21 @@ async function seedOrganization(
   await db.query(
     "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = display_name WHERE id = $1",
     [guarded.party],
+  );
+  await keepRow(
+    db,
+    organization,
+    "guarded worker",
+    "public.parties",
+    "id",
+    guarded.party,
+  );
+  await db.query(
+    `INSERT INTO private.platform_country_risk_seed
+       (seed_version, country_code, default_security_level, source_ref, effective_at)
+     VALUES ($1, 'QN', 'sensitive', 'Sweep list', now())
+     ON CONFLICT DO NOTHING`,
+    [OFFERED_COUNTRY_LIST],
   );
   await db.query(
     `INSERT INTO private.party_restricted (tenant_id, party_id, legal_name)

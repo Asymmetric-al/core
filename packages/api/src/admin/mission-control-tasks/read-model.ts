@@ -89,7 +89,8 @@ type AttentionIssueType =
   | "recurring_subscription_conflict"
   | "recurring_resume_blocked"
   | "recurring_collection_changed"
-  | "recurring_pause_overran";
+  | "recurring_pause_overran"
+  | "recurring_line_not_ended";
 
 const ISSUE_LABELS = new Map<string, string>(
   Object.entries({
@@ -109,6 +110,7 @@ const ISSUE_LABELS = new Map<string, string>(
     recurring_resume_blocked: "Monthly gift restart",
     recurring_collection_changed: "Monthly gift changed outside Core",
     recurring_pause_overran: "Monthly gift not taken",
+    recurring_line_not_ended: "Monthly gift part not ended",
     receipt_failed: "Receipt",
     statement_failed: "Statement",
     donor_notification_failed: "Donor notification",

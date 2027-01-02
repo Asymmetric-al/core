@@ -38,6 +38,7 @@ const OPEN_TO_VISITORS = {
     status: 404,
     reads: [],
   },
+  "admin/app/api/auth/account-closure": { status: 200, reads: [] },
   "admin/app/api/auth/demo-account": { status: 200, reads: [] },
   "admin/app/api/auth/session": { status: 200, reads: [] },
   "admin/app/api/health": { status: 200, reads: [] },
@@ -56,6 +57,7 @@ const OPEN_TO_VISITORS = {
     reads: [],
   },
   "donor/app/api/[...slug]": { status: 404, reads: [] },
+  "donor/app/api/auth/account-closure": { status: 200, reads: [] },
   "donor/app/api/auth/demo-account": { status: 200, reads: [] },
   "donor/app/api/auth/session": { status: 200, reads: [] },
   "donor/app/api/health": { status: 200, reads: [] },
@@ -67,6 +69,7 @@ const OPEN_TO_VISITORS = {
   "donor/app/auth/callback": { status: 307, reads: [] },
   "donor/app/auth/hand-off": { status: 303, reads: [] },
   "donor/app/auth/link/[selector]": { status: 200, reads: [] },
+  "missionary/app/api/auth/account-closure": { status: 200, reads: [] },
   "missionary/app/api/auth/demo-account": { status: 200, reads: [] },
   "missionary/app/api/auth/session": { status: 200, reads: [] },
   "missionary/app/api/health": { status: 200, reads: [] },
@@ -90,6 +93,9 @@ const HIDDEN_FROM_EVERYONE_BUT_AN_OPERATOR = [
   "admin/app/api/operator/domains",
   "admin/app/api/operator/history",
   "admin/app/api/operator/mfa",
+  "admin/app/api/operator/support-access",
+  "admin/app/api/operator/support-access/[grantId]/[resource]",
+  "admin/app/api/operator/tenants",
 ];
 
 const ANSWERS_EVERY_SIGNED_IN_CLASS = [

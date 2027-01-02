@@ -22,6 +22,16 @@ const oldestFirst = [
   "20270357366912_al2683_close_account.sql",
   "20270357366913_al2683_lock_login.sql",
   "20270357366914_al2683_identity_image_keys.sql",
+  "20270357366943_al2687_worker_clearance.sql",
+  "20270357366944_al2687_sealed_care_read_audit.sql",
+  "20270357366945_al2687_care_readers.sql",
+  "20270357366946_al2687_country_risk.sql",
+  "20270357366947_al2687_country_risk_lowering.sql",
+  "20270357366952_al2683_journal_identity_records.sql",
+  "20270357366953_al2683_journal_identity_replay.sql",
+  "20270357366956_al2687_erased_staff_names.sql",
+  "20270357366957_al2687_retained_author_names.sql",
+  "20270357366958_al2687_erased_publication.sql",
 ];
 
 const fingerprintRows = z
@@ -70,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
       await drop();
     }, 90_000);
 
-    it("can reverse an unused installation and bring the five migrations back unchanged", () =>
+    it("can reverse an unused installation and bring the migrations back unchanged", () =>
       inTx(db, async () => {
         const installed = await fingerprint(db);
 

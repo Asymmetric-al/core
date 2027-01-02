@@ -97,15 +97,29 @@ export const refusalCountBackward = () =>
     readFileSync(`supabase/migrations/rollback_${REFUSAL_COUNT}`, "utf-8"),
   );
 
+const STAFF_NAMES = [
+  "20270357366941_al2687_staff_names.sql",
+  "20270357366956_al2687_erased_staff_names.sql",
+  "20270357366957_al2687_retained_author_names.sql",
+];
+
 export const exchangesForward = () =>
   [
     transactionBody(readFileSync(`supabase/migrations/${EXCHANGES}`, "utf-8")),
     consentForward(),
     refusalCountForward(),
+    ...STAFF_NAMES.map((name) =>
+      transactionBody(readFileSync(`supabase/migrations/${name}`, "utf-8")),
+    ),
   ].join("\n");
 
 export const exchangesBackward = () =>
   [
+    ...STAFF_NAMES.toReversed().map((name) =>
+      transactionBody(
+        readFileSync(`supabase/migrations/rollback_${name}`, "utf-8"),
+      ),
+    ),
     refusalCountBackward(),
     consentBackward(),
     transactionBody(

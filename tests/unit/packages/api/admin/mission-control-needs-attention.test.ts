@@ -126,6 +126,7 @@ describe("mission control needs attention read model", () => {
     ["recurring_resume_blocked", "Monthly gift restart"],
     ["recurring_collection_changed", "Monthly gift changed outside Core"],
     ["recurring_pause_overran", "Monthly gift not taken"],
+    ["recurring_line_not_ended", "Monthly gift part not ended"],
   ])("names %s and sends it to the monthly gifts", (issue_type, label) => {
     expect(
       mapNeedsAttentionRow({

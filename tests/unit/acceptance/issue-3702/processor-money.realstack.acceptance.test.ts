@@ -614,11 +614,15 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       const stack = filesFrom(PROCESSOR_MONEY_MIGRATION);
       const now = await ledgerDefinitions(db);
       const before = await moneyOf(db, org);
-      await db.query(undoing(stack).map(sqlOf).join("\n"));
+      await db.query(
+        [...undoing(stack).map(sqlOf), "RESET search_path;"].join("\n"),
+      );
       expect(JSON.stringify(await ledgerDefinitions(db))).not.toMatch(
         /processor_money|payout_in_books/u,
       );
-      await db.query([...stack.map(sqlOf), TERMS_OWNER].join("\n"));
+      await db.query(
+        [...stack.map(sqlOf), "RESET search_path;", TERMS_OWNER].join("\n"),
+      );
       await expect(ledgerDefinitions(db)).resolves.toStrictEqual(now);
       await expect(moneyOf(db, org)).resolves.toStrictEqual(before);
     });

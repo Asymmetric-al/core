@@ -133,6 +133,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("go away with the rollback and come back the same, leaving the memberships index alone", () =>
       inTx(db, async () => {
+        await db.query("SET LOCAL search_path = ''");
         const before = await catalog();
         await db.query(exchangesBackward());
         await db.query(agentProofBackward());

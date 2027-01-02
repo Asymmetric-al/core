@@ -200,14 +200,18 @@ function sameOrigin(page: Page) {
   return { origin: new URL(page.url()).origin };
 }
 
-async function submitDialog(page: Page, action: string, submit: string) {
+async function submitDialog(
+  page: Page,
+  action: string,
+  submit: string,
+  path = `/api/admin/workers/${workerId}/${action}`,
+) {
   const dialog = page.getByRole("dialog");
 
   const [reply] = await Promise.all([
     page.waitForResponse(
       (response) =>
-        new URL(response.url()).pathname ===
-          `/api/admin/workers/${workerId}/${action}` &&
+        new URL(response.url()).pathname === path &&
         response.request().method() === "POST",
     ),
     dialog.getByRole("button", { name: submit }).click(),
@@ -419,13 +423,21 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText(`Public alias: ${alias}`)).toBeVisible();
 
+    await page.getByRole("button", { name: "Check identity access" }).click();
     await page
       .getByRole("button", { name: `Show legal name for ${workerName}` })
       .click();
     await expectAccessibleDialog(page);
     await page.getByRole("dialog").getByLabel("Reason").fill("Visa paperwork");
     expect(
-      (await submitDialog(page, "reveal", "Show legal name")).status(),
+      (
+        await submitDialog(
+          page,
+          "reveal",
+          "Show legal name",
+          `/api/admin/worker-clearance/workers/${partyId}/reveal`,
+        )
+      ).status(),
     ).toBe(200);
     const shown = page.getByRole("dialog").getByText(legalName);
     await expect(shown).toBeVisible();

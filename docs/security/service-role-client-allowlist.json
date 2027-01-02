@@ -131,7 +131,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        65
+        66
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the auth mail store writes the e-mail send log and the dispatch request and mints member invitations through mint_member_invitation. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",
@@ -164,7 +164,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        64
+        81
       ],
       "path_ref": "identity module",
       "reason": "An identity-module file, counted file by file under coordinator ruling D-2910 (AL-2910, audit 2 finding M-2, 9 December 2026) instead of the directory exemption the gate gave packages/api/src/identity before: the protected-link store calls its named service-role functions. A second site here, or a new file in the module that reaches the service-role client, fails the gate like any other file.",

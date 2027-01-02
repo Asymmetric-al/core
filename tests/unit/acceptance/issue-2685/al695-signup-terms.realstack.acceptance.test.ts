@@ -33,6 +33,7 @@ const LATER_MIGRATIONS = [
   "20270357366801_al2671_donor_account_move.sql",
   "20270357366802_al2671_validate_donor_moves.sql",
   ...DONOR_MOVE_DEPENDENTS,
+  "20270357366961_al812_monthly_line_controls.sql",
 ];
 
 const DAY = 86_400;
@@ -977,7 +978,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(kit.terms(older.group)).resolves.toEqual([null]);
         await expect(
           kit.rows(
-            "select to_jsonb(t)-'purpose_snapshot' as v from public.recurring_line_terms t where group_id=$1",
+            "select to_jsonb(t)-'purpose_snapshot'-'last_date'-'key_digest'-'req_digest' as v from public.recurring_line_terms t where group_id=$1",
             [older.group],
           ),
         ).resolves.toEqual(rows);

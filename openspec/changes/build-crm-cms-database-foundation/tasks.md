@@ -243,6 +243,8 @@ WP8a closed (#2774–#2939) and WP8d organization-level funds closed (#2900, #29
       changing a line's destination, the next date and an optional last date,
       and ending one line. After WP12, skip (#3696), pause and resume (#3719)
       were built for the whole gift. Restart (#3810) creates a new gift.
+      A line's destination, last date and end, and the gift's next date, are
+      built and tested against a provider double, not yet against live Stripe.
 
 The first slice shipped in #3275 (17 December 2026) with the amount, payment-method and cancel controls, and #2685 is closed. Giving is not open on any hosted site.
 

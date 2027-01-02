@@ -21,7 +21,9 @@ import {
   ChevronRight,
   CreditCard,
   Landmark,
+  LockKeyhole,
   LayoutTemplate,
+  LifeBuoy,
   Mail,
   Receipt,
   ShieldCheck,
@@ -51,6 +53,13 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
         icon: Users,
       },
       {
+        title: "Security",
+        description:
+          "Requests, active access and emergency reviews for protected workers’ identities. You need Security Clearance to see them.",
+        href: "/settings/security",
+        icon: LockKeyhole,
+      },
+      {
         title: "Starting guide",
         description:
           "One short guide missionaries can read under Resources, when you offer it.",
@@ -65,6 +74,14 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
         href: "/settings/resource-library",
         icon: Library,
         requiredCapability: "workspace_resources.manage",
+      },
+      {
+        title: "Asym support access",
+        description:
+          "Who from Asym can look into your organization now, why and until when, and how to end it.",
+        href: "/settings/support-access",
+        icon: LifeBuoy,
+        requiredCapability: "people.manage_members",
       },
     ],
   },

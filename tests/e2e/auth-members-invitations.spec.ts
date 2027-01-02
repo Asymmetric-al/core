@@ -24,6 +24,7 @@ import { readBrowserStores } from "./helpers/browser-stores";
 import { runInvitationConsumer } from "./helpers/invitation-consumer";
 import { proveStaffPassword } from "./helpers/staff-proof";
 import { withOwner } from "./helpers/request-scope-reads";
+import { removeSensitiveReads } from "../fixtures/sensitive-reads";
 
 const env = readAuthMailEnv();
 const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
@@ -2284,6 +2285,8 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       );
     } finally {
       await withOwner(stack, async (db) => {
+        await removeSensitiveReads(db, [administrator.userId]);
+
         for (const table of [
           "authz.memberships",
           "public.audit_logs",

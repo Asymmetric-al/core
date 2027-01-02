@@ -260,6 +260,19 @@ const READERS = {
         `select public.donor_live_recurring_commitments(${t(x)}, 50) as r`,
     ),
   },
+  "public.list_recurring_destinations(uuid,uuid,text)": {
+    audience: "public",
+    calls: asDonor(
+      (o) =>
+        `select public.list_recurring_destinations(${t(o)}, '${ids[o].group}', '') as r`,
+      monthlyNames,
+    ),
+    cross: crossAs(
+      DONOR,
+      (o, x) =>
+        `select public.list_recurring_destinations(${t(x)}, '${ids[o].group}', '') as r`,
+    ),
+  },
   "public.feed_post_authors(uuid[])": {
     audience: "public",
     calls: (org) => [
@@ -790,6 +803,37 @@ const READERS = {
       noteAuthorNames,
     ),
   },
+  "private.withheld_member_names(uuid)": {
+    audience: "staff_directory",
+    calls: once(
+      GUARD,
+      (o) => `select * from private.withheld_member_names(${t(o)})`,
+      maskedPublic,
+    ),
+    cross: crossAs(
+      GUARD,
+      (_o, x) => `select * from private.withheld_member_names(${t(x)})`,
+    ),
+  },
+  "private.accounting_staff_name(uuid,uuid)": {
+    audience: "staff_directory",
+    calls: perWorker(
+      GUARD,
+      (o, l) =>
+        `select private.accounting_staff_name(${t(o)}, '${w(o, l).user}') as r`,
+      (o, l) => [
+        names(o, l).masked ? names(o, l).publicName : names(o, l).loginDisplay,
+      ],
+    ),
+    cross: (org, x) =>
+      LEVELS.flatMap((level) =>
+        crossAs(
+          GUARD,
+          () =>
+            `select private.accounting_staff_name(${t(x)}, '${w(x, level).user}') as r`,
+        )(org, x),
+      ),
+  },
   "authz.crm_note_author_names()": {
     audience: "staff_directory",
     calls: (org) => [
@@ -964,12 +1008,22 @@ const NOT_CALLED = {
     "reached through public.donor_live_recurring_commitments, swept here",
   "tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)":
     "reached through public.staff_recurring_commitments, swept here",
+  "tenant_guard.list_recurring_destinations(uuid,uuid,text)":
+    "reached through public.list_recurring_destinations, swept here",
+  "tenant_guard.preview_recurring_change(uuid,uuid,text,uuid,uuid,uuid,date)":
+    "needs a monthly gift the provider confirmed; issue-2685/al812-line-controls.realstack covers a restricted worker's alias",
+  "private.recurring_line_label(uuid,uuid,uuid)":
+    "reached through preview_recurring_change, named here",
   "public.staff_posted_contribution_rows(uuid,uuid[])":
     "serves staff the rows of public.line_based_gift_lines, swept here",
   "tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)":
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
-    "returns a legal name on purpose, to staff holding safety.restrict_publication who give a reason, and records it",
+    "returns a legal name on purpose, to staff with Security Clearance or a live grant for that worker who give a reason, and records it",
+  "tenant_guard.read_identity_access(uuid,uuid)":
+    "names staff through private.support_person_name and workers through private.worker_public_name_in_tenant; the grant-handler tests cover the restricted alias",
+  "tenant_guard.read_sensitive_reads(uuid,text,timestamp with time zone,uuid,uuid)":
+    "names the staff who read, only through private.support_person_name, swept here; names a worker by id only",
   "private.withheld_worker_names(uuid)":
     "the withheld names themselves; only its owner may run it, and issue-2671/fund-names.realstack covers what its two callers answer",
   "public.fund_names_to_review()":
@@ -1029,6 +1083,8 @@ const NOT_CALLED = {
 const SERVES_NO_WORKER_NAME = {
   "tenant_guard.erase_person(uuid,uuid,uuid,text)":
     "Erasure returns status, counts and IDs. The household names to check are identified by the household Party IDs.",
+  "public.tenant_support_access(uuid)":
+    "names the Asym operator who opened support access, to the organization's administrators only; an operator acts for Asym and not as a worker of the organization (AL-2683)",
   "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
     "returns only the payment state for an individual checkout, with no names",
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":
@@ -1153,6 +1209,14 @@ const SERVES_NO_WORKER_NAME = {
     "donor ids and dates; no name of anyone",
   "private.worker_seen_donors(uuid,uuid,uuid[])":
     "the donor ids it was asked about; no name of anyone",
+  "tenant_guard.change_recurring_destination(uuid,uuid,uuid,uuid,uuid,date,integer,text)":
+    "the commitment's id and revision, and a refusal code; no name of anyone",
+  "tenant_guard.change_recurring_next_date(uuid,uuid,date,date,integer,text)":
+    "the commitment's id and revision, and a refusal code; no name of anyone",
+  "tenant_guard.end_recurring_line(uuid,uuid,uuid,date,integer,text)":
+    "the commitment's id and revision, and a refusal code; no name of anyone",
+  "tenant_guard.set_recurring_last_date(uuid,uuid,uuid,date,date,integer,text)":
+    "the commitment's id and revision, and a refusal code; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
     "line and commitment ids; no name of anyone",
   "private.worker_monthly_support_lines(uuid,uuid)":
@@ -1189,19 +1253,19 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_data_imports(uuid,boolean,text,text,uuid,date,date,integer,integer)":
     "imports by name, status and counts, and the login name of the staff member who started each, never of one whose own record is restricted or high risk; ministry administrators only (AL-2562)",
   "tenant_guard.read_accounting_books(uuid,uuid)":
-    "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+    "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_accounting_book_check(uuid,uuid)":
-    "findings, dates and amounts, with the login names of the staff members who recorded the check and posted the latest entry (AL-3702, to be decided with FR-124)",
+    "findings, dates and amounts, with the login names of the staff members who recorded the check and posted the latest entry (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_accounting_book_changes(uuid,uuid)":
-    "counts and sums by set of books, the legal entity and company names, and the login name of the staff member who decided or connected each set (AL-1051, to be decided with FR-124)",
+    "counts and sums by set of books, the legal entity and company names, and the login name of the staff member who decided or connected each set (AL-1051, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.approve_native_books(uuid,uuid,bigint,text,boolean,text,uuid,uuid)":
     "whether the books of a legal entity started, or the one reason why not; it returns no name (AL-3702)",
   "tenant_guard.read_opening_package(uuid,uuid,bigint)":
-    "the balances of an opening and what staff wrote about each, the login names of the staff members who saved a version or kept a file, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
+    "the balances of an opening and what staff wrote about each, the login names of the staff members who saved a version or kept a file, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
-    "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+    "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
-    "a bank's own words about each payment, what staff wrote about the ones confirmed by hand, and the login names of the staff members who recorded each; staff who may open Accounting only (AL-1086, to be decided with FR-124)",
+    "a bank's own words about each payment, what staff wrote about the ones confirmed by hand, and the login names of the staff members who recorded each; staff who may open Accounting only (AL-1086, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.preview_settled_payout(uuid,uuid,jsonb)":
     "one step of a payout by date, amount and id, the shares a person gave it, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.settle_payout(uuid,uuid,jsonb,text,text,uuid,uuid)":
@@ -1213,19 +1277,19 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
     "rows of the bank statement the caller just gave it",
   "tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)":
-    "bank rows by date, amount and id, why a change was accepted, and the login name of the staff member who accepted it (AL-3702, to be decided with FR-124)",
+    "bank rows by date, amount and id, why a change was accepted, and the login name of the staff member who accepted it (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_bank_reconciliations(uuid,uuid)":
-    "the bank accounts, ledger accounts and reconciliations of a legal entity, and the login name of the staff member who changed each (AL-3702, to be decided with FR-124)",
+    "the bank accounts, ledger accounts and reconciliations of a legal entity, and the login name of the staff member who changed each (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)":
-    "a reconciliation's sums, a bank's own words about the payments of a proposal, what staff wrote in the lines of the books and about open items, the login names of the staff members who worked on it, and the names of funds that have no worker (funds_missionary_kind_check); staff who may open Accounting only (AL-3702, to be decided with FR-124)",
+    "a reconciliation's sums, a bank's own words about the payments of a proposal, what staff wrote in the lines of the books and about open items, the login names of the staff members who worked on it, and the names of funds that have no worker (funds_missionary_kind_check); staff who may open Accounting only (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_bank_reconciliation_list(uuid,uuid,uuid,text,boolean,bigint,date,date,integer,integer)":
     "a bank's own words about each payment, and what staff wrote in the lines of the books and about open items; staff who may open Accounting only (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)":
-    "the dates, amounts and references a finished reconciliation held, what staff wrote in its open entries, the login name of the staff member who finished it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+    "the dates, amounts and references a finished reconciliation held, what staff wrote in its open entries, the login name of the staff member who finished it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
-    "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
+    "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
-    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, the names of funds that have no worker (funds_missionary_kind_check), and whether a line is toward a missionary but never which one, which issue-3702/missionary-gifts.realstack covers (AL-3702, to be decided with FR-124)",
+    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, the names of funds that have no worker (funds_missionary_kind_check), and whether a line is toward a missionary but never which one, which issue-3702/missionary-gifts.realstack covers (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.post_accounting_entry(uuid,uuid,jsonb,text,uuid,uuid)":
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
@@ -1235,7 +1299,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.post_fund_transfer(uuid,uuid,jsonb,text,uuid,uuid)":
     "ids and reasons for refusal. Account and fund names only contribute to the preview digest it checks (AL-3702)",
   "tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)":
-    "what restrictions hold and what is due, why something is not released with the login name of the staff member who said so, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
+    "what restrictions hold and what is due, why something is not released with the login name of the staff member who said so, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_restriction_evidence(uuid,uuid,uuid,uuid,integer)":
     "posted expenses and assets, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.preview_restriction_release(uuid,uuid,jsonb)":
@@ -1245,7 +1309,7 @@ const SERVES_NO_WORKER_NAME = {
   "private.native_shared_cost_left(uuid,uuid,bigint,date)":
     "shared costs not yet divided, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
-    "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+    "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_accounting_close(uuid,uuid,date)":
     "what a month still needs, by kind, date, amount and id, and the names of the liability accounts of the books; no fund comes back with a name (AL-3702)",
   "private.accounting_close_content(uuid,uuid,bigint,jsonb,uuid[])":
@@ -1261,9 +1325,9 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_payout_review(uuid,uuid,date,uuid,text)":
     "Payout events, bank accounts and Fund shares. A worker's Fund comes back without its name (AL-3702).",
   "tenant_guard.read_accounting_releases(uuid,uuid,bigint)":
-    "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
+    "releases with their totals, and the login name of the staff member who released each (AL-1063, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
-    "one release: gifts by date, amount and id, their entries by id, accounts, the names of funds that have no worker, and the login name of the staff member who released it (AL-1063, to be decided with FR-124)",
+    "one release: gifts by date, amount and id, their entries by id, accounts, the names of funds that have no worker, and the login name of the staff member who released it (AL-1063, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.read_accounting_report(uuid,uuid,date,date)":
     "figures, accounts, board designations and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_report_lines(uuid,uuid,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)":
@@ -1280,7 +1344,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_connection(uuid,uuid)":
-    "a legal entity's name, an outside company's name and the login name of the staff member who connected it (to be decided with FR-124, as for the policy)",
+    "a legal entity's name, an outside company's name and the login name of the staff member who connected it (a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.confirm_accounting_connection(uuid,uuid,uuid,uuid,text,text,uuid,uuid,date,text)":
     "a legal entity's name, when its company is out of the sign-in's reach",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
@@ -1330,13 +1394,13 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.record_reimbursement_payment(uuid,text,uuid,jsonb,bigint,date,text,uuid,uuid)":
     "an id and an amount",
   "tenant_guard.read_accounting_placed_gifts(uuid,uuid,uuid,boolean,integer)":
-    "organization funds' names and words, and the login name of the staff member who changed a split or decided; for a gift toward a missionary it leaves out the fund's name, the words and the reason, which issue-3702/placed-gifts-page.realstack covers",
+    "organization funds' names and words, and the login name of the staff member who took a payment in, changed a split or decided (a protected member by their public name, AL-2687 FR-124); for a gift toward a missionary it leaves out the fund's name, the words and the reason, which issue-3702/placed-gifts-page.realstack covers",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.set_missionary_gift_statement(uuid,uuid,text,integer,text)":
     "a version, or a refusal that names nobody, when the words hold a withheld name; issue-2681/al695-missionary-statement.realstack covers it",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
-    "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
+    "accounting policy versions and the login name of the staff member who confirmed each (develop, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.sealed_care_case(uuid,uuid,integer)":
     "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
   "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
@@ -1360,7 +1424,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
     "an id and a number; it stores the login name of the note's author",
   "tenant_guard.list_agents(uuid,boolean,timestamp with time zone,uuid)":
-    "the names administrators gave agents, and the login name of the staff member who owns each; staff who manage members only (AL-2310, to be decided with FR-124)",
+    "the names administrators gave agents, and the login name of the staff member who owns each; staff who manage members only (AL-2310, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.make_agent(uuid,uuid,text,text[],timestamp with time zone)":
     "ids, rights and the name the caller just gave the agent; it stores no person's name",
   "tenant_guard.set_agent_rights(uuid,uuid,text[],timestamp with time zone,timestamp with time zone)":
@@ -1379,7 +1443,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.stop_all_agents(uuid,text)":
     "a number; the audit rows carry the agents' names",
   "tenant_guard.list_agent_connections(uuid,uuid)":
-    "programs' names, and the login name of the staff member who allowed each; staff who manage members only (AL-2898, to be decided with FR-124)",
+    "programs' names, and the login name of the staff member who allowed each; staff who manage members only (AL-2898, a protected member by their public name, AL-2687 FR-124)",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",

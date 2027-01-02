@@ -111,6 +111,7 @@ const SELF_SERVICE: AuthMailPurpose[] = [
   "auth_account_claim",
   "auth_monthly_gift_proof",
   "auth_account_address",
+  "auth_account_closure",
 ];
 
 function recording() {

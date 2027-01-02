@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2687 (FR-124): readers that run as the guard ask private.withheld_login(uuid,uuid) whether the organization withholds the name of a login, also after it erased that person, and private.person_parties(uuid,uuid) for the records merged with a record. Both helpers are postgres-owned, run as their caller and write nothing. Row security holds the guard to its own organization in public.account_links, public.parties and private.withheld_logins. Neither reads a legal name."
+  ],
+  "entries": [
+    "private.person_parties(uuid,uuid) EXECUTE",
+    "private.withheld_login(uuid,uuid) EXECUTE"
+  ]
+}

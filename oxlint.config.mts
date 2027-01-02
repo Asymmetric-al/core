@@ -755,6 +755,7 @@ const runtimeEnv: { reason: string; names: string[] }[] = [
       "FRONT_STAMP_KEY_ADMIN",
       "FRONT_STAMP_KEY_MISSIONARY",
       "FRONT_STAMP_KEY_PREVIOUS",
+      "ACCOUNT_CLOSURE_ENABLED",
       "GUEST_GIVING_ENABLED",
       "INNGEST_*",
       "OPERATIONS_NAMES",

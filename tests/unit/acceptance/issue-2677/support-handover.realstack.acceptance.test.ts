@@ -81,6 +81,8 @@ const AFTER_REPLIES = [
   "20270357366798_al1668_unassigned_conversations.sql",
   "20270357366811_al1668_cover_refuses_first.sql",
   ...RECEIVING_NEWEST_FIRST.toReversed(),
+  "20270357366944_al2687_sealed_care_read_audit.sql",
+  "20270357366945_al2687_care_readers.sql",
 ];
 
 const BEFORE_ADDRESS_SETUP = AFTER_REPLIES.filter(

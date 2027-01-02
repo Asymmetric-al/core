@@ -7,8 +7,6 @@ import type {
 } from "@asym/api/donate/recurring-contract";
 import { useMonthlyPauseReview } from "@asym/database/hooks";
 import type { MonthlyChange, MonthlyPauseChoice } from "@asym/database/hooks";
-import { Button } from "@asym/ui/components/shadcn/button";
-import { Calendar } from "@asym/ui/components/shadcn/calendar";
 import {
   Field,
   FieldLabel,
@@ -20,10 +18,24 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { useId, useState } from "react";
-import type { Ref } from "react";
 
-import { giftDay, listFormat, money, todayIn } from "./recurring-gift-text";
+import {
+  dayOfMonth,
+  destinations,
+  followingGifts,
+  giftDay,
+  listFormat,
+  money,
+  todayIn,
+} from "./recurring-gift-text";
 import type { Detail } from "./recurring-gift-text";
+import {
+  dayAfter,
+  dayDate,
+  GiftDayCalendar,
+  ReviewStep,
+} from "./recurring-review";
+import type { PanelProps, ReviewStepProps } from "./recurring-review";
 
 const NO_CHARGE_LATER = "You won’t owe the paused gifts later.";
 
@@ -105,14 +117,6 @@ export function pauseText(pause: RecurringPause, gift: Detail) {
   return pauseStates[pause.state](pause, gift);
 }
 
-function destinations(gift: Detail) {
-  return listFormat.format(
-    gift.lines.map(
-      (line) => `${line.label} (${money(gift, line.amount_cents)})`,
-    ),
-  );
-}
-
 function notTaken(review: RecurringPausePreviewRow) {
   if (review.paused_count === 0) {
     return "No gift falls in this pause, so none is affected.";
@@ -137,12 +141,6 @@ function notTaken(review: RecurringPausePreviewRow) {
   return review.paused_count === 1
     ? `This gift will not be taken: ${dates}.`
     : `These gifts will not be taken: ${dates}.`;
-}
-
-function followingGifts(first: string, rest: string[]) {
-  return rest.length > 0
-    ? `${giftDay(first)}, then ${listFormat.format(rest.map(giftDay))}`
-    : giftDay(first);
 }
 
 function noneFollows(review: RecurringPausePreviewRow) {
@@ -239,33 +237,6 @@ function resumeReview(gift: Detail, review: RecurringPausePreviewRow) {
   return lines;
 }
 
-function errorText(error: Error) {
-  return "status" in error && error.status !== 500 && error.status !== 503
-    ? error.message
-    : "We couldn’t load the details of this change. Try again.";
-}
-
-const longDay = new Intl.DateTimeFormat("en-US", { dateStyle: "full" });
-
-function localDay(date: Date) {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-
-  return `${date.getFullYear()}-${month}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function dayDate(day: string) {
-  const [year, month, date] = day.split("-").map(Number);
-
-  return new Date(year ?? 0, (month ?? 1) - 1, date);
-}
-
-function dayAfter(day: string, days = 1) {
-  const next = dayDate(day);
-  next.setDate(next.getDate() + days);
-
-  return next;
-}
-
 function startsTomorrow(gift: Detail, today: string) {
   const held =
     gift.pause?.state === "resume_blocked" ||
@@ -273,38 +244,18 @@ function startsTomorrow(gift: Detail, today: string) {
 
   const day = dayDate(today);
   const last = new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate();
-  const giftDate = Math.min(Number(gift.anchor_date.slice(8, 10)), last);
+  const giftDate = Math.min(dayOfMonth(gift), last);
 
   return !held && today > gift.anchor_date && day.getDate() === giftDate;
 }
 
-type PanelProps = {
-  panelId: string;
-  backRef: Ref<HTMLButtonElement>;
-  donorId: string;
-  gift: Detail;
-  busy: boolean;
-  error: string;
-  submit: (change: MonthlyChange) => void;
-  reload: () => void;
-  close: () => void;
-};
-
 function Review({
-  panel,
   choice,
-  confirmLabel,
-  explain,
-  change,
-}: {
-  panel: PanelProps;
+  ...step
+}: ReviewStepProps<RecurringPausePreviewRow> & {
   choice: MonthlyPauseChoice | null;
-  confirmLabel: string;
-  explain: (gift: Detail, review: RecurringPausePreviewRow) => string[];
-  change: (review: RecurringPausePreviewRow) => MonthlyChange | null;
 }) {
-  const { gift, donorId, busy, error, submit, reload, close, backRef } = panel;
-  const reviewId = useId();
+  const { gift, donorId } = step.panel;
 
   const review = useMonthlyPauseReview(
     { donorId, groupId: gift.group_id, revision: gift.revision },
@@ -312,86 +263,7 @@ function Review({
     RecurringPausePreview,
   );
 
-  const answer = review.isError ? undefined : review.data;
-  const outdated = answer !== undefined && answer.revision !== gift.revision;
-  const current = outdated ? undefined : answer;
-  const request = current ? change(current) : null;
-
-  return (
-    <>
-      <div id={reviewId} aria-live="polite" className="grid gap-2 empty:hidden">
-        {choice && review.isPending ? (
-          <p className="text-muted-foreground">Working out your gift dates…</p>
-        ) : null}
-        {current
-          ? explain(gift, current).map((line) => (
-              <p key={line} className="wrap-anywhere">
-                {line}
-              </p>
-            ))
-          : null}
-      </div>
-      {outdated ? (
-        <div className="grid justify-items-start gap-2">
-          <p role="alert">
-            This gift has changed since you opened it, so nothing was changed
-            here.
-          </p>
-          <Button
-            variant="outline"
-            size="multiline"
-            className="max-w-full"
-            onClick={reload}
-          >
-            Show its current details
-          </Button>
-        </div>
-      ) : null}
-      {review.isError ? (
-        <div className="grid justify-items-start gap-2">
-          <p role="alert">{errorText(review.error)}</p>
-          <Button
-            variant="outline"
-            size="multiline"
-            className="max-w-full"
-            disabled={review.isFetching}
-            focusableWhenDisabled
-            onClick={() => {
-              review.refetch().catch(() => undefined);
-            }}
-          >
-            Try again
-          </Button>
-        </div>
-      ) : null}
-      {error ? <p role="alert">{error}</p> : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="multiline"
-          className="max-w-full"
-          aria-describedby={reviewId}
-          disabled={busy || !request}
-          onClick={() => {
-            if (request) {
-              submit(request);
-            }
-          }}
-        >
-          {busy ? "Working…" : confirmLabel}
-        </Button>
-        <Button
-          ref={backRef}
-          variant="outline"
-          size="multiline"
-          className="max-w-full"
-          disabled={busy}
-          onClick={close}
-        >
-          Back
-        </Button>
-      </div>
-    </>
-  );
+  return <ReviewStep {...step} review={review} asked={choice !== null} />;
 }
 
 type Until = "date" | "self";
@@ -492,22 +364,13 @@ export function PausePanel(
         </RadioGroup>
         {until === "date" ? (
           <div className="max-w-sm">
-            <Calendar
-              mode="single"
-              required
-              aria-label="Day your gift resumes"
-              labels={{
-                labelDayButton: (day, { today: isToday, selected }) =>
-                  `${isToday ? "Today, " : ""}${longDay.format(day)}${selected ? ", selected" : ""}`,
-              }}
-              size="touch"
-              today={dayDate(today)}
-              startMonth={dayDate(today)}
-              defaultMonth={dayDate(date ?? today)}
-              selected={date ? dayDate(date) : undefined}
+            <GiftDayCalendar
+              label="Day your gift resumes"
+              today={today}
+              selected={date}
               disabled={{ before: earliest }}
-              onSelect={(next) => {
-                setDate(localDay(next));
+              choose={(next) => {
+                setDate(next);
                 setKey(crypto.randomUUID());
               }}
             />

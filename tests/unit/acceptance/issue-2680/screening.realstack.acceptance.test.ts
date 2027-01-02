@@ -23,6 +23,7 @@ import {
 import type { Ids, Who } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
 import { claimSql } from "../issue-2676/site-fixture";
+import { lowerProtectionSql } from "../shared/lower-protection";
 import { blockedOrSettled } from "../shared/postgres";
 import {
   createProviderSession,
@@ -739,6 +740,7 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.donors where tenant_id = any($1::uuid[])",
           "delete from public.giving_target_entity_locks where tenant_id = any($1::uuid[])",
           "delete from public.missionaries where tenant_id = any($1::uuid[])",
+          "delete from private.worker_lowering_consents where tenant_id = any($1::uuid[])",
           "delete from private.party_restricted where tenant_id = any($1::uuid[])",
           "delete from public.parties where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
@@ -2579,8 +2581,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const lifted = await runAs(
           admin,
-          "select public.lift_worker_restriction($1, $2, 'standard', true, 'Returned home')",
-          [id.TA, party],
+          lowerProtectionSql(party, "standard", true),
         );
 
         expect(lifted.ok, lifted.message).toBe(true);

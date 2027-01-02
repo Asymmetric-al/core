@@ -112,6 +112,7 @@ const STOPPED_BY_DO_NOT_EMAIL: Record<MailPurpose, boolean> = {
   auth_account_claim: false,
   auth_monthly_gift_proof: false,
   auth_account_address: false,
+  auth_account_closure: false,
   auth_sign_in: false,
 };
 

@@ -190,6 +190,15 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
 
 const UNREACHED_BY_REASON: [string, string[]][] = [
   [
+    "Answers only a request that names its own caller's open operator support grant; these callers name a membership",
+    [
+      "authz.request_support_grant()",
+      "authz.support_grant_selected()",
+      "authz.support_read()",
+      "public.current_support_access()",
+    ],
+  ],
+  [
     "Integrity reads and repairs require a started scope and the one-time start is not installed yet",
     [
       "public.read_field_account_integrity(uuid, text, uuid)",
@@ -306,6 +315,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.close_eve_launch_canary(uuid, uuid, text, jsonb, text)",
       "platform.create_eve_model_policy_draft(uuid, jsonb, text, uuid)",
       "platform.designate_first_home(uuid, text, text)",
+      "platform.end_support_access(uuid)",
       "platform.evaluate_eve_model_policy_draft(uuid, uuid, text, text, jsonb, uuid)",
       "platform.eve_history(integer)",
       "platform.eve_retention_claim_artifact(uuid)",
@@ -327,7 +337,10 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
       "platform.lock_login(uuid, text)",
       "public.lock_login(uuid, text)",
+      "platform.open_support_access(uuid, text, integer)",
+      "platform.open_support_grants()",
       "platform.operator_handoff_target(uuid, uuid, text, text)",
+      "platform.operator_organizations(text, integer)",
       "platform.operator_session()",
       "platform.provision_tenant(text, text, text, text, text, text)",
       "platform.provision_tenant(text, text, text, text, text, text, text)",
@@ -350,12 +363,16 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.change_imports_switch(uuid, text, boolean, integer, jsonb, boolean)",
       "public.close_eve_launch_canary(uuid, text, jsonb, text)",
       "public.designate_first_home(uuid, text, text)",
+      "public.end_support_access(uuid)",
       "public.grant_eve_launch_permission(uuid, text, boolean, text)",
       "public.imports_sweep_settings()",
       "public.imports_switches(uuid)",
       "public.issue_admin_invitation(uuid, text, text, text)",
       "public.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
+      "public.open_support_access(uuid, text, integer)",
+      "public.open_support_grants()",
       "public.operator_handoff_target(uuid, uuid, text, text)",
+      "public.operator_organizations(text, integer)",
       "public.platform_activate_eve_model_policy(uuid, uuid, uuid, uuid)",
       "public.platform_apply_eve_model_budget_override(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
       "public.platform_create_eve_model_policy_draft(uuid, jsonb, text, uuid)",
@@ -416,6 +433,22 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
   [
     "Finds nothing: the seed holds no partner whom a missionary removed from partners-only updates",
     ["public.missionary_removed_update_readers(uuid[])"],
+  ],
+  [
+    "Answers only the staff roles that hold Security Clearance and how many people that is, which are the same in both organizations",
+    [
+      "public.read_security_clearance()",
+      "tenant_guard.read_security_clearance(uuid)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's worker: the caller holds Security Clearance, so there is nothing to ask for",
+    [
+      "public.request_identity_access(uuid, uuid, text, integer)",
+      "public.start_identity_emergency(uuid, uuid, text)",
+      "tenant_guard.request_identity_access(uuid, uuid, uuid, text, integer)",
+      "tenant_guard.start_identity_emergency(uuid, uuid, uuid, text)",
+    ],
   ],
   [
     "Refused after finding the caller's domain: it is already active",
@@ -485,6 +518,20 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     [
       "public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text)",
       "tenant_guard.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's monthly gift: the call names a fund and a missionary, and a line goes to one",
+    [
+      "public.change_recurring_destination(uuid, uuid, uuid, uuid, uuid, date, integer, text)",
+      "tenant_guard.change_recurring_destination(uuid, uuid, uuid, uuid, uuid, date, integer, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's monthly gift: the seeded gift has one line, and the last line only stops with the gift",
+    [
+      "public.end_recurring_line(uuid, uuid, uuid, date, integer, text)",
+      "tenant_guard.end_recurring_line(uuid, uuid, uuid, date, integer, text)",
     ],
   ],
   [

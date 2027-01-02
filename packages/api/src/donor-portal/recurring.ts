@@ -3,6 +3,9 @@ import { z } from "zod";
 
 import {
   DonorCommitment,
+  RECURRING_LINE_ACTIONS,
+  RecurringChangePreview,
+  RecurringDestination,
   RecurringPausePreview,
 } from "../donate/recurring-contract";
 import type {
@@ -44,7 +47,7 @@ const pauseAnswer = answer.extend({ op_id: z.guid().nullable() });
 
 const CHANGED = "This gift has changed. Reload before trying again.";
 
-const PAUSE_BUSY =
+const CHANGE_BUSY =
   "An earlier change to this gift is still being confirmed, so nothing was changed. Try again later.";
 
 const REFUSALS = new Map<
@@ -91,6 +94,79 @@ const REFUSALS = new Map<
   [
     "recurring_pause_unchanged",
     { status: 409, text: "This gift is already paused that way." },
+  ],
+  [
+    "recurring_target_unavailable",
+    {
+      status: 409,
+      text: "This destination isn’t open for monthly gifts any more. Choose another one.",
+    },
+  ],
+  [
+    "recurring_target_unchanged",
+    { status: 409, text: "This gift already goes there." },
+  ],
+  [
+    "recurring_line_ending",
+    {
+      status: 409,
+      text: "Part of this gift is ending, so nothing was changed. Try again when it has ended.",
+    },
+  ],
+  [
+    "recurring_last_line",
+    {
+      status: 409,
+      text: "This is the only part of your gift that goes on. To end it, stop the monthly gift.",
+      code: "last_line",
+    },
+  ],
+  [
+    "recurring_rest_too_small",
+    {
+      status: 409,
+      text: "The rest of your gift would be too small to charge. Raise it first, or stop the monthly gift.",
+    },
+  ],
+  [
+    "recurring_last_date_invalid",
+    { status: 409, text: "Choose a last day on or after your next gift." },
+  ],
+  [
+    "recurring_last_date_unchanged",
+    { status: 409, text: "This part of your gift already ends that way." },
+  ],
+  [
+    "recurring_next_date_invalid",
+    {
+      status: 409,
+      text: "Choose a day from two days from now, before the gift that follows your next one.",
+    },
+  ],
+  [
+    "recurring_date_after_last",
+    {
+      status: 409,
+      text: "That day is after the last day of part of your gift. Choose an earlier day, or change the last day first.",
+    },
+  ],
+  [
+    "recurring_date_unavailable",
+    {
+      status: 409,
+      text: "The date can change once the unpaid gift is settled.",
+    },
+  ],
+  [
+    "recurring_date_paused",
+    { status: 409, text: "Resume your gift before you change its date." },
+  ],
+  [
+    "recurring_date_skipped",
+    {
+      status: 409,
+      text: "You asked to skip a gift. You can change the date after that day.",
+    },
   ],
 ]);
 
@@ -183,9 +259,18 @@ type ChangeCommand =
 
 type PauseCommand = "pause_recurring_gift" | "resume_recurring_gift";
 
+type LineCommand =
+  | "change_recurring_destination"
+  | "set_recurring_last_date"
+  | "end_recurring_line"
+  | "change_recurring_next_date";
+
 type DonorCommand =
   | ChangeCommand
   | PauseCommand
+  | LineCommand
+  | "preview_recurring_change"
+  | "list_recurring_destinations"
   | "preview_recurring_pause"
   | "donor_recurring_commitments"
   | "donor_live_recurring_commitments"
@@ -202,6 +287,48 @@ export type DonorRecurringRpc = <Name extends DonorCommand>(
   data: unknown;
   error: { code?: string; message?: string } | null;
 }>;
+
+const SAYS_WHY_IT_WAITS: ReadonlySet<DonorCommand> = new Set([
+  "pause_recurring_gift",
+  "resume_recurring_gift",
+  "preview_recurring_pause",
+  "change_recurring_destination",
+  "set_recurring_last_date",
+  "end_recurring_line",
+  "change_recurring_next_date",
+  "preview_recurring_change",
+]);
+
+const lineCommand = { ...command, lineId: z.guid(), nextDate: z.iso.date() };
+
+const target = {
+  fundId: z.guid().nullable(),
+  missionaryId: z.guid().nullable(),
+};
+
+const oneTarget = (input: {
+  fundId: string | null;
+  missionaryId: string | null;
+}) => (input.fundId === null) !== (input.missionaryId === null);
+
+const ONE_TARGET = "Choose one destination.";
+
+const changeChoice = z
+  .object({
+    action: z.enum(RECURRING_LINE_ACTIONS),
+    lineId: z.guid().nullable(),
+    date: z.iso.date().nullable(),
+    ...target,
+  })
+  .refine((choice) => choice.action !== "destination" || oneTarget(choice), {
+    error: ONE_TARGET,
+  })
+  .refine(
+    (choice) => (choice.action === "next_date") === (choice.lineId === null),
+    { error: "Choose one part of the gift." },
+  );
+
+export type RecurringChangeChoice = z.input<typeof changeChoice>;
 
 type Dependencies = {
   tenantId: string;
@@ -255,11 +382,9 @@ export function donorRecurring({
 
     if (
       error.message === "recurring_change_unsendable" &&
-      (name === "pause_recurring_gift" ||
-        name === "resume_recurring_gift" ||
-        name === "preview_recurring_pause")
+      SAYS_WHY_IT_WAITS.has(name)
     ) {
-      throw new ApiHttpError(409, PAUSE_BUSY);
+      throw new ApiHttpError(409, CHANGE_BUSY);
     }
 
     if (error.code === "40001" || error.code === "55000") {
@@ -301,7 +426,7 @@ export function donorRecurring({
     return result;
   }
 
-  async function enqueuePause<Name extends PauseCommand>(
+  async function enqueueLater<Name extends PauseCommand | LineCommand>(
     name: Name,
     args: CommandArgs<Name>,
   ) {
@@ -386,7 +511,7 @@ export function donorRecurring({
         })
         .parse(body);
 
-      return await enqueuePause("pause_recurring_gift", {
+      return await enqueueLater("pause_recurring_gift", {
         ...changeArgs(groupId, input),
         p_starts_on: input.startsOn,
         p_resumes_on: input.resumesOn,
@@ -397,7 +522,7 @@ export function donorRecurring({
         .strictObject({ ...command, endsOn: z.iso.date() })
         .parse(body);
 
-      return await enqueuePause("resume_recurring_gift", {
+      return await enqueueLater("resume_recurring_gift", {
         ...changeArgs(groupId, input),
         p_ends_on: input.endsOn,
       });
@@ -413,6 +538,80 @@ export function donorRecurring({
           p_group: groupId,
           p_action: action,
           p_resumes_on: z.iso.date().nullable().parse(resumesOn),
+        }),
+      );
+    },
+    async destination(groupId: string, body: Json) {
+      const input = z
+        .strictObject({ ...lineCommand, ...target })
+        .refine(oneTarget, { error: ONE_TARGET })
+        .parse(body);
+
+      return await enqueueLater("change_recurring_destination", {
+        ...changeArgs(groupId, input),
+        p_line: input.lineId,
+        p_fund: input.fundId,
+        p_missionary: input.missionaryId,
+        p_next: input.nextDate,
+      });
+    },
+    async lastDate(groupId: string, body: Json) {
+      const input = z
+        .strictObject({ ...lineCommand, lastDate: z.iso.date().nullable() })
+        .parse(body);
+
+      return await enqueueLater("set_recurring_last_date", {
+        ...changeArgs(groupId, input),
+        p_line: input.lineId,
+        p_last: input.lastDate,
+        p_next: input.nextDate,
+      });
+    },
+    async endLine(groupId: string, body: Json) {
+      const input = z.strictObject(lineCommand).parse(body);
+
+      return await enqueueLater("end_recurring_line", {
+        ...changeArgs(groupId, input),
+        p_line: input.lineId,
+        p_next: input.nextDate,
+      });
+    },
+    async nextDate(groupId: string, body: Json) {
+      const input = z
+        .strictObject({
+          ...command,
+          date: z.iso.date(),
+          nextDate: z.iso.date(),
+        })
+        .parse(body);
+
+      return await enqueueLater("change_recurring_next_date", {
+        ...changeArgs(groupId, input),
+        p_date: input.date,
+        p_next: input.nextDate,
+      });
+    },
+    async previewChange(groupId: string, choice: RecurringChangeChoice) {
+      const asked = changeChoice.parse(choice);
+
+      return RecurringChangePreview.parse(
+        await call("preview_recurring_change", {
+          p_tenant: tenantId,
+          p_group: groupId,
+          p_action: asked.action,
+          p_line: asked.lineId,
+          p_fund: asked.fundId,
+          p_missionary: asked.missionaryId,
+          p_date: asked.date,
+        }),
+      );
+    },
+    async destinations(groupId: string, search: string | null) {
+      return RecurringDestination.array().parse(
+        await call("list_recurring_destinations", {
+          p_tenant: tenantId,
+          p_group: groupId,
+          p_search: z.string().max(200).nullable().parse(search),
         }),
       );
     },

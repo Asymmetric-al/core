@@ -8,6 +8,7 @@ import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mj
 import { readRowId } from "../../fixtures/pg-results";
 import { isLocalHostname } from "../playwright-shared";
 import { requireValue } from "./require-value";
+import { deleteSensitiveReads } from "../../fixtures/sensitive-reads";
 
 const createdUserSchema = z.object({ id: z.string() });
 const profileRowsSchema = z.array(z.object({ user_id: z.string() }));
@@ -303,6 +304,7 @@ export async function removeDonorPortalFixture(dbUrl: string, userId: string) {
 
 async function removeMemberships(dbUrl: string, userId: string) {
   await donorFixtureTransaction(dbUrl, async (db) => {
+    await deleteSensitiveReads(db, [userId]);
     await db.query("delete from authz.memberships where user_id=$1", [userId]);
   });
 }

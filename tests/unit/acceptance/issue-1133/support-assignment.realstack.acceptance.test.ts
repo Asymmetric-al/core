@@ -1,4 +1,7 @@
-import { filesFrom as booksFilesFrom } from "../issue-3702/books-files";
+import {
+  filesFrom as booksFilesFrom,
+  NAMES_MIGRATIONS,
+} from "../issue-3702/books-files";
 import { filesFrom, newestFirst } from "./field-files";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -108,6 +111,10 @@ const LATER_MIGRATIONS = [
   "20270357348000_al3702_accounting_periods.sql",
   NEXT_MIGRATION,
 ];
+
+const WITHOUT_NAMES = LATER_MIGRATIONS.toReversed().filter(
+  (file) => !NAMES_MIGRATIONS.some((name) => name === file),
+);
 
 const RIGHTS = [
   "field_accounts.manage_assignments",
@@ -1267,7 +1274,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(insideOneTransaction(MIGRATION));
         await expect(catalogOf(db)).resolves.toEqual(catalog);
 
-        for (const later of LATER_MIGRATIONS.toReversed()) {
+        for (const later of WITHOUT_NAMES) {
           await db.query(insideOneTransaction(later));
         }
       });

@@ -99,6 +99,7 @@ import {
 import type { MemberCareStep } from "./member-care-access";
 import { ReadAfterWriteFailed, writeFailure } from "./member-write";
 import type { AfterUnknownWrite } from "./member-write";
+import { SecurityClearanceSection } from "./security-clearance";
 import {
   STAFF_SUBROLE_OPTIONS,
   loadPendingInvitations,
@@ -1973,6 +1974,8 @@ function MembersDirectory({
             </>
           )}
         </section>
+
+        {canManage ? <SecurityClearanceSection /> : null}
 
         {canManage ? (
           <MemberCareAccessSection
