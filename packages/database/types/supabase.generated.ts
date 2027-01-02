@@ -15138,6 +15138,7 @@ export type Database = {
       profiles: {
         Row: {
           avatar_url: string | null;
+          closed_at: string | null;
           created_at: string | null;
           display_name: string | null;
           email: string | null;
@@ -15154,6 +15155,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           avatar_url?: string | null;
+          closed_at?: string | null;
           created_at?: string | null;
           display_name?: string | null;
           email?: string | null;
@@ -15169,6 +15171,7 @@ export type Database = {
         };
         Update: {
           avatar_url?: string | null;
+          closed_at?: string | null;
           created_at?: string | null;
           display_name?: string | null;
           email?: string | null;
@@ -21678,6 +21681,24 @@ export type Database = {
         Returns: Json;
       };
       claim_file_removal: { Args: { p_file_id: string | null }; Returns: Json };
+      claim_identity_obligations: {
+        Args: {
+          p_id?: string | null;
+          p_kinds: string[] | null;
+          p_limit: number | null;
+        };
+        Returns: {
+          attempt: number;
+          bucket: string;
+          created_before: string;
+          kind: string;
+          lease: string;
+          obligation_id: string;
+          target: string;
+          tenant_id: string;
+          user_id: string;
+        }[];
+      };
       claim_import_chunk: { Args: { p_phase: string | null }; Returns: Json };
       claim_import_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       claim_media_generation_purges: {
@@ -21739,6 +21760,10 @@ export type Database = {
       clear_sign_in_account: {
         Args: { p_account: string | null };
         Returns: undefined;
+      };
+      close_account: {
+        Args: { p_session_id: string | null; p_user_id: string | null };
+        Returns: Json;
       };
       close_eve_launch_canary: {
         Args: {
@@ -23475,6 +23500,15 @@ export type Database = {
         Args: { p_finding_id: string | null };
         Returns: Json;
       };
+      erase_person: {
+        Args: {
+          p_party_id: string | null;
+          p_reason: string | null;
+          p_request_key: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       evaluate_eve_model_policy_draft: {
         Args: {
           p_actor_id: string | null;
@@ -23708,6 +23742,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      finish_identity_obligation: {
+        Args: {
+          p_error?: string | null;
+          p_id: string | null;
+          p_lease: string | null;
+        };
+        Returns: string;
+      };
       finish_import_file_read: {
         Args: {
           p_column_ends: Json | null;
@@ -23886,6 +23928,19 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: boolean;
+      };
+      identity_image_keys: {
+        Args: { p_id: string | null; p_lease: string | null };
+        Returns: string[];
+      };
+      identity_obligation_health: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          kind: string;
+          most_attempts: number;
+          oldest_owed_at: string;
+          open_count: number;
+        }[];
       };
       import_bank_statement: {
         Args: {
@@ -24168,6 +24223,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      issue_closure_code: {
+        Args: {
+          p_code_digest: string | null;
+          p_session_id: string | null;
+          p_user_id: string | null;
+        };
+        Returns: Json;
+      };
       issue_domain_check_start: {
         Args: Record<PropertyKey, never>;
         Returns: string;
@@ -24410,6 +24473,10 @@ export type Database = {
           name: string;
           public_note: string;
         }[];
+      };
+      lock_login: {
+        Args: { p_reason: string | null; p_user_id: string | null };
+        Returns: Json;
       };
       log_care_activity: {
         Args: {
@@ -26423,6 +26490,14 @@ export type Database = {
           surface: string;
           tenant_id: string;
         }[];
+      };
+      prove_closure_code: {
+        Args: {
+          p_code_digest: string | null;
+          p_session_id: string | null;
+          p_user_id: string | null;
+        };
+        Returns: boolean;
       };
       provision_tenant:
         | {
@@ -28451,6 +28526,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      retry_identity_stops: { Args: { p_limit: number | null }; Returns: Json };
       reveal_site_release: {
         Args: {
           p_reason: string | null;

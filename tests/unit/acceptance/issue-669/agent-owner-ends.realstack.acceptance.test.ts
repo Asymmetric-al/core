@@ -35,6 +35,7 @@ import {
 import { REFUSED, accountOf, actAsAgent, memberOf, one } from "./nhi-harness";
 
 const WRITERS = [
+  "private.end_memberships(uuid,uuid[])",
   "private.grant_linked_donor_membership(uuid,uuid,uuid)",
   "private.transfer_donor_rights(uuid,uuid,uuid,boolean,text,text)",
   "tenant_guard.accept_membership_invitation(text,text)",
@@ -416,6 +417,22 @@ describe.skipIf(!ADMIN_URL)("AL-2310: an agent ends with its owner", () => {
         await expect(agentRow(db, agent.id)).resolves.toEqual(LIVE);
       }));
   });
+
+  it("stops only the departing owner's agents when identity operations end a membership", () =>
+    inTx(db, async () => {
+      const { anna, ben, tenant } = await administrators(db);
+      const departing = await made(db, anna);
+      const staying = await made(db, ben, { name: "Another book" });
+      await role(db, null);
+      await db.query("SELECT private.end_memberships($1, $2)", [
+        tenant,
+        [anna.user],
+      ]);
+      await expect(agentRow(db, departing.id)).resolves.toEqual(
+        stoppedBy("owner_left"),
+      );
+      await expect(agentRow(db, staying.id)).resolves.toEqual(LIVE);
+    }));
 
   it("knows every function that writes a membership: a new one gets a case here", async () => {
     const { rows } = await db.query(
