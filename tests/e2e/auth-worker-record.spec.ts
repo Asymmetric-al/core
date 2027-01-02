@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { z } from "zod";
 
-import { waitForOverlayOpen } from "./helpers/overlay";
+import { waitForMotionToEnd, waitForOverlayOpen } from "./helpers/overlay";
 
 import {
   readAuthMailEnv,
@@ -100,6 +100,8 @@ async function selectDemoLegalEntityIfShown(dialog: Locator) {
 }
 
 async function expectAccessible(page: Page, scope?: string) {
+  await waitForMotionToEnd(page.locator("html"));
+
   const builder = new AxeBuilder({ page }).withTags([
     "wcag2a",
     "wcag2aa",

@@ -2,6 +2,7 @@ import { LEFT_OUT_REASONS } from "@asym/api/admin/accounting/releases-answer";
 import type {
   AccountingClose,
   CloseBankAccount,
+  CloseUnexplained,
   CloseCode,
   CloseFinding,
   CloseItem,
@@ -324,18 +325,21 @@ export const bankName = ({ number, name }: CloseBankAccount) =>
 
 interface Names {
   dayName: (day: string) => string;
+  monthName: (month: string) => string;
 }
 
-export function bankWords(
+function ownWords(
   { status, reconciledThrough, differenceCents }: CloseBankAccount,
-  { dayName }: Names,
+  dayName: Names["dayName"],
 ) {
   if (status === "account_retired") {
     return "This retired account still has a balance at month end. Check its entries to see when the balance reached zero.";
   }
 
   if (status === "account_not_linked") {
-    return "Link this account under “Bank reconciliation” and reconcile it before closing the month.";
+    return differenceCents === null
+      ? "No bank account in Asym belongs to it, and nobody knows yet how much it holds."
+      : `No bank account in Asym belongs to it, so no statement proves its ${inDollars(differenceCents)}. That is the balance of each fund, added up without minus signs.`;
   }
 
   const off =
@@ -359,8 +363,69 @@ export function bankWords(
     .join(" ");
 }
 
+const LINK_FIRST = {
+  linked: null,
+  replaced: "Link it to an account of its own under “Bank reconciliation” and",
+  unlinked: "Link it to an account again under “Bank reconciliation” and",
+} satisfies Record<CloseUnexplained["link"], string | null>;
+
+function lastDayOf(month: string) {
+  const day = new Date(`${month}T00:00:00Z`);
+  day.setUTCMonth(day.getUTCMonth() + 1, 0);
+
+  return day.toISOString().slice(0, 10);
+}
+
+function unexplainedWords(
+  { bankAccount, link, month, amountCents }: CloseUnexplained,
+  { dayName, monthName }: Names,
+) {
+  const linkFirst = LINK_FIRST[link];
+
+  if (month === null) {
+    return `The bank account “${bankAccount}” belongs to no account any more, but Asym still has bank rows or a statement balance of it, so nobody knows how far it is off. ${linkFirst} finish its statement, or withdraw its statement file under “Bank” if it doesn’t belong here.`;
+  }
+
+  const amount =
+    amountCents === null ? "an unknown amount" : inDollars(amountCents);
+
+  const [found, statement] =
+    bankAccount === null
+      ? ["here when no bank account belonged to it", "this account"]
+      : [`unexplained at “${bankAccount}”`, "it"];
+
+  return [
+    `${monthName(month)} was closed with ${amount} ${found},`,
+    `and since then nobody finished a statement of ${statement} that reaches ${dayName(lastDayOf(month))}.`,
+    linkFirst === null ? "Finish one," : `${linkFirst} finish one,`,
+    `or correct what is wrong, reopen ${monthName(month)} and close it without this exception.`,
+  ].join(" ");
+}
+
+export function bankWords(bank: CloseBankAccount, names: Names) {
+  const beforeTheBooks = bank.openItemsCents - bank.takenBackCents;
+
+  return [
+    bank.status === "not_explained" ? null : ownWords(bank, names.dayName),
+    beforeTheBooks > 0
+      ? `${inDollars(beforeTheBooks)} of that is from before your books began: the bank hasn’t shown it yet, or your books don’t have it.`
+      : null,
+    bank.takenBackCents > 0
+      ? `An entry that the bank had confirmed was taken back: ${inDollars(bank.takenBackCents)}. Match the reversal with the entry that replaces it, or enter what this money was.`
+      : null,
+    ...bank.unexplained.map((one) => unexplainedWords(one, names)),
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
+}
+
 const isNotLinked = ({ status }: CloseBankAccount) =>
   status === "account_not_linked" || status === "account_retired";
+
+export const reasonHint = (bank: CloseBankAccount) =>
+  isNotLinked(bank)
+    ? "If it is cash, say when it was counted and how much there was, for example: “Counted on September 30: 50.00.”"
+    : null;
 
 function reconcileFirst(banks: readonly CloseBankAccount[]) {
   if (banks.some(isNotLinked)) {
@@ -376,11 +441,20 @@ export const acceptLater = (banks: readonly CloseBankAccount[]) =>
 export const acceptNow = (banks: readonly CloseBankAccount[]) =>
   `${reconcileFirst(banks)} Or accept ${banks.length === 1 ? "it as it is: say why below" : "them as they are: say why for each below"}, and close the month.`;
 
-export const yearEndWords = (cents: number | null) =>
+export const yearEndWords = (
+  cents: number | null,
+  banks: readonly CloseBankAccount[],
+) =>
   [
     cents === null
       ? "Your accounting rules allow no difference at the end of a fiscal year, so every cent has to be explained first."
       : `Your accounting rules allow a difference of up to ${inDollars(cents)} for all bank accounts together at the end of a fiscal year, and only when every difference is known.`,
+    banks.some(isNotLinked)
+      ? "An account that no bank account in Asym belongs to counts with all of its balance."
+      : null,
+    banks.some(({ unexplained }) => unexplained.length > 0)
+      ? "For each bank account the larger amount counts: what is off now, or what an earlier month was closed with."
+      : null,
   ]
     .filter((part) => part !== null)
     .join(" ");

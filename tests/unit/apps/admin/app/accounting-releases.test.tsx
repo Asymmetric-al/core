@@ -404,7 +404,7 @@ describe("AL-1062: the review of the gifts to release", () => {
     ).getAllByRole("listitem");
 
     expect(row?.textContent).toMatch(
-      /Tax status not confirmed\$20\.00Your team settles this in Contributions\./u,
+      /What the donor received isn’t settled\$20\.00Your team opens each gift in Contributions and answers “What the donor received”/u,
     );
     expect(says(view)).toContain("Gifts still waiting there aren’t in these");
     expect(says(view)).toMatch(/2 gifts dated before your books opened/u);
@@ -531,9 +531,40 @@ describe("AL-1062: the review of the gifts to release", () => {
     ).getAllByRole("listitem")[0];
 
     expect(row?.textContent).toContain(
-      "Your team settles this under “Donor terms” on this page. It also counts the gifts nobody can decide there yet.",
+      "Your team settles this under “Donor terms” on this page, and at its end for the gifts your team placed. A few gifts can’t be decided there yet, and it says which.",
     );
     expect(row?.textContent).not.toContain("Nothing for your team to do");
+  });
+
+  it("sends nobody to a page that can't end the wait of what the donor received", async () => {
+    answers.review = reviewed({
+      gifts: [
+        gift(1, 100, { state: "waits", reason: "contribution_not_confirmed" }),
+        gift(2, 200, { state: "waits", reason: "exchange_payment" }),
+      ],
+      recorded: [],
+      reviewSha256: null,
+    });
+    const view = await show();
+    const list = view.getByRole("list", { name: "Left out, and why" });
+    const rows = within(list).getAllByRole("listitem");
+
+    const saying = (words: string) =>
+      rows.find(({ textContent }) => textContent.includes(words))?.textContent;
+
+    const unanswered = saying("What the donor received isn’t settled");
+    expect(unanswered).toContain("under “Funds” in Settings");
+    expect(unanswered).toContain(
+      "“The gift is an item, not money” is no answer for money paid online.",
+    );
+    expect(unanswered).toContain(
+      "If your team changed the split, every line may need the same answer.",
+    );
+    expect(unanswered).not.toMatch(/tax/iu);
+
+    const bought = saying("Gifts the donor got something for");
+    expect(bought).toContain("Nothing for your team to do.");
+    expect(bought).not.toMatch(/Contributions|Settings/u);
   });
 
   it.each<[ReviewedGift["reason"], RegExp]>([

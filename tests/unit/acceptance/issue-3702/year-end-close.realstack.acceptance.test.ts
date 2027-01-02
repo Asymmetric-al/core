@@ -18,6 +18,7 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { line, posted } from "./accounting-entries-harness";
 import {
   act,
   month,
@@ -258,6 +259,94 @@ describe.skipIf(!ADMIN_URL)(
           );
         }));
 
+      it("asks for every account that holds money or belongs to a bank account, and for no other", () =>
+        atDesk(async (books) => {
+          const { org, general, other } = books;
+          await finishedMonth(db, books, -3, OPENED_WITH);
+
+          const added = [];
+
+          for (const number of ["1010", "1020", "1030"]) {
+            const made = readRow(
+              await change(
+                db,
+                org,
+                adding(org, { p_number: number, p_name: `Bank ${number}` }),
+              ),
+            );
+
+            expect(made).toMatchObject(APPLIED);
+            added.push(readText(made.account_id));
+          }
+
+          const [withLine = "", withBank = "", later = ""] = added;
+          await expect(bankFinding(db, org, THIRD)).resolves.toStrictEqual(
+            CLEAR,
+          );
+
+          const into = async (id: string, date: string) =>
+            await posted(db, org, {
+              entry_date: date,
+              entry_kind: "ordinary",
+              reason: "Cash of the summer camp.",
+              reference: null,
+              correction: null,
+              corrects_entry_id: null,
+              lines: [
+                line({ id, accountRole: "bank" }, general, "debit", 500),
+                line(other, general, "credit", 500),
+              ],
+            });
+
+          await into(later, day(-2, 1));
+          await expect(bankFinding(db, org, THIRD)).resolves.toStrictEqual(
+            CLEAR,
+          );
+          await into(withLine, lastDay(-3));
+
+          const bank = await addAccount(db, org, { p_label: "Savings" });
+          await applied(
+            db,
+            org,
+            "link_bank_ledger",
+            linking(org, bank, withBank),
+          );
+
+          await expect(bankFinding(db, org, THIRD)).resolves.toStrictEqual({
+            state: "open",
+            found: 2,
+            amount: null,
+            items: [
+              {
+                id: withLine,
+                why: "account_not_linked",
+                reconciled_through: null,
+                difference: 500,
+              },
+              {
+                id: withBank,
+                why: "not_reconciled",
+                reconciled_through: null,
+                difference: null,
+              },
+            ],
+          });
+
+          const counted = { account_id: withLine, reason: "Petty cash." };
+          await expect(closeWith(books, THIRD, counted)).resolves.toStrictEqual(
+            unfinished(BANK_CODE),
+          );
+          await act(db, org, "reopen_to_open", THIRD);
+          await expect(
+            closeWith(books, THIRD, counted, {
+              account_id: withBank,
+              reason: "A new account.",
+            }),
+          ).resolves.toMatchObject(APPLIED);
+        }));
+    });
+
+    describe("an exception that a person accepts", () => {
       it("closes the month with a reason for each account, and keeps what was known", () =>
         atDesk(async (books) => {
           const { org, ledger } = books;
@@ -277,6 +366,9 @@ describe.skipIf(!ADMIN_URL)(
               status: "not_reconciled",
               reconciled_through: null,
               reconciliation_id: null,
+              bank_account_id: books.bank,
+              open_items: 0,
+              unexplained: [],
               difference: "unknown",
               policy_version: null,
             },
@@ -435,6 +527,67 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the last month of a fiscal year", () => {
+      it("stays open for one cent, also from a month that closed on an exception, until it is explained", () =>
+        atDesk(async (books) => {
+          const { org, general } = books;
+          const cent = day(-3, 25);
+          await yearEndsWith(db, org, LAST);
+
+          const third = await begunMonth(db, books, -3, OPENED_WITH + 1, [
+            bankRow(cent, 1, "One cent"),
+          ]);
+
+          await expect(bankFinding(db, org, THIRD)).resolves.toStrictEqual(
+            waits(books, "not_reconciled", null, 1),
+          );
+          await expect(
+            closeWith(books, THIRD, because(books)),
+          ).resolves.toMatchObject(APPLIED);
+          await expect(
+            closeWith(books, SECOND, because(books)),
+          ).resolves.toMatchObject(APPLIED);
+          await expect(
+            closeWith(books, LAST, because(books)),
+          ).resolves.toStrictEqual(unfinished(YEAR_CODE));
+          await expect(
+            bankFinding(db, org, LAST, YEAR_CODE),
+          ).resolves.toStrictEqual(waits(books, "not_reconciled", null, null));
+
+          await act(
+            db,
+            org,
+            "reopen_to_soft_closed",
+            THIRD,
+            await tenantAdmin(db, org),
+          );
+
+          const entry = await moved(db, books, general, cent, 1, {
+            entry_kind: "adjusting",
+          });
+
+          await match(db, org, third, [
+            together([await bankId(db, org, third, "One cent")], [{ entry }]),
+          ]);
+          await finish(db, org, third);
+
+          for (const offset of [-2, -1]) {
+            await finish(
+              db,
+              org,
+              await begunMonth(db, books, offset, OPENED_WITH + 1),
+            );
+          }
+
+          for (const start of [THIRD, SECOND, LAST]) {
+            await closed(db, org, start);
+          }
+
+          expect((await recordsOf(db, org)).at(-1)?.content).toMatchObject({
+            closes_year: true,
+            exceptions: [],
+          });
+        }));
+
       it("closes the year when every account is reconciled through its last day, whatever closed on an exception before", () =>
         atDesk(async (books) => {
           const { org } = books;

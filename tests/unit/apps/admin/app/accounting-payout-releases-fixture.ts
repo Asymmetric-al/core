@@ -64,6 +64,7 @@ export const left = (
   event: "payout_left",
   amount,
   fromTheOpening: null,
+  byHand: null,
   byBalance: null,
   reversesPayoutId: null,
   failureCode: null,
@@ -195,6 +196,7 @@ export const MADE: ReleaseSummary = {
     left: { payouts: 1, amount: 16_702 },
     arrived: { payouts: 1, amount: 16_702 },
     returned: NONE_MOVED,
+    takenBack: NONE_MOVED,
   },
   periodStart: "2026-02-01",
   currency: "usd",
@@ -215,6 +217,7 @@ const releasedStep = (
   factId: idOf(place),
   payoutId: "po_1",
   event,
+  byHand: false,
   amount: 16_702,
   entryId: `entry-${place}`,
   dates: {

@@ -79,6 +79,7 @@ import {
   matchesListedRoute,
   matchesProtectedPrefix,
 } from "./route-matching";
+import { encodedPathname, resolveRoutePath } from "./route-path";
 import {
   isSharedDonorHost,
   isSharedDonorPage,
@@ -368,18 +369,17 @@ function endedSessionReason(
 
 function buildUnauthenticatedRedirectUrl(
   request: NextRequest,
+  page: { pathname: string; returnPathname: string },
   loginPath: string,
   rules: UnauthenticatedRedirectRule[],
   reason: SessionEndReason | null,
 ) {
-  const rule = findUnauthenticatedRedirectRule(request.nextUrl.pathname, rules);
+  const rule = findUnauthenticatedRedirectRule(page.pathname, rules);
   const redirectPath = rule?.redirectTo ?? loginPath;
   const shouldPreserveNext = rule?.preserveNext ?? true;
 
   const next = shouldPreserveNext
-    ? safeNextParam(
-        `${request.nextUrl.pathname}${donorRedirectSearch(request)}`,
-      )
+    ? safeNextParam(`${page.returnPathname}${donorRedirectSearch(request)}`)
     : null;
 
   const url = buildRedirectUrl(request, redirectPath, next);
@@ -615,7 +615,23 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       tenantAddress && !onName ? parseAddress(addressPathname) : null;
 
     const nameAddress = onName ? parseSubRoleAddress(addressPathname) : null;
-    const pathname = (address ?? nameAddress)?.innerPathname ?? addressPathname;
+
+    const sentPathname =
+      (address ?? nameAddress)?.innerPathname ?? addressPathname;
+
+    const resolved = tenantAddress
+      ? { pathname: sentPathname }
+      : resolveRoutePath(addressPathname);
+
+    if (resolved === null) {
+      return frontNotFound();
+    }
+
+    const { pathname } = resolved;
+
+    const returnPathname = tenantAddress
+      ? addressPathname
+      : encodedPathname(pathname);
 
     const inName = <Row extends { tenantId: string }>(rows: readonly Row[]) =>
       nameTenantId ? rows.filter((row) => row.tenantId === nameTenantId) : rows;
@@ -680,7 +696,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         return new NextResponse(null, { status: 404 });
       }
 
-      return withPathHeader(request, pathname, roleClass, name);
+      return withPathHeader(request, sentPathname, roleClass, name);
     }
 
     if (isStudioApi && !carriesSession) {
@@ -731,7 +747,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     if (doorway && (!carriesSession || !url || !key)) {
       return applyProtectedActionHeaders(
-        withPathHeader(request, pathname, roleClass, name),
+        withPathHeader(request, sentPathname, roleClass, name),
       );
     }
 
@@ -764,10 +780,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       }
 
       if (requiresAuthentication) {
-        logMissingSupabaseConfig(pathname, config);
+        logMissingSupabaseConfig(sentPathname, config);
 
         const redirectUrl = buildUnauthenticatedRedirectUrl(
           request,
+          { pathname, returnPathname },
           loginPath,
           unauthenticatedRedirects,
           endReason,
@@ -782,7 +799,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         return NextResponse.redirect(redirectUrl);
       }
 
-      return withPathHeader(request, pathname, roleClass, name);
+      return withPathHeader(request, sentPathname, roleClass, name);
     }
 
     const requestHeaders = forwardedRequestHeaders(
@@ -924,7 +941,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
       if (staffRefusal && doorway && isStaffExpiryRedirect(staffRefusal)) {
         return doorwayWithoutEndedSession(request, staffRefusal, (bare) =>
-          withPathHeader(bare, pathname, roleClass, name),
+          withPathHeader(bare, sentPathname, roleClass, name),
         );
       }
 
@@ -959,10 +976,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       options.donorAccountOrigin &&
       !accountTenantId &&
       !nameTenantId &&
-      isSharedDonorPage(request)
+      isSharedDonorPage(request, pathname)
     ) {
       const destination = await sharedDonorDestination(
         request,
+        pathname,
         user.id,
         supabase,
         options.donorAccountOrigin,
@@ -1156,6 +1174,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       return redirectWithCookies(
         buildUnauthenticatedRedirectUrl(
           request,
+          { pathname, returnPathname },
           loginPath,
           unauthenticatedRedirects,
           endReason,

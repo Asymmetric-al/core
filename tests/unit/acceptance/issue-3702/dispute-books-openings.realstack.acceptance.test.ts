@@ -80,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
       return { ...books, id };
     }
 
-    it("shows no dispute that was open at the opening, and holds its end back", () =>
+    it("books the win of a dispute the opening held, without booking the hold again", () =>
       inTx(db, async () => {
         const { org, gift, id } = await carriedDispute();
 
@@ -91,9 +91,13 @@ describe.skipIf(!ADMIN_URL)(
           on: ENDED,
           id,
         });
-        await expect(stateOf(db, org)).resolves.toStrictEqual(
-          waitsFor("dispute_open_at_the_opening", "dispute_won"),
-        );
+        await expect(stateOf(db, org)).resolves.toStrictEqual([
+          ["dispute_won", "in", null, ENDED],
+        ]);
+        await releaseRefunds(db, org);
+        await expect(stepsBooked(db, gift.gift)).resolves.toMatchObject([
+          { event: "dispute_won" },
+        ]);
       }));
 
     it("books a dispute of a gift from before the opening in the Fund that its terms name", () =>

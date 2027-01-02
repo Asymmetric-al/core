@@ -46,7 +46,15 @@ AS $$
               -> l.line_number::TEXT AS given
    ) AS t
    WHERE l.tenant_id = p_tenant_id AND l.posted_gift_id = p_posted_gift_id
-$$;`;
+$$;
+DO $owner$
+BEGIN
+  IF to_regprocedure('private.native_decisions_hold(private.accounting_posting_intents)') IS NOT NULL THEN
+    CREATE OR REPLACE FUNCTION private.native_decisions_hold(p_intent private.accounting_posting_intents)
+    RETURNS BOOLEAN LANGUAGE sql STABLE SET search_path = '' AS 'SELECT TRUE';
+  END IF;
+END
+$owner$;`;
 
 const BOOKS_OWNER = `
 CREATE OR REPLACE FUNCTION private.accounting_books_position(

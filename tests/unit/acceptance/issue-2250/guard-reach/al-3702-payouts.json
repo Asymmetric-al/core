@@ -7,7 +7,6 @@
     "private.accounting_opening_part(jsonb,jsonb,bigint) EXECUTE",
     "private.accounting_opening_rest(uuid,uuid,bigint,text,uuid) EXECUTE",
     "private.accounting_opening_shares(uuid,uuid,bigint,text) EXECUTE",
-    "private.accounting_payout_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,uuid[],text,text) EXECUTE",
     "private.accounting_payout_content(jsonb) EXECUTE",
     "private.accounting_payout_days(private.processor_payouts,text,text,date) EXECUTE",
     "private.accounting_payout_detail(uuid,uuid,uuid,text,integer,date,uuid) EXECUTE",

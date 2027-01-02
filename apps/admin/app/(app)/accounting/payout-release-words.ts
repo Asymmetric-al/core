@@ -7,12 +7,14 @@ import type {
   ReviewedPayout,
 } from "@asym/api/admin/accounting/payout-releases-answer";
 import type {
+  BookedPayoutEvent,
   PayoutEvent,
   PayoutTotals,
 } from "@asym/api/admin/accounting/processor-payouts";
 import type { RecordedLine } from "@asym/api/admin/accounting/releases-answer";
 
 import { inDollars } from "./amounts";
+import { counted } from "./bank-words";
 import {
   DATE_TO_COME,
   NEEDS_SUPPORT,
@@ -38,23 +40,27 @@ export const bankName = ({
   last4: string | null;
 }) => (last4 === null ? label : `${label} (ends in ${last4})`);
 
-const SENT: Record<PayoutEvent, string> = {
+const TAKEN_BACK = "Payout step, taken back";
+
+const SENT: Record<BookedPayoutEvent, string> = {
   payout_left: "Payout left your payment processor",
   payout_arrived: "Payout arrived at your bank",
   payout_returned: "Payout came back to your payment processor",
+  payout_taken_back: TAKEN_BACK,
 };
 
-const TAKEN: Record<PayoutEvent, string> = {
+const TAKEN: Record<BookedPayoutEvent, string> = {
   payout_left: "Your payment processor started to take money from your bank",
   payout_arrived: "Your bank paid your payment processor",
   payout_returned: "Your bank didn’t pay your payment processor",
+  payout_taken_back: TAKEN_BACK,
 };
 
 export const payoutName = ({
   event,
   amount,
 }: {
-  event: PayoutEvent;
+  event: BookedPayoutEvent;
   amount: number;
 }) => (amount < 0 ? TAKEN : SENT)[event];
 
@@ -70,16 +76,22 @@ export const payoutTotalsInWords = ({
   left,
   arrived,
   returned,
+  takenBack,
 }: PayoutTotals) =>
   [
-    { tally: left, does: "left your payment processor" },
-    { tally: arrived, does: "arrived at your bank" },
-    { tally: returned, does: "came back" },
+    {
+      tally: left,
+      counted: payoutsCounted,
+      does: "left your payment processor",
+    },
+    { tally: arrived, counted: payoutsCounted, does: "arrived at your bank" },
+    { tally: returned, counted: payoutsCounted, does: "came back" },
+    { tally: takenBack, counted: stepsCounted, does: "taken back" },
   ]
-    .flatMap(({ tally: { payouts, amount }, does }) =>
+    .flatMap(({ tally: { payouts, amount }, counted: countOf, does }) =>
       payouts === 0
         ? []
-        : [`${payoutsCounted(payouts)} ${does}, ${inDollars(amount)}`],
+        : [`${countOf(payouts)} ${does}, ${inDollars(amount)}`],
     )
     .join("; ");
 
@@ -99,7 +111,20 @@ export function payoutsInWords(steps: readonly Moved[]) {
     left: tallyOf("payout_left"),
     arrived: tallyOf("payout_arrived"),
     returned: tallyOf("payout_returned"),
+    takenBack: { payouts: 0, amount: 0 },
   });
+}
+
+const CHECK_DEPOSIT =
+  "Check the deposit date on your bank statement against your opening balances. Contact support to reconcile the payout.";
+
+export function unclearArrival(count: number) {
+  const advice =
+    count === 1
+      ? CHECK_DEPOSIT
+      : "Check the deposit dates on your bank statement against your opening balances. Contact support to reconcile the payouts.";
+
+  return `Asym can’t tell whether ${counted(count, "payout")} reached your bank before your books opened. ${advice}`;
 }
 
 export const PAYOUT_WAITS: Record<
@@ -140,18 +165,26 @@ export const PAYOUT_WAITS: Record<
     who: READS_AGAIN,
   },
   balance_differs: {
-    title:
-      "This payout isn’t what your books say your payment processor held for you",
+    title: "This payout doesn’t match the amount available",
     who: "Check the payout amount against the processor’s records. Asym can’t release it while the amounts differ. Contact support if the difference remains.",
+  },
+  later_payout_booked: {
+    title: "A payout that left later is already in your books",
+    who: "Asym worked out that one without this one, so it can’t tell any more which funds this money came from.",
   },
   opening_holds_less: {
     title:
       "It holds money from before your books opened, and your opening balances hold less than that",
     who: "Asym never fills in a difference. Contact support.",
   },
+  payout_arrival_unclear: {
+    title:
+      "Asym can’t tell whether this payout reached your bank before your books opened",
+    who: CHECK_DEPOSIT,
+  },
   payout_crosses_the_opening: {
     title:
-      "It had arrived at your bank before your books opened, and came back after that",
+      "Asym counts this payout as in your bank before your books opened, but it came back after that",
     who: NOT_RECORDED_YET,
   },
   payout_not_left: {
@@ -198,14 +231,12 @@ export const LATE_PAYOUT_WORDS: Record<LatePayout, LeftOutWords> = {
   payout_date_not_usable: DATE_TO_COME,
 };
 
-const isWait = (
-  reason: ReviewedPayout["reason"],
-): reason is keyof typeof PAYOUT_WAITS =>
+const isWait = (reason: string | null): reason is keyof typeof PAYOUT_WAITS =>
   reason !== null && Object.hasOwn(PAYOUT_WAITS, reason);
 
 const SHARED: Record<BalanceRule, (held: string) => string> = {
   shared: (held) =>
-    `Your payment processor doesn’t say which gifts are in this payout. It held ${held} for you in your books then, so each fund that had money there gives its part of it.`,
+    `Your books show ${held} at the payment processor. This payout takes part of that balance. Each fund with a positive balance contributes in proportion to its share.`,
   swept: () =>
     "This payout takes everything your payment processor held for you in your books then, so each fund gives exactly what it had there.",
 };
@@ -228,18 +259,39 @@ const ofABalance = (reason: PayoutWait, held: number | null) => {
 
   return reason === "balance_differs" && held !== null
     ? {
-        title: `${PAYOUT_WAITS.balance_differs.title}: ${inDollars(held)} then`,
+        title: `${PAYOUT_WAITS.balance_differs.title}. Your books show a total of ${inDollars(held)} at the payment processor.`,
         who: PAYOUT_WAITS.balance_differs.who,
       }
     : null;
+};
+
+const BY_HAND_WHO: Partial<Record<PayoutWait, string>> = {
+  opening_holds_less:
+    "Check which funds held this money when your books opened.",
+  amount_differs:
+    "Check how much belongs to each fund against the payout record.",
+  balance_differs: "Check each fund’s share against the processor’s records.",
+  payout_differs: "Check each fund’s share against the payout record.",
+  payout_crosses_the_opening:
+    "Asym can’t tell which funds its money came from.",
+  payout_unknown_kind:
+    "Asym can’t work out which funds its money belongs to by itself.",
+  movements_waiting:
+    "Asym can’t work out which funds every part belongs to by itself.",
 };
 
 export function waitInWords(
   {
     reason,
     byBalance,
+    byHand = null,
+    reversesPayoutId = null,
     reconciledUntil,
-  }: Pick<ReviewedPayout, "reason" | "byBalance" | "reconciledUntil">,
+  }: Pick<ReviewedPayout, "byBalance" | "reconciledUntil"> & {
+    reason: string | null;
+    byHand?: ReviewedPayout["byHand"];
+    reversesPayoutId?: ReviewedPayout["reversesPayoutId"];
+  },
   dayName: (day: string) => string,
 ): LeftOutWords | null {
   if (reason === "bank_balance_reconciled") {
@@ -255,10 +307,18 @@ export function waitInWords(
     return null;
   }
 
-  return (
+  const base =
     (byBalance ? ofABalance(reason, byBalance.held) : null) ??
-    PAYOUT_WAITS[reason]
-  );
+    PAYOUT_WAITS[reason];
+
+  const title =
+    reason === "payout_crosses_the_opening" && reversesPayoutId !== null
+      ? "Asym counts the payout it takes back as in your bank before your books opened"
+      : base.title;
+
+  const who = (byHand === null ? undefined : BY_HAND_WHO[reason]) ?? base.who;
+
+  return { title, who };
 }
 
 export const waitsByItself = ({ reason }: Pick<ReviewedPayout, "reason">) =>
@@ -315,15 +375,22 @@ const MOVEMENTS: Record<
     title: some(
       (what) => `${what} part of a dispute above what its gift had left`,
     ),
-    who: NOT_RECORDED_YET,
+    who: "Asym can’t record this activity yet.",
   },
   before_the_opening: {
     title: some((what) => `${what} only partly in your opening balances`),
-    who: NOT_RECORDED_YET,
+    who: "Asym can’t record this activity yet.",
+  },
+  opening_gift_unknown: {
+    title: (count) =>
+      count === 1
+        ? "1 gift has no matching fund at the opening"
+        : `${count.toLocaleString("en-US")} gifts have no matching fund at the opening`,
+    who: "Check the gift in Giving against your opening balances.",
   },
   movement_not_ready: {
     title: some((what) => `${what} of a kind Asym can’t record yet`),
-    who: "Nothing for your team to do.",
+    who: "Asym can’t record this activity yet.",
   },
   already_taken: {
     title: some((what) => `${what} already in another payout in your books`),
@@ -331,24 +398,51 @@ const MOVEMENTS: Record<
   },
   other_currency: {
     title: some((what) => `${what} in another currency`),
-    who: NOT_RECORDED_YET,
+    who: "Asym can’t record this activity yet.",
+  },
+  gift_given_back: {
+    title: some(
+      (what) =>
+        `${what} of a gift that was refunded, failed or was disputed before your team posted it`,
+    ),
+    who: "Your books have no entry of its own for this transaction, so Asym can’t tell by itself whose money it is.",
   },
   payment_failed: asOnThePayout("payment_failed"),
   identity_differs: asOnThePayout("identity_differs"),
   repeated: asOnThePayout("repeated"),
   not_in_giving: asOnThePayout("not_in_giving"),
   gift_not_posted: asOnThePayout("gift_not_posted"),
-  amount_differs: asOnThePayout("amount_differs"),
+  amount_differs: {
+    title: some(
+      (what) => `${what} recorded with another amount or fee in your books`,
+    ),
+    who: "Compare the gift in Contributions and its fee under “Processing fees” with the payout. Asym never fills in a difference.",
+  },
 };
 
-export function movementInWords({
-  reason,
-  count,
-  amount,
-}: ReviewedPayout["waits"][number]): LeftOutWords {
+const NOT_PLACED_BY_ASYM: ReadonlySet<MovementWait> = new Set([
+  "dispute_above_gift",
+  "before_the_opening",
+  "movement_not_ready",
+  "other_currency",
+  "cost_not_ready",
+]);
+
+export function movementInWords(
+  { reason, count, amount, gift }: ReviewedPayout["waits"][number],
+  byHand = false,
+): LeftOutWords {
   const { title, who } = MOVEMENTS[reason];
 
-  return { title: `${title(count)}, ${inDollars(amount)}`, who };
+  const reference = gift ? ` (${gift})` : "";
+
+  return {
+    title: `${title(count)}${reference}, ${inDollars(amount)}`,
+    who:
+      byHand && NOT_PLACED_BY_ASYM.has(reason)
+        ? "Asym can’t place this money in a fund by itself."
+        : who,
+  };
 }
 
 export const payoutsIn = ({ payouts }: Pick<PayoutReview, "payouts">) =>

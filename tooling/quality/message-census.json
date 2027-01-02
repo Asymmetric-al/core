@@ -47,7 +47,9 @@
     "RUN-049",
     "RUN-050",
     "RUN-051",
-    "RUN-052"
+    "RUN-052",
+    "RUN-053",
+    "RUN-054"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -1319,6 +1321,32 @@
     },
     {
       "id": "RUN-052",
+      "place": "The operations monitor counts overdue and uncertain deliveries. The database check sends nothing.",
+      "owner": "Operations",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "scripts/ops/operational-alerts/database.mts",
+          "symbol": "QUERIES",
+          "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-053",
+      "place": "The local operations monitor reports incidents and recovery to the responsible person and backup.",
+      "owner": "Operations",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-054",
       "place": "What an Asym operator may read under a support grant: for receipt mail, its purpose, state, error code and times.",
       "owner": "Platform",
       "disposition": "not_a_message",

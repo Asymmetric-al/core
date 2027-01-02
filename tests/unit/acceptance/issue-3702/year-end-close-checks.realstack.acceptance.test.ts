@@ -24,7 +24,12 @@ import {
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { line, posted } from "./accounting-entries-harness";
-import { month, periodAt, softClose } from "./accounting-periods-harness";
+import {
+  month,
+  periodAt,
+  softClose,
+  tenantAdmin,
+} from "./accounting-periods-harness";
 import {
   applied,
   bankId,
@@ -36,12 +41,14 @@ import {
   linking,
   match,
   moved,
+  plainDesk,
   together,
 } from "./bank-reconciliation-harness";
 import type { Desk } from "./bank-reconciliation-harness";
 import { filesFrom, undoing } from "./books-files";
 import { adding, change, retiring } from "./chart-of-accounts-harness";
 import {
+  BANK_ACCOUNTS_MIGRATION,
   HARD_CLOSE_MIGRATION,
   YEAR_END_MIGRATION,
   closed,
@@ -50,6 +57,7 @@ import {
   readClose,
   rowsRead,
   sendClose,
+  settleClose,
   tryToClose,
   unprovenIn,
   viewOf,
@@ -335,56 +343,6 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("will not accept a reason in place of linking an account with money", () =>
-      inTx(db, async () => {
-        const books = await desk(db);
-        const { org, general, other } = books;
-        await finishedMonth(db, books, -3, OPENED_WITH);
-
-        const made = readRow(
-          await change(
-            db,
-            org,
-            adding(org, { p_number: "1010", p_name: "Other bank" }),
-          ),
-        );
-
-        const id = readText(made.account_id);
-        await posted(db, org, {
-          entry_date: lastDay(-3),
-          entry_kind: "ordinary",
-          reason: "Cash of the summer camp.",
-          reference: null,
-          correction: null,
-          corrects_entry_id: null,
-          lines: [
-            line({ id, accountRole: "bank" }, general, "debit", 500),
-            line(other, general, "credit", 500),
-          ],
-        });
-        await softClose(db, org, THIRD);
-        await expect(bankFinding(db, org, THIRD)).resolves.toMatchObject({
-          state: "open",
-          found: 1,
-          items: [{ id, why: "account_not_linked", difference: null }],
-        });
-        await expect(
-          tryToClose(
-            db,
-            org,
-            THIRD,
-            withExceptions({
-              account_id: id,
-              reason: "No statement yet.",
-            }),
-          ),
-        ).resolves.toMatchObject({
-          outcome: "refused",
-          reason: "close_unfinished",
-          codes: [BANK_CODE],
-        });
-      }));
-
     describe("the migrations", () => {
       const REFUSED = { ok: false, code: "23514" };
 
@@ -422,7 +380,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(attempt(db, down)).resolves.toMatchObject(REFUSED);
         }));
 
-      it("refuse to go back over a month that closed on an exception, and over any closed month", () =>
+      it("protect the exception and require year end to be undone before hard close", () =>
         inTx(db, async () => {
           const books = await desk(db);
           const { org } = books;
@@ -436,6 +394,118 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             attempt(db, migration(`rollback_${HARD_CLOSE_MIGRATION}`)),
           ).resolves.toMatchObject({ ok: false, code: "55000" });
+        }));
+
+      it("refuse to undo hard close over a closed month after undoing year end", () =>
+        inTx(db, async () => {
+          await role(db, null);
+          await db.query(asShipped);
+          await db.query(undoing(stack).map(migration).join("\n"));
+          await db.query(TERMS_OWNER);
+          await fillSlots(db);
+          const books = await desk(db);
+          await finishedMonth(db, books, -3, OPENED_WITH);
+          await softClose(db, books.org, THIRD);
+          await closed(db, books.org, THIRD);
+          await settleClose(db);
+          await role(db, null);
+          await expect(
+            attempt(db, migration(`rollback_${HARD_CLOSE_MIGRATION}`)),
+          ).resolves.toMatchObject(REFUSED);
+        }));
+    });
+
+    describe("the migration that lets every bank account be explained", () => {
+      const REFUSED = { ok: false, code: "23514" };
+
+      const down = migration(`rollback_${BANK_ACCOUNTS_MIGRATION}`);
+
+      const up = migration(BANK_ACCOUNTS_MIGRATION);
+
+      const atBankAccounts = async () => {
+        const later = filesFrom(BANK_ACCOUNTS_MIGRATION).slice(1);
+        await role(db, null);
+        await db.query(asShipped);
+        await db.query(undoing(later).map(migration).join("\n"));
+        await fillSlots(db, ["close_bank_accounts"]);
+      };
+
+      const closedBecause = async (books: Desk) => {
+        await softClose(db, books.org, THIRD);
+        await expect(
+          tryToClose(db, books.org, THIRD, withExceptions(because(books))),
+        ).resolves.toMatchObject(APPLIED);
+        await settleClose(db);
+        await role(db, null);
+      };
+
+      it("refuses to go back over a month that closed on an account without a bank account", () =>
+        inTx(db, async () => {
+          await atBankAccounts();
+          const books = await desk(db);
+          await applied(
+            db,
+            books.org,
+            "link_bank_ledger",
+            linking(books.org, books.bank, null, 1),
+          );
+          await closedBecause(books);
+          await expect(attempt(db, down)).resolves.toMatchObject({
+            ...REFUSED,
+            message:
+              "a month closed with a reason that the older rules don't know; repair forward instead",
+          });
+        }));
+
+      it("refuses to go back over an opening balance of books that began from nothing", () =>
+        inTx(db, async () => {
+          await atBankAccounts();
+          const { org, bank } = await plainDesk(db);
+          await begun(db, org, bank, {
+            end_date: lastDay(-4),
+            closing_balance: 0,
+            opening_balance: 10_000,
+            opening_list: [
+              {
+                date: day(-5, 20),
+                reference: "Check 9",
+                amount: -10_000,
+                missing_from: "bank",
+              },
+            ],
+          });
+          await role(db, null);
+          await expect(attempt(db, down)).resolves.toMatchObject({
+            ...REFUSED,
+            message:
+              "a statement of books that started from nothing names an opening balance; repair forward instead",
+          });
+        }));
+
+      it("goes on over a reason that names its bank account, and refuses one that doesn't", () =>
+        inTx(db, async () => {
+          await atBankAccounts();
+          const books = await desk(db);
+          await begunMonth(db, books, -3, OPENED_WITH + 100);
+          await closedBecause(books);
+          await db.query(down);
+          await expect(attempt(db, up)).resolves.toMatchObject({ ok: true });
+          await db.query(down);
+          await db.query(
+            `ALTER TABLE private.accounting_closes DISABLE TRIGGER USER;
+             UPDATE private.accounting_closes AS c
+                SET content = n.content,
+                    content_sha256 = encode(sha256(convert_to(n.content, 'UTF8')), 'hex')
+               FROM (SELECT o.tenant_id, o.sequence,
+                            replace(o.content, '"bank_account_id"', '"older"') AS content
+                       FROM private.accounting_closes AS o) AS n
+              WHERE c.tenant_id = n.tenant_id AND c.sequence = n.sequence;`,
+          );
+          await expect(attempt(db, up)).resolves.toMatchObject({
+            ...REFUSED,
+            message:
+              "a month was closed with a reason that names no bank account; repair forward instead",
+          });
         }));
     });
 
@@ -511,6 +581,36 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(answer).toStrictEqual(STALE);
+        }));
+
+      it("saves one decision when two people accept the same bank difference at once", () =>
+        withSessions(async (sessions) => {
+          const { books, third } = await closedBooks();
+          const { org } = books;
+
+          const { first, second, other } = await committed(async () => ({
+            first: await accepting(db, org, third.id),
+            second: await accepting(db, org, third.id),
+            other: await tenantAdmin(db, org),
+          }));
+
+          expect(other.user).not.toBe(org.finance.user);
+          await expect(
+            race(
+              sessions,
+              async (session) => await sendAcceptance(session, org, first),
+              async (session) =>
+                await sendAcceptance(session, org, second, other),
+            ),
+          ).resolves.toMatchObject([
+            { outcome: "applied" },
+            { outcome: "refused", reason: "already_accepted" },
+          ]);
+          await inTx(db, async () => {
+            await expect(changesOf(db, org, third.id)).resolves.toMatchObject({
+              exceptions: [{ sequence: 1 }],
+            });
+          });
         }));
 
       it("one request that arrives twice is accepted once", () =>

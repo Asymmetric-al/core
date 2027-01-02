@@ -562,6 +562,43 @@ describe("AL-3702: the steps of a dispute in the same review", () => {
     ]);
   });
 
+  it("says when a won dispute takes money to the gift's own Fund, and names no Fund of one missionary", async () => {
+    answers.review = reviewed({
+      refunds: [
+        held("dispute_won", 1, 10_000, {
+          dispute: {
+            id: "dispute-one",
+            step: 2,
+            disputed: 10_000,
+            aboveTheGift: 0,
+            moves: [
+              {
+                fromFundId: "fund-one",
+                fromFundName: "Field",
+                fundId: "fund-two",
+                fundName: "Relief",
+                amount: 4000,
+              },
+              {
+                fromFundId: "fund-one",
+                fromFundName: "Field",
+                fundId: "fund-three",
+                fundName: null,
+                amount: 1000,
+              },
+            ],
+          },
+        }),
+        held("dispute_won", 2, 10_000),
+      ],
+    });
+    const items = itemsOf(await show()).map((item) => item.textContent);
+    expect(items[0]).toContain(
+      "This gift belongs to another fund now than the one in your opening balances. So $40.00 goes from Field to Relief, and $10.00 from Field to a missionary’s fund.",
+    );
+    expect(items[1]).not.toContain("another fund");
+  });
+
   it("counts each kind of step apart, after the refunds", async () => {
     answers.review = reviewed({
       refunds: [
@@ -635,10 +672,6 @@ describe("AL-3702: the steps of a dispute in the same review", () => {
     [
       "dispute_step_first",
       "What happened before in this dispute comes first. While that waits, this one waits with it.",
-    ],
-    [
-      "dispute_open_at_the_opening",
-      "This dispute was open when your books opened. Your opening balances hold its money. Asym can’t book yet how it ended, so this waits. Nothing for your team to do.",
     ],
     [
       "dispute_before_the_gift",

@@ -199,6 +199,15 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Integrity reads and repairs require a started scope and the one-time start is not installed yet",
+    [
+      "public.read_field_account_integrity(uuid, text, uuid)",
+      "public.repair_field_account_integrity_case(uuid, uuid, bigint, uuid, uuid)",
+      "tenant_guard.read_field_account_integrity(uuid, text, uuid)",
+      "tenant_guard.repair_field_account_integrity_case(uuid, uuid, bigint, uuid, uuid)",
+    ],
+  ],
+  [
     "Answers yes or no about the caller or the request, and names no row",
     [
       "auth.role()",
