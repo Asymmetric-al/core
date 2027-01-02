@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import type {
+  MatchAnswer,
+  ValidationAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import type { RowsView } from "../../../../packages/api/src/admin/imports-migration/import-queries";
@@ -47,6 +51,7 @@ import {
   knownPeople,
   NOW_VALUE,
   personName,
+  recordIdOf,
 } from "./people";
 import type { KindName } from "./people";
 
@@ -66,6 +71,52 @@ const LAST_ATTEMPT = 4;
 
 const nameAt = (kinds: readonly KindName[], row: number) =>
   personName(kinds[row - 2] ?? "Fresh", row);
+
+const checkedRows = z.tuple(
+  [z.object({ row_number: z.int() }).catchall(z.json())],
+  z.json(),
+);
+
+const versionOf = (name: string) => ({ id: recordIdOf(name), revision: "r1" });
+
+const PROPOSED = versionOf("Ann");
+
+const ALSO_FITS = versionOf("Ben");
+
+const TWO_PEOPLE_FIT = {
+  match: "uncertain",
+  reason: "shared_mailbox",
+  record: PROPOSED,
+  fitted: [PROPOSED, ALSO_FITS],
+} as const satisfies MatchAnswer;
+
+const ACCEPTED: ValidationAnswer = { outcome: "accepted", changes: [] };
+
+const REFUSED: ValidationAnswer = { outcome: "refused", fields: ["email"] };
+
+const SINCE_THE_DECISION = {
+  "has another reason": ({ answers }) => {
+    answers.match = () => ({ ...TWO_PEOPLE_FIT, reason: "email_in_use" });
+  },
+  "fits one more person": ({ answers }) => {
+    answers.match = () => ({
+      ...TWO_PEOPLE_FIT,
+      fitted: [PROPOSED, ALSO_FITS, versionOf("Cleo")],
+    });
+  },
+  "is proposed for another person": ({ answers }) => {
+    answers.validate = ({ record }) =>
+      record?.id === PROPOSED.id ? REFUSED : ACCEPTED;
+  },
+  "would lose a value": ({ answers }) => {
+    answers.validate = ({ record }) =>
+      record === undefined ? { ...ACCEPTED, leftOut: ["email"] } : ACCEPTED;
+  },
+  "can't be added any more": ({ answers }) => {
+    answers.validate = ({ record }) =>
+      record === undefined ? REFUSED : ACCEPTED;
+  },
+} satisfies Readonly<Record<string, (s: Stage) => void>>;
 
 const many = (kind: KindName, count: number) =>
   Array.from({ length: count }, () => kind);
@@ -585,6 +636,48 @@ export function describeReview(
           deliver(slow, s.planJob, s.planBox, older),
         ).resolves.toMatchObject({ outcome: "completed", next: "none" });
         await expect(world.recorded()).resolves.toEqual(taken[0]);
+      });
+
+      it("takes what a check found only for the rows of its own part, and only once", async () => {
+        const { s, confirmed, id } = await mapped(
+          many("Fresh", CHUNK_ROWS + 1),
+        );
+
+        await startCheck(s, target(confirmed));
+        const answers: unknown[] = [];
+
+        const watched: WorkflowWorld = {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name !== "record_import_plan_rows") {
+              return await world.work.rpc(name, args);
+            }
+
+            const [row] = checkedRows.parse(args.p_rows);
+
+            const store = async (changes: JsonObject) =>
+              await world.work.rpc(name, {
+                ...args,
+                p_rows: [{ ...row, ...changes }],
+              });
+
+            const ofOtherPart = row.row_number === 2 ? CHUNK_ROWS + 2 : 2;
+            answers.push(await store({ row_number: ofOtherPart }));
+            const stored = await world.work.rpc(name, args);
+            answers.push(await store({ planned: "left_out" }));
+
+            return stored;
+          },
+        };
+
+        await drain(watched, s.planJob, s.planBox);
+
+        expect(answers).toMatchObject(
+          Array.from({ length: 4 }, () => ({ code: "22023" })),
+        );
+        await expect(readImport(s, id)).resolves.toMatchObject({
+          plan: { new: CHUNK_ROWS + 1, groups: { left_out: 0 } },
+        });
       });
 
       it("ends without effect when the file is replaced while it runs", async () => {
@@ -1222,6 +1315,89 @@ export function describeReview(
         expect(
           rows.map(({ choices }) => choices?.map(({ choice }) => choice)),
         ).toEqual([["use_match", "leave_out"]]);
+      });
+
+      it.each(
+        Object.entries(SINCE_THE_DECISION).flatMap(([what, happens]) => [
+          { what, file: "the same file", happens },
+          { what, file: "a new file with the same rows", happens },
+        ]),
+      )(
+        "asks again about a decided row that $what, in $file",
+        async ({ file: which, happens }) => {
+          const s = stage(world);
+          knownPeople(s);
+          s.answers.match = () => TWO_PEOPLE_FIT;
+          s.answers.validate = () => ACCEPTED;
+          const file = fileOf(["Mailbox"]);
+          const { id } = await toReview(s, file, 1);
+
+          const checkAgain = async () =>
+            which === "the same file"
+              ? await checkRows(s, target(await readImport(s, id)))
+              : await checkFile(s, id, file);
+
+          saved(
+            await s.commands.decideRow(s.caller(), oneRow(id, 2, "add_as_new")),
+          );
+          await expect(checkAgain()).resolves.toMatchObject({
+            plan: { groups: { needs_decision: 0, new: 1 } },
+          });
+
+          happens(s);
+          await expect(checkAgain()).resolves.toMatchObject({
+            plan: { groups: { needs_decision: 1, new: 0 } },
+          });
+        },
+      );
+
+      it("keeps different decisions about equal rows only while the file is the same", async () => {
+        const s = stage(world);
+        knownPeople(s);
+        const [header = "", line = ""] = fileOf(["Mailbox"]).split("\n");
+        const file = [header, line, line].join("\n");
+        const { id } = await toReview(s, file, 1);
+
+        for (const [row, choice] of [
+          [2, "add_as_new"],
+          [3, "leave_out"],
+        ] as const) {
+          saved(
+            await s.commands.decideRow(s.caller(), oneRow(id, row, choice)),
+          );
+        }
+
+        await checkRows(s, target(await readImport(s, id)));
+        await expect(numbersIn(s, id, "new", 2)).resolves.toEqual([2]);
+        await expect(numbersIn(s, id, "left_out", 2)).resolves.toEqual([3]);
+
+        await checkFile(s, id, file);
+        await expect(numbersIn(s, id, "needs_decision", 3)).resolves.toEqual([
+          2, 3,
+        ]);
+      });
+
+      it("asks again about a decided row whose matched columns are others", async () => {
+        const { s, id } = await reviewed(["Mailbox"]);
+
+        saved(
+          await s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
+        );
+
+        const matched = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(await readImport(s, id)),
+            columns: MATCHES.map((match) =>
+              match.column === 3
+                ? { column: 3, field: null, reason: "not_needed" }
+                : match,
+            ),
+          }),
+        );
+
+        await expect(checkRows(s, target(matched))).resolves.toMatchObject({
+          plan: { groups: { needs_decision: 1, left_out: 0 } },
+        });
       });
 
       it("counts a row whose choice is not possible only for somebody who may see it", async () => {

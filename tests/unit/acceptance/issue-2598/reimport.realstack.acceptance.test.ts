@@ -594,16 +594,19 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("stores nobody as restored whom the decision isn't about", async () => {
+      it("stores nobody as restored whom no decision restores", async () => {
         const { world, file } = await opened();
+        file.inAsym.know("Dora", { phone: DORA.phone });
 
         const { ana, ben, id } = await file.again([
           ANA,
           BEN,
           { ...CARA, employer: "North" },
+          { ...DORA, employer: "North" },
         ]);
 
         await file.decide(id, "use_match");
+        await file.decideOne(id, 5, "use_match");
         const answers: unknown[] = [];
 
         await file.run(
@@ -611,42 +614,47 @@ describe.skipIf(!ADMIN_URL)(
           [],
           watching(world, "record_import_outcomes", async (args) => {
             const rows = outcomeRows.parse(args.p_outcomes);
-            const cara = rows.find((row) => row.row_number === 4)?.effects[0];
 
-            if (cara !== undefined) {
-              const { record_id, write_id } = cara;
+            for (const number of [4, 5]) {
+              const written = rows.find((row) => row.row_number === number)
+                ?.effects[0];
 
-              const restored = {
-                part: "person",
-                kind: "person_unarchived",
-                record_id,
-                write_id,
-              };
+              if (written !== undefined) {
+                const { record_id, write_id } = written;
 
-              answers.push(
-                await world.work.rpc("record_import_outcomes", {
-                  ...args,
-                  p_outcomes: rows.map((row) =>
-                    row.row_number === 4
-                      ? { ...row, effects: [restored, ...row.effects] }
-                      : row,
-                  ),
-                }),
-              );
+                const restored = {
+                  part: "person",
+                  kind: "person_unarchived",
+                  record_id,
+                  write_id,
+                };
+
+                answers.push(
+                  await world.work.rpc("record_import_outcomes", {
+                    ...args,
+                    p_outcomes: rows.map((row) =>
+                      row.row_number === number
+                        ? { ...row, effects: [restored, ...row.effects] }
+                        : row,
+                    ),
+                  }),
+                );
+              }
             }
           }),
         );
 
-        expect(answers).toMatchObject([
-          {
-            code: "22023",
-            message: "imports: the effects do not fit the outcome",
-          },
-        ]);
+        const notThat = {
+          code: "22023",
+          message: "imports: the effects do not fit the outcome",
+        };
+
+        expect(answers).toMatchObject([notThat, notThat]);
         await expect(file.stored(id)).resolves.toEqual([
           [2, "filled_in", null],
           [3, "filled_in", null],
           [4, "filled_in", null],
+          [5, "filled_in", null],
         ]);
         await expect(file.restoredIn(id)).resolves.toEqual([
           [2, "person", ana],
@@ -704,6 +712,15 @@ describe.skipIf(!ADMIN_URL)(
         await expect(peopleIn()).resolves.toEqual(people);
       });
 
+      const filesKnown = async () => {
+        const { rows } = await db.query(
+          `select max(n_distinct) as files from pg_stats
+            where schemaname = 'public' and tablename = 'imports_migration_staged_rows' and attname = 'import_id'`,
+        );
+
+        return z.object({ files: z.number() }).parse(rows[0]).files;
+      };
+
       it.each([
         {
           known: "without statistics",
@@ -754,6 +771,7 @@ describe.skipIf(!ADMIN_URL)(
               ).resolves.toMatchObject({
                 data: { outcome: "recorded", decided: more + 2 },
               });
+              await expect(filesKnown()).resolves.toBeGreaterThan(0);
             },
             `jsonb_build_object('file_source_id', 'D-9' || n,
              'address_key', encode(sha256(n::text::bytea), 'hex'))`,
@@ -764,15 +782,6 @@ describe.skipIf(!ADMIN_URL)(
       it("sees to it that the database knows how many files there are, also after a tiny first one", async () => {
         const { file } = await importsAgain(await makeWorld());
 
-        const known = async () => {
-          const { rows } = await db.query(
-            `select max(n_distinct) as files from pg_stats
-              where schemaname = 'public' and tablename = 'imports_migration_staged_rows' and attname = 'import_id'`,
-          );
-
-          return z.object({ files: z.number() }).parse(rows[0]).files;
-        };
-
         const couple = ["Ana", "Ben"].map((name) => ({
           first_name: name,
           email: "home@example.org",
@@ -782,14 +791,14 @@ describe.skipIf(!ADMIN_URL)(
           `delete from pg_statistic where starelid = '${ROWS}'::regclass`,
         );
         await file.plan(couple);
-        await expect(known()).resolves.toBeLessThan(0);
+        await expect(filesKnown()).resolves.toBeLessThan(0);
         await file.plan([
           ...couple,
           ...Array.from({ length: 60 }, (_, index) => ({
             first_name: `Cara ${index}`,
           })),
         ]);
-        await expect(known()).resolves.toBeGreaterThan(0);
+        await expect(filesKnown()).resolves.toBeGreaterThan(0);
         await forgetColumnsTogether(db, ROWS);
         await file.plan(couple);
         await expect(knowsColumnsTogether(db, ROWS)).resolves.toBe(true);

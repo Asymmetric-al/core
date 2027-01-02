@@ -15,6 +15,7 @@ import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
+  confirmHeader,
   readImport,
   saved,
   stage,
@@ -22,6 +23,7 @@ import {
   toColumns,
   turnOn,
   pressConfirm,
+  upload,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
@@ -162,8 +164,9 @@ export function describeAddOnly(
       importId: string,
       work = world.work,
       owners = s.owners,
+      planRevision = 1,
     ) => {
-      const confirmed = await confirm(importId);
+      const confirmed = await confirm(importId, planRevision);
 
       if (confirmed.outcome === "refused" || confirmed.job === undefined) {
         throw new Error("Confirm gave no job");
@@ -313,6 +316,40 @@ export function describeAddOnly(
         ]);
         await expect(groupsOf(id)).resolves.toEqual(before);
         await expect(stored(id)).resolves.toHaveLength(1);
+      });
+
+      it("is never stored as left without an email that nobody else in the file has", async () => {
+        people.know("Ana");
+
+        const { id } = await plan([
+          { first_name: "Ana", email: "ana@example.org", phone: "555-0199" },
+        ]);
+
+        const answers: unknown[] = [];
+
+        await run(id, {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "record_import_outcomes") {
+              const outcomes = z.array(answerSchema).parse(args.p_outcomes);
+
+              answers.push(
+                await world.work.rpc(name, {
+                  ...args,
+                  p_outcomes: outcomes.map((row) => ({
+                    ...row,
+                    left_out_fields: ["email"],
+                  })),
+                }),
+              );
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        });
+
+        expect(answers).toMatchObject([{ code: "22023" }]);
+        await expect(stored(id)).resolves.toEqual([[2, "filled_in", null]]);
       });
 
       it("gets tags and lists beside those they have, and nothing is taken off", async () => {
@@ -1320,6 +1357,62 @@ export function describeAddOnly(
           { first_name: "Ana", household: "H1", phone: "555-0199" },
           { first_name: "Annie", household: "H1", phone: "555-0198" },
         ]);
+        expect(households()).toEqual([]);
+      });
+
+      it.each([
+        ["nothing else that is new", [], "no_change"],
+        [
+          "a value that stays as it is",
+          [{ field: "employer", kept: true }],
+          "kept",
+        ],
+      ] as const)(
+        "counts a person whose own row has %s",
+        async (_, changes, group) => {
+          const ana = people.know("Ana");
+          const { validate } = s.answers;
+
+          s.answers.validate = (person) =>
+            person.record?.id === ana
+              ? { outcome: "accepted", changes }
+              : (validate?.(person) ?? { outcome: "accepted", changes: [] });
+
+          const { id } = await plan([
+            { first_name: "Ana", employer: "North", household: "H1" },
+            { first_name: "New", employer: "", household: "H1" },
+          ]);
+
+          await expect(groupsOf(id)).resolves.toEqual({ [group]: 1, new: 1 });
+          await run(id);
+          expect(households()).toEqual([[3, { sourceId: "H1" }]]);
+        },
+      );
+
+      it("counts nobody who was only in an earlier file of the import", async () => {
+        const first = await plan([
+          { first_name: "Bo", household: "H1" },
+          { first_name: "Cy", household: "H1" },
+        ]);
+
+        const { file, columns } = csv([{ first_name: "Bo", household: "H1" }]);
+
+        const replaced = saved(
+          await upload(s, await readImport(s, first.id), file),
+        );
+
+        const mapped = saved(await confirmHeader(s, replaced, 1));
+
+        const confirmed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(mapped),
+            columns,
+          }),
+        );
+
+        await checkRows(s, target(confirmed));
+        await run(first.id, world.work, s.owners, 2);
+        expect(s.people.size).toBe(1);
         expect(households()).toEqual([]);
       });
 
