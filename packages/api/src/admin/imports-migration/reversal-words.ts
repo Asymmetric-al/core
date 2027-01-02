@@ -48,6 +48,7 @@ export const REVERSAL_WORDS = {
   byColleague: "A colleague",
   byFormer: "A former staff member",
   tryAgain: "Try again",
+  pressAgain: "Try again.",
   checksAgain: "We'll check each item again.",
   closesImport:
     "Once you confirm, you can't resume this import or review its held rows.",

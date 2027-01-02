@@ -3,7 +3,10 @@ import type {
   PreparedReversalAnswer,
   ReversalAnswer,
 } from "@asym/api/admin/imports-migration/reversal-answers";
-import { COLUMN_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import {
+  COLUMN_WORDS,
+  PAGE_WORDS,
+} from "@asym/api/admin/imports-migration/import-words";
 import { REVERSAL_WORDS } from "@asym/api/admin/imports-migration/reversal-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useQueryClient } from "@tanstack/react-query";
@@ -13,6 +16,7 @@ import type { ComponentProps, Ref } from "react";
 import {
   confirmReversal,
   prepareReversal,
+  refusalOf,
   resumeReversal,
   stopReversal,
 } from "./import-api";
@@ -121,6 +125,12 @@ function pressOf(
     : undefined;
 }
 
+const OBSTACLES: ReadonlySet<string | undefined> = new Set([
+  "access_refused",
+  "import_reversal_off",
+  "reversal_still_writing",
+]);
+
 const belongsTo = (
   { at, run, toldAt }: OwnPress,
   shown: ReversalAnswer,
@@ -147,6 +157,7 @@ export function useReversalPress(
   const isBack = last?.hasLostButton === true && hasButton;
   const isSettled = isBack && !isUnknownOutcome(failure);
   const isTold = isHere && !isSettled && failure !== null;
+  const told = isTold ? failure : null;
 
   const isOver =
     isSettled ||
@@ -181,7 +192,9 @@ export function useReversalPress(
 
   return {
     press,
-    error: isTold ? failure : null,
+    error: told,
+    isPast:
+      hasButton && found.error === null && OBSTACLES.has(refusalOf(told)?.code),
     isBusy: last !== undefined && last.at === at && failure === null,
     send: ({ same, send }: Press, from: ReversalAnswer) => {
       const sent = startPress(client, importId, {
@@ -210,10 +223,12 @@ export function useReversalPress(
 function PressProblem({
   ref,
   error,
+  isPast,
   isSaidAbove,
 }: {
   ref: Ref<HTMLDivElement>;
   error: Error | null;
+  isPast: boolean;
   isSaidAbove: boolean;
 }) {
   if (isSignedOut(error)) {
@@ -222,6 +237,16 @@ function PressProblem({
         ref={ref}
         title={COLUMN_WORDS.signedOutBefore}
         nextStep={undefined}
+      />
+    );
+  }
+
+  if (isPast) {
+    return (
+      <Notice
+        ref={ref}
+        title={PAGE_WORDS.notDone}
+        nextStep={REVERSAL_WORDS.pressAgain}
       />
     );
   }
@@ -236,7 +261,7 @@ const saysWhy = (shown: ReversalAnswer) =>
 
 export function ReversalPress({
   shown,
-  pressing: { press, error, isBusy, send },
+  pressing: { press, error, isPast, isBusy, send },
   message,
 }: {
   shown: ReversalAnswer;
@@ -251,6 +276,7 @@ export function ReversalPress({
         <PressProblem
           ref={message}
           error={error}
+          isPast={isPast}
           isSaidAbove={press === undefined && saysWhy(shown)}
         />
       </div>

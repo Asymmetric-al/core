@@ -158,8 +158,8 @@ describe("#2598 confirming an import reversal", () => {
 
   it.each([
     "changed_elsewhere",
-    "access_refused",
-    "import_reversal_off",
+    "reversal_already_confirmed",
+    "reversal_expired",
     "reversal_out_of_date",
   ] as const)("names one next step after %s and reads again", async (code) => {
     current = confirmable();
@@ -506,11 +506,11 @@ describe("#2598 the lasting result of an import reversal", () => {
       },
       offers: offering("items", "resume"),
     });
-    server.on("POST reversal/resume", () => refuse("import_reversal_off"));
+    server.on("POST reversal/resume", () => refuse("changed_elsewhere"));
     await openReview(server);
     await press(button("Resume"));
 
-    expect(screen.getByText(OUTCOMES.import_reversal_off.reason)).toBeDefined();
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
     expect(section().textContent).toContain(
       "Stopped. Items already reversed stay reversed.",
     );

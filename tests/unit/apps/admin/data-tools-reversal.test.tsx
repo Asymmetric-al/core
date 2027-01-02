@@ -238,9 +238,9 @@ describe("#2589 preparing", () => {
 
   it.each([
     "changed_elsewhere",
-    "import_reversal_off",
+    "reversal_evidence_missing",
+    "reversal_not_possible",
     "reversal_window_closed",
-    "access_refused",
   ] as const)("names one next step after %s and reads again", async (code) => {
     shows(summary());
     server.on("POST reversal/prepare", () => refuse(code));

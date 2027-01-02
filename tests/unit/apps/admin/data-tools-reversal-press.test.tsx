@@ -626,8 +626,20 @@ describe("#2598 a Stop that came after somebody had stopped and resumed the reve
       how: "refused",
       reply: () => refuse("changed_elsewhere"),
       said: OUTCOMES.changed_elsewhere.reason,
+      focused: OUTCOMES.changed_elsewhere.reason,
     },
-    { how: "never answered", reply: offline, said: PAGE_WORDS.notKnown },
+    {
+      how: "refused for a reason which is over",
+      reply: () => refuse("access_refused"),
+      said: PAGE_WORDS.notDone,
+      focused: PAGE_WORDS.notDone,
+    },
+    {
+      how: "never answered",
+      reply: offline,
+      said: PAGE_WORDS.notKnown,
+      focused: "Import reversal",
+    },
   ] as const;
 
   const stopInVain = async ({ reply }: (typeof CASES)[number]) => {
@@ -648,7 +660,7 @@ describe("#2598 a Stop that came after somebody had stopped and resumed the reve
       await stopInVain(each);
       expect(timesSaid(each.said)).toBe(1);
       expect(isFree(button("Stop"))).toBe(true);
-      expect(section().contains(document.activeElement)).toBe(true);
+      expect(document.activeElement?.textContent).toContain(each.focused);
 
       current = again(80, 10);
       await pass(4100);
@@ -1113,6 +1125,55 @@ describe("#2589 a press that was refused for a reason which is over", () => {
       expect(timesSaid(each.said)).toBe(0);
     },
   );
+
+  it.each(CASES)(
+    "asks to try again when the button is free by the time the page was read: $what",
+    async ({ code, said, address, name, offered }) => {
+      current = offered;
+      server.on(address, () => refuse(code));
+      await openReview(server);
+      await press(button(name));
+      expect(isFree(button(name))).toBe(true);
+      expect(timesSaid(said)).toBe(0);
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
+      expect(timesSaid(REVERSAL_WORDS.pressAgain)).toBe(1);
+      expect(section().contains(document.activeElement)).toBe(true);
+    },
+  );
+
+  it.each(CASES)(
+    "asks a person who was away to try again when the reason is over: $what",
+    async ({ code, said, address, name, offered }) => {
+      const late = held(() => refuse(code));
+
+      current = offered;
+      server.on(address, late.reply);
+      await openReview(server);
+      await press(button(name));
+      cleanup();
+      await late.arrives();
+      await mountReview(server);
+      expect(isFree(button(name))).toBe(true);
+      expect(timesSaid(said)).toBe(0);
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
+      expect(timesSaid(REVERSAL_WORDS.pressAgain)).toBe(1);
+    },
+  );
+
+  it("keeps the reason beside the button while the page can't be read again", async () => {
+    current = summary();
+    server.on("POST reversal/prepare", () => {
+      server.on("GET reversal", offline);
+
+      return refuse("import_reversal_off");
+    });
+    await openReview(server);
+    await press(button(PREPARE));
+    await pass(10_000);
+    expect(isFree(button(PREPARE))).toBe(true);
+    expect(timesSaid(OFF.reason)).toBe(1);
+    expect(timesSaid(PAGE_WORDS.notDone)).toBe(0);
+  });
 
   it("goes on saying that no answer came when the button was gone for a while", async () => {
     current = summary();
