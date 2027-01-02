@@ -25,31 +25,40 @@ export type EditedDocument = {
   readonly id: string;
 };
 
+type EditingAnswer = {
+  readonly newest: Editing | null;
+  readonly said: Editing | "gone";
+};
+
 const ADDRESS = `${WEB_STUDIO_API_PATH}${EDITING_PATH}`;
 
 export const EDITING_TIME_LIMIT_MS = budgetLimit("save.requestTime");
 
-async function readEditing(
+async function readAnswer(
   { collection, id }: EditedDocument,
   response: Response,
   question: number,
-): Promise<Editing | null> {
+): Promise<EditingAnswer | null> {
   const key = loadedSaveKey(collection, id);
   const { body } = await readJsonBody(response);
 
   if (response.status === 404 && documentGone.safeParse(body).success) {
     noteGone(key, question);
+
+    return { newest: null, said: "gone" };
   }
 
   const { data } = editingAnswer.safeParse(body);
 
-  return response.ok && data ? noteEditing(key, question, data) : null;
+  return response.ok && data
+    ? { newest: noteEditing(key, question, data), said: data }
+    : null;
 }
 
-export function lookAtEditing(
+function ask(
   edited: EditedDocument,
-  signal: AbortSignal,
-): Promise<Editing | null> {
+  signal?: AbortSignal,
+): Promise<EditingAnswer | null> {
   const { collection, id } = edited;
   const question = numberQuestion();
 
@@ -57,7 +66,7 @@ export function lookAtEditing(
     signal,
     EDITING_TIME_LIMIT_MS,
     async (limit) =>
-      await readEditing(
+      await readAnswer(
         edited,
         await fetch(`${ADDRESS}?${new URLSearchParams({ collection, id })}`, {
           cache: "no-store",
@@ -66,6 +75,23 @@ export function lookAtEditing(
         question,
       ),
   );
+}
+
+export async function lookAtEditing(
+  edited: EditedDocument,
+  signal: AbortSignal,
+): Promise<Editing | null> {
+  const answer = await ask(edited, signal);
+
+  return answer?.newest ?? null;
+}
+
+export async function askWhoEdits(
+  edited: EditedDocument,
+): Promise<Editing | "gone" | null> {
+  const answer = await ask(edited);
+
+  return answer && (answer.newest ?? answer.said);
 }
 
 export function takeOverEditing(
@@ -90,10 +116,10 @@ export function takeOverEditing(
       return "changed";
     }
 
-    const editing = await readEditing(edited, response, question);
+    const answer = await readAnswer(edited, response, question);
 
-    return editing && !isLastQuestion(question)
+    return answer?.newest && !isLastQuestion(question)
       ? await lookAtEditing(edited, limit)
-      : editing;
+      : (answer?.newest ?? null);
   });
 }

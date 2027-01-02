@@ -612,7 +612,8 @@ If a Delete gets no answer within 30 seconds, Web Studio says that it doesn’t
 know yet whether the page, menu, image or page form was deleted. Unsaved text
 stays in the form and still counts as unsaved. Check the connection, then try
 again. If it is gone, the notice says so: copy what you want to keep, then
-reload.
+reload. **Delete image** first asks who is editing the image. If it gets no
+answer, it deletes nothing and says so.
 
 Choose **Compare changes** to check **Started from**, **Current draft** and
 **Your unsaved work**, also after a conflicting save. An image or page form

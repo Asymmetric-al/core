@@ -19,7 +19,7 @@ import {
   DELETE_TIME_LIMIT_MS,
   unknownDeletion,
 } from "../shell/web-studio-document-delete";
-import { lookAtEditing } from "../shell/web-studio-editing";
+import { askWhoEdits } from "../shell/web-studio-editing";
 import { runWithin } from "../shell/web-studio-save-request";
 import type { JsonBodyValue } from "../../../../lib/value-guards";
 
@@ -63,9 +63,14 @@ export type MediaUploadOutcome =
       checkStatus?: boolean;
     };
 
-export type MediaDeleteOutcome =
-  | { ok: true }
-  | { ok: false; message: string; fileDeleted?: boolean };
+export type MediaDeleteFailure = {
+  ok: false;
+  message: string;
+  fileDeleted?: boolean;
+  isUnknown?: boolean;
+};
+
+export type MediaDeleteOutcome = { ok: true } | MediaDeleteFailure;
 
 const DETAIL_LABELS: Record<MediaDetailsField, string> = {
   alt: "Alt text",
@@ -741,27 +746,32 @@ export async function uploadMediaFile(
 }
 
 export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
-  const deleted = await runWithin(
-    undefined,
-    DELETE_TIME_LIMIT_MS,
-    async (signal) => {
-      const now = await lookAtEditing({ collection: "media", id }, signal);
+  const now = await askWhoEdits({ collection: "media", id });
 
-      return now?.state === "another"
-        ? "another"
-        : await ownApiFetch("/api/cms/media/delete", {
-            ...jsonPost({ assetId: id }),
-            signal,
-          });
-    },
-  );
+  if (now === null) {
+    return {
+      ok: false,
+      message: "We couldn’t check who is editing this image. Try again.",
+    };
+  }
 
-  if (deleted === "another") {
+  if (now !== "gone" && now.state === "another") {
     return { ok: false, message: heldByAnother(DOCUMENT_NAMES.media) };
   }
 
+  const deleted = await runWithin(undefined, DELETE_TIME_LIMIT_MS, (signal) =>
+    ownApiFetch("/api/cms/media/delete", {
+      ...jsonPost({ assetId: id }),
+      signal,
+    }),
+  );
+
   if (!deleted) {
-    return { ok: false, message: unknownDeletion("the image") };
+    return {
+      ok: false,
+      message: unknownDeletion("the image"),
+      isUnknown: true,
+    };
   }
 
   if (!deleted.ok && deleted.status !== 404) {

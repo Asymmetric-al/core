@@ -11,6 +11,7 @@ import {
   vi,
 } from "vitest";
 
+import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
 import { installPopovers } from "./web-studio-browser";
 import {
   askToDelete,
@@ -280,6 +281,20 @@ const imageDelete = () =>
 const imageWindow = () =>
   screen.queryByRole("alertdialog", { name: "Delete this image?" });
 
+const IMAGES = "/web-studio/collections/media";
+
+const imageServer =
+  (...removals: Response[]) =>
+  (pathname: string) => {
+    if (pathname.endsWith("/api/cms/media/delete")) {
+      return Response.json({ assetId: DOC, status: "deleted" });
+    }
+
+    return pathname.endsWith("/media/remove")
+      ? (removals.shift() ?? Response.json({ id: DOC }))
+      : null;
+  };
+
 describe("the image's own way to delete it", () => {
   it("is off while I can only read, from the first moment", async () => {
     await openDocument("media", { before: () => river("media").types() });
@@ -329,8 +344,9 @@ describe("the image's own way to delete it", () => {
     expect(asksBeforeUnload()).toBe(true);
     await pass(30_000);
     expect(imageWindow()?.textContent).toContain(
-      "We don’t know yet whether the image was deleted. Check your connection, then try again.",
+      "We couldn’t confirm the deletionWe don’t know yet whether the image was deleted. Check your connection, then try again.",
     );
+    expect(imageWindow()?.textContent).not.toContain("could not finish");
     expect(state().badge).toBe("Unsaved changes");
     expect(asksBeforeUnload()).toBe(true);
     await press(screen.getByRole("button", { name: "Cancel" }));
@@ -361,6 +377,51 @@ describe("the image's own way to delete it", () => {
     expect(noticeText()).toContain(KEPT);
     expect(asksBeforeUnload()).toBe(true);
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing while nobody can say who is editing", async () => {
+    const asked: string[] = [];
+    await typeWords("media");
+    await pass(2000);
+    await press(imageDelete());
+    editing.meet("GET", EDITING_PATH, serverError);
+
+    network.session = (pathname) => {
+      asked.push(pathname);
+
+      return null;
+    };
+
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(1500);
+    expect(asked.filter((path) => path.includes("/media/"))).toEqual([]);
+    expect(imageWindow()?.textContent).toContain(
+      "Image deletion could not finishWe couldn’t check who is editing this image. Try again.",
+    );
+    expect(notices()).toEqual([]);
+    expect(asksBeforeUnload()).toBe(true);
+
+    network.session = imageServer();
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(1500);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(IMAGES);
+  });
+
+  it("finishes when only the entry in the library is left", async () => {
+    await openDocument("media");
+    network.session = imageServer(serverError());
+    await press(imageDelete());
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(1000);
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      "We could not confirm removal from the library. Try again.",
+    );
+    await press(screen.getByRole("button", { name: "Cancel" }));
+    await pass(500);
+    await press(screen.getByRole("button", { name: "Finish deletion" }));
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(1000);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(IMAGES);
   });
 
   it("leaves my words unsaved when it fails", async () => {

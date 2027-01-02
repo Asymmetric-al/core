@@ -28,6 +28,7 @@ import {
   registerUploadedMedia,
   uploadMediaFile,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
+import { DOCUMENT_GONE } from "../../../../apps/admin/src/cms/editor-calls";
 import { boundedLists } from "../../../../apps/admin/src/cms/web-studio-api-route";
 
 const scope = {
@@ -60,6 +61,8 @@ const NOBODY = {
   savedAt: "2026-12-01T08:00:00.000Z",
 };
 
+const whoEdits = vi.fn<() => Promise<Response>>();
+
 const documentFetch =
   vi.fn<(address: string, init?: RequestInit) => Promise<Response>>();
 
@@ -70,6 +73,7 @@ beforeEach(() => {
   localStorage.clear();
   mediaRequests.mockReset();
   documentFetch.mockReset();
+  whoEdits.mockReset().mockImplementation(async () => json(200, NOBODY));
   request.mockReset().mockImplementation((input, init) => {
     const address = z.string().parse(input);
 
@@ -88,7 +92,7 @@ beforeEach(() => {
     }
 
     if (address.startsWith("/web-studio/api/web-studio/editing?")) {
-      return Promise.resolve(json(200, NOBODY));
+      return whoEdits();
     }
 
     if (
@@ -868,6 +872,37 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
     expect(mediaRequests).not.toHaveBeenCalled();
   });
 
+  const NOBODY_SAYS = {
+    message: "We couldn’t check who is editing this image. Try again.",
+    ok: false,
+  };
+
+  it.each([
+    ["is lost", offline],
+    ["fails", async () => json(503, { error: "Try again shortly." })],
+    ["is refused", async () => json(403, { error: "Forbidden" })],
+    ["finds no server", async () => unreadable(404)],
+    ["gets an answer nobody can read", async () => unreadable(200)],
+  ])(
+    "a delete whose question who is editing %s sends nothing and says so",
+    async (_label, answer) => {
+      whoEdits.mockImplementationOnce(answer);
+      await expect(deleteMediaFile(ASSET)).resolves.toEqual(NOBODY_SAYS);
+      expect(mediaRequests).not.toHaveBeenCalled();
+      expect(documentFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a delete goes on to the file when its entry in the library is gone", async () => {
+    whoEdits.mockResolvedValueOnce(json(404, DOCUMENT_GONE));
+    mediaRequests.mockResolvedValueOnce(
+      json(200, { assetId: ASSET, status: "deleted" }),
+    );
+    documentFetch.mockResolvedValueOnce(json(200, { id: ASSET }));
+    await expect(deleteMediaFile(ASSET)).resolves.toEqual({ ok: true });
+    expect(mediaRequests).toHaveBeenCalledOnce();
+  });
+
   it("a delete whose file request fails removes nothing and says so", async () => {
     mediaRequests.mockImplementationOnce(offline);
     const outcome = await deleteMediaFile(ASSET);
@@ -892,10 +927,17 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
       return await outcome;
     };
 
+    it("sends nothing when nobody says who is editing", async () => {
+      whoEdits.mockImplementationOnce(unanswered);
+      await expect(deletedWithin(30_000)).resolves.toEqual(NOBODY_SAYS);
+      expect(mediaRequests).not.toHaveBeenCalled();
+    });
+
     it("says that nobody knows yet whether the image was deleted", async () => {
       mediaRequests.mockImplementationOnce(unanswered);
       await expect(deletedWithin(30_000)).resolves.toEqual({
         ok: false,
+        isUnknown: true,
         message:
           "We don’t know yet whether the image was deleted. Check your connection, then try again.",
       });

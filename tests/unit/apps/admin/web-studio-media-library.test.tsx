@@ -1563,12 +1563,21 @@ describe("the media library's thumbnails (invariant 5)", () => {
 
 describe("the delete dialog says what is true at each stage (WP7 item zero, #2839 10:03)", () => {
   it.each([
-    "We don’t know yet whether the image was deleted. Check your connection, then try again.",
-    "We could not confirm removal from the library. Try again.",
+    {
+      heading: "We couldn’t confirm the deletion",
+      isUnknown: true,
+      message:
+        "We don’t know yet whether the image was deleted. Check your connection, then try again.",
+    },
+    {
+      heading: "Image deletion could not finish",
+      isUnknown: false,
+      message: "We could not confirm removal from the library. Try again.",
+    },
   ])(
-    "heads the failure “%s” with a heading true before and after the file is gone",
-    async (message) => {
-      adapter.remove.mockResolvedValueOnce({ ok: false, message });
+    "heads the failure “$message” with a heading true before and after the file is gone",
+    async ({ heading, isUnknown, message }) => {
+      adapter.remove.mockResolvedValueOnce({ isUnknown, message, ok: false });
       render(
         <MediaDeleteButton
           remove={adapter.remove}
@@ -1584,8 +1593,7 @@ describe("the delete dialog says what is true at each stage (WP7 item zero, #283
         "alert",
       );
 
-      expect(alert.textContent).toContain("Image deletion could not finish");
-      expect(alert.textContent).toContain(message);
+      expect(alert.textContent).toBe(`${heading}${message}`);
       expect(alert.textContent).not.toContain("The image was not deleted");
     },
   );
