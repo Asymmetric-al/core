@@ -251,7 +251,7 @@ async function checkRefusedShortcuts(
   await expect(row(page, title)).toHaveCount(0);
 
   await page.route(request, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 2 });
     const data = await placementsForUnpublishedPage(response);
     expect(data.menus.map(({ id }) => id)).toEqual([footer]);
     await route.fulfill({
@@ -406,7 +406,7 @@ for (const width of [390, 820, 1440]) {
       await page.route(
         (url) => asksForPlacements(url) && !url.searchParams.has("menuId"),
         async (route) => {
-          const response = await route.fetch();
+          const response = await route.fetch({ maxRetries: 2 });
           const body = await placementsForUnpublishedPage(response);
 
           expect(body.menus.map((item) => item.id).sort()).toEqual(

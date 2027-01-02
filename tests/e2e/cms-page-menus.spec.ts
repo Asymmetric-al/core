@@ -233,7 +233,7 @@ async function showLive(page: Page, live: Record<string, Place[]>) {
   await page.route(
     (url) => asksForPlacements(url) && !url.searchParams.has("menuId"),
     async (route) => {
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRetries: 2 });
       const body = await placementsForUnpublishedPage(response);
 
       for (const menu of body.menus) {
