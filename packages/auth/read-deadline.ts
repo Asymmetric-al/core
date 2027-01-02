@@ -2,6 +2,8 @@ export const READ_DEADLINE_MS = 3000;
 
 const STALL_TOLERANCE_MS = 25;
 
+const STALL_LIMIT_MS = 5000;
+
 const STALL_GRACE_MS = 500;
 
 export async function withinReadDeadline<T>(
@@ -21,7 +23,7 @@ export async function withinReadDeadline<T>(
     timer = setTimeout(() => {
       const lateMs = performance.now() - startedAt - timeoutMs;
 
-      if (lateMs > STALL_TOLERANCE_MS) {
+      if (lateMs > STALL_TOLERANCE_MS && lateMs <= STALL_LIMIT_MS) {
         timer = setTimeout(giveUp, STALL_GRACE_MS);
       } else {
         giveUp();

@@ -97,6 +97,7 @@ const s = http.createServer((_req, res) => {
 s.listen(0, "127.0.0.1", () => console.log(s.address().port));`;
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -144,6 +145,34 @@ describe("withinReadDeadline when the process stalls before the question is sent
       await server.close();
     }
   });
+
+  it.each([
+    { frozenFor: 300, givesMore: true },
+    { frozenFor: 5000, givesMore: true },
+    { frozenFor: 5001, givesMore: false },
+    { frozenFor: 45_000, givesMore: false },
+  ])(
+    "after $frozenFor ms of standstill, gives the read more time: $givesMore",
+    async ({ frozenFor, givesMore }) => {
+      vi.useFakeTimers();
+      const clock = vi.spyOn(performance, "now");
+      clock.mockReturnValueOnce(0).mockReturnValue(200 + frozenFor);
+      let captured: AbortSignal | undefined;
+
+      const read = withinReadDeadline((signal) => {
+        captured = signal;
+
+        return new Promise<string>(() => {});
+      }, 200);
+
+      await vi.advanceTimersByTimeAsync(200);
+      expect(captured?.aborted).toBe(!givesMore);
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(captured?.aborted).toBe(true);
+      await expect(read).resolves.toBeNull();
+    },
+  );
 
   it("gives no extra time when the process did not stall", async () => {
     vi.useFakeTimers();
