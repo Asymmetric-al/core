@@ -809,6 +809,14 @@ $new$,
        $old$           AND ((s.account_id, s.id, s.net = s.cost) IN (
              SELECT t.account_id, t.id, t.of_the_cost FROM settled AS t)) IS NOT TRUE
 $old$),
+      ('private.accounting_payout_members(uuid,uuid,uuid,text,integer,date,uuid,text[])', 11,
+       $new$              -- A booked fee is already in the books, with or without a payout list.
+              -- Another payout took the whole movement, including its fee.
+              WHEN n.cost_agrees AND n.reason <> 'already_taken' THEN n.net - n.cost
+$new$,
+       $old$              WHEN p_component_ids IS NOT NULL AND n.cost_agrees AND n.reason IS NOT NULL
+                THEN n.net - n.cost
+$old$),
       ('private.accounting_payout_members(uuid,uuid,uuid,text,integer,date,uuid,text[])', 1,
        $new$     WHERE m.is_the_gift AND NOT m.passes
 $new$,

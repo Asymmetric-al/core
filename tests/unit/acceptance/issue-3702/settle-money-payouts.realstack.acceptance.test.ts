@@ -18,7 +18,11 @@ import {
   refunded,
   releaseRefunds,
 } from "../issue-1091/refunds-harness";
-import { chargeOn } from "../issue-1099/fees-harness";
+import {
+  bookedCosts,
+  chargeOn,
+  releaseCosts,
+} from "../issue-1099/fees-harness";
 import { readRow } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -115,6 +119,106 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       return readRow(rows[0]).gifts;
     }
+
+    it.each(["with a list", "without a list"])(
+      "excludes a fee already booked from a waiting gift %s",
+      async (how) => {
+        const { org, water, own } = await payoutBooks(db);
+
+        const gift = await giftOn(db, org, GIVEN, [
+          { amount: 10_000, fund: water },
+        ]);
+
+        await processorFor(db, org).pays(
+          paidOn(
+            LEFT,
+            ARRIVED,
+            9700,
+            how === "with a list" ? {} : { automatic: false, ...UNLISTED },
+          ),
+          [chargeOf(gift, GIVEN, 10_000, 300)],
+        );
+        await linkedChecking(db, org);
+        const before = waitsIn(await payoutReview(db, org))[0];
+        await releaseCosts(db, org);
+        await expect(bookedCosts(db, org)).resolves.toHaveLength(1);
+        await expect(standingMoney(db, org)).resolves.toStrictEqual([
+          { [own]: -300 },
+          {},
+          {},
+        ]);
+        expect(before).toStrictEqual([["gift_not_released", 1, 9700]]);
+        expect(waitsIn(await payoutReview(db, org))[0]).toStrictEqual([
+          ["gift_not_released", 1, 10_000],
+        ]);
+      },
+    );
+
+    it.each([
+      ["refund", true],
+      ["refund", false],
+      ["dispute", true],
+      ["dispute", false],
+    ] as const)(
+      "excludes a fee already booked from a waiting %s (listed %s)",
+      async (kind, listed) => {
+        const { org, water } = await payoutBooks(db);
+
+        const gift = await giftOn(db, org, GIVEN, [
+          { amount: 20_000, fund: water },
+        ]);
+
+        const charge = chargeOf(gift, GIVEN, 20_000, 0);
+        const processor = processorFor(db, org);
+        await processor.counts(charge);
+        await releaseAll(db, org);
+
+        const movement =
+          kind === "refund"
+            ? {
+                ...refundOf(
+                  gift,
+                  await refunded(db, org, gift, 10_000, LEFT),
+                  LEFT,
+                  10_000,
+                ),
+                fee: 300,
+                net: -10_300,
+                fee_parts: [
+                  { amount: 300, currency: "usd", type: "stripe_fee" },
+                ],
+              }
+            : disputeMoved(
+                gift,
+                await disputeTold(db, org, gift, {
+                  status: "needs_response",
+                  on: LEFT,
+                  cents: 10_000,
+                }),
+                LEFT,
+                10_000,
+                { fee: 300 },
+              );
+
+        await processor.pays(
+          paidOn(
+            ARRIVED,
+            BACK,
+            9700,
+            listed ? {} : { automatic: false, ...UNLISTED },
+          ),
+          [charge, movement],
+        );
+        await linkedChecking(db, org);
+        const before = waitsIn(await payoutReview(db, org))[0];
+        await releaseCosts(db, org);
+        await expect(bookedCosts(db, org)).resolves.toHaveLength(1);
+        expect(before).toStrictEqual([[`${kind}_not_released`, 1, -10_300]]);
+        expect(waitsIn(await payoutReview(db, org))[0]).toStrictEqual([
+          [`${kind}_not_released`, 1, -10_000],
+        ]);
+      },
+    );
 
     it("ends a payout without a list that is 40.00 short, once the loss above the gift is settled", async () => {
       const books = await payoutBooks(db);
