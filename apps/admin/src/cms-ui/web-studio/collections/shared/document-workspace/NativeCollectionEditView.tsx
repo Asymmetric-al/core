@@ -975,7 +975,6 @@ function NativeDocumentFormBridge({
 
   const documentData = isJsonBodyRecord(data) ? data : null;
   const queryClient = useQueryClient();
-  const { user } = useAuth();
   const hasInvalidFields = useFormFields(([fields]) => hasInvalidField(fields));
   const backgroundProcessing = useFormBackgroundProcessing();
   const formInitializing = useFormInitializing();
@@ -1048,10 +1047,9 @@ function NativeDocumentFormBridge({
   const deletion = loadedSave?.deletion ?? null;
 
   useDocumentLockRelease({
-    apiRoute: releaseHead.apiRoute,
     collection: studioConfig.slug,
     documentId,
-    holder: user && (documentIsLocked || modified) ? user.id : null,
+    isEdited: documentIsLocked || modified,
   });
 
   const isSending =

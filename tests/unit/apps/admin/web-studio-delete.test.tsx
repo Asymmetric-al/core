@@ -561,39 +561,53 @@ describe("the image's own way to delete it", () => {
     return () => asked.filter((path) => path.includes("/media/"));
   };
 
-  const leaveWhileSomebodyEdits = async () => {
+  const EDITED_BY_RIVER = {
+    happens: () => river("media").types(),
+    says: "river@example.org is editing this image.",
+  };
+
+  const DELETED = {
+    happens: () => editing.remove("media", DOC),
+    says: "This image is no longer here.",
+  };
+
+  const leaveAfter = async ({ happens, says }: typeof DELETED) => {
     const editor = await openDocument("media");
     await pass(3000);
     const mediaRequests = await deleteWithLateAnswer((serve) => serve());
-    river("media").types();
+    happens();
     comeBackToTab();
     await pass(1000);
-    expect(noticeText()).toContain("river@example.org is editing this image.");
+    expect(noticeText()).toContain(says);
     await editor.leave();
 
     return { editor, mediaRequests };
   };
 
   it("deletes nothing when I leave an image that somebody else edits now", async () => {
-    const { mediaRequests } = await leaveWhileSomebodyEdits();
+    const { mediaRequests } = await leaveAfter(EDITED_BY_RIVER);
     await pass(5000);
     expect(mediaRequests()).toEqual([]);
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("deletes nothing and stays read-only when I come back before the late answer", async () => {
-    const { editor, mediaRequests } = await leaveWhileSomebodyEdits();
+  it.each([EDITED_BY_RIVER, DELETED])(
+    "deletes nothing and stays read-only when I come back before the late answer ($says)",
+    async (change) => {
+      const { editor, mediaRequests } = await leaveAfter(change);
 
-    for (let look = 0; look < 3; look += 1) {
-      editing.meet("GET", EDITING_PATH, never);
-    }
+      for (let look = 0; look < 3; look += 1) {
+        editing.meet("GET", EDITING_PATH, never);
+      }
 
-    await editor.returnTo();
-    await pass(5000);
-    expect(mediaRequests()).toEqual([]);
-    expect(noticeText()).toContain("river@example.org is editing this image.");
-    expect(router.push).not.toHaveBeenCalled();
-  });
+      await editor.returnTo();
+      await pass(5000);
+      expect(mediaRequests()).toEqual([]);
+      expect(noticeText()).toContain(change.says);
+      expect(imageDelete().getAttribute("aria-disabled")).toBe("true");
+      expect(router.push).not.toHaveBeenCalled();
+    },
+  );
 
   it("deletes nothing when somebody is in the image after all", async () => {
     const gone = () => Response.json(DOCUMENT_GONE, { status: 404 });
@@ -638,6 +652,85 @@ describe("the image's own way to delete it", () => {
     await pass(1500);
     expect(router.push).toHaveBeenCalledExactlyOnceWith(IMAGES);
   });
+
+  it("clears up after a deleted image when a newer look hears of it first", async () => {
+    await openDocument("media");
+    await pass(3000);
+    await deleteWithLateAnswer((serve) => serve());
+    editing.remove("media", DOC);
+    network.session = imageServer();
+    comeBackToTab();
+    await pass(1000);
+    expect(noticeText()).toContain("This image is no longer here.");
+    expect(router.push).not.toHaveBeenCalled();
+    await pass(5000);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(IMAGES);
+  });
+
+  it("lets me try again when clearing up after a deleted image failed", async () => {
+    await openDocument("media");
+    await pass(3000);
+    editing.remove("media", DOC);
+    await deleteImage(serverError);
+    await pass(1000);
+    expect(noticeText()).toContain("This image is no longer here.");
+    expect(field("alt").readOnly).toBe(true);
+    expect(imageWindow()?.textContent).toContain(
+      "Image deletion could not finish",
+    );
+
+    await press(screen.getByRole("button", { name: "Cancel" }));
+    await pass(500);
+    network.session = imageServer();
+    await press(imageDelete());
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(1000);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(IMAGES);
+  });
+
+  it.each([
+    {
+      happens: () => river("media").types(),
+      isOff: true,
+      says: "Someone else is editing this image. Wait until they finish, then try again.",
+      when: "somebody is in the image after all",
+    },
+    {
+      happens: () => editing.meet("GET", EDITING_PATH, serverError),
+      isOff: false,
+      says: "We couldn’t check who is editing this image. Try again.",
+      when: "no answer comes",
+    },
+  ])(
+    "deletes nothing on a second try when $when",
+    async ({ happens, isOff, says }) => {
+      await openDocument("media");
+      await pass(3000);
+      editing.meet("GET", EDITING_PATH, () =>
+        Response.json(DOCUMENT_GONE, { status: 404 }),
+      );
+      await deleteImage(serverError);
+      await pass(1000);
+      expect(noticeText()).toContain("This image is no longer here.");
+
+      const asked: string[] = [];
+      network.session = (pathname) => {
+        asked.push(pathname);
+
+        return null;
+      };
+
+      happens();
+      await press(screen.getByRole("button", { name: "Delete" }));
+      await pass(1000);
+      expect(asked.filter((path) => path.includes("/media/"))).toEqual([]);
+      expect(imageWindow()?.textContent).toContain(says);
+      expect(imageDelete().getAttribute("aria-disabled") === "true").toBe(
+        isOff,
+      );
+      expect(router.push).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     {

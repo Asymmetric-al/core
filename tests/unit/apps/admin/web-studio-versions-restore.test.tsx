@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
 import { comparePages } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/page-comparison";
 import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 import { PageHistory } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PageHistory";
@@ -12,7 +13,8 @@ import {
   loadedSaveKey,
   refuseLoadedSave,
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save";
-import { startEditingServer } from "./web-studio-editing-server";
+import { never, wait } from "./web-studio-deletion";
+import { LOCKS_PATH, startEditingServer } from "./web-studio-editing-server";
 import {
   asksBeforeUnload,
   closeStudio,
@@ -47,6 +49,8 @@ const RIVER = {
   id: "00000000-0000-4000-8000-0000000000c2",
   email: "river@example.org",
 };
+
+type StudioEditor = Awaited<ReturnType<typeof openStudioEditor>>;
 
 let network: ReturnType<typeof connectStudio>;
 let editing: ReturnType<typeof startEditingServer>;
@@ -162,8 +166,8 @@ describe("AL-1349: a restore without an answer, in Payload's own document provid
   );
 });
 
-async function compare(
-  updatedAt = OPENED,
+function historyAnswers(
+  updatedAt: string,
   selected: JsonBodyObject = {},
   current: JsonBodyObject = {},
 ) {
@@ -187,10 +191,20 @@ async function compare(
           publicationKnown: true,
         })
       : null;
+}
 
+const restoreButton = () =>
+  screen.getByRole("button", { name: "Restore as a new draft" });
+
+async function compare(
+  updatedAt = OPENED,
+  selected: JsonBodyObject = {},
+  current: JsonBodyObject = {},
+) {
+  historyAnswers(updatedAt, selected, current);
   await openStudioEditor({ versionId: VERSION, versionView: <PageHistory /> });
 
-  return screen.getByRole("button", { name: "Restore as a new draft" });
+  return restoreButton();
 }
 
 async function confirmRestore(trigger: HTMLElement) {
@@ -1420,6 +1434,200 @@ describe("menu history while somebody else edits the menu", () => {
     expect(editing.read("navigation", DOC).updatedAt).not.toBe(OPENED);
     expect(reload).toHaveBeenCalledOnce();
     expect(pageAlerts()).toEqual([]);
+  });
+});
+
+describe("my own turn while I look at the history of a page", () => {
+  const EDITOR = `/web-studio/collections/pages/${DOC}`;
+
+  const goTo = (address: string) =>
+    window.history.replaceState(null, "", address);
+
+  const holder = () => editing.holder("pages", DOC);
+
+  beforeEach(() => {
+    editing = startEditingServer(ME);
+    editing.store("pages", DOC, { title: "The title" }, OPENED);
+    formStateServer.editing = editing;
+    network.otherwise = async (request) =>
+      (await editing.answer(request)) ?? (await saved(request));
+  });
+
+  async function openHistory(editor: StudioEditor) {
+    const { updatedAt } = editing.read("pages", DOC);
+    historyAnswers(updatedAt);
+    goTo(`${EDITOR}/versions/${VERSION}`);
+    editor.arrives({
+      pageData: { updatedAt },
+      versionId: VERSION,
+      versionView: <PageHistory />,
+    });
+    await pass(1000);
+  }
+
+  async function openHistoryAfterTyping() {
+    const editor = await openStudioEditor();
+    type("title", "My words");
+    await pass(4000);
+    await openHistory(editor);
+    expect(holder()).toEqual(ME);
+
+    return editor;
+  }
+
+  const watchOpening = () => {
+    const replace = vi.fn(holder);
+    vi.stubGlobal(
+      "location",
+      Object.assign(new URL(window.location.href), { replace }),
+    );
+
+    return replace;
+  };
+
+  const closesTab = () =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pagehide", { persisted: false }),
+    );
+
+  const releases = () =>
+    editing.requests.filter(({ url }) => url.includes(LOCKS_PATH));
+
+  const neverHearsWhoEdits = () => {
+    for (let look = 0; look < 9; look += 1) {
+      editing.meet("GET", EDITING_PATH, never);
+    }
+  };
+
+  it("gives the page back before the restored draft opens", async () => {
+    await openHistoryAfterTyping();
+    const opens = watchOpening();
+    await confirmRestore(restoreButton());
+    expect(opens).toHaveBeenCalledExactlyOnceWith(EDITOR);
+    expect(opens).toHaveReturnedWith(undefined);
+  });
+
+  it("opens the restored draft also when giving the page back gets no answer", async () => {
+    await openHistoryAfterTyping();
+    const opens = watchOpening();
+    editing.meet("DELETE", LOCKS_PATH, never);
+    await confirmRestore(restoreButton());
+    expect(opens).not.toHaveBeenCalled();
+    await pass(10_000);
+    expect(opens).toHaveBeenCalledExactlyOnceWith(EDITOR);
+  });
+
+  it("leaves me where I went while the page was being given back", async () => {
+    const editor = await openHistoryAfterTyping();
+    const opens = watchOpening();
+    editing.meet("DELETE", LOCKS_PATH, async (serve) => {
+      await wait(2000);
+
+      return serve();
+    });
+    await confirmRestore(restoreButton());
+    Object.assign(window.location, {
+      pathname: "/web-studio/collections/media",
+    });
+    await editor.leave();
+    await pass(10_000);
+    expect(opens).not.toHaveBeenCalled();
+    expect(holder()).toBeUndefined();
+  });
+
+  it("leaves me where I went while the restore was still on its way", async () => {
+    const editor = await openHistoryAfterTyping();
+    const opens = watchOpening();
+    const gate = held();
+    network.answers.push(gate.answer);
+    await confirmRestore(restoreButton());
+    Object.assign(window.location, {
+      pathname: "/web-studio/collections/media",
+    });
+    await editor.leave();
+    gate.release(saved);
+    await pass(10_000);
+    expect(opens).not.toHaveBeenCalled();
+    expect(releases()).toHaveLength(1);
+    expect(holder()).toBeUndefined();
+  });
+
+  it("gives the page back only once when the restored draft opens", async () => {
+    await openHistoryAfterTyping();
+    const opens = watchOpening();
+    await confirmRestore(restoreButton());
+    expect(opens).toHaveBeenCalledOnce();
+    closesTab();
+    await pass(100);
+    expect(releases()).toHaveLength(1);
+  });
+
+  it("gives the page back with the page load when the first try failed", async () => {
+    await openHistoryAfterTyping();
+    const opens = watchOpening();
+    editing.meet("DELETE", LOCKS_PATH, () => new Response("", { status: 503 }));
+    await confirmRestore(restoreButton());
+    expect(opens).toHaveReturnedWith(ME);
+    closesTab();
+    await pass(100);
+    expect(holder()).toBeUndefined();
+  });
+
+  it.each([
+    ["leave", closesTab],
+    ["restore", () => confirmRestore(restoreButton())],
+  ])(
+    "gives the page back when I %s, also if no answer said that I have it",
+    async (_what, goOn) => {
+      const editor = await openStudioEditor();
+      await pass(1000);
+      neverHearsWhoEdits();
+      type("title", "My words");
+      await pass(4000);
+      await openHistory(editor);
+      expect(holder()).toEqual(ME);
+      watchOpening();
+      await goOn();
+      await pass(100);
+      expect(holder()).toBeUndefined();
+    },
+  );
+
+  it("gives the page back when I close or reload the history", async () => {
+    await openHistoryAfterTyping();
+    closesTab();
+    await pass(100);
+    expect(holder()).toBeUndefined();
+  });
+
+  it("gives the page back when I go from the history to another place", async () => {
+    const editor = await openHistoryAfterTyping();
+    goTo("/web-studio/collections/media");
+    await editor.leave();
+    await pass(100);
+    expect(holder()).toBeUndefined();
+  });
+
+  it("keeps the page when I go back to its editor, and gives it back when I leave from there", async () => {
+    const editor = await openHistoryAfterTyping();
+    goTo(EDITOR);
+    editor.arrives({ versionId: undefined, versionView: undefined });
+    await pass(1000);
+    expect(holder()).toEqual(ME);
+    goTo("/web-studio/collections/media");
+    await editor.leave();
+    await pass(100);
+    expect(holder()).toBeUndefined();
+  });
+
+  it("leaves the page to my other tab", async () => {
+    editing.somebody(ME, "pages", DOC).types();
+    const editor = await openStudioEditor();
+    await openHistory(editor);
+    goTo("/web-studio/collections/media");
+    await editor.leave();
+    await pass(100);
+    expect(holder()).toEqual(ME);
   });
 });
 

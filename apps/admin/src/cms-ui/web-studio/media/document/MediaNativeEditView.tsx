@@ -15,6 +15,7 @@ import { PicturePanel } from "../PicturePanel";
 import { useRouter } from "../../routing";
 import {
   loadedSaveKey,
+  useHasHeardGone,
   useIsDocumentHeld,
 } from "../../shell/web-studio-loaded-save";
 import {
@@ -40,10 +41,9 @@ export function MediaNativeEditView({
   const { id, data, docPermissions } = useDocumentInfo();
   const router = useRouter();
 
-  const isHeld = useIsDocumentHeld(
-    isString(id) ? loadedSaveKey("media", id) : null,
-    props.otherEditor,
-  );
+  const saveKey = isString(id) ? loadedSaveKey("media", id) : null;
+  const isHeld = useIsDocumentHeld(saveKey, props.otherEditor);
+  const isGone = useHasHeardGone(saveKey);
 
   const alt =
     isPlainObject(data) && "alt" in data && isString(data.alt)
@@ -95,7 +95,7 @@ export function MediaNativeEditView({
               id={id}
               label={label}
               fileDeleted={deleted}
-              isHeld={isHeld}
+              isHeld={isHeld && !isGone}
               onFileDeleted={() => setConfirmed({ id, status: "deleted" })}
               onDeleted={() =>
                 router.push(getWebStudioCollectionConfig("media").listPath)

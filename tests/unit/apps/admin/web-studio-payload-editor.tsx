@@ -44,6 +44,10 @@ import { MediaNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studi
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
 import { VersionsLoadedSave } from "../../../../apps/admin/src/cms-ui/web-studio/shell/versions-loaded-save";
+import {
+  giveTurnBack,
+  readTurnsHere,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
 import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
@@ -497,6 +501,10 @@ const originalFetch = window.fetch;
 
 export async function closeStudio() {
   cleanup();
+
+  for (const key of readTurnsHere()) {
+    giveTurnBack(key);
+  }
 
   for (const release of openGates) {
     release(saved);
