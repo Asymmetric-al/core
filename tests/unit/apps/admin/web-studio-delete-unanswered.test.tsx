@@ -33,6 +33,7 @@ import {
   KEPT,
   KIND,
   KINDS,
+  looks,
   ME,
   notices,
   noticeText,
@@ -222,6 +223,37 @@ describe("a Delete without an answer", () => {
   );
 
   it.each(KINDS)(
+    "stays quiet when a save finds the %s already deleted by it",
+    async (collection) => {
+      await typeWords(collection);
+      await pass(3000);
+      const before = saves(collection).length;
+      type(KIND[collection].text, "My words go on");
+      editing.meet("PATCH", `/api/${collection}/`, async (serve) => {
+        await wait(3000);
+
+        return serve();
+      });
+
+      await (collection === "pages" ? pass(2000) : press(saveButton()));
+      expect(saves(collection)).toHaveLength(before + 1);
+      await deleteUnanswered(collection, async (serve) => {
+        const answer = serve();
+        await wait(6000);
+
+        return answer;
+      });
+      const asked = looks().length;
+      await pass(5000);
+      expect(notices()).toEqual([]);
+      expect(looks()).toHaveLength(asked);
+      await pass(2000);
+      expect(notices()).toEqual([]);
+      expect(router.push).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(KINDS)(
     "asks nothing more once it has deleted the %s",
     async (collection) => {
       await typeWords(collection);
@@ -255,6 +287,31 @@ describe("a document that somebody else deleted", () => {
     expect(noticeText()).toContain(isGone(collection));
     expect(asksBeforeUnload()).toBe(true);
   });
+
+  it.each(KINDS)(
+    "says so as soon as a save finds no %s",
+    async (collection) => {
+      const { text } = KIND[collection];
+      await typeWords(collection);
+      await pass(3000);
+      type(text, "My words go on");
+      editing.remove(collection, DOC);
+      const asked = looks().length;
+      const before = saves(collection).length;
+      await save(collection);
+      expect(saves(collection)).toHaveLength(before + 1);
+      expect(noticeText()).toBe(
+        `${isGone(collection)} Copy anything you want to keep, then reload.Reload`,
+      );
+      expect(looks()).toHaveLength(asked + 1);
+      expect(field(text).value).toBe("My words go on");
+      expect(state().badge).toBe("Not saved");
+
+      const reload = watchReload();
+      await press(button("Reload"));
+      expect(reload).toHaveReturnedWith(true);
+    },
+  );
 
   it.each(KINDS)("stops my takeover of the %s", async (collection) => {
     await openDocument(collection, {

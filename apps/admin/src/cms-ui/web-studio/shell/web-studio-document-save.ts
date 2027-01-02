@@ -637,8 +637,14 @@ export function sendDocumentSave(
       const isPageRestore = command.request.method === "POST";
       const isRestore = isPageRestore || command.menuRestore;
 
+      const isMissing =
+        result.outcome.kind === "stopped" &&
+        result.outcome.reason === "missing";
+
       if (heldBy) {
         refuseEditing(key, heldBy, !isRestore);
+      } else if (isMissing && !readLoadedSave(key)?.deletion) {
+        refuseEditing(key, "another", false);
       }
 
       if (
