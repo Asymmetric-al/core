@@ -125,6 +125,14 @@ const reviewOf = (
   ...change,
 });
 
+const untilClosed = ({
+  audit,
+  ...review
+}: SupportCycleReview): SupportCycleReview => ({
+  ...review,
+  audit: { ...audit, linesSha256: null, itemsSha256: null },
+});
+
 const openCycle = (
   change: Partial<OpenSupportCycle> = {},
 ): OpenSupportCycle => ({
@@ -133,7 +141,7 @@ const openCycle = (
   endsAt: "2027-07-01T04:00:00Z",
   checkedAt: "2027-07-03T13:05:00Z",
   laterItems: 0,
-  review: reviewOf(3),
+  review: untilClosed(reviewOf(3)),
   reviewedSha256: digest("e"),
   ...change,
 });
@@ -420,9 +428,10 @@ describe("the open support cycle", () => {
       ),
     ).toBeTruthy();
 
-    expect(document.body.textContent).not.toContain(digest("c"));
+    expect(document.body.textContent).not.toContain(digest("e"));
     press(cycle, /^Audit details/u);
-    await expect(cycle.findByText(digest("c"))).resolves.toBeTruthy();
+    await expect(cycle.findByText(digest("e"))).resolves.toBeTruthy();
+    expect(cycle.queryByText(/^Digest of the (?:accounts|items)$/u)).toBeNull();
     expect(document.body.textContent).not.toMatch(PROHIBITED);
   });
 
@@ -993,6 +1002,23 @@ describe("the open support cycle", () => {
 });
 
 describe("closed support cycles", () => {
+  it("show the digests of the accounts and the items once the cycle is closed", async () => {
+    stored = answerWith({ closed: [closedCycle(2)] });
+    show();
+
+    const cycle = within(
+      await screen.findByRole("listitem", { name: "Support cycle 2" }),
+    );
+
+    press(cycle, /^Audit details/u);
+    await expect(cycle.findByText(digest("f"))).resolves.toBeTruthy();
+    expect(factsOf(cycle)).toMatchObject({
+      "Digest of the accounts": digest("c"),
+      "Digest of the items": digest("d"),
+      "Digest of this review": digest("e"),
+    });
+  });
+
   it("keeps the closing amount when the live balance is unavailable", async () => {
     stored = answerWith({ closed: [closedCycle(2)] });
     statements = () => {
