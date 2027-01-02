@@ -34,6 +34,7 @@ import {
   LATE_MONEY_WORDS,
   NO_ACCOUNT,
   PAYOUT_COUNTED,
+  afterTakeBack,
   answersFor,
   confirmationWords,
   moneyRefusalWords,
@@ -347,7 +348,7 @@ const TakeBackForm = ({
   <ChangeForm<Asked>
     id={id}
     title={`Take back: ${settledName(money)}, ${moneySize(money)}`}
-    description="Asym posts the same entry the other way round. After that this money waits for a decision again."
+    description={`Asym posts the same entry the other way round. ${afterTakeBack(money.state)}`}
     reasonLabel="Why do you take it back?"
     reasonDescription={REASON_NOTE}
     submitLabel="Check it"

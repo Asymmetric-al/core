@@ -369,6 +369,26 @@ const HAS_TO_GO: Partial<Record<SettledState, string>> = {
     "Your payment processor changed this since, so this entry isn’t right any more. Take it back, then decide again.",
 };
 
+export function afterTakeBack(state: SettledState) {
+  switch (state) {
+    case "gift_found": {
+      return "Asym can then book the gift.";
+    }
+
+    case "cost_found": {
+      return "Asym can then book the fee.";
+    }
+
+    case "changed": {
+      return "Check the updated list for any decision still needed.";
+    }
+
+    default: {
+      return "After that this money waits for a decision again.";
+    }
+  }
+}
+
 export const whyItHasToGo = (state: SettledState) => HAS_TO_GO[state] ?? null;
 
 const STANDING = new Set<SettledState>(["stands", "returned"]);

@@ -1076,6 +1076,26 @@ describe("AL-3702: money at the payment processor that no gift explains", () => 
     expect(sent.mock.lastCall?.[0]).toMatchObject({ reason: "It was a loan." });
   });
 
+  it.each([
+    ["gift_found", "Asym can then book the gift."],
+    ["cost_found", "Asym can then book the fee."],
+    ["stands", "After that this money waits for a decision again."],
+  ] as const)(
+    "explains what follows a take-back for %s",
+    async (state, next) => {
+      answers.list = listed({ settled: settledAs({ ...SETTLED, state }) });
+      const view = await shown();
+      fireEvent.click(
+        view.getByRole("button", { name: /^Take it back/u, hidden: true }),
+      );
+      const form = await view.findByRole("form", { name: /^Take back: /u });
+      expect(form.textContent).toContain(next);
+      expect(form.textContent?.includes("waits for a decision again")).toBe(
+        state === "stands",
+      );
+    },
+  );
+
   it("warns when a gift explains money that somebody had settled", async () => {
     answers.list = listed({
       settled: settledAs({ ...SETTLED, state: "gift_found" }),

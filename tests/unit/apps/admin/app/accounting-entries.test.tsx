@@ -1911,7 +1911,7 @@ describe("AL-3702: one entry and its correction", () => {
     [
       "money_taken_back",
       { amount: 4000, settledEntryId: SECOND },
-      "This took a decision back. The money waits again, under “Waiting for your decision”, unless your team decided again.",
+      "This entry reversed your team’s decision about the money.",
       "Open the entry it undoes",
     ],
     [

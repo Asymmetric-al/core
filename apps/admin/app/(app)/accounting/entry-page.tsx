@@ -26,12 +26,7 @@ import { NamedFacts } from "./named-facts";
 import { payoutName } from "./payout-release-words";
 import { TAKE_BACK_WORDS, settledBecause } from "./payouts-by-hand-words";
 import { useBookHold } from "./use-book-check";
-import {
-  DECIDED_TITLE,
-  WAITING_TITLE,
-  moneySize,
-  settledName,
-} from "./settle-money-words";
+import { DECIDED_TITLE, moneySize, settledName } from "./settle-money-words";
 import { payoutsHref } from "./settlements/payout-address";
 import { ReadingStatus, useEntry } from "./use-entries";
 
@@ -168,7 +163,7 @@ function dayLabelOf(source: EntryDetail["source"]) {
 
 const DECIDED: Record<MoneyEvent, string> = {
   money_settled: `Your team decided what this money was. To change it, take it back under “Refunds and disputes”, in “${DECIDED_TITLE}”.`,
-  money_taken_back: `This took a decision back. The money waits again, under “${WAITING_TITLE}”, unless your team decided again.`,
+  money_taken_back: "This entry reversed your team’s decision about the money.",
   money_returned:
     "The money moved back, so this undoes what your team had decided about it.",
 };
