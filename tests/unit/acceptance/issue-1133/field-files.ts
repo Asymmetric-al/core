@@ -70,6 +70,7 @@ const OPENING_FILES = [
   "20270357366981_al1220_field_account_readiness.sql",
   "20270357366982_al1221_start_field_accounts.sql",
   "20270357366983_al1222_opening_corrections.sql",
+  "20270357366984_al1212_person_once.sql",
 ] as const;
 
 const ALL_FILES = [
