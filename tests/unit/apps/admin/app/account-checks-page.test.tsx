@@ -534,7 +534,7 @@ describe("an open problem", () => {
     [
       "entries_changed",
       { accounts: { count: 7, labels: ["Ana and Bo", "Zoe"] } },
-      "Items changed after a check",
+      "Gifts on the wrong field account",
       "The support balances of 7 field accounts: Ana and Bo, Zoe and 5 more.",
       "is up to them",
     ],

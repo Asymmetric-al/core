@@ -710,7 +710,7 @@ export async function changedReview(db: Client, edit: string) {
       p_tenant_id uuid, p_legal_entity_id uuid, p_currency text,
       OUT state text, OUT holds jsonb, OUT review jsonb, OUT review_sha256 text, OUT lines jsonb,
       OUT items jsonb, OUT arrivals uuid[], OUT later_count bigint, OUT ends_at timestamptz,
-      OUT checked_at timestamptz)
+      OUT checked_at timestamptz, OUT compared uuid[], OUT gaps_checked jsonb, OUT misplaced uuid[])
     RETURNS record LANGUAGE plpgsql STABLE AS $$
     DECLARE r record;
     BEGIN
@@ -718,6 +718,7 @@ export async function changedReview(db: Client, edit: string) {
       ${edit};
       state := r.state; holds := r.holds; review := r.review; lines := r.lines; items := r.items;
       arrivals := r.arrivals; later_count := r.later_count; ends_at := r.ends_at; checked_at := r.checked_at;
+      compared := r.compared; gaps_checked := r.gaps_checked; misplaced := r.misplaced;
       review_sha256 := private.field_account_digest(review::text);
     END $$`);
 }
