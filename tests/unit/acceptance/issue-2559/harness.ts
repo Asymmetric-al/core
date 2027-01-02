@@ -113,6 +113,7 @@ function stamped(by: string, given: Json, before: Json | undefined): Json {
 
 export function cellWorld(...given: Parameters<typeof memoryWorld>): World & {
   readonly sentColumns: readonly Json[];
+  readonly reviewCommitted: ReturnType<typeof memoryWorld>["reviewCommitted"];
 } {
   const world = memoryWorld(...given);
   const sentColumns: Json[] = [];
