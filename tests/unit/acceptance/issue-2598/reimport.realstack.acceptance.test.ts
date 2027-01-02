@@ -21,7 +21,10 @@ import { drain } from "../issue-2547/harness";
 import { T } from "../issue-2555/sweep-world";
 import { saved, startCheck, target } from "../issue-2557/harness";
 import {
+  besideManySmallImports,
   committedRows,
+  forgetColumnsTogether,
+  knowsColumnsTogether,
   realWorld,
   removeWorld,
   withoutTriggers,
@@ -58,6 +61,8 @@ const REPLACED = [
 ];
 
 const CHANGED = { data: { outcome: "changed_elsewhere" } };
+const EFFECTS = T("import_effects");
+const OUTCOMES = T("row_outcomes");
 const PLANS = T("plan_revisions");
 const ROWS = T("staged_rows");
 
@@ -375,6 +380,61 @@ describe.skipIf(!ADMIN_URL)(
         expect(file.isArchived(ana)).toBe(true);
       });
 
+      it("looks up each checked row by its own number, also beside many small imports", async () => {
+        const { world, s, file } = await opened();
+        const { id } = await startCheck(s, target(await file.mapped(FILE)));
+        const person = randomUUID();
+        const answers: unknown[] = [];
+        const read: number[] = [];
+
+        const uncertain = Array.from({ length: 100 }, (_, index) => ({
+          row_number: index + 2,
+          planned: "needs_decision",
+          reason_code: "uncertain_match",
+          record_id: person,
+          record_revision: "r1",
+          fitted_record_ids: [person],
+          match_planned: "no_change",
+          changes: [],
+        }));
+
+        await drain(
+          watching(world, "record_import_plan_rows", async (args) => {
+            await withCopies(
+              id,
+              2,
+              2000,
+              async () => {
+                await besideManySmallImports(db, ROWS, 3);
+                await db.query(
+                  "set local plan_cache_mode = 'force_generic_plan'",
+                );
+
+                const [answer, reads] = await withReads(
+                  db,
+                  ROWS,
+                  async () =>
+                    await service("record_import_plan_rows", {
+                      ...args,
+                      p_rows: uncertain,
+                    })(db),
+                );
+
+                answers.push(answer);
+                read.push(reads);
+              },
+              `jsonb_build_object('file_source_id', 'D-9' || n,
+               'content_key', encode(sha256(n::text::bytea), 'hex'))`,
+            );
+          }),
+          s.planJob,
+          s.planBox,
+        );
+
+        expect(answers).toMatchObject([{ data: { outcome: "recorded" } }]);
+        expect(Math.max(...read)).toBeLessThan(100 * 100);
+      });
+
       it("tells the worker whom a row restores", async () => {
         const { world, file } = await opened();
         file.inAsym.know("Dora");
@@ -412,6 +472,41 @@ describe.skipIf(!ADMIN_URL)(
             [6, false],
           ],
         ]);
+      });
+
+      it("looks only for the outcomes of its own rows, also beside many small imports", async () => {
+        const { world, file } = await opened();
+        const { id } = await file.plan([{ first_name: "Eve" }]);
+        await file.start(id);
+        const held = await claimImport(world, id);
+        await handOut(world, held);
+
+        await withCopies(id, 2, 99, async () => {
+          await withoutTriggers(db, [OUTCOMES], async () => {
+            await db.query(
+              `insert into ${OUTCOMES} (tenant_id, environment, import_id, row_number, outcome, added_record_id,
+                                        retention_class, chunk_key, captured_effects)
+               select i.tenant_id, i.environment, i.id, n, 'added', gen_random_uuid(), 'run_evidence', 9, 1
+                 from ${IMPORTS} i cross join generate_series(1001, 3000) n where i.id = $1`,
+              [id],
+            );
+          });
+          await besideManySmallImports(db, OUTCOMES);
+          await db.query("set local plan_cache_mode = 'force_generic_plan'");
+
+          const [answer, reads] = await withReads(
+            db,
+            OUTCOMES,
+            async () =>
+              await service("read_import_chunk", {
+                p_dispatch_request_id: held.request,
+                p_fencing_token: held.token,
+              })(db),
+          );
+
+          expect(chunk.parse(answer).data.rows).toHaveLength(100);
+          expect(reads).toBeLessThan(2000);
+        });
       });
 
       it("stores nobody as restored whom the decision isn't about", async () => {
@@ -524,43 +619,62 @@ describe.skipIf(!ADMIN_URL)(
         await expect(peopleIn()).resolves.toEqual(people);
       });
 
-      it("decides on 20,000 people within the time of one request, without statistics", async () => {
-        const { world, file } = await opened();
-        const { id } = await file.again();
-        const { assignmentId, userId } = world.assignmentOf(world.A);
-        const more = 20_000;
-
-        await withCopies(
-          id,
-          2,
-          more,
-          async () => {
+      it.each([
+        {
+          known: "without statistics",
+          prepare: async () => {
             await db.query(
               `delete from pg_statistic where starelid = '${ROWS}'::regclass`,
             );
-            await db.query("set local statement_timeout = '12s'");
-
-            await expect(
-              service("decide_import_review_rows", {
-                p_membership_id: assignmentId,
-                p_actor_user_id: userId,
-                p_operation_id: randomUUID(),
-                p_import_id: id,
-                p_plan_revision: 1,
-                p_choice: "use_match",
-                p_reason_code: ARCHIVED,
-                p_rows: more + 2,
-                p_seen_decision: null,
-                p_skip_changed: false,
-              })(db),
-            ).resolves.toMatchObject({
-              data: { outcome: "recorded", decided: more + 2 },
-            });
           },
-          `jsonb_build_object('file_source_id', 'D-9' || n,
+        },
+        {
+          known: "when the statistics come from many small files",
+          prepare: async () => {
+            await besideManySmallImports(db, ROWS);
+          },
+        },
+      ])(
+        "decides on 20,000 people within the time of one request, $known",
+        async ({ prepare }) => {
+          const { world, file } = await opened();
+          const { id } = await file.again();
+          const { assignmentId, userId } = world.assignmentOf(world.A);
+          const more = 20_000;
+
+          await withCopies(
+            id,
+            2,
+            more,
+            async () => {
+              await prepare();
+              await db.query(
+                "set local plan_cache_mode = 'force_generic_plan'",
+              );
+              await db.query("set local statement_timeout = '12s'");
+
+              await expect(
+                service("decide_import_review_rows", {
+                  p_membership_id: assignmentId,
+                  p_actor_user_id: userId,
+                  p_operation_id: randomUUID(),
+                  p_import_id: id,
+                  p_plan_revision: 1,
+                  p_choice: "use_match",
+                  p_reason_code: ARCHIVED,
+                  p_rows: more + 2,
+                  p_seen_decision: null,
+                  p_skip_changed: false,
+                })(db),
+              ).resolves.toMatchObject({
+                data: { outcome: "recorded", decided: more + 2 },
+              });
+            },
+            `jsonb_build_object('file_source_id', 'D-9' || n,
              'address_key', encode(sha256(n::text::bytea), 'hex'))`,
-        );
-      });
+          );
+        },
+      );
 
       it("sees to it that the database knows how many files there are, also after a tiny first one", async () => {
         const { file } = await importsAgain(await makeWorld());
@@ -591,6 +705,9 @@ describe.skipIf(!ADMIN_URL)(
           })),
         ]);
         await expect(known()).resolves.toBeGreaterThan(0);
+        await forgetColumnsTogether(db, ROWS);
+        await file.plan(couple);
+        await expect(knowsColumnsTogether(db, ROWS)).resolves.toBe(true);
       });
 
       it("counts somebody who is only restored as somebody the import writes to", async () => {
@@ -657,7 +774,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("a household with many rows in the file", () => {
       const COPIES = 400;
 
-      it("is counted once for each batch", async () => {
+      const handedOut = async () => {
         const world = await makeWorld();
         const { file } = await importsAgain(world);
 
@@ -670,27 +787,61 @@ describe.skipIf(!ADMIN_URL)(
         const held = await claimImport(world, id);
         await handOut(world, held);
 
+        const read = async (wholeTable: "on" | "off") => {
+          const [answer, reads] = await withReads(db, ROWS, async () => {
+            await db.query(`set local enable_seqscan = ${wholeTable}`);
+
+            return await service("read_import_chunk", {
+              p_dispatch_request_id: held.request,
+              p_fencing_token: held.token,
+            })(db);
+          });
+
+          return { rows: batch.parse(answer).data.rows, reads };
+        };
+
+        return { id, read };
+      };
+
+      it("is counted once for each batch", async () => {
+        const { id, read } = await handedOut();
+
         await withCopies(id, 2, COPIES, async () => {
-          const [answer, reads] = await withReads(
-            db,
-            ROWS,
-            async () =>
-              await service("read_import_chunk", {
-                p_dispatch_request_id: held.request,
-                p_fencing_token: held.token,
-              })(db),
-          );
+          const { rows, reads } = await read("off");
 
-          const { data } = batch.parse(answer);
-
-          expect(data.rows).toHaveLength(100);
-          expect(
-            data.rows.map((row) => [row.ordinal, row.household_rows]),
-          ).toEqual(
-            data.rows.map((_, index) => [index + 2, index === 1 ? 1 : 401]),
+          expect(rows).toHaveLength(100);
+          expect(rows.map((row) => [row.ordinal, row.household_rows])).toEqual(
+            rows.map((_, index) => [index + 2, index === 1 ? 1 : 401]),
           );
           expect(reads).toBeLessThan(COPIES * 10);
         });
+      });
+
+      it("is found by its own index, also when the statistics know only one household", async () => {
+        const { id, read } = await handedOut();
+
+        await withCopies(
+          id,
+          2,
+          COPIES * 10,
+          async () => {
+            await db.query(`analyze ${ROWS}`);
+            await db.query(
+              `update pg_statistic set stadistinct = 1, stakind1 = 0, stakind2 = 0, stakind3 = 0
+                where (starelid, staattnum) = (select attrelid, attnum from pg_attribute
+                       where attrelid = $1::regclass and attname = 'household_key')`,
+              [ROWS],
+            );
+
+            const { rows, reads } = await read("on");
+
+            expect(rows.map(({ household_rows: people }) => people)).toEqual(
+              Array.from({ length: 100 }, () => 1),
+            );
+            expect(reads).toBeLessThan(COPIES * 10);
+          },
+          "jsonb_build_object('household_key', encode(sha256(n::text::bytea), 'hex'))",
+        );
       });
 
       it("is looked through once when a field may not be saved", async () => {
@@ -1071,6 +1222,45 @@ describe.skipIf(!ADMIN_URL)(
           expect(unknown.read).toBeLessThan(500);
           expect(known.read).toBeLessThan(500);
         });
+      });
+
+      it("reads only the effects on whom it is asked about, also beside many small imports", async () => {
+        const { file, own, id } = await decided();
+        await file.decide(id, "use_match");
+        await file.run(id);
+        await db.query("begin");
+        await withoutTriggers(db, [EFFECTS], async () => {
+          await db.query(
+            `insert into ${EFFECTS} overriding system value
+             select more.*
+               from (select e as effect from ${EFFECTS} e where e.import_id = $1 limit 1) known
+              cross join generate_series(1001, 3000) n
+              cross join lateral jsonb_populate_record(known.effect,
+                      jsonb_build_object('row_number', n, 'record_id', gen_random_uuid())) as more`,
+            [id],
+          );
+        });
+        await besideManySmallImports(db, EFFECTS);
+        await db.query("set local plan_cache_mode = 'force_generic_plan'");
+
+        const [answer, reads] = await withReads(
+          db,
+          EFFECTS,
+          async () =>
+            await service("read_import_people_restrictions", {
+              p_membership_id: own.assignmentId,
+              p_actor_user_id: own.userId,
+              p_import_id: id,
+              p_plan_revision: 1,
+              p_people: Array.from({ length: 100 }, () => randomUUID()),
+              p_row_numbers: [],
+            })(db),
+        );
+
+        expect(answer).toMatchObject({
+          data: { outcome: "found", people: [] },
+        });
+        expect(reads).toBeLessThan(2000);
       });
 
       it("takes up to 1000 people and 1000 rows at once", async () => {

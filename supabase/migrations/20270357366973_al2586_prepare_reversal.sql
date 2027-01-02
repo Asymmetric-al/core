@@ -225,7 +225,7 @@ CREATE TABLE public.imports_migration_reversal_items (
 -- Only the primary key keeps the unpredicated (tenant_id, environment, import_id, reversal_id) prefix:
 -- without statistics, PostgreSQL's own foreign-key check otherwise picks any other index with that prefix.
 CREATE UNIQUE INDEX imports_migration_reversal_items_effect_key
-  ON public.imports_migration_reversal_items (tenant_id, environment, import_id, reversal_id, row_number, ordinal)
+  ON public.imports_migration_reversal_items (tenant_id, environment, import_id, row_number, ordinal, reversal_id)
   WHERE row_number IS NOT NULL;
 CREATE UNIQUE INDEX imports_migration_reversal_items_external_key
   ON public.imports_migration_reversal_items (tenant_id, environment, import_id, reversal_id, family, external_id)
@@ -690,10 +690,11 @@ CREATE TRIGGER imports_migration_job_turns_guard
   FOR EACH ROW EXECUTE FUNCTION private.guard_job_turn();
 ALTER TABLE public.imports_migration_job_turns ENABLE ALWAYS TRIGGER imports_migration_job_turns_guard;
 
--- PostgreSQL itself looks up the effect of every new correction, for the foreign key. While the effects have no
--- statistics it takes any index and reads the whole import for each line. One ANALYZE ends that, also when it is
--- old afterwards. Only statistics of a handful of rows mislead it again: the number of imports is then stored as
--- a share of the rows, below zero, and grows with the table. tenant_guard may not analyse a table, its owner may.
+-- PostgreSQL itself looks up the effect of every new correction, for the foreign key. Without statistics it takes
+-- any index and reads the whole import for each line. One ANALYZE ends that, also when it is old afterwards, but
+-- only with the statistics about the columns of an import together (20270357366972). Those of a handful of rows
+-- mislead it, too: the number of imports is then stored as a share of the rows, below zero, and grows with the
+-- table. tenant_guard may not analyse a table, its owner may.
 CREATE FUNCTION private.analyze_import_effects_once()
  RETURNS void
  LANGUAGE plpgsql
@@ -703,7 +704,10 @@ AS $function$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
                   WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_import_effects'
-                    AND s.attname = 'import_id' AND s.n_distinct > 0) THEN
+                    AND s.attname = 'import_id' AND s.n_distinct > 0)
+     OR NOT EXISTS (SELECT FROM pg_catalog.pg_stats_ext AS x
+                     WHERE x.schemaname = 'public' AND x.tablename = 'imports_migration_import_effects'
+                       AND x.dependencies IS NOT NULL) THEN
     ANALYZE (SKIP_LOCKED) public.imports_migration_import_effects
       (tenant_id, environment, import_id, row_number, ordinal, kind, record_id, field_key, item_id, parent_id, write_order);
   END IF;

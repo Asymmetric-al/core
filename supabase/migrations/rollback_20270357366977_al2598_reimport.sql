@@ -1367,12 +1367,14 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 DROP FUNCTION public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[]);
 DROP FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[]);
 DROP FUNCTION tenant_guard.import_person_restrictions(public.imports_migration_imports, uuid[]);
+DROP FUNCTION tenant_guard.count_household_people(public.imports_migration_imports, bigint, bigint);
 DROP FUNCTION tenant_guard.join_address_people(uuid, text, uuid, integer, text[]);
 
 DELETE FROM public.field_policies
  WHERE record_type = 'imports_migration_staged_rows' AND field_key = 'person_row';
 DROP INDEX public.imports_migration_staged_rows_person_idx, public.imports_migration_staged_rows_person_restrictions_idx,
            public.imports_migration_staged_rows_record_idx;
+DROP STATISTICS public.imports_migration_staged_rows_plan_stats, public.imports_migration_row_outcomes_import_stats;
 ALTER TABLE public.imports_migration_staged_rows
   DROP CONSTRAINT imports_migration_staged_rows_person_check,
   DROP COLUMN person_row;

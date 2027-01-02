@@ -434,6 +434,53 @@ export async function withoutTriggers(
   }
 }
 
+export async function besideManySmallImports(
+  db: Client,
+  table: string,
+  rowsOfEach = 15,
+) {
+  await withoutTriggers(db, [table], async () => {
+    await db.query("set local session_replication_role = replica");
+    await db.query(
+      `insert into ${table} overriding system value
+       select small.*
+         from (select t as line, to_jsonb(t) as facts from ${table} t limit 1) known
+        cross join generate_series(1, 600) import
+        cross join generate_series(1, $1::int) n
+        cross join lateral jsonb_populate_record(known.line, jsonb_build_object(
+                'tenant_id', md5('organization ' || import % 200)::uuid, 'import_id', md5('import ' || import)::uuid,
+                'row_number', n + 1, 'position', n)
+             || case when known.facts ? 'content'
+                     then jsonb_build_object('content', known.facts -> 'content' || jsonb_build_object('ordinal', n + 1))
+                     else '{}' end) as small`,
+      [rowsOfEach],
+    );
+    await db.query("set local session_replication_role = origin");
+  });
+  await db.query(`analyze ${table}`);
+  await db.query(
+    "update pg_class set relallvisible = relpages where oid = $1::regclass",
+    [table],
+  );
+}
+
+export const forgetColumnsTogether = async (db: Client, table: string) =>
+  await db.query(
+    `delete from pg_statistic_ext_data where stxoid in
+       (select oid from pg_statistic_ext where stxrelid = $1::regclass)`,
+    [table],
+  );
+
+export async function knowsColumnsTogether(db: Client, table: string) {
+  const { rows } = await db.query(
+    `select count(*)::int as n from pg_stats_ext
+      where format('%I.%I', schemaname, tablename)::regclass = $1::regclass and dependencies is not null`,
+    [table],
+  );
+
+  return z.object({ n: z.number() }).parse(rows[0]).n > 0;
+}
+
 export async function agePlan(db: Client, importId: string, hours: number) {
   const imports = "public.imports_migration_imports";
 

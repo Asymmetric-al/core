@@ -21,8 +21,11 @@ import { failureSchema } from "../issue-2547/database-world";
 import { countOf, finishedImport } from "../issue-2555/sweep-world";
 import { readImport, turnOn } from "../issue-2557/harness";
 import {
+  besideManySmallImports,
   committedRows,
+  forgetColumnsTogether,
   inOrder,
+  knowsColumnsTogether,
   realWorld,
   removeWorld,
   withoutTriggers,
@@ -1757,14 +1760,20 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       await expect(imports()).resolves.toBeNull();
       await prepare.started(revision);
       await expect(imports()).resolves.toBeLessThan(0);
-      await seed(
-        Array.from({ length: 100 }, (_row, place) => ({
-          row: place + 2,
-          effects: [wrote(personAt(place + 1), "city")],
-        })),
-      );
+
+      const larger = Array.from({ length: 100 }, (_row, place) => ({
+        row: place + 2,
+        effects: [wrote(personAt(place + 1), "city")],
+      }));
+
+      await seed(larger);
       await prepare.started(revision);
       await expect(imports()).resolves.toBeGreaterThan(0);
+      await forgetColumnsTogether(db, EFFECTS);
+      await expect(knowsColumnsTogether(db, EFFECTS)).resolves.toBe(false);
+      await seed(larger);
+      await prepare.started(revision);
+      await expect(knowsColumnsTogether(db, EFFECTS)).resolves.toBe(true);
     });
 
     it("answers the same operation as the first time, and joins for another one", async () => {
@@ -2620,6 +2629,27 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
 
       expect(units).toMatchObject([{ record_id: ANA, covered: changes }]);
       expect(reads).toBeLessThan(changes * 6);
+    });
+
+    it("looks up only the effects it names, also beside many small imports", async () => {
+      await seed(many(1100));
+      await besideManySmallImports(db, EFFECTS, 40);
+      const { request_id: request } = await prepare.started(revision);
+      const { request_id: last } = await prepare.step(request, 1000);
+      const held = await prepare.claim(z.guid().parse(last));
+      const { units } = await prepare.unitsOf(held);
+      const decisions = units.map(passing);
+
+      const [answer, reads] = await withReads(
+        db,
+        EFFECTS,
+        async () => await prepare.record(held, decisions),
+      );
+
+      expect(answer).toMatchObject({
+        data: { outcome: "recorded", processed: 100, has_next: false },
+      });
+      expect(reads).toBeLessThan(100 * 100);
     });
 
     it("takes a list with one fitting code for each correction, in its order", async () => {

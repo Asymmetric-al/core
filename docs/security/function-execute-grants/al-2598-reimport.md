@@ -7,6 +7,7 @@
 | `private.guard_imports_migration_staged_row()`                                                                       | INVOKER  | `postgres` (owner)                     |
 | `public.decide_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean)`             | INVOKER  | `postgres` (owner), `service_role`     |
 | `public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[])`                               | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.count_household_people(public.imports_migration_imports, bigint, bigint)`                              | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `tenant_guard.count_writable_import_people(public.imports_migration_imports, text[])`                                | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `tenant_guard.decide_import_review_rows(uuid, uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[])`                           | INVOKER  | `postgres` (owner), `tenant_guard`     |
@@ -18,7 +19,7 @@
 | `tenant_guard.record_import_plan_rows(uuid, uuid, bigint, jsonb)`                                                    | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.relate_source_rows(uuid, text, uuid, integer, integer[])`                                              | INVOKER  | `postgres` (owner), `tenant_guard`     |
 
-Migration `20270357366977_al2598_reimport.sql` adds `read_import_people_restrictions` with its wrapper and the helpers `import_person_restrictions`, `import_new_person_restrictions` and `join_address_people`. It replaces the ten others with their signatures, owners and grants unchanged, so an import can restore people whom an Import reversal archived.
+Migration `20270357366977_al2598_reimport.sql` adds `read_import_people_restrictions` with its wrapper and the helpers `import_person_restrictions`, `import_new_person_restrictions`, `join_address_people` and `count_household_people`. It replaces the ten others with their signatures, owners and grants unchanged, so an import can restore people whom an Import reversal archived.
 
 The check of a file finds these people by their source ID and gives each of their rows the reason `archived_by_import`. `record_import_plan_rows` accepts such a row only as one that needs a decision, for a person who is known and whom nobody can add as new, and it never takes an earlier decision over. `decide_import_review_rows` takes one decision for all of them. The server sends the number of rows it has read, and any other number, a list of rows, a single row or "add as new" changes nothing. The server sends that number only if the person who decides can open every one of these people. The assignment of that person is checked as for every other decision, under `imports.prepare`.
 
@@ -30,4 +31,6 @@ Nobody is added or restored without the restrictions that any of their rows asks
 
 `public.decide_import_review_rows` and `public.finish_import_plan` carry `SET statement_timeout TO '60s'`. One decision can be about each of the 100,000 rows a file may have, and so can one address, for example a placeholder that stands in every row. That can take longer than the 8 seconds of an ordinary call.
 
-`private.analyze_import_rows_once` still takes no argument, returns nothing and only collects statistics about `public.imports_migration_staged_rows`. It now does so while there are no usable ones: those of a handful of rows mislead PostgreSQL as much as none. A decision about 1,000 rows or more calls it too.
+`read_import_chunk` also says how many people of the file belong to each household of its batch. `count_household_people` counts them. It takes the import that its caller has checked and the places of the batch, and reads only rows of that import's current plan.
+
+`private.analyze_import_rows_once` still takes no argument, returns nothing and only collects statistics about `public.imports_migration_staged_rows`. It now does so while there are no usable ones: those of a handful of rows mislead PostgreSQL as much as none, and so do those that say nothing about the columns of an import together. A decision about 100 rows or more calls it too.

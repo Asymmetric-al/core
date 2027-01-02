@@ -69,6 +69,12 @@ CREATE TABLE public.imports_migration_import_effects (
 );
 CREATE INDEX imports_migration_import_effects_record_idx
   ON public.imports_migration_import_effects (tenant_id, environment, record_id);
+-- PostgreSQL takes the columns for independent of each other. As soon as it knows many small imports, it expects
+-- one row for an import, so each index that starts with the import costs the same. Its own foreign-key check
+-- then takes any of them and can read all effects of an import for each line. These statistics tell it that an
+-- import has one organization and one environment.
+CREATE STATISTICS public.imports_migration_import_effects_import_stats (dependencies)
+  ON tenant_id, environment, import_id FROM public.imports_migration_import_effects;
 
 COMMENT ON TABLE public.imports_migration_import_effects IS
   'Each write of an import on a person, by IDs and without a value (AL-2586). tenant_guard grants: SELECT, INSERT on public.imports_migration_import_effects';
