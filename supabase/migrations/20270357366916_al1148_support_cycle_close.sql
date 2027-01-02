@@ -870,14 +870,14 @@ AS $$
 
   UNION
 
-  -- The current total proves the closing total only if every later leg
+  -- The current total proves an earlier total only if every later leg
   -- stands where Giving put it. Resolve each leg in Giving's entry order,
   -- including the departure and arrival of a move on the same day.
   SELECT o.posted_gift_id
     FROM pg_catalog.unnest(p_gift_ids) AS gift(id)
    CROSS JOIN LATERAL (
-     SELECT x.* FROM private.field_account_occurrences AS x
-      WHERE x.tenant_id = p_tenant_id AND x.posted_gift_id = gift.id AND x.occurred_on >= p_before
+     SELECT x.*, pg_catalog.count(*) OVER () AS items FROM private.field_account_occurrences AS x
+      WHERE x.tenant_id = p_tenant_id AND x.posted_gift_id = gift.id
       ORDER BY x.legal_entity_id, x.currency, x.id OFFSET 0
    ) AS o
    CROSS JOIN LATERAL (
@@ -890,25 +890,55 @@ AS $$
       WHERE c.tenant_id = o.tenant_id AND c.occurrence_id = o.id
         AND c.posted_gift_line_id = actual.posted_gift_line_id AND c.source_kind IN ('line','entry') OFFSET 0
    ) AS fact
-    LEFT JOIN public.posted_gift_entries AS e ON e.tenant_id = o.tenant_id AND e.id = fact.source_id
-   CROSS JOIN LATERAL private.field_account_gift_targets(o.tenant_id, o.posted_gift_id) AS t
+   CROSS JOIN LATERAL (
+     SELECT l.fund_id, l.missionary_id, p.posted_at
+       FROM public.posted_gift_lines AS l
+       JOIN public.posted_gifts AS p ON p.tenant_id = l.tenant_id AND p.id = l.posted_gift_id
+      WHERE l.tenant_id = o.tenant_id AND l.id = actual.posted_gift_line_id
+        AND l.posted_gift_id = o.posted_gift_id AND NOT l.is_fee_cover OFFSET 0
+   ) AS given
+   CROSS JOIN LATERAL (
+     SELECT EXISTS (SELECT 1 FROM public.posted_gift_successors AS s
+                     WHERE s.tenant_id = o.tenant_id AND s.posted_gift_id = o.posted_gift_id) AS yes OFFSET 0
+   ) AS moved
+    -- Only a gift that Giving moved needs the place of this leg among its changes.
+    LEFT JOIN LATERAL (
+      SELECT x.entry_number, x.amount_delta_cents FROM public.posted_gift_entries AS x
+       WHERE moved.yes AND x.tenant_id = o.tenant_id AND x.id = fact.source_id OFFSET 0
+    ) AS e ON TRUE
     LEFT JOIN LATERAL (
       SELECT m.fund_id, m.created_at FROM public.posted_gift_successors AS m
         JOIN public.posted_gift_entries AS a ON a.tenant_id = m.tenant_id AND a.posted_gift_id = m.posted_gift_id
          AND a.entry_kind = 'correction_delta' AND a.source_key = m.id::TEXT || ':to'
        WHERE m.tenant_id = o.tenant_id AND m.posted_gift_id = o.posted_gift_id
-         AND m.posted_gift_line_id = t.line_id AND m.action = 'fund_correction'
+         AND m.posted_gift_line_id = actual.posted_gift_line_id AND m.action = 'fund_correction'
          AND a.entry_number <= e.entry_number ORDER BY m.revision DESC LIMIT 1
     ) AS move ON TRUE
-    LEFT JOIN LATERAL private.field_support_target_link(o.tenant_id, 'fund', move.fund_id, move.created_at)
-      AS link ON move.fund_id IS NOT NULL
-    LEFT JOIN private.field_accounts AS a ON a.tenant_id = o.tenant_id AND a.legal_entity_id = o.legal_entity_id
-     AND a.currency = o.currency AND a.support_assignment_id = link.support_assignment_id
-   WHERE p_before IS NOT NULL AND p_pending -> gift.id::TEXT IS DISTINCT FROM 'null'::JSONB
-     AND t.line_id = actual.posted_gift_line_id
+   CROSS JOIN LATERAL (
+     SELECT COALESCE(move.fund_id, given.fund_id) AS fund_id,
+            CASE WHEN move.fund_id IS NULL THEN given.posted_at ELSE move.created_at END AS linked_at
+   ) AS due
+    LEFT JOIN LATERAL (
+      SELECT s.support_assignment_id FROM private.field_support_sources AS s
+       WHERE s.tenant_id = o.tenant_id AND s.fund_id = due.fund_id AND s.effective_from <= due.linked_at
+       ORDER BY s.version DESC LIMIT 1) AS f ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT s.support_assignment_id FROM private.field_support_sources AS s
+       WHERE s.tenant_id = o.tenant_id AND s.missionary_id = given.missionary_id
+         AND s.effective_from <= due.linked_at
+       ORDER BY s.version DESC LIMIT 1) AS m ON due.fund_id IS NULL
+    -- Found by its key. A plain join read every account of the organization for each leg.
+    LEFT JOIN LATERAL (
+      SELECT a.id, a.currency FROM private.field_accounts AS a WHERE a.tenant_id = o.tenant_id
+        AND a.legal_entity_id = o.legal_entity_id
+        AND a.support_assignment_id = ANY (ARRAY[CASE WHEN due.fund_id IS NULL
+          THEN m.support_assignment_id ELSE f.support_assignment_id END])
+      ORDER BY a.support_assignment_id, a.currency OFFSET 0) AS a ON a.currency = o.currency
+   -- The total above already proves the only item of a gift.
+   WHERE p_before IS NOT NULL AND o.items > 1 AND o.occurred_on >= p_before
+     AND p_pending -> gift.id::TEXT IS DISTINCT FROM 'null'::JSONB
      AND (o.kind <> 'gift_moved' OR (e.amount_delta_cents > 0) = (actual.amount_minor > 0))
-     AND actual.field_account_id IS DISTINCT FROM
-       CASE WHEN move.fund_id IS NULL THEN t.original_account ELSE a.id END;
+     AND actual.field_account_id IS DISTINCT FROM a.id;
 $$;
 
 -- Why each of those gifts is missing. The opening holds an earlier gift as it stood then.
@@ -1806,13 +1836,15 @@ BEGIN
 
   -- Project only the missing legs onto the recorded placement for comparison.
   -- A future gap must neither hide an earlier mistake nor hold an earlier cycle.
+  -- Every leg since the first day of the cycle is compared. A gift and its refund on the
+  -- same wrong account leave the closing balances right, but not the lines of the statement.
   WITH gaps AS MATERIALIZED (
     SELECT * FROM private.field_account_gift_gaps(
       p_tenant_id, p_legal_entity_id, p_currency, v_start.started_at, v_start.cutover_zone)
   ), moved AS MATERIALIZED (
     SELECT m.id FROM private.field_account_misplaced_gifts(
       p_tenant_id, compared, (SELECT pg_catalog.jsonb_object_agg(posted_gift_id, pending)
-        FROM gaps WHERE pending <> '[]'::JSONB), v_to) AS m(id)
+        FROM gaps WHERE pending <> '[]'::JSONB), v_from) AS m(id)
   )
   SELECT COALESCE(pg_catalog.jsonb_object_agg(k.reason, pg_catalog.jsonb_build_object(
            'count', k.gifts, 'gifts', k.named)), '{}'::JSONB),
