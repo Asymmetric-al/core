@@ -10,7 +10,11 @@ import {
   parseShardSpec,
   selectShardFiles,
 } from "../../../../scripts/github/run-realstack-shard.mjs";
-import { MIGRATION_JOBS, SEED_READY } from "../../helpers/migrate-jobs";
+import {
+  MIGRATION_JOBS,
+  REHEARSAL_ENDED,
+  SEED_READY,
+} from "../../helpers/migrate-jobs";
 import {
   loadWorkflowDocument,
   workflowJobs,
@@ -217,6 +221,38 @@ export function stepTestPaths(step: WorkflowStep): string[] {
  * `DATABASE_URL` is the migrated database, so the step may set it only when
  * `env` expects it.
  */
+function hasValidSeedIf(
+  steps: readonly WorkflowStep[],
+  seed: WorkflowStep,
+  migrated: number,
+): boolean {
+  if (seed.if === undefined) {
+    return true;
+  }
+
+  if (seed.if !== REHEARSAL_ENDED) {
+    return false;
+  }
+
+  const bootstraps = steps.filter((s) => s.id === "bootstrap");
+  const bootstrap = bootstraps[0];
+  const seedIndex = steps.indexOf(seed);
+
+  return (
+    migrated >= 0 &&
+    bootstraps.length === 1 &&
+    bootstrap !== undefined &&
+    steps.indexOf(bootstrap) === seedIndex - 1 &&
+    steps.indexOf(bootstrap) > migrated &&
+    bootstrap.name ===
+      "Rehearse a seed-free production bootstrap and roll it back" &&
+    bootstrap.if === undefined &&
+    bootstrap["continue-on-error"] === undefined &&
+    normalizeRunLine(bootstrap.run) ===
+      "node scripts/verify/production-bootstrap.mjs"
+  );
+}
+
 export function realstackStepProblems(
   steps: readonly WorkflowStep[],
   name: string,
@@ -255,16 +291,17 @@ export function realstackStepProblems(
   if (step.if === SEED_READY) {
     const seeds = steps.filter((s) => s.id === "seed");
     const seed = seeds[0];
+    const migratedIndex = steps.findIndex((s) => s.name === "Apply migrations");
 
     if (
       seeds.length !== 1 ||
-      seed?.name !== "Apply demo seed" ||
-      seed.if !== undefined ||
+      seed === undefined ||
+      seed.name !== "Apply demo seed" ||
+      !hasValidSeedIf(steps, seed, migratedIndex) ||
       seed["continue-on-error"] !== undefined ||
       normalizeRunLine(seed.run) !==
         'psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1' ||
-      steps.indexOf(seed) <=
-        steps.findIndex((s) => s.name === "Apply migrations") ||
+      steps.indexOf(seed) <= migratedIndex ||
       steps.indexOf(seed) >= steps.indexOf(step)
     ) {
       problems.push(

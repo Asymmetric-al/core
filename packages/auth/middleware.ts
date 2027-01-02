@@ -139,6 +139,7 @@ export interface AuthMiddlewareOptions {
   resolveUserRole?: (args: UserRoleLookup) => Promise<RoleSnapshot | null>;
   tenantAddress?: boolean;
   organizationChoicePaths?: readonly string[];
+  designationPaths?: readonly string[];
   webStudio?: {
     readCookie: (value: string | undefined) => Promise<WebStudioCookieState>;
   };
@@ -159,6 +160,7 @@ interface UserRoleLookup {
   request: NextRequest;
   roleClass: RoleClass | null;
   nameTenantId?: string;
+  designationDecides?: true;
 }
 
 interface StaffDeadlines {
@@ -173,9 +175,12 @@ interface SessionUserRead {
 function userRoleLookup(
   lookup: UserRoleLookup,
   nameTenantId: string | undefined,
+  opensForDesignation = false,
 ): UserRoleLookup {
   if (nameTenantId) {
     lookup.nameTenantId = nameTenantId;
+  } else if (opensForDesignation) {
+    lookup.designationDecides = true;
   }
 
   return lookup;
@@ -1101,10 +1106,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           request.nextUrl.searchParams.get("next"),
         );
 
+        const nextPathname = requestedNext?.split("?")[0] ?? "";
+
         const openCheckout =
           roleClass === "donor" &&
           pathname === loginPath &&
-          requestedNext?.split("?")[0] === "/checkout" &&
+          nextPathname === "/checkout" &&
           !isProtectedRoute("/checkout", protectedRoutePrefixes) &&
           isSharedDonorHost(request);
 
@@ -1119,6 +1126,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
                 userRoleLookup(
                   { userId: user.id, supabase, request, roleClass },
                   nameTenantId ?? accountTenantId,
+                  options.designationPaths?.includes(nextPathname),
                 ),
               )
             : null;
@@ -1431,6 +1439,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             userRoleLookup(
               { userId: user.id, supabase, request, roleClass },
               nameTenantId ?? accountTenantId,
+              options.designationPaths?.includes(pathname),
             ),
           )
         : null;

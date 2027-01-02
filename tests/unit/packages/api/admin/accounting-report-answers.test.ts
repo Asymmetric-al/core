@@ -102,6 +102,7 @@ const GAPS_FOUND = {
   gifts_without_terms: 5,
   shared_cost_months: 6,
   fees_not_released: 7,
+  payouts_not_released: 8,
   activity_location: "not_decided",
 };
 
@@ -180,7 +181,7 @@ const MISSING_FROM_IT = [
     "the counts",
     said(GAPS_FOUND),
     200,
-    '{"gaps":{"legalEntityId":"44444444-4444-4444-8444-444444444444","entries":1,"openingRecorded":true,"giftsNotReleased":2,"giftsChanged":3,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"feesNotReleased":7,"activityLocation":"not_decided"}}',
+    '{"gaps":{"legalEntityId":"44444444-4444-4444-8444-444444444444","entries":1,"openingRecorded":true,"giftsNotReleased":2,"giftsChanged":3,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
   ],
   ...(
     [

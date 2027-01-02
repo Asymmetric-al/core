@@ -583,13 +583,28 @@ export const STAFF_SESSION_REACH_SQL = `coalesce((
         where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
       ) b
     ),
+    candidates as materialized (
+      select c.oid as caller, q.oid as callee
+      from procs c
+      cross join lateral (
+        select distinct m[1] as token
+        from regexp_matches(c.lbody collate "C", '[a-z0-9_]+', 'g') m
+      ) words
+      join procs q on q.lname = words.token
+      where q.proname ~ ${PLAIN_NAME} and q.nspname ~ ${PLAIN_NAME}
+      union all
+      select c.oid, q.oid
+      from procs q join procs c on strpos(c.lbody, q.lname) > 0
+      where q.proname !~ ${PLAIN_NAME} or q.nspname !~ ${PLAIN_NAME}
+    ),
     up(oid) as (
       select ${STAFF_SESSION_LEAF_OID}
       union
       select c.oid
       from up u
       join procs q on q.oid = u.oid
-      join procs c on c.oid <> q.oid
+      join candidates k on k.callee = q.oid
+      join procs c on c.oid = k.caller and c.oid <> q.oid
       where strpos(c.lbody, q.lname) > 0
         and c.body ~* ('(^|[^a-z0-9_$."])"?' || q.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
     ),
@@ -790,12 +805,20 @@ export const DIRECT_READS_SQL = `select jsonb_build_object(
 export const TENANT_RLS_CATALOG_SQL = `-- tenant-rls-catalog-gate:v1
 with recursive policy_callers as materialized (
   select p.oid, p.prosrc,
+         case when octet_length(b.body) = length(b.body) then lower(b.body collate "C") end as ascii_body,
          array(
            select coalesce(replace(sp[1], '""', '"'), lower(sp[2]))
            from unnest(coalesce(p.proconfig, array[]::text[])) cfg
            cross join lateral regexp_matches(substr(cfg, 13), '"((?:[^"]|"")*)"|([^,[:space:]"]+)', 'g') sp
            where cfg like 'search_path=%') as search_schemas
   from pg_proc p
+  cross join lateral (select p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), '') as body) b
+),
+callees as materialized (
+  select q.oid, q.proname, q.pronamespace,
+         q.proname ~ ${PLAIN_NAME} and n.nspname ~ ${PLAIN_NAME} as plain
+  from pg_proc q join pg_namespace n on n.oid = q.pronamespace
+  where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
 ),
 policy_fn_reach(root_oid, oid) as (
   select distinct d.refobjid, d.refobjid
@@ -806,7 +829,8 @@ policy_fn_reach(root_oid, oid) as (
   select r.root_oid, q.oid
   from policy_fn_reach r
   join policy_callers rp on rp.oid = r.oid
-  join pg_proc q on q.oid <> rp.oid
+  join callees q on q.oid <> rp.oid
+    and (rp.ascii_body is null or not q.plain or strpos(rp.ascii_body, q.proname) > 0)
   join pg_namespace qn on qn.oid = q.pronamespace
   where (${CALL_MATCH}) or (${UNQUALIFIED_CALL_MATCH})
 ),
@@ -1126,8 +1150,9 @@ select jsonb_build_object(
       union
       select q.oid, false
       from reach r
-      join pg_proc rp on rp.oid = r.oid
-      join pg_proc q on q.oid <> rp.oid
+      join policy_callers rp on rp.oid = r.oid
+      join callees q on q.oid <> rp.oid
+        and (rp.ascii_body is null or not q.plain or strpos(rp.ascii_body, q.proname) > 0)
       join pg_namespace qn on qn.oid = q.pronamespace
       where ${CALL_MATCH}
     )

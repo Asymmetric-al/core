@@ -12,6 +12,7 @@ import {
 } from "./answer";
 import { nativeChoicesSchema } from "./native-choices";
 import { COST_EVENTS } from "./processor-costs";
+import { PAYOUT_EVENTS } from "./processor-payouts";
 import type { PolicyChoices } from "./answer";
 
 const LEFT_OUT_TOGETHER = [
@@ -24,6 +25,7 @@ const LEFT_OUT_TOGETHER = [
     ]),
   },
   { name: "processor_fee", events: new Set<string>(COST_EVENTS) },
+  { name: "payout", events: new Set<string>(PAYOUT_EVENTS) },
 ] as const;
 
 const choicesRow = z.strictObject({

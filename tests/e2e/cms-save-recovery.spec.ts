@@ -354,6 +354,7 @@ async function lengthenMenu(page: Page) {
     await expect(
       group.getByRole("group", { name: `Link ${place} — ${choice}` }),
     ).toBeVisible();
+    await expect(page.getByRole("option")).toHaveCount(0);
   }
 }
 

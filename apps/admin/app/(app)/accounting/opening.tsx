@@ -53,6 +53,7 @@ import { OpeningImport } from "./opening-import";
 import { OpeningLineForm } from "./opening-line-form";
 import { Facts, OpeningLines, lineId } from "./opening-lines";
 import { GiftsBefore, OpenDisputes, OpeningLook } from "./opening-look";
+import { HeldByTheProvider } from "./opening-processor";
 import {
   alreadyAdded,
   lineNow,
@@ -760,6 +761,7 @@ function OpeningContent({
       </section>
       <OpeningLook review={review} nameOf={nameOf} />
       <OpenDisputes id={id} review={review} nameOf={nameOf} />
+      <HeldByTheProvider review={review} chart={answers.chart} />
       <GiftsBefore review={review} nameOf={nameOf} />
       <PreparedChart entries={answers.chart} reading={reading} />
       {decisions ? <Limits /> : null}

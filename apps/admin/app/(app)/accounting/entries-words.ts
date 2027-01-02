@@ -43,7 +43,10 @@ export const KIND_OPTIONS: readonly { value: EntryKind; title: string }[] = [
 export const ORIGIN_OPTIONS: readonly { value: EntryOrigin; label: string }[] =
   [
     { value: "by_hand", label: "Made by hand" },
-    { value: "source_fact", label: "From gifts, refunds, disputes and fees" },
+    {
+      value: "source_fact",
+      label: "From gifts, refunds, disputes, fees and payouts",
+    },
     { value: "opening", label: "Opening balances" },
     { value: "restriction_release", label: "Releases from restriction" },
     { value: "fund_transfer", label: "Moves between funds" },
@@ -64,6 +67,9 @@ export const SOURCE_WORDS: Record<
   dispute_won_after_loss: "won-back dispute",
   processor_cost: "fee of the payment processor",
   processor_cost_returned: "fee the payment processor gave back",
+  payout_left: "payout that left your payment processor",
+  payout_arrived: "payout that arrived at your bank",
+  payout_returned: "payout that came back",
 };
 
 export const CORRECTION_WORDS: Record<Correction, string> = {
