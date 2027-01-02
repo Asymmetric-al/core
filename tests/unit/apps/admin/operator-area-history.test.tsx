@@ -24,6 +24,9 @@ const mfa = { readFactorState: vi.fn(), readPlatformHistory: vi.fn() };
 const { OperatorAreaClient } =
   await import("../../../../apps/admin/app/(operator)/operator/operator-area-client");
 
+const { getQueryClient, QueryProvider } =
+  await import("../../../../packages/database/providers");
+
 const VERIFIED = "Your session is verified with a second factor.";
 const HISTORY_TITLE = "Assistant changes for every organization";
 const HISTORY_EMPTY = "No changes have been recorded.";
@@ -59,7 +62,7 @@ async function showAreaWithHistory() {
       { id: "v1", friendlyName: "Phone", createdAt: "2026-11-20T10:00:00Z" },
     ],
   });
-  render(<OperatorAreaClient />);
+  render(<OperatorAreaClient />, { wrapper: QueryProvider });
   await screen.findByText(VERIFIED);
 }
 
@@ -86,6 +89,10 @@ beforeEach(() => {
       return Response.json(await mfa.readPlatformHistory());
     }
 
+    if (init?.method === "GET" && path === "/api/operator/tenants?search=") {
+      return Response.json({ organizations: [], more: false });
+    }
+
     unexpected = new Error(`Unexpected request: ${path}`);
 
     throw unexpected;
@@ -97,6 +104,7 @@ let unexpected: Error | undefined;
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
   vi.unstubAllGlobals();
   const failure = unexpected;
   unexpected = undefined;
@@ -117,7 +125,7 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     ],
   ])("reads and shows no history on %s", async (_state, state) => {
     mfa.readFactorState.mockResolvedValue(state);
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await waitFor(() => expect(mfa.readFactorState).toHaveBeenCalledWith());
     await act(async () => undefined);
     expect(mfa.readPlatformHistory).not.toHaveBeenCalled();

@@ -95,6 +95,7 @@ const HIDDEN_FROM_EVERYONE_BUT_AN_OPERATOR = [
   "admin/app/api/operator/mfa",
   "admin/app/api/operator/support-access",
   "admin/app/api/operator/support-access/[grantId]/[resource]",
+  "admin/app/api/operator/tenants",
 ];
 
 const ANSWERS_EVERY_SIGNED_IN_CLASS = [

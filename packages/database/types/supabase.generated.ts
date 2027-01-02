@@ -26163,6 +26163,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      operator_organizations: {
+        Args: { p_limit: number | null; p_search: string | null };
+        Returns: Json;
+      };
       organization_account_membership: {
         Args: { p_email: string | null; p_tenant_id: string };
         Returns: string;

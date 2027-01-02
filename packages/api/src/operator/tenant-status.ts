@@ -2,23 +2,18 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withOperatorOperation } from "../shared/with-operator-operation";
+import {
+  organizationStatusAnswerSchema,
+  organizationStatusSchema,
+  statusReasonSchema,
+} from "./tenant-answers";
 import type { OperatorRouteContext } from "../shared/with-operator-operation";
-
-const tenantStatusSchema = z.enum(["active", "suspended", "closed"]);
 
 const tenantIdSchema = z.guid();
 
 const setTenantStatusBodySchema = z.object({
-  status: tenantStatusSchema,
-  reason: z.string().trim().min(1).max(500),
-});
-
-const setTenantStatusAnswerSchema = z.object({
-  tenantId: z.guid(),
-  previousStatus: tenantStatusSchema,
-  status: tenantStatusSchema,
-  changed: z.boolean(),
-  updatedAt: z.string().min(1),
+  status: organizationStatusSchema,
+  reason: statusReasonSchema,
 });
 
 type TenantStatusRpcError = { code?: string; message?: string };
@@ -169,7 +164,7 @@ export const POST = withOperatorOperation(
       return mapTenantStatusRpcError(error, requestId);
     }
 
-    const parsedAnswer = setTenantStatusAnswerSchema.safeParse(data);
+    const parsedAnswer = organizationStatusAnswerSchema.safeParse(data);
 
     if (!parsedAnswer.success) {
       return NextResponse.json(

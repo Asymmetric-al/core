@@ -548,6 +548,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/operator/support-access`                                    | Node.js (no `runtime` segment export) | AAL2 operator open support grants and opening one (`OPERATIONS_NAMES`)      |
 | admin      | `/api/operator/support-access/[grantId]/[resource]`               | Node.js (no `runtime` segment export) | AAL2 operator read of one allowed resource under a grant                    |
 | admin      | `/api/operator/support-access/[grantId]/end`                      | Node.js (no `runtime` segment export) | AAL2 operator early end of a support grant (`OPERATIONS_NAMES`)             |
+| admin      | `/api/operator/tenants`                                           | Node.js (no `runtime` segment export) | AAL2 operator list of organizations with their status (`OPERATIONS_NAMES`)  |
 | admin      | `/api/operator/core-handoff`                                      | Node.js (no `runtime` segment export) | AAL2 operator Core-host first-admin and recovery handoff links              |
 | admin      | `/api/operator/domains`                                           | Node.js (no `runtime` segment export) | AAL2 operator domain onboarding read and first TXT (`OPERATIONS_NAMES`)     |
 | admin      | `/api/operator/domains/attach`                                    | Node.js (no `runtime` segment export) | AAL2 operator manual attachment record (`OPERATIONS_NAMES`)                 |
