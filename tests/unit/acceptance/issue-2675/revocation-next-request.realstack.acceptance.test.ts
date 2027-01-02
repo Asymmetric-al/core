@@ -211,6 +211,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function webStudio(who: string, row: string) {
       const strategy = createSupabaseAuthStrategy({
+        readWebsites: async () => [],
         createSupabaseClient: (url, key, options) =>
           createServerClient<Database>(url, key, {
             ...options,

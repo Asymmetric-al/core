@@ -69,6 +69,10 @@ import {
 
 const AN_INSTANT: unknown = expect.stringMatching(/^\d{4}-\d\d-\d\d/u);
 
+const TO_THE_MICROSECOND: unknown = expect.stringMatching(
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/u,
+);
+
 const committed: CommittedFixtures = { tenants: [], users: [] };
 
 const refused = (reason: string) => ({ outcome: "refused", reason });
@@ -347,6 +351,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the periods of Native books", () => {
               from_state: "open",
               to_state: "soft_closed",
               revision: 1,
+              reason: "Bank and card are reconciled.",
+              changed_at: TO_THE_MICROSECOND,
               command_id: command.p_command_id,
               correlation_id: command.p_correlation_id,
             },

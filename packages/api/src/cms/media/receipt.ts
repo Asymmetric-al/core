@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { z } from "zod";
 
 import {
@@ -8,13 +9,13 @@ import {
 const optionalText = z
   .string()
   .trim()
-  .max(500)
+  .max(budgetLimit("picture.textCharacters"))
   .nullable()
   .transform((value) => value || null);
 
 export const uploadDetails = z
   .object({
-    alt: z.string().trim().min(1).max(500),
+    alt: z.string().trim().min(1).max(budgetLimit("picture.textCharacters")),
     credit: optionalText,
     folder: optionalText,
   })

@@ -43,6 +43,7 @@ function forgetInstall() {
 
 async function openStudio(
   generation: number | undefined,
+  webStudioSiteId?: string,
   fetch = underlyingFetch(),
 ) {
   vi.resetModules();
@@ -65,6 +66,7 @@ async function openStudio(
         tenantId: TA,
         assignmentId: ROW,
         addressPrefix: "",
+        ...(webStudioSiteId === undefined ? undefined : { webStudioSiteId }),
         ...(generation === undefined ? undefined : { generation }),
       }}
       segment={WEB_STUDIO_SEGMENT}
@@ -107,7 +109,7 @@ describe("on: the Web Studio document sends the name's generation", () => {
     fetch.mockRejectedValueOnce(new TypeError("Offline"));
     fetch.mockResolvedValueOnce(new Response('{"value":'));
     fetch.mockResolvedValueOnce(Response.json({ value: { collapsed: true } }));
-    await openStudio(7, fetch);
+    await openStudio(7, "first", fetch);
 
     for (const url of [preference, `${preference}?depth=0`]) {
       const unavailable = await window.fetch(url);
@@ -134,7 +136,7 @@ describe("on: the Web Studio document sends the name's generation", () => {
 
     fetch.mockResolvedValueOnce(refused);
     fetch.mockRejectedValue(new TypeError("Offline"));
-    await openStudio(7, fetch);
+    await openStudio(7, "first", fetch);
 
     const { useWebStudioRefusalNotice } =
       await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-refusal-notice");
@@ -159,6 +161,116 @@ describe("on: the Web Studio document sends the name's generation", () => {
       window.fetch("/admin/web-studio/api/pages/1/payload-preferences/key"),
     ).rejects.toThrow("Offline");
   });
+
+  it("never confirms the former website's create on the new website", async () => {
+    await openStudio(7, "first");
+
+    const { sendDocumentCreate } =
+      await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create");
+
+    const delivered: { key: string | null; body: string }[] = [];
+
+    const submit = (webStudioSiteId: string) =>
+      sendDocumentCreate({
+        request: new Request(
+          "https://admin.example.org/web-studio/api/navigation",
+          {
+            method: "POST",
+            body: JSON.stringify({ site: webStudioSiteId }),
+          },
+        ),
+        location: window.location,
+        scope: {
+          userId: USER,
+          tenantId: TA,
+          assignmentId: ROW,
+          addressPrefix: "",
+          webStudioSiteId,
+        },
+        send: async (request) => {
+          delivered.push({
+            key: request.headers.get("x-asym-web-studio-save-key"),
+            body: await request.text(),
+          });
+
+          return new Response(null, { status: 401 });
+        },
+        refused: () => new Response(null, { status: 409 }),
+      });
+
+    await submit("first");
+    await submit("second");
+    expect(delivered.map(({ body }) => body)).toEqual([
+      JSON.stringify({ site: "first" }),
+      JSON.stringify({ site: "second" }),
+    ]);
+    expect(delivered[0]?.key).toBeTruthy();
+    expect(delivered[1]?.key).not.toBe(delivered[0]?.key);
+  });
+
+  it("drops a queued save for a different website even on the same assignment", async () => {
+    await openStudio(7, "second");
+
+    const { sendDocumentSave } =
+      await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-save");
+
+    const send = vi.fn(async () => new Response("{}"));
+
+    const answer = await sendDocumentSave(
+      { key: "pages/one", autosave: false },
+      {
+        request: new Request(
+          "https://admin.example.org/web-studio/api/pages/one",
+          { method: "PATCH", body: "{}" },
+        ),
+        scope: {
+          userId: USER,
+          tenantId: TA,
+          assignmentId: ROW,
+          addressPrefix: "",
+          webStudioSiteId: "first",
+        },
+        sentText: null,
+        send,
+        onAccepted: () => undefined,
+        withoutMessage: (response) => response,
+      },
+    );
+
+    expect(send).not.toHaveBeenCalled();
+    expect(answer.status).toBe(409);
+  });
+
+  it.each(["chosen-website", undefined])(
+    "sends only the document's website (%s) on REST and server functions",
+    async (website) => {
+      await openStudio(7, website);
+      const claim = "x-asym-web-studio-site";
+      const headers = { [claim]: "other-website" };
+      await window.fetch("/admin/web-studio/api/pages", { headers });
+
+      await window.fetch("/admin/web-studio/collections/pages/1", {
+        method: "POST",
+        headers: { ...headers, "next-action": "act1" },
+      });
+
+      await window.fetch("/admin/web-studio/api/pages/1", {
+        method: "PATCH",
+        headers,
+      });
+
+      await window.fetch("/admin/api/profile");
+      await window.fetch("https://other.example/web-studio/api/pages");
+
+      expect(sent.map((call) => call.headers.get(claim))).toEqual([
+        website ?? null,
+        website ?? null,
+        website ?? null,
+        null,
+        null,
+      ]);
+    },
+  );
 
   it("sends 7 on a REST call, replacing a caller's 6 (base: none sent, the caller's kept)", async () => {
     await openStudio(7);
@@ -194,6 +306,24 @@ describe("on: the Web Studio document sends the name's generation", () => {
 describe("the release of an edit lock leaves with the page (AL-2671 FR-183)", () => {
   const LOCKS = "/web-studio/api/payload-locked-documents";
 
+  const callServer = async () =>
+    await window.fetch("/web-studio/collections/pages/1", {
+      method: "POST",
+      headers: { "next-action": "act1" },
+    });
+
+  const release = async () =>
+    await window.fetch(`${LOCKS}?where[user.value][equals]=1`, {
+      keepalive: true,
+      method: "DELETE",
+    });
+
+  const numbersSent = () =>
+    sent.map(({ headers }) => ({
+      call: headers.get("x-asym-web-studio-editor-call"),
+      left: headers.get("x-asym-web-studio-editor-left"),
+    }));
+
   beforeEach(() => {
     window.history.replaceState(null, "", "/web-studio/collections/pages/1");
   });
@@ -226,31 +356,40 @@ describe("the release of an edit lock leaves with the page (AL-2671 FR-183)", ()
 
   it("counts after every server function this page sent before it, so the server can tell them apart", async () => {
     await openStudio(7);
-
-    const callServer = async () =>
-      await window.fetch("/web-studio/collections/pages/1", {
-        method: "POST",
-        headers: { "next-action": "act1" },
-      });
-
     await callServer();
-    await window.fetch(`${LOCKS}?where[user.value][equals]=1`, {
-      keepalive: true,
-      method: "DELETE",
-    });
+    await release();
     await callServer();
 
-    const calls = sent.map(({ headers }) => ({
-      call: headers.get("x-asym-web-studio-editor-call"),
-      left: headers.get("x-asym-web-studio-editor-left"),
-    }));
-
+    const calls = numbersSent();
     const page = calls[0]?.call?.split(":")[0];
     expect(page).toMatch(/^[\da-f-]{36}$/);
     expect(calls).toEqual([
       { call: `${page}:1`, left: null },
       { call: null, left: `${page}:2` },
       { call: `${page}:3`, left: null },
+    ]);
+  });
+
+  it.each([
+    [
+      "places a server function a closing page still sends before its release",
+      false,
+      0,
+    ],
+    ["counts on for a page the browser may bring back", true, 3],
+  ])("%s", async (_case, persisted, order) => {
+    await openStudio(7);
+    await callServer();
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted }));
+    await release();
+    await callServer();
+
+    const calls = numbersSent();
+    const page = calls[0]?.call?.split(":")[0];
+    expect(calls).toEqual([
+      { call: `${page}:1`, left: null },
+      { call: null, left: `${page}:2` },
+      { call: `${page}:${order}`, left: null },
     ]);
   });
 

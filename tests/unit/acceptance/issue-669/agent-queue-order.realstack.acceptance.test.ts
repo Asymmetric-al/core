@@ -66,7 +66,11 @@ const CHANGES_NO_LIVE_ADDRESS = {
     "a default Site cannot be switched off (sites_check)",
 };
 
+const ERASE = "private.erase_person(uuid,uuid,uuid,uuid,uuid,text)";
+const CLOSE = "public.close_account(uuid,uuid)";
+
 const QUEUED = {
+  [ERASE]: "members",
   "tenant_guard.accept_membership_invitation(text,text)": "organization",
   "tenant_guard.change_membership_role(uuid,uuid,text,text,boolean,text,timestamp with time zone)":
     "organization",
@@ -82,6 +86,8 @@ const QUEUED = {
 } as const satisfies Record<string, keyof typeof QUEUES>;
 
 const NOT_QUEUED = {
+  "private.end_memberships(uuid,uuid[])":
+    "only erase_person and close_account call this helper, after taking each membership queue",
   "platform.operator_handoff_target(uuid,uuid,text,text)":
     "shares memberships; the organization, which it locks alone, is in the list below",
   "private.give_staff_their_only_legal_entity()":
@@ -110,14 +116,18 @@ const ORGANIZATION_ALONE = {
     "the replay after a restore, for the database's owner alone; takes the organization before every other shared row",
   "private.set_tenant_deductibility_default(uuid,text)":
     "takes the organization's queue through private.lock_tenant",
+  "private.support_mail_places(timestamp with time zone)":
+    "reads whether the organization is active and locks only the oldest held row for each address (FOR UPDATE OF c)",
   "public.crm_duplicate_scans_due(integer)":
     "only the scan rows are locked for update, to rotate the next offer",
   "public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)":
     "a backfill for the service key alone; no queue yet",
   "public.expire_support_mail(integer)":
-    "the job that ends kept mail, for the service key alone; it reads whether the organization is active and locks only the message",
+    "the service job reads whether the organization is active and locks only the message and its custody row",
   "public.mail_receiving_due(text,integer)":
     "the receiving job, for the service key alone; it reads whether the organization is active and locks only receiving rows and messages (FOR UPDATE OF)",
+  "public.support_mail_page(integer,uuid[],timestamp with time zone)":
+    "the mail schedule, for the service key alone; it reads whether the organization is active and locks only kept mail and reviews (FOR UPDATE OF)",
 };
 
 const AGENT_COMMANDS = {
@@ -229,6 +239,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(taken).toEqual({
         ...QUEUED,
+        [CLOSE]: "members",
         ...AGENT_COMMANDS,
         [END_LIVE]: "agent",
         ...Object.fromEntries(
@@ -258,6 +269,37 @@ describe.skipIf(!ADMIN_URL)(
       const lock = body.search(FIRST_LOCK);
       expect(queue).toBeLessThan(Number.POSITIVE_INFINITY);
       expect(lock === -1 || queue < lock).toBe(true);
+    });
+
+    it("only erasure and closure end memberships, after queuing every affected organization", () => {
+      expect(
+        named((body) => /private\.end_memberships\s*\(/.test(body)),
+      ).toEqual([ERASE, CLOSE]);
+
+      const erasure = bodyOf(ERASE);
+
+      expect(
+        erasure.indexOf("private.hold_agent_work_for_members(p_tenant_id)"),
+      ).toBeGreaterThanOrEqual(0);
+      expect(erasure.indexOf("private.end_memberships(")).toBeGreaterThan(
+        erasure.search(QUEUES.members),
+      );
+
+      const closure = bodyOf(CLOSE);
+      const before = closure.slice(0, closure.search(QUEUES.members));
+
+      expect(before).toMatch(/array_agg\(t.id ORDER BY t.id\)/i);
+      expect(before).toMatch(
+        /FOREACH v_tenant IN ARRAY v_tenants LOOP\s*PERFORM\s*$/i,
+      );
+      expect(before).not.toMatch(WRITES);
+      expect(before).not.toMatch(LOCKS_MEMBERS);
+      expect(closure).toMatch(
+        /private\.hold_agent_work_for_members\(v_tenant\);\s*PERFORM private\.share_lock_tenant\(v_tenant\);\s*END LOOP;/i,
+      );
+      expect(closure.indexOf("private.end_memberships(")).toBeGreaterThan(
+        closure.search(QUEUES.members),
+      );
     });
 
     it("an agent's request shares the three queues in the order of the rows", () => {

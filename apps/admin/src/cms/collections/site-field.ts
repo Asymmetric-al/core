@@ -5,8 +5,14 @@ import { actorFind } from "../ports/actor-port";
 import type { Field, PayloadRequest } from "payload";
 
 async function onlySiteId(req: PayloadRequest): Promise<string | undefined> {
-  if (!readEditingActor(req)) {
+  const actor = readEditingActor(req);
+
+  if (!actor) {
     return undefined;
+  }
+
+  if (actor.siteId !== undefined) {
+    return actor.siteId ?? undefined;
   }
 
   const [site, another] = await actorFind(req, {
@@ -20,7 +26,7 @@ async function onlySiteId(req: PayloadRequest): Promise<string | undefined> {
 export function siteField(): Field {
   return {
     name: "site",
-    label: "Site",
+    label: "Website",
     type: "relationship",
     relationTo: "site-presentations",
     required: true,

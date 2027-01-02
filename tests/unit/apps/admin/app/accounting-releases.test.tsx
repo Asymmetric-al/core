@@ -136,6 +136,8 @@ const MADE: ReleaseSummary = {
   sequence: 1,
   holds: "gifts",
   refundTotals: null,
+  costTotals: null,
+  payoutTotals: null,
   periodStart: "2026-01-01",
   currency: "usd",
   giftCount: 2,
@@ -171,6 +173,8 @@ const DETAIL: ReleaseDetail = {
     },
   ],
   refunds: [],
+  costs: [],
+  payouts: [],
   shortfalls: [],
   recorded: REVIEW.recorded,
 };
@@ -201,6 +205,9 @@ const ENTRY: EntryDetail = {
     event: "gift_posted",
     giftEntryId: null,
     returnsEntryId: null,
+    dispute: null,
+    cost: null,
+    payout: null,
     dates: null,
     contributionId: "gift-1",
     releaseId: MADE.id,
@@ -773,9 +780,8 @@ describe("AL-1063: the release", () => {
     answers.review = lost;
     click(view, "Next gifts of the month");
     await view.findByText("That couldn’t load. This is what you saw before");
-    await waitFor(() => {
-      expect(document.activeElement?.textContent).toBe("Releases");
-    });
+    const heading = view.getByRole("heading", { name: "Releases" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(view.getByRole("heading", { name: /^Step 1/u })).toBeTruthy();
     expect(view.getByRole("combobox", { name: "Month" })).toBeTruthy();
   });

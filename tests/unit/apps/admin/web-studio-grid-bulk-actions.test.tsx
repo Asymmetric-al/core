@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import NextLink from "next/link";
 import {
   act,
@@ -13,6 +18,7 @@ import { createRef, useImperativeHandle, useReducer } from "react";
 import {
   afterEach,
   assert,
+  beforeEach,
   describe,
   expect,
   it,
@@ -25,9 +31,16 @@ import {
   RootProviders,
   RouterAdapterContext,
   SelectionProvider,
+  toast,
   useSelection,
 } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { PagesFolderContext } from "../../../../apps/admin/src/cms-ui/web-studio/pages/folders/pages-folder-context";
+import { usePagesFolderWorkspace } from "../../../../apps/admin/src/cms-ui/web-studio/pages/folders/PagesFolderWorkspace";
 import { dashboardRequest } from "./web-studio-dashboard-payload";
 import { GridBulkActions } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-bulk-actions";
 
@@ -107,6 +120,197 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
     hasDeletePermission: true,
   };
 
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+
+  const noFilters = {};
+  const firstPage = [{ id: 101 }, { id: 102 }];
+
+  function PageList({
+    children,
+    docs = firstPage,
+    query = noFilters,
+  }: React.PropsWithChildren<{
+    docs?: { id: number }[];
+    query?: React.ComponentProps<typeof ListQueryProvider>["query"];
+  }>) {
+    return (
+      <RootProviders
+        data={{
+          clientConfig: { ...config, collections: [bulk.collection] },
+          user,
+          permissions: {},
+          dateFNSKey: i18n.dateFNSKey,
+          dir: "ltr",
+          languageCode: i18n.language,
+          translations: i18n.translations,
+          languageOptions: [],
+          fallbackLang: "en",
+          highContrastMode: false,
+          isEmbedded: false,
+          isNavOpen: true,
+          suppressHydrationWarning: false,
+          theme: "light",
+          themeSource: "default",
+        }}
+        RouterAdapter={Router}
+        serverFunction={unexpected}
+      >
+        <ListQueryProvider
+          query={query}
+          modifySearchParams
+          data={undefined}
+          collectionSlug="pages"
+        >
+          <SelectionProvider docs={docs} totalDocs={docs.length}>
+            {children}
+          </SelectionProvider>
+        </ListQueryProvider>
+      </RootProviders>
+    );
+  }
+
+  function FolderList({ controls }: { controls: React.Ref<GridControls> }) {
+    const { folders, listSlots } = usePagesFolderWorkspace({
+      hasCreatePermission: true,
+      isTrash: false,
+    });
+
+    return (
+      <PagesFolderContext value={folders}>
+        {listSlots.leadingPane}
+        {listSlots.aboveGrid}
+        <SelectedActions
+          controls={controls}
+          bulk={bulk}
+          onDeleted={unexpected}
+        />
+      </PagesFolderContext>
+    );
+  }
+
+  it.each([
+    ["folder", "folder=unfiled"],
+    ["website", "site=11111111-1111-4111-8111-111111111111"],
+    ["search scope", "searchScope=all"],
+  ])(
+    "clears ticks when the %s changes without replacing the folder controls",
+    async (_, next) => {
+      const controls = createRef<GridControls>();
+
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+
+      onTestFinished(() => client.clear());
+
+      const router = {
+        back: unexpected,
+        forward: unexpected,
+        push: unexpected,
+        replace: unexpected,
+        prefetch: unexpected,
+        refresh: unexpected,
+        bfcacheId: "folders",
+      };
+
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (url === "/api/users/me") {
+          return Response.json({ user });
+        }
+
+        if (url === "/api/payload-preferences/nav") {
+          return Response.json({ value: { open: true } });
+        }
+
+        if (url === "/api/payload-preferences/web-studio.pages.folderColumn") {
+          return Response.json({ value: { open: true } });
+        }
+
+        if (url === "/api/web-studio/sites") {
+          return Response.json({ sites: [] });
+        }
+
+        if (url.split("?")[0] === "/api/web-studio/folders") {
+          return Response.json({
+            siteId: "11111111-1111-4111-8111-111111111111",
+            folders: [
+              {
+                id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+                name: "Campaign",
+                parentId: null,
+                revision: 1,
+              },
+            ],
+            placements: {},
+          });
+        }
+
+        return unexpected();
+      });
+
+      const view = (search: string, ids: number[]) => (
+        <QueryClientProvider client={client}>
+          <AppRouterContext value={router}>
+            <PathnameContext value="/web-studio/collections/pages">
+              <SearchParamsContext value={new URLSearchParams(search)}>
+                <PageList docs={ids.map((id) => ({ id }))}>
+                  <FolderList controls={controls} />
+                </PageList>
+              </SearchParamsContext>
+            </PathnameContext>
+          </AppRouterContext>
+        </QueryClientProvider>
+      );
+
+      const { rerender } = render(view("", [101, 102]));
+      assert.isNotNull(controls.current);
+
+      const first = controls.current.selection;
+      act(() => first.setSelection(101));
+
+      const folders = await screen.findByRole("button", { name: "Unfiled" });
+      folders.focus();
+      rerender(view("", [101, 102]));
+      expect(controls.current.selection.selectedIDs).toEqual([101]);
+      rerender(view(next, [103, 104]));
+      expect(controls.current.selection.selectedIDs).toEqual([]);
+      expect(controls.current.selection.count).toBe(0);
+      expect(document.activeElement).toBe(folders);
+
+      const second = controls.current.selection;
+      act(() => second.toggleAll(true));
+      expect(controls.current.selection.count).toBe(2);
+      rerender(view("", [101, 102]));
+      expect(controls.current.selection.selectAll).toBe("none");
+      expect(controls.current.selection.selectedIDs).toEqual([]);
+      expect(controls.current.selection.count).toBe(0);
+
+      rerender(view(next, [103, 104]));
+      expect(controls.current.selection.selectedIDs).toEqual([]);
+      const third = controls.current.selection;
+
+      act(() => {
+        third.setSelection(103);
+        rerender(view("", [101, 102]));
+      });
+      expect(controls.current.selection.selectedIDs).toEqual([]);
+      expect(controls.current.selection.count).toBe(0);
+
+      const returned = controls.current.selection;
+
+      act(() => returned.setSelection(102));
+      expect(controls.current.selection.selectedIDs).toEqual([102]);
+      expect(unexpected).not.toHaveBeenCalled();
+    },
+  );
+
   async function deleteSelected(
     onDeleted: () => void,
     result: {
@@ -117,10 +321,22 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
         totalCount: number;
       };
     },
+    filtered = false,
   ) {
     const { ids, errors, totalCount, deletedCount } = result.pages;
 
-    const deleteURL = "/api/pages?limit=0&where[and][0][id][in][0]=101";
+    const deleteURL = filtered
+      ? "/api/pages?limit=0&where[and][0][id][in][0]=101&where[and][1][title][equals]=News&where[and][2][slug][equals]=today"
+      : "/api/pages?limit=0&where[and][0][id][in][0]=101";
+
+    const query = filtered
+      ? {
+          where: {
+            and: [{ title: { equals: "News" } }],
+            or: [{ slug: { equals: "today" } }],
+          },
+        }
+      : {};
 
     const transport = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/users/me" && (init?.method ?? "GET") === "GET") {
@@ -148,48 +364,18 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
     });
 
     vi.stubGlobal("fetch", transport);
-    vi.stubGlobal("matchMedia", (media: string) => ({
-      media,
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
 
     const controls = createRef<GridControls>();
 
     await act(async () => {
       render(
-        <RootProviders
-          data={{
-            clientConfig: { ...config, collections: [bulk.collection] },
-            user,
-            permissions: {},
-            dateFNSKey: i18n.dateFNSKey,
-            dir: "ltr",
-            languageCode: i18n.language,
-            translations: i18n.translations,
-            languageOptions: [],
-            fallbackLang: "en",
-            highContrastMode: false,
-            isEmbedded: false,
-            isNavOpen: true,
-            suppressHydrationWarning: false,
-            theme: "light",
-            themeSource: "default",
-          }}
-          RouterAdapter={Router}
-          serverFunction={unexpected}
-        >
-          <ListQueryProvider query={{}} data={undefined} collectionSlug="pages">
-            <SelectionProvider docs={[{ id: 101 }, { id: 102 }]} totalDocs={2}>
-              <SelectedActions
-                controls={controls}
-                bulk={bulk}
-                onDeleted={onDeleted}
-              />
-            </SelectionProvider>
-          </ListQueryProvider>
-        </RootProviders>,
+        <PageList query={query}>
+          <SelectedActions
+            controls={controls}
+            bulk={bulk}
+            onDeleted={onDeleted}
+          />
+        </PageList>,
       );
     });
 
@@ -233,11 +419,25 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
       ).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
     });
     expect(controls.current.selection.selectedIDs).toEqual(
-      deletedCount > 0 ? [] : [101],
+      deletedCount === 0 && errors.length > 0 ? [101] : [],
     );
 
     return toggleAll;
   }
+
+  it("limits the deletion to selected IDs that still match both list groups", async () => {
+    const onDeleted = vi.fn<() => void>();
+
+    await deleteSelected(
+      onDeleted,
+      {
+        pages: { deletedCount: 1, errors: [], ids: [101], totalCount: 1 },
+      },
+      true,
+    );
+
+    expect(onDeleted).toHaveBeenCalledOnce();
+  });
 
   it("calls neither clearSelection nor onDeleted when bulk delete is refused with errors", async () => {
     const onDeleted = vi.fn<() => void>();
@@ -260,20 +460,26 @@ describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
-  it("calls neither clearSelection nor onDeleted when bulk delete deletes zero documents", async () => {
+  it("clears the selection, reloads and explains when no selected record still matches", async () => {
     const onDeleted = vi.fn<() => void>();
+    const start = toast.getHistory().length;
 
-    const toggleAll = await deleteSelected(onDeleted, {
-      pages: {
-        deletedCount: 0,
-        errors: [],
-        ids: [],
-        totalCount: 0,
+    const toggleAll = await deleteSelected(
+      onDeleted,
+      {
+        pages: { deletedCount: 0, errors: [], ids: [], totalCount: 0 },
       },
-    });
+      true,
+    );
 
-    expect(toggleAll).not.toHaveBeenCalled();
-    expect(onDeleted).not.toHaveBeenCalled();
+    expect(toggleAll).toHaveBeenCalledOnce();
+    expect(onDeleted).toHaveBeenCalledOnce();
+    expect(toast.getHistory().slice(start)).toContainEqual(
+      expect.objectContaining({
+        title:
+          "Nothing was deleted. The selected records no longer match this list.",
+      }),
+    );
   });
 
   it("clears selection and notifies onDeleted when bulk delete deletes documents without errors", async () => {

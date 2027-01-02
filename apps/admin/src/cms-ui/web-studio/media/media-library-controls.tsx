@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   Alert,
@@ -54,6 +55,8 @@ import {
   deleteMediaFile,
   mediaAddress,
   mediaDetailsErrors,
+  MEDIA_UPLOAD_MAX_MEGAPIXELS,
+  MEDIA_UPLOAD_MAX_SIZE,
   MEDIA_UPLOAD_TYPES,
   registerUploadedMedia,
   uploadMediaFile,
@@ -665,7 +668,7 @@ export function MediaUploadButton({
             <DialogDescription>
               {showPending
                 ? "Your recent uploads. You can return here to finish adding an image."
-                : "A JPEG, PNG or WebP image up to 15 MB and 25 megapixels. Visitors can see it once a page that uses it is published."}
+                : `A JPEG, PNG or WebP image up to ${MEDIA_UPLOAD_MAX_SIZE} and ${MEDIA_UPLOAD_MAX_MEGAPIXELS} megapixels. Visitors can see it once a page that uses it is published.`}
             </DialogDescription>
           </DialogHeader>
           {progress ? <p className="text-sm">{progress}</p> : null}
@@ -1046,7 +1049,7 @@ export function MediaContainButton({
             <Textarea
               id={reasonId}
               value={reason}
-              maxLength={500}
+              maxLength={budgetLimit("picture.reasonCharacters")}
               disabled={busy}
               aria-invalid={reasonError ? true : undefined}
               aria-describedby={reasonError ? reasonErrorId : undefined}

@@ -1,8 +1,16 @@
+import { HELD_ROW_REFUSALS } from "@asym/api/admin/imports-migration/data-tools-words";
 import type {
   HeldRowsAnswer,
   ImportAnswer,
+  SavedAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  bringInChoice,
+  bringInCount,
+  refusedInReview,
+  replacesInReview,
+  rowReplacements,
+  reviewProgressWords,
   CHANGE_WORDS,
   CHOICE_WORDS,
   CORRECTION_WORDS,
@@ -14,6 +22,8 @@ import {
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
+import { FieldLabel } from "@asym/ui/components/shadcn/field";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
@@ -28,19 +38,26 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import type { RefObject } from "react";
 
+import { sightOf, useSight } from "./hidden-values";
 import {
+  bringInHeldRows,
+  stopHeldReview,
   importKey,
   leaveOutHeldRow,
   readHeldRows,
   refusalOf,
+  resultRowsKey,
 } from "./import-api";
+import type { HeldChoice } from "./import-api";
 import { Notice, TryAgain } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
 import { Side } from "./review-row";
-import { Cells, PLAIN_TABLE, Value } from "./row-values";
+import { Cells, Changes, PLAIN_TABLE, Value } from "./row-values";
+import { nextTurn } from "./import-turns";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
@@ -53,6 +70,8 @@ const NO_ROWS: HeldRow[] = [];
 
 const Reviewing = createContext<{
   readonly waits: boolean;
+  readonly choices: readonly HeldChoice[];
+  readonly choose: (choice: HeldChoice, checked: boolean) => void;
   readonly leaveOut: (row: number) => void;
 } | null>(null);
 
@@ -73,6 +92,73 @@ function LeaveOut({ row, className }: { row: number; className?: string }) {
     >
       {CHOICE_WORDS.leave_out}
     </Button>
+  );
+}
+
+const MAX_ROWS = 100;
+
+function Decision({ held, className }: { held: HeldRow; className?: string }) {
+  const reviewing = use(Reviewing);
+  const { row, previewId, choices, open, blocked } = held;
+  const id = useId();
+
+  if (open) {
+    return (
+      <p className="max-w-56 whitespace-normal">
+        {open === "other"
+          ? HELD_REVIEW_WORDS.other
+          : reviewProgressWords(row).open}
+      </p>
+    );
+  }
+
+  const checked = reviewing?.choices.some((item) => item.row === row) ?? false;
+  const full = reviewing?.choices.length === MAX_ROWS;
+
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-3 whitespace-normal">
+      {previewId && choices.includes("bring_in") ? (
+        <div className="flex min-w-0 items-start gap-2">
+          <Checkbox
+            data-row={row}
+            id={id}
+            checked={checked}
+            disabled={reviewing?.waits || (!checked && full)}
+            onCheckedChange={(on) => reviewing?.choose({ row, previewId }, on)}
+          />
+          <div className="max-w-52 min-w-0 wrap-anywhere">
+            <FieldLabel htmlFor={id}>{bringInChoice(row)}</FieldLabel>
+          </div>
+        </div>
+      ) : null}
+      {blocked ? (
+        <p className="max-w-52 wrap-anywhere">
+          {HELD_ROW_REFUSALS[blocked].reason}{" "}
+          {HELD_ROW_REFUSALS[blocked].nextStep}
+        </p>
+      ) : null}
+      <LeaveOut row={row} className={className} />
+    </div>
+  );
+}
+
+function Preview({ held }: { held: HeldRow }) {
+  if (!held.previewId) {
+    return null;
+  }
+
+  return (
+    <Side title={HELD_REVIEW_WORDS.changes}>
+      <Changes inCell label={bringInChoice(held.row)} changes={held.changes} />
+      {held.notes.map((note) => (
+        <p className="wrap-anywhere" key={note}>
+          {note}
+        </p>
+      ))}
+      {held.replaces > 0 ? (
+        <p className="font-medium">{rowReplacements(held.replaces)}</p>
+      ) : null}
+    </Side>
   );
 }
 
@@ -125,18 +211,20 @@ const COLUMNS: ColumnDef<HeldRow>[] = [
     cell: ({ row: { original } }) => (
       <div className="@container whitespace-normal">
         <InAsym person={original.person} />
+        <Preview held={original} />
       </div>
     ),
   },
   {
     id: "decision",
     header: REVIEW_WORDS.yourDecision,
-    meta: { cellClassName: "align-top" },
-    cell: ({ row: { original } }) => <LeaveOut row={original.row} />,
+    meta: { headerClassName: "min-w-44", cellClassName: "min-w-44 align-top" },
+    cell: ({ row: { original } }) => <Decision held={original} />,
   },
 ];
 
-function HeldCard({ held: { row, cells, person } }: { held: HeldRow }) {
+function HeldCard({ held }: { held: HeldRow }) {
+  const { row, cells, person } = held;
   const id = useId();
 
   return (
@@ -152,7 +240,8 @@ function HeldCard({ held: { row, cells, person } }: { held: HeldRow }) {
           <Side title={REVIEW_WORDS.inAsym}>
             <InAsym person={person} />
           </Side>
-          <LeaveOut row={row} className="w-full" />
+          <Preview held={held} />
+          <Decision held={held} className="w-full" />
         </div>
       </ItemContent>
     </Item>
@@ -166,25 +255,19 @@ const CARDS = {
 };
 
 const keyOf = ({ id, hidden, plan }: ImportAnswer) =>
-  [...importKey(id, hidden), "held", plan?.revision ?? 0] as const;
+  [...resultRowsKey(id, hidden), "held", plan?.revision ?? 0] as const;
 
-const hiddenIn = ({ pages }: HeldPages) =>
-  pages.find(({ valuesHidden }) => valuesHidden);
-
-const allRows = (known: HeldPages) => {
-  const valuesHidden = hiddenIn(known) !== undefined;
+const allRows = ({ pages }: HeldPages) => {
+  const sight = sightOf(pages);
 
   return {
-    rows: valuesHidden ? NO_ROWS : known.pages.flatMap(({ rows }) => rows),
-    valuesHidden,
+    rows: sight === "open" ? pages.flatMap(({ rows }) => rows) : NO_ROWS,
+    sight,
   };
 };
 
-const onlyHidden = (known: HeldPages | undefined): HeldPages | undefined => {
-  const page = known && known.pages.length > 1 ? hiddenIn(known) : undefined;
-
-  return page && { pages: [page], pageParams: [0] };
-};
+const stillHidden = (last: HeldPages | undefined) =>
+  last !== undefined && sightOf(last.pages) === "hidden" ? last : undefined;
 
 const without = (row: number) => (known: HeldPages | undefined) =>
   known && {
@@ -202,6 +285,7 @@ const isUsedUp = (left: HeldPages | undefined) =>
 
 function useHeldRows(
   view: ImportAnswer,
+  refresh: () => Promise<void>,
   onRowAccess: (current: boolean) => void,
 ) {
   const client = useQueryClient();
@@ -214,6 +298,7 @@ function useHeldRows(
     initialPageParam: 0,
     getNextPageParam: ({ nextAfterRow }) => nextAfterRow,
     select: allRows,
+    placeholderData: view.hidden ? stillHidden : undefined,
     enabled: isOpen,
     retry: askAgain,
     gcTime: 0,
@@ -239,13 +324,9 @@ function useHeldRows(
     }
   }, [client, isGone, view]);
 
-  const valuesHidden = shown?.valuesHidden === true;
-
-  useLayoutEffect(() => {
-    if (valuesHidden) {
-      client.setQueryData<HeldPages>(keyOf(view), onlyHidden);
-    }
-  }, [client, valuesHidden, view]);
+  const sight = shown?.sight ?? "open";
+  const valuesHidden = sight !== "open";
+  useSight({ importId: view.id, sight, hidden: view.hidden, refresh });
 
   return {
     pages,
@@ -273,12 +354,14 @@ function buttonAt(section: HTMLElement | null, row: number) {
 }
 
 export function HeldReview({
+  turn,
   view,
   busy,
   heading,
   refresh,
   onRowAccess,
 }: {
+  turn: number;
   view: ImportAnswer;
   busy: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
@@ -294,22 +377,97 @@ export function HeldReview({
   const place = useRef<number>(null);
   const more = useRef<HTMLButtonElement>(null);
   const firstNew = useRef<number>(null);
+  const submitted = useRef<readonly HeldChoice[]>([]);
+  const accepted = useRef<{ from: number; rows: Set<number> }>(null);
 
   const { pages, rows, hasMore, valuesHidden, failed } = useHeldRows(
     view,
+    refresh,
     onRowAccess,
   );
 
-  const { mutate, isPending, error } = useImportChange({
+  const [selection, setSelection] = useState<readonly HeldChoice[]>([]);
+  const [denied, setDenied] = useState<readonly number[]>([]);
+
+  const fresh = useMemo(
+    () => new Map(rows.map((held) => [held.row, held])),
+    [rows],
+  );
+
+  const choices = useMemo(
+    () =>
+      selection.filter(
+        ({ row, previewId }) => fresh.get(row)?.previewId === previewId,
+      ),
+    [fresh, selection],
+  );
+
+  if (choices.length !== selection.length) {
+    setSelection(choices);
+  }
+
+  const own =
+    valuesHidden || view.hidden || isWithdrawn(pages.error)
+      ? undefined
+      : view.ownReviews;
+
+  const progress =
+    own?.filter(
+      ({ row, state }) => state !== "open" || fresh.get(row)?.open !== "own",
+    ) ?? [];
+
+  const active = own?.some(({ state }) => state === "open") ?? false;
+  const stopId = active ? view.stopReviewId : undefined;
+
+  const choose = useCallback((choice: HeldChoice, checked: boolean) => {
+    setSelection((picked) => {
+      const rest = picked.filter(({ row }) => row !== choice.row);
+
+      return checked && rest.length < MAX_ROWS
+        ? [...rest, choice].sort((a, b) => a.row - b.row)
+        : rest;
+    });
+  }, []);
+
+  const refreshReview = async () => {
+    await refresh();
+    await client.invalidateQueries({
+      queryKey: ["data-tools", "imports-list"],
+    });
+  };
+
+  const { mutate, isPending, error } = useImportChange<
+    SavedAnswer & { refused?: number[] }
+  >({
     importId: view.id,
     onRowAccess,
-    onOutOfDate: refresh,
+    onOutOfDate: refreshReview,
+    isPartly: ({ refused = [] }) => refused.length > 0,
+    onSaved: async (saved, asked) => {
+      setSelection([]);
+
+      if (asked.same.endsWith("/leave_out")) {
+        return;
+      }
+
+      if (asked.same.includes("/bring_in/")) {
+        const acceptedRows = submitted.current
+          .map(({ row }) => row)
+          .filter((row) => !saved.refused?.includes(row));
+
+        accepted.current = { from: nextTurn(), rows: new Set(acceptedRows) };
+      }
+
+      setDenied(saved.refused ?? []);
+      await refreshReview();
+    },
   });
 
   const leaveOut = useCallback(
     (row: number) => {
       const planRevision = view.plan?.revision ?? 0;
       place.current = row;
+      setDenied([]);
 
       mutate(
         {
@@ -335,12 +493,91 @@ export function HeldReview({
                 : heldRowLeftOut(row),
             );
             runDetached(refresh());
+            runDetached(
+              client.invalidateQueries({
+                queryKey: ["data-tools", "imports-list"],
+              }),
+            );
           },
         },
       );
     },
     [announce, client, mutate, refresh, view],
   );
+
+  const planRevision = view.plan?.revision ?? 0;
+
+  const bringIn = () => {
+    const items = choices;
+    submitted.current = items;
+    place.current = items[0]?.row ?? null;
+    mutate({
+      refreshOnRefusal: true,
+      same: `held/${planRevision}/bring_in/${JSON.stringify(items)}`,
+      carryOut: async (operationId) =>
+        await bringInHeldRows(view.id, {
+          operationId: operationId(0),
+          items,
+          planRevision,
+        }),
+    });
+  };
+
+  const stop = (requestId: string) => {
+    mutate({
+      refreshOnRefusal: true,
+      same: `held/${planRevision}/stop/${requestId}`,
+      carryOut: async () =>
+        await stopHeldReview(view.id, planRevision, requestId),
+    });
+  };
+
+  const previous = useRef<ImportAnswer["ownReviews"]>(undefined);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = own;
+
+    const next = accepted.current;
+    const started = next && turn >= next.from ? next.rows : undefined;
+
+    if (started) {
+      accepted.current = null;
+    }
+
+    if (!own || (own === before && !started)) {
+      return;
+    }
+
+    const changed = own.filter(
+      (line) =>
+        started?.has(line.row) ||
+        !before?.some(
+          (old) =>
+            old.row === line.row &&
+            old.state === line.state &&
+            old.says === line.says,
+        ),
+    );
+
+    if (!changed.length) {
+      return;
+    }
+
+    if (started) {
+      announce("");
+    }
+
+    announce(changed.map(({ says }) => says).join(" "));
+
+    if (changed.some(({ state }) => state !== "open")) {
+      runDetached(
+        client.invalidateQueries({ queryKey: importKey(view.id, view.hidden) }),
+      );
+      runDetached(
+        client.invalidateQueries({ queryKey: ["data-tools", "imports-list"] }),
+      );
+    }
+  }, [announce, client, own, turn, view.hidden, view.id]);
 
   const refused = refusalOf(error);
 
@@ -356,7 +593,23 @@ export function HeldReview({
       : refused?.nextStep;
 
   const waits = busy || isPending;
-  const reviewing = useMemo(() => ({ waits, leaveOut }), [leaveOut, waits]);
+
+  const reviewing = useMemo(
+    () => ({ waits, leaveOut, choices, choose }),
+    [choices, choose, leaveOut, waits],
+  );
+
+  const replaces = choices.reduce(
+    (total, { row }) => total + (fresh.get(row)?.replaces ?? 0),
+    0,
+  );
+
+  const checking =
+    pages.isFetching &&
+    !valuesHidden &&
+    (active || choices.length > 0 || isPending);
+
+  const refusedRows = denied.filter((row) => fresh.has(row));
 
   useEffect(() => {
     if (refusalOf(error) !== undefined && isWithin(section.current)) {
@@ -390,7 +643,14 @@ export function HeldReview({
     }
   });
 
-  if (rows.length === 0 && !valuesHidden && !failed && error === null) {
+  if (
+    rows.length === 0 &&
+    !checking &&
+    (own?.length ?? 0) === 0 &&
+    !valuesHidden &&
+    !failed &&
+    error === null
+  ) {
     return null;
   }
 
@@ -441,6 +701,36 @@ export function HeldReview({
           ) : null}
         </div>
       )}
+      {checking ? (
+        <p className="text-sm">{HELD_REVIEW_WORDS.checking}</p>
+      ) : null}
+      {refusedRows.map((row) => (
+        <Notice key={row} title={refusedInReview(row)} nextStep={undefined} />
+      ))}
+      {progress.length > 0 ? (
+        <ul className="flex flex-col gap-1 text-sm">
+          {progress.map(({ row, says }) => (
+            <li key={row}>{says}</li>
+          ))}
+        </ul>
+      ) : null}
+      {active ? <p className="text-sm">{HELD_REVIEW_WORDS.leaving}</p> : null}
+      {stopId ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={waits}
+            focusableWhenDisabled
+            onClick={() => stop(stopId)}
+          >
+            {HELD_REVIEW_WORDS.stop}
+          </Button>
+          <span className="text-sm text-muted-foreground">
+            {HELD_REVIEW_WORDS.stopping}
+          </span>
+        </div>
+      ) : null}
       {rows.length === 0 ? null : (
         <Reviewing value={reviewing}>
           <DataTableResponsive
@@ -453,6 +743,24 @@ export function HeldReview({
           />
         </Reviewing>
       )}
+      {choices.length > 0 ? (
+        <div className="flex flex-col items-start gap-2">
+          {choices.length === MAX_ROWS ? (
+            <p className="text-sm">{HELD_REVIEW_WORDS.limit}</p>
+          ) : null}
+          {replaces > 0 ? (
+            <p className="text-sm font-medium">{replacesInReview(replaces)}</p>
+          ) : null}
+          <Button
+            type="button"
+            disabled={waits || active}
+            focusableWhenDisabled
+            onClick={bringIn}
+          >
+            {bringInCount(choices.length)}
+          </Button>
+        </div>
+      ) : null}
       {hasMore ? (
         <Button
           ref={more}

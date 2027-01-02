@@ -22,6 +22,7 @@ const SITE = "00000000-0000-4000-8000-000000000301";
 const ASSIGNMENT = "00000000-0000-4000-8000-000000000201";
 const PAGE = "5c4b3a29-1807-4f6e-9d5c-4b3a29180716";
 const VERSION = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
+const PICTURE = "00000000-0000-4000-8000-00000000e001";
 
 type Lock =
   | { user: { value: string | { id: string } }; updatedAt: string }
@@ -45,7 +46,14 @@ async function pageRequest(
 
   payload.collections = { pages: { config: { ...pages, lockDocuments } } };
 
-  return await createPayloadRequest({ payload, user });
+  const editor = {
+    tenantId: TENANT,
+    assignmentId: ASSIGNMENT,
+    staffRole: "development",
+    ...user,
+  };
+
+  return await createPayloadRequest({ payload, user: editor });
 }
 
 function pagesOf(req: PayloadRequest) {
@@ -94,7 +102,7 @@ async function makeReq({
       return {
         id: VERSION,
         parent: PAGE,
-        version: { id: PAGE },
+        version: { id: PAGE, tenant: TENANT },
         createdAt: "2026-11-25T00:00:00Z",
         updatedAt: "2026-11-25T00:00:00Z",
       };
@@ -402,6 +410,92 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
 
   it("wires coerceRestoreAsDraft onto Pages.hooks.beforeValidate", () => {
     expect(Pages.hooks?.beforeValidate).toContain(coerceRestoreAsDraft);
+  });
+});
+
+describe("a restored version brings back the page's own pictures, and publishing asks about them again", () => {
+  async function savePicture(
+    operation: "restoreVersion" | "update",
+    pictures = [{ id: PICTURE, tenant: TENANT, alt: "Garden" }],
+  ) {
+    const guard = Pages.hooks?.beforeChange?.[0];
+    assert.isDefined(guard);
+
+    const req = await pageRequest({ id: ME, collection: "principal-links" });
+
+    await recordPageWriteMode(
+      operationInput(req, operation, {
+        id: operation === "update" ? PAGE : VERSION,
+        draft: true,
+      }),
+    );
+
+    const docs = [{ id: SITE, tenant: TENANT }, ...pictures];
+
+    vi.spyOn(req.payload, "find").mockResolvedValue({
+      docs,
+      hasNextPage: false,
+      hasPrevPage: false,
+      limit: 0,
+      pagingCounter: 1,
+      totalDocs: docs.length,
+      totalPages: 1,
+    });
+
+    const page = {
+      id: PAGE,
+      tenant: TENANT,
+      site: SITE,
+      family: "standard",
+      title: "Page",
+      slug: "page",
+      _status: "draft",
+      layout: [],
+    };
+
+    const result: unknown = await guard({
+      collection: pagesOf(req).config,
+      context: req.context,
+      data: {
+        ...page,
+        layout: [{ blockType: "media-feature", media: PICTURE }],
+      },
+      operation: "update",
+      originalDoc: page,
+      req,
+    });
+
+    return result;
+  }
+
+  it("asks about a picture that an ordinary save adds, and not about one that a restore brings back", async () => {
+    await expect(savePicture("update")).rejects.toMatchObject({
+      data: {
+        errors: [
+          expect.objectContaining({
+            path: "layout.0.media",
+            message: "We couldn’t check “Garden”. Try again.",
+          }),
+        ],
+      },
+    });
+
+    await expect(savePicture("restoreVersion")).resolves.toMatchObject({
+      layout: [{ media: PICTURE }],
+    });
+  });
+
+  it("still refuses to bring back a picture that the organization no longer has", async () => {
+    await expect(savePicture("restoreVersion", [])).rejects.toMatchObject({
+      data: {
+        errors: [
+          expect.objectContaining({
+            path: "layout.0.media",
+            message: "Choose media of this organization.",
+          }),
+        ],
+      },
+    });
   });
 });
 

@@ -285,6 +285,8 @@ export async function createWithReceipt(
     operation: "create",
     digest: digest(
       JSON.stringify({
+        assignment: actor.assignmentId,
+        website: actor.siteId,
         collection: "pages",
         operation: "create",
         draft: true,
@@ -441,6 +443,8 @@ export async function checkSaveReceipt(
         ? templateDigest
         : digest(
             JSON.stringify({
+              assignment: actor.assignmentId,
+              website: actor.siteId,
               collection: collectionName,
               operation,
               id,

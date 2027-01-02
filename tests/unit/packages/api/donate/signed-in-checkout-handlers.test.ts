@@ -12,11 +12,8 @@ import {
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type {
-  GuestIntakeDeps,
-  GuestIntakeRpc,
-} from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type { Json } from "@asym/database/types";
+import type { GuestIntakeDeps } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
@@ -48,7 +45,7 @@ type Answer = {
   error: { code?: string; message: string; details?: string } | null;
 };
 
-type RpcArgs = Parameters<GuestIntakeRpc>[1];
+type RpcArgs = JsonObject;
 
 type Call = { fn: string; step?: string; args: RpcArgs };
 
@@ -74,16 +71,18 @@ const CREATED = {
 function rpcFor(answers: Record<string, Answer | undefined>) {
   const calls: Call[] = [];
 
-  const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
-    const step = isText(args.p_step) ? args.p_step : undefined;
-    calls.push({ fn, step, args });
+  const rpc = vi.fn(
+    async (fn: string, args: RpcArgs, _signal?: AbortSignal) => {
+      const step = isText(args.p_step) ? args.p_step : undefined;
+      calls.push({ fn, step, args });
 
-    return (
-      answers[step ? `${fn}:${step}` : fn] ??
-      answers[step ?? fn] ??
-      refused("XX000", "unexpected_call")
-    );
-  });
+      return (
+        answers[step ? `${fn}:${step}` : fn] ??
+        answers[step ?? fn] ??
+        refused("XX000", "unexpected_call")
+      );
+    },
+  );
 
   return { rpc, calls };
 }
@@ -650,13 +649,15 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           const handler = createGivingConfigHandler({
             enabled: () => true,
             publishableKey: () => "pk_test_abc123",
-            rpc: () => async (fn) =>
-              fn === "signed_in_giver_starts_unnamed"
-                ? await setting()
-                : ok({
-                    connected_account_id: "acct_alpha1",
-                    way_back_host: null,
-                  }),
+            rpc:
+              () =>
+              async (...[fn]) =>
+                fn === "signed_in_giver_starts_unnamed"
+                  ? await setting()
+                  : ok({
+                      connected_account_id: "acct_alpha1",
+                      way_back_host: null,
+                    }),
             resolveActor: async () => ACTOR,
           });
 
@@ -942,6 +943,120 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         "needsLegalName",
       );
     });
+  });
+});
+
+describe("a giver with donor accounts at several organizations, on Core's name (AL-2676)", () => {
+  const WORKER_OF_B = WORKER;
+  const FUND_OF_C = "99999999-9999-4999-8999-999999999999";
+  const SITE_OF_B = SITE;
+
+  it.each([
+    ["fund", { fundId: FUND }, "signed_in_gift_for_fund", { p_fund_id: FUND }],
+    [
+      "worker",
+      { missionaryId: WORKER_OF_B },
+      "signed_in_gift_for_worker",
+      { p_missionary_id: WORKER_OF_B },
+    ],
+  ])(
+    "asks for the %s alone: another organization's Site and the referrer stay out of the choice",
+    async (_kind, target, fn, anchor) => {
+      const facts = { referer: `https://${ORGANIZATION}/` };
+
+      const c = config(
+        {
+          config: ok({
+            connected_account_id: "acct_alpha1",
+            way_back_host: null,
+          }),
+        },
+        ACTOR,
+      );
+
+      const shown = await c.handler(
+        post(
+          CORE,
+          "/api/checkout/config",
+          {
+            surface: "donor_account",
+            targets: [target],
+            sourceSiteId: SITE_OF_B,
+          },
+          facts,
+        ),
+      );
+
+      const t = intake(SIGNED_IN_FLOW, ACTOR);
+
+      const gift = await t.handler(
+        post(
+          CORE,
+          "/api/donate",
+          intakeBody({
+            lines: [{ ...target, amountCents: 2500 }],
+            sourceSiteId: SITE_OF_B,
+          }),
+          facts,
+        ),
+      );
+
+      expect([shown.status, gift.status]).toEqual([200, 200]);
+
+      const steps = [...c.calls, ...t.calls].filter(({ step }) => step);
+      expect(steps.map(({ step }) => step)).toEqual([
+        "config",
+        "limit",
+        "check",
+        "checked_begin",
+      ]);
+
+      for (const call of steps) {
+        expect(call).toMatchObject({
+          fn,
+          args: {
+            ...anchor,
+            p_request: { actor: ACTOR, source_site: SITE_OF_B },
+          },
+        });
+        expect(JSON.stringify(call)).not.toContain("account_organization");
+        expect(JSON.stringify(call)).not.toContain(ORGANIZATION);
+      }
+    },
+  );
+
+  it("refuses a designation of an organization where the giver has no donor account, in the settings and in the gift", async () => {
+    const noAccount = refused("42501", "donor_assignment_required");
+    const guestWay = ok({ way_back_host: ORGANIZATION });
+    const c = config({ config: noAccount, guest_way: guestWay }, ACTOR);
+    const t = intake({ limit: noAccount, guest_way: guestWay }, ACTOR);
+
+    const answers = await Promise.all([
+      c.handler(
+        post(CORE, "/api/checkout/config", {
+          surface: "donor_account",
+          targets: [{ fundId: FUND_OF_C }],
+          sourceSiteId: SITE_OF_B,
+        }),
+      ),
+      t.handler(
+        post(
+          CORE,
+          "/api/donate",
+          intakeBody({ lines: [{ fundId: FUND_OF_C, amountCents: 2500 }] }),
+        ),
+      ),
+    ]);
+
+    for (const answer of answers) {
+      expect(answer.status).toBe(403);
+      await expect(answer.json()).resolves.toEqual({
+        error: "no_donor_account",
+        guestGivingHost: ORGANIZATION,
+      });
+    }
+
+    expect(t.sendFirst).not.toHaveBeenCalled();
   });
 });
 

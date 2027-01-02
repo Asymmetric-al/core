@@ -28,6 +28,7 @@ import {
   settling,
 } from "./bank-reconciliation-harness";
 import { accountFor, adding } from "./chart-of-accounts-harness";
+import { transferOf } from "./fund-transfers-harness";
 import {
   NO_WORDS_TO_MISSIONARIES,
   assigned,
@@ -78,22 +79,32 @@ export const TABLES = `
    GROUP BY 1 ORDER BY 1`;
 
 export const REACHES_A_BOOKED_GIFT = [
+  "accept_bank_evidence_change",
   "approve_native_books",
   "change_accounting_account",
   "change_bank_matches",
+  "check_accounting_books",
+  "confirm_accounting_book_check",
   "create_accounting_release",
+  "hard_close_accounting_period",
   "keep_opening_file",
   "post_accounting_entry",
+  "post_fund_transfer",
   "post_restriction_release",
   "prepare_native_books",
   "preview_accounting_entry",
+  "preview_fund_transfer",
   "preview_restriction_release",
+  "read_accounting_book_check",
   "read_accounting_books",
   "read_accounting_chart",
+  "read_accounting_close",
+  "read_accounting_cost_review",
   "read_accounting_donor_terms",
   "read_accounting_entries",
   "read_accounting_entry",
   "read_accounting_fund_mapping",
+  "read_accounting_payout_review",
   "read_accounting_periods",
   "read_accounting_refund_review",
   "read_accounting_release",
@@ -103,11 +114,13 @@ export const REACHES_A_BOOKED_GIFT = [
   "read_accounting_report_gaps",
   "read_accounting_report_lines",
   "read_accounting_restrictions",
+  "read_bank_evidence_changes",
   "read_bank_reconciliation",
   "read_bank_reconciliation_list",
   "read_bank_reconciliations",
   "read_finished_bank_reconciliation",
   "read_opening_package",
+  "read_payout",
   "read_restriction_evidence",
   "review_restriction_evidence",
   "save_bank_reconciliation",
@@ -143,6 +156,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "confirm_import_addresses",
   "consume_accounting_connection",
   "correct_posted_gift",
+  "count_data_import_people",
   "create_crm_household",
   "create_crm_organization",
   "create_crm_person",
@@ -157,6 +171,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "donor_own_receipt_file_projections",
   "donor_own_receipt_file_states",
   "end_data_import",
+  "erase_person",
   "finish_data_import_upload",
   "import_bank_statement",
   "invite_member",
@@ -175,15 +190,18 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "pending_sealed_care_file",
   "pin_organization_fund",
   "place_accounting_login",
+  "prepare_reimbursement_package",
   "preview_posted_gift_change",
+  "preview_worker_restriction",
   "read_accounting_policy",
   "read_contribution_approval_policy",
   "read_data_import",
   "read_data_import_file",
   "read_data_import_plan",
   "read_import_batch",
-  "read_payout",
   "read_public_old_address",
+  "read_public_release",
+  "read_public_site",
   "read_tenant_domain_onboarding",
   "record_data_import_columns",
   "record_data_import_upload_part",
@@ -194,6 +212,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "register_support_address_setup",
   "relink_staged_gift_donor",
   "rename_data_import",
+  "repair_site_address",
   "request_data_import_file_read",
   "request_data_import_plan",
   "request_gift_refund",
@@ -214,6 +233,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "set_auto_posting_enabled",
   "set_card_fee_setting",
   "set_contribution_approval_policy",
+  "set_data_import_column_clear",
   "set_data_import_column_mode",
   "set_deductibility_default",
   "set_fund_deductibility",
@@ -237,8 +257,13 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "support_prepare_reply",
   "support_reply_desk",
   "update_organization_fund",
+  "web_studio_links_to_page",
+  "web_studio_menu_placements",
+  "web_studio_menu_placements_v2",
+  "web_studio_menu_preview",
   "web_studio_page_links",
   "withdraw_bank_statement",
+  "withdraw_site_page_to",
 ]);
 
 export const rowsOfOn = async (
@@ -294,10 +319,12 @@ export type Call = { name: string; args: JsonObject; expected?: string };
 
 const SENT_AS_JSON = new Set([
   "p_answers",
+  "p_attestation",
   "p_entry",
   "p_matches",
   "p_release",
   "p_statement",
+  "p_transfer",
 ]);
 
 export const callOfOn = async (
@@ -501,6 +528,7 @@ export function callsFor(
       p_entry_id: entry,
       p_source_family: "posted_contributions",
       p_contract_version: 1,
+      p_period_start: month(-1),
       p_first_month: month(-1),
       p_last_month: month(-1),
       p_first_day: month(-1),
@@ -548,6 +576,7 @@ export function callsFor(
   };
 
   const letGo = releaseOf(restriction, [{ passedOn: month(-1), cents: 7500 }]);
+  const move = transferOf(books, restriction, books.general, 7500);
 
   return [
     ...readers,
@@ -612,6 +641,20 @@ export function callsFor(
       expected: "entry_from_source",
     })),
     {
+      name: "preview_fund_transfer",
+      args: { ...place, p_transfer: move },
+      expected: '"preview_sha256":"',
+    },
+    {
+      name: "post_fund_transfer",
+      args: {
+        ...command(),
+        p_transfer: move,
+        p_preview_sha256: "0".repeat(64),
+      },
+      expected: '"outcome":"refused"',
+    },
+    {
       name: "create_accounting_release",
       args: {
         ...command(),
@@ -632,9 +675,32 @@ export function callsFor(
       expected: '"outcome":"',
     },
     {
+      name: "accept_bank_evidence_change",
+      args: {
+        ...command(),
+        p_reconciliation_id: reconciliation,
+        p_expected_revision: 1,
+        p_changes_sha256: "0".repeat(64),
+        p_reason: "The bank only corrected the wording.",
+      },
+      expected: '"outcome":"',
+    },
+    {
       name: "settle_bank_reconciliation",
       args: settling(org, old, "reopen"),
       expected: '"outcome":"',
+    },
+    {
+      name: "hard_close_accounting_period",
+      args: {
+        ...command(),
+        p_period_start: month(-1),
+        p_expected_revision: 0,
+        p_view_sha256: "0".repeat(64),
+        p_attestation: { confirmed: [], cards: [], cards_text: "" },
+        p_reason: "The month is checked.",
+      },
+      expected: '"outcome":"stale"',
     },
     {
       name: "change_accounting_account",
@@ -642,9 +708,36 @@ export function callsFor(
       expected: '"outcome":"applied"',
     },
     {
+      name: "check_accounting_books",
+      args: {
+        ...place,
+        p_expected_sequence: 1,
+        p_after_entry_id: null,
+        p_command_id: randomUUID(),
+      },
+      expected: "books_not_held",
+    },
+    {
+      name: "confirm_accounting_book_check",
+      args: {
+        ...command(),
+        p_expected_sequence: 1,
+        p_result_sha256: "0".repeat(64),
+        p_looked_at_months: true,
+        p_settled: false,
+        p_reason: null,
+      },
+      expected: "books_not_held",
+    },
+    {
       name: "read_opening_package",
       args: { ...place, p_preparation: 1 },
       expected: '"ok":true',
+    },
+    {
+      name: "read_payout",
+      args: { ...place, p_payout_id: "po_1", p_after: null, p_limit: 50 },
+      expected: "not_found",
     },
     {
       name: "keep_opening_file",

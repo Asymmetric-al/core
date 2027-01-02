@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 const PUBLISH_ENDPOINTS = "apps/admin/src/cms/publish-endpoints.ts";
 const MEDIA_ENDPOINTS = "apps/admin/src/cms/media-endpoints.ts";
+const PAGE_ORDER_ENDPOINT = "apps/admin/src/cms/page-order-endpoint.ts";
+const FOLDER_ENDPOINTS = "apps/admin/src/cms/folders/endpoints.ts";
 
 function parse(path: string) {
   return ts.createSourceFile(
@@ -79,6 +81,9 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
     ).toEqual([
       {
         names: [
+          "webStudioAddressesEndpoint",
+          "webStudioAddressTargetsEndpoint",
+          "webStudioRepairEndpoint",
           "webStudioPublishEndpoint",
           "webStudioPublishResultEndpoint",
           "webStudioWithdrawEndpoint",
@@ -105,5 +110,40 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
         arguments: ["registerMediaRecord", "deleteMediaRecord"],
       },
     ]);
+  });
+
+  it("binds page ordering to the signed-in editor's page lookup", () => {
+    expect(
+      factoryBindings(PAGE_ORDER_ENDPOINT, "createPageOrderEndpoint"),
+    ).toEqual([
+      {
+        names: ["webStudioPageOrderEndpoint"],
+        arguments: ["pageOrderPorts"],
+      },
+    ]);
+    expect(
+      objectProperties(PAGE_ORDER_ENDPOINT, "pageOrderPorts"),
+    ).toMatchObject({
+      find: "actorFind",
+      writeOrders: "writeSitePageOrders",
+    });
+  });
+
+  it("builds the folder read and command endpoints once, from the real folder service", () => {
+    expect(factoryBindings(FOLDER_ENDPOINTS, "createFoldersEndpoints")).toEqual(
+      [
+        {
+          names: [
+            "webStudioFoldersReadEndpoint",
+            "webStudioFoldersCommandEndpoint",
+          ],
+          arguments: ["folderPorts"],
+        },
+      ],
+    );
+    expect(objectProperties(FOLDER_ENDPOINTS, "folderPorts")).toMatchObject({
+      read: "readFoldersState",
+      execute: "executeFolderCommand",
+    });
   });
 });

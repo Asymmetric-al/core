@@ -189,6 +189,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.caller_member_care_tenant_ids()",
   "authz.caller_missionary_ids()",
   "authz.caller_partner_assignments()",
+  "authz.caller_support_assignment_ids()",
   "authz.caller_tenant_ids()",
   "authz.crm_note_author_names()",
   "authz.crm_search_ids(p_tenant_id uuid, p_term text, p_limit integer, p_recent_ids uuid[])",
@@ -320,9 +321,16 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.update_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_name text, p_name_is_set boolean, p_is_default boolean, p_is_default_is_set boolean, p_schema_version integer, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_settings jsonb, p_settings_is_set boolean)",
   "public.update_donor_portal_profile(p_tenant_id uuid, p_profile_patch jsonb, p_donor_patch jsonb)",
   "public.update_own_profile(p_tenant_id uuid, p_profile_patch jsonb, p_missionary_patch jsonb)",
+  "public.web_studio_active_sites(p_tenant_id uuid)",
+  "public.web_studio_address_source(p_tenant_id uuid, p_site_id uuid, p_release_id uuid)",
+  "public.web_studio_address_targets(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_search text, p_offset integer)",
+  "public.web_studio_old_addresses(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_offset integer)",
   "public.web_studio_fund_subject(p_tenant_id uuid, p_fund_id uuid)",
+  "public.web_studio_links_to_page(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid, p_hrefs text[])",
   "public.web_studio_live_site_pages(p_tenant_id uuid, p_site_id uuid, p_locale text)",
   "public.web_studio_menu_placements(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid)",
+  "public.web_studio_menu_placements_v2(p_tenant_id uuid, p_site_id uuid, p_page_doc_id uuid)",
+  "public.web_studio_menu_preview(p_tenant_id uuid, p_site_id uuid, p_body jsonb)",
   "public.web_studio_missionary_subject(p_tenant_id uuid, p_missionary_id uuid)",
   "public.web_studio_organization_giving_fund(p_tenant_id uuid)",
   "public.web_studio_page_links(p_tenant_id uuid, p_site_id uuid, p_paths text[], p_page_doc_id uuid, p_parent_page_id uuid)",
@@ -575,13 +583,28 @@ export const STAFF_SESSION_REACH_SQL = `coalesce((
         where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
       ) b
     ),
+    candidates as materialized (
+      select c.oid as caller, q.oid as callee
+      from procs c
+      cross join lateral (
+        select distinct m[1] as token
+        from regexp_matches(c.lbody collate "C", '[a-z0-9_]+', 'g') m
+      ) words
+      join procs q on q.lname = words.token
+      where q.proname ~ ${PLAIN_NAME} and q.nspname ~ ${PLAIN_NAME}
+      union all
+      select c.oid, q.oid
+      from procs q join procs c on strpos(c.lbody, q.lname) > 0
+      where q.proname !~ ${PLAIN_NAME} or q.nspname !~ ${PLAIN_NAME}
+    ),
     up(oid) as (
       select ${STAFF_SESSION_LEAF_OID}
       union
       select c.oid
       from up u
       join procs q on q.oid = u.oid
-      join procs c on c.oid <> q.oid
+      join candidates k on k.callee = q.oid
+      join procs c on c.oid = k.caller and c.oid <> q.oid
       where strpos(c.lbody, q.lname) > 0
         and c.body ~* ('(^|[^a-z0-9_$."])"?' || q.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
     ),
@@ -782,12 +805,20 @@ export const DIRECT_READS_SQL = `select jsonb_build_object(
 export const TENANT_RLS_CATALOG_SQL = `-- tenant-rls-catalog-gate:v1
 with recursive policy_callers as materialized (
   select p.oid, p.prosrc,
+         case when octet_length(b.body) = length(b.body) then lower(b.body collate "C") end as ascii_body,
          array(
            select coalesce(replace(sp[1], '""', '"'), lower(sp[2]))
            from unnest(coalesce(p.proconfig, array[]::text[])) cfg
            cross join lateral regexp_matches(substr(cfg, 13), '"((?:[^"]|"")*)"|([^,[:space:]"]+)', 'g') sp
            where cfg like 'search_path=%') as search_schemas
   from pg_proc p
+  cross join lateral (select p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), '') as body) b
+),
+callees as materialized (
+  select q.oid, q.proname, q.pronamespace,
+         q.proname ~ ${PLAIN_NAME} and n.nspname ~ ${PLAIN_NAME} as plain
+  from pg_proc q join pg_namespace n on n.oid = q.pronamespace
+  where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
 ),
 policy_fn_reach(root_oid, oid) as (
   select distinct d.refobjid, d.refobjid
@@ -798,7 +829,8 @@ policy_fn_reach(root_oid, oid) as (
   select r.root_oid, q.oid
   from policy_fn_reach r
   join policy_callers rp on rp.oid = r.oid
-  join pg_proc q on q.oid <> rp.oid
+  join callees q on q.oid <> rp.oid
+    and (rp.ascii_body is null or not q.plain or strpos(rp.ascii_body, q.proname) > 0)
   join pg_namespace qn on qn.oid = q.pronamespace
   where (${CALL_MATCH}) or (${UNQUALIFIED_CALL_MATCH})
 ),
@@ -1118,8 +1150,9 @@ select jsonb_build_object(
       union
       select q.oid, false
       from reach r
-      join pg_proc rp on rp.oid = r.oid
-      join pg_proc q on q.oid <> rp.oid
+      join policy_callers rp on rp.oid = r.oid
+      join callees q on q.oid <> rp.oid
+        and (rp.ascii_body is null or not q.plain or strpos(rp.ascii_body, q.proname) > 0)
       join pg_namespace qn on qn.oid = q.pronamespace
       where ${CALL_MATCH}
     )

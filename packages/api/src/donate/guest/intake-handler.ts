@@ -13,6 +13,13 @@ import {
 } from "./card-fee";
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
 import type { ChallengeVerdict, VerifyChallengeInput } from "./challenge";
+import { signedInGiftStep } from "./command-call";
+import type {
+  CommandAnswer,
+  CommandCall,
+  SignedInGiftAnchor,
+  SignedInGiftCommand,
+} from "./command-call";
 import {
   shownTermsContact,
   shownTermsFields,
@@ -28,13 +35,11 @@ export type GuestRpcError = {
 export type GuestIntakeCommand =
   | "take_intake_attempt"
   | "begin_line_gift"
-  | "signed_in_gift_for_fund"
-  | "signed_in_gift_for_worker";
+  | SignedInGiftCommand;
 
 export type GuestIntakeRpc = (
-  fn: GuestIntakeCommand,
-  args: JsonObject,
-) => Promise<{ data: unknown; error: GuestRpcError | null }>;
+  ...call: CommandCall<GuestIntakeCommand>
+) => CommandAnswer<GuestRpcError>;
 
 export type ProviderPaymentReading = {
   id: string;
@@ -338,11 +343,10 @@ async function readings(
 
 async function call(
   rpc: GuestIntakeRpc,
-  fn: GuestIntakeCommand,
-  args: JsonObject,
+  ...command: CommandCall<GuestIntakeCommand>
 ) {
   try {
-    return await rpc(fn, args);
+    return await rpc(...command);
   } catch {
     return { data: null, error: { message: "rpc_failed" } };
   }
@@ -547,11 +551,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         return invalid();
       }
 
-      const wrapper: GuestIntakeCommand = first.fundId
-        ? "signed_in_gift_for_fund"
-        : "signed_in_gift_for_worker";
-
-      const anchor: JsonObject = first.fundId
+      const anchor: SignedInGiftAnchor = first.fundId
         ? { p_fund_id: first.fundId }
         : { p_missionary_id: first.missionaryId ?? null };
 
@@ -571,11 +571,10 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       };
 
       const step = (name: string, extra: JsonObject = {}) =>
-        call(rpc, wrapper, {
-          ...anchor,
-          p_step: name,
-          p_request: { ...giftRequest, ...extra },
-        });
+        call(
+          rpc,
+          ...signedInGiftStep(anchor, name, { ...giftRequest, ...extra }),
+        );
 
       const noAccount = async () => noDonorAccount(await step("guest_way"));
 

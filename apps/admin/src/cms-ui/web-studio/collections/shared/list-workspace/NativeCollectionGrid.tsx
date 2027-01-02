@@ -9,6 +9,7 @@ import {
   DataGridToolbarSpacer,
   createDataGridSelectionColumn,
   dataGridFeatures,
+  usePanelWidth,
   useTable,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
@@ -48,6 +49,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -70,8 +72,17 @@ import type { GridBulkOptions } from "./grid-bulk-actions";
 import { GridGroupByMenu } from "./grid-group-by-menu";
 import { GridSortMenu } from "./grid-sort-menu";
 import { GridViewMenu } from "./grid-view-menu";
+import { chooseColumnFit, dropOptionalColumns } from "./list-column-fit";
 import { pageListQueryCorrection } from "./page-list-query";
-import { PagePublicationBadge } from "./page-publication";
+import {
+  PageAddressContext,
+  PageParentTitlesContext,
+  pageListAddress,
+} from "./page-addresses";
+import {
+  PagePublicationBadge,
+  PagePublicationContext,
+} from "./page-publication";
 import {
   activeAccessors,
   columnFieldType,
@@ -84,6 +95,7 @@ import {
   isReferenceId,
   isSortableField,
   LIST_DATE_OPTIONS,
+  listPageSizes,
   PRIMARY_COLUMN_SIZE,
   listDateValue,
   PAYLOAD_FALLBACK_SORT,
@@ -136,15 +148,44 @@ import type {
   RowSelectionState,
   SortingState,
 } from "@asym/ui/components/data-grid-panel";
-import type { ClientField, Column, ListViewGroup } from "payload";
-import type { ReactNode } from "react";
+import type {
+  ClientField,
+  Column,
+  ListViewGroup,
+  PaginatedDocs,
+} from "payload";
+import type { ComponentType, ReactNode } from "react";
 
-type GridRow = {
+export type NativeCollectionGridRow = {
   id: string;
   rawId: string | number;
   index: number;
   doc: JsonBodyObject;
 };
+
+type GridRow = NativeCollectionGridRow;
+
+export type NativeCollectionEmptyProps = {
+  hasFilters: boolean;
+  search: string;
+  onClear: () => void;
+  children: ReactNode;
+};
+
+export type NativeCollectionListSlots = {
+  leadingPane?: ReactNode;
+  aboveGrid?: ReactNode;
+  extraToolbar?: ReactNode;
+  extraColumns?: DataGridColumnDef<NativeCollectionGridRow>[];
+  cardLine?: (doc: JsonBodyObject) => ReactNode;
+  rowActions?: (doc: JsonBodyObject) => ReactNode;
+  extraBulkActions?: ReactNode;
+  EmptyState?: ComponentType<NativeCollectionEmptyProps>;
+};
+
+function RowActionsHeader() {
+  return <span className="sr-only">Actions</span>;
+}
 
 export type NativeCollectionGridProps = {
   /** Plural label, also the grid's accessible name. */
@@ -177,9 +218,10 @@ export type NativeCollectionGridProps = {
    * provides Payload's `SelectionProvider` when this is set.
    */
   bulk?: GridBulkOptions | null;
+  listSlots?: NativeCollectionListSlots;
 };
 
-const PAGE_SIZES = [10, 25, 50, 100];
+const PANEL_BORDERS = 2;
 
 function isUpdaterFunction<T>(
   updater: T | ((previous: T) => T),
@@ -252,19 +294,82 @@ function PayloadCell({
   column,
   row,
   relationshipOptions,
-  card = false,
+  wraps = false,
 }: {
   column: PayloadListColumn;
   row: GridRow;
-  card?: boolean;
+  wraps?: boolean;
   /**
    * Loaded labels by column: related documents Payload did not render, and
    * the missionary or fund behind a reference ID.
    */
   relationshipOptions?: RelationshipFilterOptions;
 }) {
+  const pageAddresses = useContext(PageAddressContext);
+  const pageParentTitles = useContext(PageParentTitlesContext);
+  const publication = useContext(PagePublicationContext);
   const value = row.doc[column.accessor];
   const type = columnFieldType(column.field);
+
+  if (column.accessor === "slug" && (pageAddresses || publication)) {
+    const address = pageListAddress(row, publication, pageAddresses);
+    const { parentId } = address;
+
+    const parentTitle = parentId
+      ? (pageParentTitles?.get(parentId) ?? null)
+      : null;
+
+    const parentLabel = parentTitle ? `“${parentTitle}”` : "parent page";
+
+    if (address.kind === "live") {
+      const { path: livePath, planned, parentNeedsPublishing } = address;
+
+      return (
+        <span className="flex max-w-60 flex-col gap-0.5 wrap-anywhere whitespace-normal">
+          <span title={livePath}>{livePath}</span>
+          {planned && planned !== livePath ? (
+            <span className="text-xs text-muted-foreground">
+              After publishing: {planned}
+            </span>
+          ) : null}
+          {parentNeedsPublishing ? (
+            <span className="text-xs text-muted-foreground">
+              Publish {parentLabel} first
+            </span>
+          ) : null}
+        </span>
+      );
+    }
+
+    if (address.kind === "loading" || address.kind === "unavailable") {
+      return (
+        <span className="text-xs text-muted-foreground">
+          {address.kind === "loading"
+            ? "Checking address…"
+            : "Address unavailable"}
+        </span>
+      );
+    }
+
+    if (address.kind === "unpublishedParent") {
+      return (
+        <span className="block max-w-60 text-xs text-muted-foreground wrap-anywhere whitespace-normal">
+          Publish {parentLabel} first
+        </span>
+      );
+    }
+
+    if (address.path) {
+      return (
+        <span
+          title={address.path}
+          className="block max-w-60 wrap-anywhere whitespace-normal"
+        >
+          {address.path}
+        </span>
+      );
+    }
+  }
 
   if (type === "date") {
     const iso = listDateValue(value);
@@ -275,7 +380,7 @@ function PayloadCell({
           value={iso}
           options={LIST_DATE_OPTIONS}
           className={
-            card
+            wraps
               ? "text-balance tabular-nums"
               : "whitespace-nowrap tabular-nums"
           }
@@ -318,7 +423,7 @@ function PayloadCell({
     named === null && row.index >= 0 ? column.renderedCells?.[row.index] : null;
 
   const cellClass =
-    card || column.accessor === "slug"
+    wraps || column.accessor === "slug"
       ? "block max-w-60 wrap-anywhere whitespace-normal"
       : "block max-w-60 truncate";
 
@@ -386,10 +491,12 @@ type GridCellProps = Parameters<
 const GridCells = createContext<{
   columns: readonly PayloadListColumn[];
   labels: RelationshipFilterOptions;
-}>({ columns: [], labels: {} });
+  isTight: boolean;
+}>({ columns: [], labels: {}, isTight: false });
 
 function GridHeading({ column }: GridHeadingProps) {
   const { labels } = useContext(GridCells);
+  const pageAddresses = useContext(PageAddressContext);
   const label = column.columnDef.meta?.headerTitle ?? column.id;
 
   // Payload sorts a named reference column by the stored ID, which
@@ -397,16 +504,24 @@ function GridHeading({ column }: GridHeadingProps) {
   const sortedById =
     column.getIsSorted() !== false && isNamedReferenceColumn(column.id, labels);
 
-  return (
-    <DataGridColumnHeader
-      column={column}
-      title={sortedById ? `${label} (by ID)` : label}
-    />
-  );
+  const sortedBySlugPart =
+    column.getIsSorted() !== false &&
+    column.id === "slug" &&
+    pageAddresses !== null;
+
+  let headingTitle = label;
+
+  if (sortedById) {
+    headingTitle = `${label} (by ID)`;
+  } else if (sortedBySlugPart) {
+    headingTitle = `${label} (by last part)`;
+  }
+
+  return <DataGridColumnHeader column={column} title={headingTitle} />;
 }
 
 function GridCell({ column, row }: GridCellProps) {
-  const { columns, labels } = useContext(GridCells);
+  const { columns, labels, isTight } = useContext(GridCells);
 
   const payloadColumn = columns.find(({ accessor }) => accessor === column.id);
 
@@ -415,6 +530,7 @@ function GridCell({ column, row }: GridCellProps) {
       column={payloadColumn}
       row={row.original}
       relationshipOptions={labels}
+      wraps={isTight}
     />
   ) : null;
 }
@@ -542,6 +658,8 @@ function MobileRow({
   useAsTitle,
   relationshipOptions,
   selectable = false,
+  extraLine,
+  rowActions,
 }: {
   row: DataGridRow<GridRow>;
   secondary: PayloadListColumn | undefined;
@@ -559,9 +677,12 @@ function MobileRow({
   meta: readonly PayloadListColumn[];
   listPath: string;
   useAsTitle: string;
+  extraLine?: (doc: JsonBodyObject) => ReactNode;
+  rowActions?: (doc: JsonBodyObject) => ReactNode;
 }) {
   const { doc, id } = row.original;
   const thumbnail = useContext(DocumentThumbnailSource)(doc);
+  const actionsNode = rowActions?.(doc) ?? null;
 
   return (
     <Item variant="outline" size="sm" render={<div />}>
@@ -593,7 +714,7 @@ function MobileRow({
         {secondary ? (
           <CardLine>
             <PayloadCell
-              card
+              wraps
               column={secondary}
               row={row.original}
               relationshipOptions={relationshipOptions}
@@ -623,7 +744,7 @@ function MobileRow({
                 >
                   {label ?? (
                     <PayloadCell
-                      card
+                      wraps
                       column={column}
                       row={row.original}
                       relationshipOptions={relationshipOptions}
@@ -634,8 +755,14 @@ function MobileRow({
             </CardLine>
           );
         })}
+        {extraLine ? <CardLine>{extraLine(doc)}</CardLine> : null}
         <PagePublicationBadge id={row.original.id} />
       </ItemContent>
+      {actionsNode !== null &&
+      actionsNode !== undefined &&
+      actionsNode !== false ? (
+        <div className="shrink-0 self-start">{actionsNode}</div>
+      ) : null}
     </Item>
   );
 }
@@ -738,6 +865,7 @@ function GroupGrid({
   title,
   columns,
   columnVisibility,
+  room,
   sorting,
   selectable,
   isLoading,
@@ -750,6 +878,7 @@ function GroupGrid({
   title: string;
   columns: DataGridColumnDef<GridRow>[];
   columnVisibility: ColumnVisibility;
+  room: number | null;
   sorting: SortingState;
   selectable: boolean;
   isLoading: boolean;
@@ -826,14 +955,13 @@ function GroupGrid({
     },
   });
 
-  const sizes = PAGE_SIZES.includes(limit)
-    ? PAGE_SIZES
-    : [...PAGE_SIZES, limit].sort((a, b) => a - b);
+  const sizes = listPageSizes(limit);
 
   return (
     <section aria-labelledby={headingId} className="min-w-0">
       <DataGridPanel
         view="auto"
+        availableWidth={room}
         table={table}
         recordCount={total}
         label={`${title}: ${group.heading}`}
@@ -878,7 +1006,9 @@ function CollectionGrid({
   trashEnabled = false,
   bulk = null,
   singularTitle,
-}: NativeCollectionGridProps) {
+  listSlots,
+  room,
+}: NativeCollectionGridProps & { room: number | null }) {
   const {
     data,
     defaultSort,
@@ -933,7 +1063,7 @@ function CollectionGrid({
 
   const pagination: PaginationState = {
     pageIndex: Math.max((data?.page ?? 1) - 1, 0),
-    pageSize: data?.limit ?? Number(query?.limit ?? PAGE_SIZES[0]),
+    pageSize: data?.limit ?? Number(query?.limit ?? listPageSizes()[0]),
   };
 
   // Cells also name the missionary or fund behind a reference ID.
@@ -1087,21 +1217,85 @@ function CollectionGrid({
     [useAsTitle],
   );
 
-  const gridColumns = useMemo(
-    () => (selectable ? [selectionColumn, ...baseColumns] : baseColumns),
-    [baseColumns, selectable, selectionColumn],
+  const rowActionsColumn = useMemo<DataGridColumnDef<GridRow> | null>(() => {
+    const renderRowActions = listSlots?.rowActions;
+
+    if (!renderRowActions) {
+      return null;
+    }
+
+    return {
+      id: "_rowActions",
+      header: RowActionsHeader,
+      cell: ({ row }) => renderRowActions(row.original.doc),
+      enableHiding: false,
+      enableSorting: false,
+      size: 52,
+      meta: { headerTitle: "Actions" },
+    };
+  }, [listSlots?.rowActions]);
+
+  const extraColumns = useMemo(
+    () => listSlots?.extraColumns ?? [],
+    [listSlots?.extraColumns],
   );
 
-  const gridCells = useMemo(
-    () => ({ columns: payloadColumns ?? [], labels: cellLabels }),
-    [payloadColumns, cellLabels],
-  );
+  const gridColumns = useMemo(() => {
+    const leading = selectable
+      ? [selectionColumn, ...baseColumns]
+      : baseColumns;
+
+    const trailing = rowActionsColumn
+      ? [...extraColumns, rowActionsColumn]
+      : extraColumns;
+
+    return [...leading, ...trailing];
+  }, [
+    baseColumns,
+    extraColumns,
+    rowActionsColumn,
+    selectable,
+    selectionColumn,
+  ]);
 
   // Column order is Payload's (saved with its column preferences). The
   // selection, title and status columns stay first; the others are reordered
   // in the View panel's sortable list.
+  const extraColumnIds = useMemo(
+    () =>
+      new Set(extraColumns.flatMap((column) => (column.id ? [column.id] : []))),
+    [extraColumns],
+  );
+
+  const columnFit = chooseColumnFit({
+    columns: gridColumns,
+    optional: extraColumnIds,
+    visibility: columnVisibility,
+    room,
+  });
+
+  const hasRoomForAll = columnFit === "all";
+  const isTight = columnFit === "tight";
+
+  const fittingColumns = useMemo(
+    () =>
+      hasRoomForAll
+        ? gridColumns
+        : dropOptionalColumns(gridColumns, extraColumnIds, isTight),
+    [gridColumns, extraColumnIds, hasRoomForAll, isTight],
+  );
+
+  const gridCells = useMemo(
+    () => ({ columns: payloadColumns ?? [], labels: cellLabels, isTight }),
+    [payloadColumns, cellLabels, isTight],
+  );
+
   const isFixedColumn = (id: string) =>
-    id === "select" || id === primaryAccessor || id === "_status";
+    id === "select" ||
+    id === primaryAccessor ||
+    id === "_status" ||
+    id === "_rowActions" ||
+    extraColumnIds.has(id);
 
   const movableIds = gridColumns.flatMap((column) => {
     const id = column.id ?? "";
@@ -1153,7 +1347,7 @@ function CollectionGrid({
   const table = useTable({
     features: dataGridFeatures,
     data: rows,
-    columns: gridColumns,
+    columns: fittingColumns,
     getRowId: (row) => row.id,
     manualPagination: true,
     manualSorting: true,
@@ -1239,9 +1433,7 @@ function CollectionGrid({
     (column): column is Column => Boolean(column) && column !== secondaryColumn,
   );
 
-  const pageSizes = PAGE_SIZES.includes(pagination.pageSize)
-    ? PAGE_SIZES
-    : [...PAGE_SIZES, pagination.pageSize].sort((a, b) => a - b);
+  const pageSizes = listPageSizes(pagination.pageSize);
 
   const noun = title.toLowerCase();
 
@@ -1253,6 +1445,22 @@ function CollectionGrid({
   const listedDocs = grouped
     ? (groupedData ?? []).flatMap((group): unknown[] => group.data?.docs ?? [])
     : rows.map((row) => row.doc);
+
+  useLayoutEffect(() => {
+    if (!selectable || !data || selection.selectedIDs.length === 0) {
+      return;
+    }
+
+    const shown = new Set(
+      listedDocs.filter(isJsonBodyRecord).map(rawIdFromDoc),
+    );
+
+    for (const id of selection.selectedIDs) {
+      if (!shown.has(id)) {
+        selection.setSelection(id);
+      }
+    }
+  }, [data, listedDocs, selectable, selection]);
 
   const showsUnnamedIds = ({ accessor }: Column) =>
     unnamedReferences.includes(accessor) &&
@@ -1278,6 +1486,7 @@ function CollectionGrid({
           refine(() => handleSearchChange?.(value) ?? Promise.resolve())
         }
       />
+      {listSlots?.extraToolbar}
       {/* When filters hide every document the empty state offers Clear
           filters; a second Reset here would do the same thing. */}
       <DataGridResetFilters
@@ -1312,7 +1521,11 @@ function CollectionGrid({
       />
       <GridViewMenu
         columns={table.getAllColumns().flatMap((column) => {
-          if (column.id === "select") {
+          if (
+            column.id === "select" ||
+            column.id === "_rowActions" ||
+            extraColumnIds.has(column.id)
+          ) {
             return [];
           }
 
@@ -1412,6 +1625,7 @@ function CollectionGrid({
         noun={(singularTitle ?? title.replace(/s$/, "")).toLowerCase()}
         onClear={() => selection.toggleAll()}
       >
+        {listSlots?.extraBulkActions}
         <GridBulkActions bulk={bulk} onDeleted={() => router.refresh()} />
       </DataGridSelectionBar>
     ) : undefined;
@@ -1425,7 +1639,35 @@ function CollectionGrid({
       listPath={rowPath}
       useAsTitle={useAsTitle}
       relationshipOptions={cellLabels}
+      extraLine={listSlots?.cardLine}
+      rowActions={listSlots?.rowActions}
     />
+  );
+
+  const ListEmptyState = listSlots?.EmptyState;
+
+  const commonEmptyState = (
+    <GridEmptyState
+      trash={trash}
+      trashEnabled={trashEnabled}
+      createHref={trash ? null : createHref}
+      createLabel={createLabel}
+      filtered={filtered}
+      onClear={clearFilters}
+      title={title}
+    />
+  );
+
+  const emptyState = ListEmptyState ? (
+    <ListEmptyState
+      hasFilters={whereCount > 0}
+      search={search}
+      onClear={clearFilters}
+    >
+      {commonEmptyState}
+    </ListEmptyState>
+  ) : (
+    commonEmptyState
   );
 
   if (grouped && groupedData) {
@@ -1440,17 +1682,7 @@ function CollectionGrid({
         </Card>
         {groupedData.length === 0 ? (
           <Card className="min-w-0">
-            <CardContent>
-              <GridEmptyState
-                trash={trash}
-                trashEnabled={trashEnabled}
-                createHref={trash ? null : createHref}
-                createLabel={createLabel}
-                filtered={filtered}
-                onClear={clearFilters}
-                title={title}
-              />
-            </CardContent>
+            <CardContent>{emptyState}</CardContent>
           </Card>
         ) : (
           <GridCells value={gridCells}>
@@ -1459,8 +1691,9 @@ function CollectionGrid({
                 key={group.value}
                 group={group}
                 title={title}
-                columns={gridColumns}
+                columns={fittingColumns}
                 columnVisibility={columnVisibility}
+                room={room}
                 sorting={sorting}
                 selectable={selectable}
                 isLoading={refiningFrom === data && isTransitioning}
@@ -1511,6 +1744,7 @@ function CollectionGrid({
         // Cards when the visible columns would not fit (a 1024px window), so
         // Updated at is never clipped behind a sideways scroll.
         view="auto"
+        availableWidth={room}
         table={table}
         recordCount={totalDocs}
         label={title}
@@ -1534,25 +1768,30 @@ function CollectionGrid({
         pagination={{ sizes: pageSizes }}
         selectionBar={selectionBar}
         renderMobileRow={renderCard}
-        empty={
-          <GridEmptyState
-            trash={trash}
-            trashEnabled={trashEnabled}
-            createHref={trash ? null : createHref}
-            createLabel={createLabel}
-            filtered={filtered}
-            onClear={clearFilters}
-            title={title}
-          />
-        }
+        empty={emptyState}
         toolbar={toolbar}
       />
     </GridCells>
   );
 }
 
+function lastPageBefore(data: PaginatedDocs | undefined): number | null {
+  if (!data || data.docs.length > 0 || data.totalDocs === 0) {
+    return null;
+  }
+
+  return (data.page ?? 1) > data.totalPages && data.totalPages > 0
+    ? data.totalPages
+    : null;
+}
+
 export function NativeCollectionGrid(props: NativeCollectionGridProps) {
-  const { query, refineListData } = useListQuery();
+  const { data, query, refineListData } = useListQuery();
+  const area = useRef<HTMLDivElement>(null);
+  const pane = props.listSlots?.leadingPane;
+  const width = usePanelWidth(area, pane !== undefined, pane !== null);
+  const lastPage = lastPageBefore(data);
+  const isPastTheEnd = lastPage !== null && Number(query.page) !== lastPage;
 
   const correction = useMemo(
     () => (props.hasDrafts ? pageListQueryCorrection(query) : null),
@@ -1562,12 +1801,21 @@ export function NativeCollectionGrid(props: NativeCollectionGridProps) {
   useEffect(() => {
     if (correction) {
       runDetached(refineListData(correction));
+    } else if (isPastTheEnd) {
+      runDetached(refineListData({ page: lastPage }));
     }
-  }, [correction, refineListData]);
+  }, [correction, isPastTheEnd, lastPage, refineListData]);
 
-  return correction ? (
-    <div role="status">Loading pages…</div>
-  ) : (
-    <CollectionGrid {...props} />
+  return (
+    <div ref={area} className="min-w-0">
+      {correction || lastPage !== null ? (
+        <div role="status">Loading {props.title.toLowerCase()}…</div>
+      ) : (
+        <CollectionGrid
+          {...props}
+          room={width === null ? null : width - PANEL_BORDERS}
+        />
+      )}
+    </div>
   );
 }

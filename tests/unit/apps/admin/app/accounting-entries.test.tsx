@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { WAITS } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import { Entries } from "../../../../../apps/admin/app/(app)/accounting/entries";
 import { EntryForm } from "../../../../../apps/admin/app/(app)/accounting/entry-form";
 import { amountsOf } from "../../../../../apps/admin/app/(app)/accounting/entries-words";
@@ -249,7 +250,22 @@ const periods = json({
   },
 });
 
+const bookCheck = (hold: "restore_check_due" | null) =>
+  json({
+    state: "found",
+    check: {
+      legalEntityId: ENTITY,
+      state: "native",
+      hold,
+      mayCheck: true,
+      progress: null,
+      result: null,
+      earlier: [],
+    },
+  });
+
 const answers = {
+  bookCheck: bookCheck(null),
   list: found(),
   entry: entry(),
   check: checked(),
@@ -266,6 +282,7 @@ let client: QueryClient;
 
 beforeEach(() => {
   Object.assign(answers, {
+    bookCheck: bookCheck(null),
     list: found(),
     entry: entry(),
     check: checked(),
@@ -283,6 +300,10 @@ beforeEach(() => {
 
     if (url.endsWith("/periods")) {
       return periods();
+    }
+
+    if (url.endsWith("/book-check")) {
+      return answers.bookCheck();
     }
 
     read(url);
@@ -452,7 +473,11 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await choose(view, "Month", "All months");
     await choose(view, "Fund", "All funds");
     await choose(view, "Account", "All accounts");
-    await choose(view, "Where from", "From gifts and refunds");
+    await choose(
+      view,
+      "Where from",
+      "From gifts, refunds, disputes, fees and payouts",
+    );
     await waitFor(() => {
       expect(read).toHaveBeenLastCalledWith(`${LIST}&origin=source_fact`);
     });
@@ -561,6 +586,18 @@ describe("AL-3702: the entries of books kept in Asym", () => {
 });
 
 describe("AL-3702: an entry by hand", () => {
+  it("keeps the list readable and says why a new entry waits after a restore", async () => {
+    answers.bookCheck = bookCheck("restore_check_due");
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    const waits = await view.findByText(WAITS);
+    const button = view.getByRole("button", { name: "New entry" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-describedby")).toBe(waits.id);
+    fireEvent.click(button);
+    expect(view.queryByRole("form", { name: "New entry" })).toBeNull();
+  });
+
   it("says where gifts come from and what not to write, and offers the accounts an entry can use", async () => {
     const view = mount();
     await view.findByText("Rent for the office.");
@@ -1154,6 +1191,9 @@ describe("AL-3702: one entry and its correction", () => {
       event: "gift_posted" as const,
       giftEntryId: null,
       returnsEntryId: null,
+      dispute: null,
+      cost: null,
+      payout: null,
       dates: null,
       contributionId: "gift-one",
       releaseId: "release-one",
@@ -1280,6 +1320,168 @@ describe("AL-3702: one entry and its correction", () => {
     expect(
       view.queryByRole("button", { name: "Open the entry of the gift" }),
     ).toBeNull();
+  });
+
+  it("shows the end of a dispute, leads to the step before it, and says what is above the gift", async () => {
+    const source = {
+      ...FROM_REFUND.source,
+      event: "dispute_won" as const,
+      dispute: { disputed: 10_000, ofTheGift: 6000, aboveTheGift: 4000 },
+    };
+
+    answers.entry = entry({ ...FROM_REFUND, source });
+    const view = await opening();
+    await view.findByRole("link", {
+      name: "A won dispute of a gift in Contributions",
+    });
+    expect(view.getByText("Date in the dispute")).toBeTruthy();
+    expect(
+      view.getByText(
+        "$100.00 was disputed. $40.00 of it was above what was left of this gift, and Asym hasn’t recorded that part in your books yet.",
+      ),
+    ).toBeTruthy();
+    click(view, "Open the entry before this one in the dispute");
+    await waitFor(() =>
+      expect(read).toHaveBeenLastCalledWith(
+        `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+      ),
+    );
+    cleanup();
+    client.clear();
+    answers.entry = entry({
+      ...FROM_REFUND,
+      source: {
+        ...source,
+        dispute: { disputed: 6000, ofTheGift: 6000, aboveTheGift: 0 },
+      },
+    });
+    const whole = await opening();
+    await whole.findByText("Date in the dispute");
+    expect(whole.queryByText(/was disputed/u)).toBeNull();
+  });
+
+  const fromCost = (cost: { bookedBefore: number; whole: number }) => ({
+    ...FROM_GIFT,
+    source: {
+      ...FROM_REFUND.source,
+      event: "processor_cost" as const,
+      giftEntryId: null,
+      returnsEntryId: null,
+      contributionId: null,
+      cost: { componentId: "txn_one", class: "charge" as const, ...cost },
+    },
+  });
+
+  it("shows the entry of a fee with its date and its release, and speaks of no gift", async () => {
+    const posted = fromCost({ bookedBefore: 0, whole: 320 });
+    answers.list = found({
+      entries: [{ ...listed, ...posted, entryId: SECOND }],
+    });
+    answers.entry = entry(posted);
+    const view = mount();
+    await view.findByText(/From a fee of the payment processor in release 3/u);
+    fireEvent.click(view.getByRole("button", { name: /^Open the entry of/u }));
+    await view.findByText("Fee for a payment, posted by release 3");
+    expect(
+      view.getByText("Date of the fee").nextElementSibling?.textContent,
+    ).toBe("January 20, 2026");
+
+    for (const other of [
+      "Money moved",
+      "What changed",
+      "Its gift is from before your books opened, so it has no entry here.",
+    ]) {
+      expect(view.queryByText(other)).toBeNull();
+    }
+
+    expect(view.queryByRole("link")).toBeNull();
+    expect(view.getByText(ENTRY_REFUSED.entry_from_source)).toBeTruthy();
+  });
+
+  it("says from what to what the payment processor changed a fee", async () => {
+    answers.entry = entry(fromCost({ bookedBefore: 320, whole: 350 }));
+    const view = await opening();
+    const changed = await view.findByText("What changed");
+    expect(changed.nextElementSibling?.textContent).toBe(
+      "The payment processor changed this fee: from $3.20, already in your books, to $3.50.",
+    );
+  });
+
+  const fromPayout = (
+    event: "payout_left" | "payout_arrived" | "payout_returned",
+    leftEntryId: string | null,
+  ) => ({
+    ...FROM_GIFT,
+    source: {
+      ...FROM_REFUND.source,
+      event,
+      giftEntryId: null,
+      returnsEntryId: null,
+      contributionId: null,
+      payout: { payoutId: "po_one", amount: 16_702, leftEntryId },
+    },
+  });
+
+  it.each([
+    [
+      "payout_left",
+      "payout that left your payment processor",
+      "Left your payment processor",
+    ],
+    [
+      "payout_arrived",
+      "payout that arrived at your bank",
+      "Arrived, says your payment processor",
+    ],
+    ["payout_returned", "payout that came back", "Came back"],
+  ] as const)(
+    "shows the entry of a step of a payout with its day, and leads to the payout (%s)",
+    async (event, name, day) => {
+      const posted = fromPayout(event, null);
+      answers.list = found({
+        entries: [{ ...listed, ...posted, entryId: SECOND }],
+      });
+      answers.entry = entry(posted);
+      const view = mount();
+      await view.findByText(new RegExp(`From a ${name} in release 3`, "u"));
+      fireEvent.click(
+        view.getByRole("button", { name: /^Open the entry of/u }),
+      );
+
+      const link = await view.findByRole("link", {
+        name: `A ${name} of $167.02`,
+      });
+
+      expect(link.getAttribute("href")).toContain("payout=po_one");
+      expect(link.parentElement?.textContent).toContain("posted by release 3");
+      expect(view.getByText(day).nextElementSibling?.textContent).toBe(
+        "January 20, 2026",
+      );
+      expect(view.queryByText("Money moved")).toBeNull();
+      expect(
+        view.queryByText(
+          "Its gift is from before your books opened, so it has no entry here.",
+        ),
+      ).toBeNull();
+      expect(view.getByText(ENTRY_REFUSED.entry_from_source)).toBeTruthy();
+      expect(
+        view.queryByRole("button", { name: "Open the entry of when it left" }),
+      ).toBeNull();
+    },
+  );
+
+  it("leads from the arrival of a payout to the entry of when it left", async () => {
+    answers.entry = entry(fromPayout("payout_arrived", SECOND));
+    const view = await opening();
+    await view.findByRole("button", { name: "Open the entry of when it left" });
+    answers.entry = entry({
+      ...fromPayout("payout_left", null),
+      entryId: SECOND,
+    });
+    click(view, "Open the entry of when it left");
+    await expect(
+      view.findByText("Left your payment processor"),
+    ).resolves.toBeTruthy();
   });
 
   it("says that the entry could not load, and loads it again on request", async () => {

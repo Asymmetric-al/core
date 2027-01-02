@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { formatAdminURL } from "payload/shared";
 import { z } from "zod";
 
@@ -11,6 +12,7 @@ import {
 const question = z.strictObject({
   requestKey: z.guid(),
   withdrawal: z.boolean(),
+  replacementReleaseId: z.guid().optional(),
   time: z.number(),
 });
 
@@ -69,7 +71,12 @@ const withdrawn = z.object({
 
 export type ConfirmationOutcome =
   | { kind: "confirmed"; message: string }
-  | { kind: "refused"; message: string; status: number }
+  | {
+      kind: "refused";
+      message: string;
+      status: number;
+      code?: string | undefined;
+    }
   | {
       kind: "unchecked";
       message: string | null;
@@ -88,7 +95,12 @@ async function post(
   onSlow?: () => void,
 ) {
   const timeout = new AbortController();
-  const end = setTimeout(() => timeout.abort(), 10_000);
+
+  const end = setTimeout(
+    () => timeout.abort(),
+    budgetLimit("publish.confirmationRequestTime"),
+  );
+
   const progress = onSlow && setTimeout(onSlow, 4000);
 
   try {
@@ -174,6 +186,7 @@ export async function checkConfirmation(
       siteId: target.siteId,
       requestKey: saved.requestKey,
       withdrawal: saved.withdrawal,
+      replacementReleaseId: saved.replacementReleaseId,
     }),
     signal,
   );
@@ -289,6 +302,7 @@ function explainRefusal(
     return {
       kind: "refused",
       status: response.status,
+      code: detail.code,
       message: withdrawal
         ? "The published version changed. Check which version is published before withdrawing it."
         : "The published version changed while you were deciding. Look at what is live now, then publish again if you still want to.",
@@ -298,6 +312,7 @@ function explainRefusal(
   return {
     kind: "refused",
     status: response.status,
+    code: detail?.code,
     message:
       detail?.error?.trim() || detail?.errors?.[0]?.message?.trim() || fallback,
   };
@@ -319,7 +334,9 @@ export async function submitConfirmation(
   const { saved, body } = command;
   const path = saved.withdrawal ? "withdraw" : "publish";
 
-  const deadline = performance.now() + 15_000;
+  const deadline =
+    performance.now() + budgetLimit("publish.confirmationRetryTime");
+
   let waitMessage: string | undefined;
 
   for (const delay of [0, 500, 1500, 3000]) {
@@ -468,7 +485,10 @@ export async function readMenuRelease(
       {
         cache: "no-store",
         credentials: "same-origin",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(budgetLimit("publish.liveReadTime")),
+        ]),
       },
     );
 

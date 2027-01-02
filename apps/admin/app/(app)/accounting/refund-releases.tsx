@@ -3,7 +3,7 @@
 import type { RefundTreatment } from "@asym/api/admin/accounting/refund-releases-answer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { focusSoon } from "./books-form";
 import { useMonthName } from "./moment";
@@ -12,6 +12,7 @@ import { ReadingFailed, STILL_THE_LAST } from "./reading-failed";
 import { RefundReviewSteps } from "./refund-review";
 import { openingInWords, refundPartWords } from "./refund-words";
 import { CLOSED } from "./release-words";
+import { SECTIONS } from "./section-ids";
 import {
   useRefundRelease,
   useRefundReview,
@@ -28,7 +29,7 @@ interface Place {
 }
 
 export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
-  const headingId = useId();
+  const headingId = SECTIONS.refunds;
   const heading = useRef<HTMLHeadingElement>(null);
   const nameOf = useMonthName();
   const [place, setPlace] = useState<Place>({ periodStart: null, after: null });
@@ -104,7 +105,9 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
       return STILL_THE_LAST;
     }
 
-    return shown ? "These refunds may be old" : "Your refunds couldn’t load";
+    return shown
+      ? "These refunds and disputes may be old"
+      : "Your refunds and disputes couldn’t load";
   };
 
   if (answer?.state === "books_not_started") {
@@ -120,11 +123,11 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
           tabIndex={-1}
           className="text-lg font-semibold tracking-tight outline-none"
         >
-          Refunds
+          Refunds and disputes
         </h2>
         <p className="text-sm text-muted-foreground">
-          When money of a released gift goes back, check the refund here, then
-          release it. It gets an entry of its own.
+          When money of a released gift goes back, or somebody disputes the
+          gift, check it here, then release it. It gets an entry of its own.
         </p>
       </div>
       {failed ? (
@@ -179,7 +182,7 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
                     disabled={change.sending.pending}
                     onClick={() => walkTo(null)}
                   >
-                    First refunds
+                    First part
                   </Button>
                 ) : null}
                 {review.nextAfter ? (
@@ -189,7 +192,7 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
                     disabled={change.sending.pending}
                     onClick={() => walkTo(review.nextAfter)}
                   >
-                    Next refunds
+                    Next part
                   </Button>
                 ) : null}
               </div>
@@ -198,7 +201,10 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
         </>
       ) : null}
       {answer || failed ? null : (
-        <div role="status" aria-label="Loading the refunds to release">
+        <div
+          role="status"
+          aria-label="Loading the refunds and disputes to release"
+        >
           <Skeleton className="h-24 rounded-lg" />
         </div>
       )}

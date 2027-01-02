@@ -1,0 +1,376 @@
+"use client";
+
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { TenantLink } from "@asym/auth/tenant-navigation";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import { Button } from "@asym/ui/components/shadcn/button";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@asym/ui/components/shadcn/input-group";
+import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
+import { Spinner } from "@asym/ui/components/shadcn/spinner";
+import { SearchIcon } from "lucide-react";
+import { formatAdminURL } from "payload/shared";
+import { z } from "zod";
+
+const SUMMARY_ROW_LIMIT = 5;
+
+const branchRowSchema = z.object({
+  pageId: z.string(),
+  title: z.string(),
+  oldPath: z.string(),
+  newPath: z.string(),
+  blocker: z.string().nullable().catch(null),
+});
+
+const branchReviewSchema = z.object({
+  path: z.string(),
+  rootBlocker: z.string().nullable().catch(null),
+  count: z.number().int().nonnegative(),
+  matches: z.number().int().nonnegative(),
+  blockerCount: z.number().int().nonnegative(),
+  tooLarge: z.boolean(),
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+  rows: z.array(branchRowSchema),
+});
+
+const branchErrorSchema = z.object({
+  error: z.string().min(1).optional().catch(undefined),
+  errors: z
+    .array(z.object({ message: z.string().min(1).optional().catch(undefined) }))
+    .optional()
+    .catch(undefined),
+});
+
+export type BranchReviewRow = z.infer<typeof branchRowSchema>;
+
+export type BranchReviewData = z.infer<typeof branchReviewSchema>;
+
+export type BranchReviewOutcome =
+  | { ok: true; review: BranchReviewData }
+  | { ok: false; status: number; error: string };
+
+export async function fetchPageBranchReview({
+  apiRoute,
+  siteId,
+  docId,
+  search = "",
+  offset = 0,
+  signal,
+}: {
+  apiRoute: string;
+  siteId: string;
+  docId: string;
+  search?: string;
+  offset?: number;
+  signal?: AbortSignal;
+}): Promise<BranchReviewOutcome> {
+  const params = new URLSearchParams({
+    siteId,
+    docId,
+    offset: String(offset),
+  });
+
+  if (search) {
+    params.set("search", search);
+  }
+
+  try {
+    const response = await fetch(
+      formatAdminURL({
+        apiRoute,
+        path: `/web-studio/page-branch?${params}`,
+      }),
+      {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+      },
+    );
+
+    const raw: unknown = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      const parsedError = branchErrorSchema.safeParse(raw).data;
+
+      return {
+        ok: false,
+        status: response.status,
+        error:
+          parsedError?.error ??
+          parsedError?.errors?.at(0)?.message ??
+          "We couldn’t check which pages move with this one. Try again.",
+      };
+    }
+
+    const parsed = branchReviewSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      return {
+        ok: false,
+        status: 500,
+        error: "We couldn’t check which pages move with this one. Try again.",
+      };
+    }
+
+    return { ok: true, review: parsed.data };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      error: "We couldn’t check which pages move with this one. Try again.",
+    };
+  }
+}
+
+function focusSearch(input: HTMLInputElement | null) {
+  input?.focus();
+}
+
+export function BranchReviewPanel({
+  currentPath,
+  loading,
+  error,
+  review,
+  showAll,
+  search,
+  offset,
+  disabled,
+  onSearchChange,
+  onOffsetChange,
+  onShowAll,
+  onRetry,
+}: {
+  currentPath: string | null;
+  loading: boolean;
+  error: string | null;
+  review: BranchReviewData | null;
+  showAll: boolean;
+  search: string;
+  offset: number;
+  disabled: boolean;
+  onSearchChange: (next: string) => void;
+  onOffsetChange: (nextOffset: number) => void;
+  onShowAll: () => void;
+  onRetry: () => void;
+}) {
+  if (loading && !review) {
+    return (
+      <div
+        role="status"
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+      >
+        <Spinner aria-hidden="true" />
+        Checking pages below this one…
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Couldn’t check moving pages</AlertTitle>
+        <AlertDescription>
+          <div className="flex flex-col gap-2">
+            <span>{error}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              disabled={disabled}
+              onClick={onRetry}
+            >
+              Check again
+            </Button>
+          </div>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (!review) {
+    return null;
+  }
+
+  const pageSize = budgetLimit("publish.branchReviewRows");
+
+  const shownRows = showAll
+    ? review.rows
+    : review.rows.slice(0, SUMMARY_ROW_LIMIT);
+
+  const hasPrevious = showAll && offset > 0;
+  const hasNext = showAll && offset + review.rows.length < review.matches;
+
+  const tooLargeLimit = Math.max(1, review.count - 1).toLocaleString("en-US");
+
+  let headline = `${review.count} pages below it move with it`;
+
+  if (review.tooLarge) {
+    headline = `More than ${tooLargeLimit} pages below it move with it`;
+  } else if (review.count === 1) {
+    headline = "1 page below it moves with it";
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {!review.rootBlocker && review.path ? (
+        <dl className="flex flex-col gap-1 text-sm">
+          {currentPath ? (
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+              <dt className="text-muted-foreground">Live now</dt>
+              <dd className="min-w-0 wrap-anywhere">{currentPath}</dd>
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <dt className="text-muted-foreground">After publishing</dt>
+            <dd className="min-w-0 wrap-anywhere">{review.path}</dd>
+          </div>
+        </dl>
+      ) : null}
+      {review.rootBlocker ? (
+        <Alert variant="destructive">
+          <AlertTitle>This page can’t move yet</AlertTitle>
+          <AlertDescription>{review.rootBlocker}</AlertDescription>
+        </Alert>
+      ) : null}
+      {review.tooLarge && !review.rootBlocker ? (
+        <Alert variant="destructive">
+          <AlertTitle>Too many pages move at once</AlertTitle>
+          <AlertDescription>
+            More than {tooLargeLimit} pages move at once. Move smaller branches
+            separately before publishing this change.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {review.count > 0 ? (
+        <section
+          aria-label="Pages below this page"
+          className="flex flex-col gap-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium text-foreground">{headline}</p>
+            {!showAll && review.count > SUMMARY_ROW_LIMIT ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={onShowAll}
+              >
+                View all
+              </Button>
+            ) : null}
+          </div>
+          {review.blockerCount > 0 ? (
+            <p className="text-xs font-medium text-destructive">
+              {review.blockerCount === 1
+                ? "1 page can’t move yet. Open it, fix what its note says, publish it, then check again."
+                : `${review.blockerCount} pages can’t move yet. Open each page, fix what its note says, publish it, then check again.`}
+            </p>
+          ) : null}
+          {showAll ? (
+            <InputGroup>
+              <InputGroupAddon align="inline-start">
+                <SearchIcon aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                ref={focusSearch}
+                maxLength={budgetLimit("publish.branchSearchCharacters")}
+                value={search}
+                disabled={disabled}
+                aria-label="Search affected pages"
+                placeholder="Search by title or address…"
+                onChange={(event) => onSearchChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                  }
+                }}
+              />
+            </InputGroup>
+          ) : null}
+          {loading ? (
+            <div
+              role="status"
+              className="flex items-center gap-2 text-xs text-muted-foreground"
+            >
+              <Spinner aria-hidden="true" />
+              Updating list…
+            </div>
+          ) : null}
+          {shownRows.length > 0 ? (
+            <ul className="m-0 flex max-h-60 list-none flex-col gap-2 overflow-y-auto p-0">
+              {shownRows.map((row) => (
+                <li key={row.pageId}>
+                  <Item variant="outline" size="sm" render={<div />}>
+                    <ItemContent>
+                      <TenantLink
+                        href={`/web-studio/collections/pages/${encodeURIComponent(row.pageId)}`}
+                        className="font-medium text-foreground underline-offset-4 wrap-anywhere hover:underline"
+                      >
+                        {row.title}
+                      </TenantLink>
+                      <span className="text-xs text-muted-foreground wrap-anywhere">
+                        {row.oldPath} → {row.newPath}
+                      </span>
+                      {row.blocker ? (
+                        <span className="text-xs text-destructive wrap-anywhere">
+                          {row.blocker}
+                        </span>
+                      ) : null}
+                    </ItemContent>
+                  </Item>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {search.trim()
+                ? `No pages match “${search.trim()}”.`
+                : "No moving pages to list."}
+            </p>
+          )}
+          {showAll && review.matches > pageSize ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
+              <span>
+                Showing {offset + 1}–
+                {Math.min(review.matches, offset + review.rows.length)} of{" "}
+                {review.matches} pages
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled || loading || !hasPrevious}
+                  focusableWhenDisabled
+                  onClick={() => onOffsetChange(Math.max(0, offset - pageSize))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled || loading || !hasNext}
+                  focusableWhenDisabled
+                  onClick={() => onOffsetChange(offset + pageSize)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
+  );
+}

@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NOTICE } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
 import ReportsPage from "../../../../../apps/admin/app/(app)/accounting/reports/page-client";
 import {
   QueryClient,
@@ -30,12 +31,14 @@ import {
 import type { EntryDetail } from "../../../../../packages/api/src/admin/accounting/entries-answer";
 import { REPORT_REFUSED } from "../../../../../packages/api/src/admin/accounting/reports-answer";
 import type { AccountingReport } from "../../../../../packages/api/src/admin/accounting/reports-answer";
+import { HELD_BOOKS } from "./accounting-book-check-fixture";
 import { ENTITY } from "./accounting-chart-fixture";
 import {
   ENTRY,
   GAPS,
   GENERAL,
   MONTHS,
+  MOVED,
   REFUND_LINES,
   REFUND_LINES_REST,
   REPORT,
@@ -65,6 +68,9 @@ const ENTRY_DETAIL: EntryDetail = {
     event: "gift_posted",
     giftEntryId: null,
     returnsEntryId: null,
+    dispute: null,
+    cost: null,
+    payout: null,
     dates: null,
     contributionId: CONTRIBUTION,
     releaseId: "77777777-7777-4777-8777-777777777777",
@@ -122,6 +128,7 @@ const usual = {
         : REFUND_LINES,
     })(url)) satisfies Answer,
   entry: json({ entry: ENTRY_DETAIL }),
+  bookCheck: json({ state: "blocked", reason: "setup_not_started" }),
 };
 
 const answers = { ...usual };
@@ -140,6 +147,10 @@ const answerTo = (path: string): Answer => {
 
     case `${ROUTE}/reports`: {
       return answers.report;
+    }
+
+    case `${ROUTE}/book-check`: {
+      return answers.bookCheck;
     }
 
     case `${ROUTE}/reports/gaps`: {
@@ -291,6 +302,16 @@ const POSITION = "?report=financial-position&through=2026-03-01";
 const ACTIVITIES = "?report=activities&through=2026-03-01";
 
 describe("AL-3702: the reports of the books kept in Asym", () => {
+  it("says above a readable report that the books wait for a check", async () => {
+    answers.bookCheck = json({ state: "found", check: HELD_BOOKS });
+    const view = show();
+    await tableOf(view, /^Trial balance/u);
+    await view.findByText(NOTICE);
+    expect(
+      view.getByRole("link", { name: "Go to the check" }).getAttribute("href"),
+    ).toBe("/accounting");
+  });
+
   it("shows the trial balance, with earlier years on a line of their own", async () => {
     const view = show();
     const table = await tableOf(view, /^Trial balance/u);
@@ -540,6 +561,42 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     ]);
   });
 
+  it("shows money that moved between funds with each fund, and leaves the totals of the organization as they were", async () => {
+    const before = show(ACTIVITIES);
+    const totals = ["Total income", "Total expenses", "Change in net assets"];
+    const table = await tableOf(before, /^Activities/u);
+    const were = totals.map((row) => amounts(table, row));
+    cleanup();
+    client.clear();
+
+    answers.report = json({ state: "found", report: MOVED });
+    const view = show(ACTIVITIES);
+    const whole = await tableOf(view, /^Activities/u);
+    expect(totals.map((row) => amounts(whole, row))).toEqual(were);
+    expect(within(whole).queryByText(/Moved between/u)).toBeNull();
+
+    const funds = await tableOf(view, /^Each fund/u);
+
+    for (const [row, moved] of [
+      ["General", "minus $80.00"],
+      [/^A missionary’s fund/u, "$80.00"],
+      ["All funds", "$0.00"],
+    ] as const) {
+      expect(amounts(funds, row)[1], String(row)).toBe(moved);
+    }
+
+    cleanup();
+    client.clear();
+    const one = show(`${ACTIVITIES}&fund=${GENERAL}`);
+    const general = await tableOf(one, /^Activities.*General/u);
+    expect(within(general).getByText("Moved between funds")).toBeTruthy();
+    expect(amounts(general, /^4950 Moved between Funds/u)).toEqual([
+      "minus $80.00",
+      "$0.00",
+      "minus $80.00",
+    ]);
+  });
+
   it("keeps the figures of one fund at an address without its name", async () => {
     const view = show(`${ACTIVITIES}&fund=${GENERAL}`);
     const table = await tableOf(view, /^Activities.*General/u);
@@ -632,6 +689,48 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     expect(view.getByText(/isn’t an issued statement/u)).toBeTruthy();
   });
 
+  it("distinguishes an earlier report without a fee count from a report with no fees waiting", async () => {
+    const {
+      feesNotReleased: _fees,
+      payoutsNotReleased: _payouts,
+      ...earlier
+    } = GAPS;
+
+    answers.gaps = json({ gaps: earlier });
+    const view = show();
+    await view.findByText(
+      "This report doesn’t say how many processing fees are waiting.",
+    );
+    expect(view.queryByText(/^0 processing fees/u)).toBeNull();
+
+    cleanup();
+    client.clear();
+    answers.gaps = json({ gaps: { ...GAPS, feesNotReleased: 0 } });
+    const current = show();
+    await current.findByText(/^3 gifts aren’t released/u);
+    expect(
+      current.queryByText(/how many processing fees are waiting/u),
+    ).toBeNull();
+  });
+
+  it("distinguishes a missing payout count from a report with no payouts waiting", async () => {
+    const { payoutsNotReleased: _payouts, ...earlier } = GAPS;
+    answers.gaps = json({ gaps: earlier });
+    const view = show();
+    await view.findByText(
+      "This report doesn’t say how many payouts are waiting.",
+    );
+    expect(view.getByText(/^2 processing fees aren’t released/u)).toBeTruthy();
+
+    cleanup();
+    client.clear();
+    answers.gaps = json({ gaps: { ...GAPS, payoutsNotReleased: 0 } });
+    const current = show();
+    await current.findByText(/^3 gifts aren’t released/u);
+    expect(current.queryByText(/how many payouts are waiting/u)).toBeNull();
+    expect(current.queryByText(/payouts aren’t fully released/u)).toBeNull();
+  });
+
   it("lists what Asym knows to be missing, and never claims to be complete", async () => {
     const view = show();
 
@@ -641,10 +740,12 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
 
     for (const words of [
       /^3 gifts aren’t released to these books yet/u,
-      /^For 1 posted gift, money went back, or it was voided or corrected\. These books don’t show that yet\. Release a refund under “Refunds”\. Asym can’t record disputes and corrections yet\./u,
+      /^1 posted gift was refunded, disputed, voided or corrected, and these books don’t show all of that yet\. Release refunds and disputes under “Refunds and disputes”\. Asym can’t record corrections yet, or a dispute that isn’t listed there\./u,
       /^2 sets of donor terms aren’t decided yet/u,
       /^1 gift can’t be decided under “Donor terms”\. Your staff changed how it is split, or Asym can’t tell which terms it was given under/u,
       /^Shared costs of 1 month aren’t divided yet/u,
+      /^2 processing fees aren’t released to these books yet/u,
+      /^3 payouts aren’t fully released to these books yet/u,
       /which place counts for activity abroad/u,
       /can’t know about anything nobody recorded/u,
     ]) {
@@ -873,6 +974,66 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     expect(document.activeElement).toBe(
       view.getByRole("heading", { level: 2, name: /Activities/u }),
     );
+  });
+
+  it.each([
+    [undefined, undefined],
+    [undefined, 0],
+    [0, undefined],
+  ])(
+    "leaves month changes unknown for revisions %s and %s",
+    async (report, lines) => {
+      answers.report = reading({ periodRevision: report });
+      answers.lines = json({
+        page: { ...REFUND_LINES, periodRevision: lines },
+      });
+      const view = show(ACTIVITIES);
+      openFigure(await tableOf(view, /^Activities/u), /4900 Refunds, total$/u);
+      const details = within(await view.findByRole("dialog"));
+      await details.findByText(/^2 lines/u);
+      expect(
+        details.getByText(
+          "Asym can’t tell whether a month was closed or reopened",
+        ),
+      ).toBeTruthy();
+      expect(details.queryByText("A month was closed or reopened")).toBeNull();
+    },
+  );
+
+  it("can compare two month revisions of zero", async () => {
+    answers.report = reading({ periodRevision: 0 });
+    answers.lines = json({ page: { ...REFUND_LINES, periodRevision: 0 } });
+    const view = show(ACTIVITIES);
+    openFigure(await tableOf(view, /^Activities/u), /4900 Refunds, total$/u);
+    const details = within(await view.findByRole("dialog"));
+    await details.findByText(/^2 lines/u);
+    expect(details.queryByText(/month was closed or reopened/u)).toBeNull();
+  });
+
+  it("tells an open report when a month was closed or reopened after it was read", async () => {
+    const view = show(ACTIVITIES);
+    const table = await tableOf(view, /^Activities/u);
+    openFigure(table, /4900 Refunds, total$/u);
+    const same = await view.findByRole("dialog");
+    await within(same).findByText(/^2 lines/u);
+    expect(
+      within(same).queryByText("A month was closed or reopened"),
+    ).toBeNull();
+    cleanup();
+    client.clear();
+
+    answers.lines = json({ page: { ...REFUND_LINES, periodRevision: 5 } });
+    const again = show(ACTIVITIES);
+    openFigure(await tableOf(again, /^Activities/u), /4900 Refunds, total$/u);
+    const lines = await again.findByRole("dialog");
+    await within(lines).findByText("A month was closed or reopened");
+    const reads = askedFor("/reports").length;
+    fireEvent.click(
+      within(lines).getByRole("button", { name: "Read the report again" }),
+    );
+    await waitFor(() => {
+      expect(askedFor("/reports")).toHaveLength(reads + 1);
+    });
   });
 
   it("says so when the lines don’t add up, or the books changed under the report", async () => {

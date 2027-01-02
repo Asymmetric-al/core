@@ -334,6 +334,7 @@ export type {
   MissionaryDonorActivity,
   MissionaryDonorAddress,
   MissionaryDonorRow,
+  MissionaryNamedDonorRow,
   MissionaryRecurringDonation,
   UpdateRemovalMessage,
 } from "./missionary-donors";

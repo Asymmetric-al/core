@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { vi } from "vitest";
 
+import { runCmsRequest } from "../../../fixtures/cms-request";
 import { ADMIN_URL } from "../issue-2674/harness";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -17,6 +18,7 @@ export const ORIGIN = "https://admin.example.org";
 export type Doc = PayloadDocument;
 
 export type Person = {
+  selectedWebsite?: string;
   id: string;
   collection: "principal-links";
   tenantId: string;
@@ -63,8 +65,10 @@ export async function bootCmsStack() {
 
   const payload = await payloadModule.getPayload({ config, importMap: {} });
 
-  const service =
-    await import("../../../../apps/admin/src/cms/ports/service-port");
+  const service = {
+    ...(await import("../../../../apps/admin/src/cms/ports/service-port")),
+    ...(await import("../../../../apps/admin/src/cms/ports/fixture-port")),
+  };
 
   const actor = await import("../../../../apps/admin/src/cms/ports/actor-port");
 
@@ -178,13 +182,15 @@ export async function bootCmsStack() {
       req: { headers, user },
     });
 
-  const restAs = async (
+  const sendAs = async (
+    surface: "studio" | "provider",
     user: Person,
     method: CmsMethod,
     path: string,
     body?: unknown,
     options: {
       tenantHeader?: string;
+      selectedWebsite?: string;
       signedIn?: boolean;
       asDonor?: boolean;
       extraCookie?: string;
@@ -206,9 +212,14 @@ export async function bootCmsStack() {
       ],
     });
 
+    const selectedWebsite = options.selectedWebsite ?? user.selectedWebsite;
+
     const selection = await webStudioTenantCookie({
       tenantId: user.tenantId,
       assignmentId: user.assignmentId,
+      ...(selectedWebsite === undefined
+        ? undefined
+        : { siteId: selectedWebsite }),
     });
 
     const cookies = [`${selection.name}=${selection.value}`];
@@ -233,6 +244,9 @@ export async function bootCmsStack() {
         cookie: cookies.join("; "),
         "x-asym-tenant": options.tenantHeader ?? user.tenantId,
         "x-asym-assignment": user.assignmentId,
+        ...(selectedWebsite === undefined
+          ? undefined
+          : { "x-asym-web-studio-site": selectedWebsite }),
         "content-type": "application/json",
         ...options.headers,
       },
@@ -244,13 +258,14 @@ export async function bootCmsStack() {
       .split("/")
       .filter(Boolean);
 
-    const handler = rest[method];
-
-    const response = await handler(request, {
-      params: Promise.resolve({ slug }),
-    });
+    const { response, close } = await runCmsRequest(request, () =>
+      surface === "provider"
+        ? payloadModule.handleEndpoints({ config, request })
+        : rest[method](request, { params: Promise.resolve({ slug }) }),
+    );
 
     const text = await response.text();
+    await close();
     let json: JsonBodyObject | null = null;
 
     try {
@@ -301,6 +316,7 @@ export async function bootCmsStack() {
   const cleanup = async () => {
     for (const collection of [
       "navigation",
+      "page-orders",
       "pages",
       "forms",
       "media",
@@ -331,7 +347,8 @@ export async function bootCmsStack() {
     page,
     navigation,
     reqFor,
-    restAs,
+    restAs: sendAs.bind(null, "studio"),
+    providerRestAs: sendAs.bind(null, "provider"),
     settle,
     created,
     cleanup,

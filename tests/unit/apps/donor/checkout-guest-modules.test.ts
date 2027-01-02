@@ -39,10 +39,11 @@ import {
 import {
   amountBounds,
   CHECKOUT_WORDS,
-  FINAL_STATES,
   intakeRefusalWords,
   notStoredWords,
+  paymentPhase,
   paymentStateNotice,
+  paymentStatusOf,
 } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
@@ -345,7 +346,20 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
     expect(paymentStateNotice({ status: "canceled" }).text).toBe(
       "This payment was cancelled, so your card wasn't charged. You can start the gift again here.",
     );
-    expect(FINAL_STATES.has("canceled")).toBe(false);
+    expect(paymentPhase("canceled")).toBe("canceled");
+  });
+
+  it.each([
+    ["requires_capture", "requires_capture"],
+    ["a_status_added_later", "unknown"],
+    ["", "unknown"],
+  ])("never calls a payment in the provider state '%s' unpaid", (raw, read) => {
+    const status = paymentStatusOf(raw);
+    expect(status).toBe(read);
+    expect(paymentPhase(status)).toBe("may_be_paid");
+    expect(paymentStateNotice({ status }).text).toBe(
+      CHECKOUT_WORDS.stillConfirming,
+    );
   });
 });
 

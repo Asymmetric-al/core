@@ -133,17 +133,31 @@ describe("Studio document tabs", () => {
         );
       }
 
-      // Payload keeps its stock Versions and API views only while these
-      // entries carry no `Component` key.
-      expect(edit).not.toHaveProperty("versions.Component");
       expect(edit).not.toHaveProperty("api.Component");
     },
   );
 
+  it("uses page history for the list and comparison and keeps the other editors unchanged", () => {
+    const edit = Pages.admin?.components?.views?.edit;
+    expect(edit).toHaveProperty(
+      "versions.Component",
+      expect.stringContaining("PageHistory"),
+    );
+    expect(edit).toHaveProperty(
+      "version.Component",
+      expect.stringContaining("PageHistory"),
+    );
+
+    for (const collection of [Media, Navigation]) {
+      expect(collection.admin?.components?.views?.edit).not.toHaveProperty(
+        "versions.Component",
+      );
+    }
+  });
+
   it.each([
     ["/", "Edit", "/web-studio/doc"],
     ["/versions", "Versions", "/web-studio/doc/versions"],
-    ["/api", "API", "/web-studio/doc/api"],
   ])(
     "renders the %s tab as a list item holding its link",
     (viewPath, label, href) => {
@@ -161,6 +175,7 @@ describe("Studio document tabs", () => {
     expect(screen.getByTestId("versions-pill")).toBeTruthy();
     cleanup();
     renderInTabList("/api");
+    expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByTestId("versions-pill")).toBeNull();
   });
 
@@ -281,12 +296,16 @@ describe("AL-2671: restoring from the Versions view", () => {
     for (let lost = 1; lost <= 7; lost += 1) {
       network.mockRejectedValueOnce(new Error("Disconnected"));
       await restore();
-      expect(screen.getByText(/choose restore as draft again/i)).toBeTruthy();
+      expect(
+        screen.getByText(/choose restore as a new draft again/i),
+      ).toBeTruthy();
       expect(asksBeforeUnload()).toBe(true);
     }
 
     await restore();
-    expect(screen.queryByText(/choose restore as draft again/i)).toBeNull();
+    expect(
+      screen.queryByText(/choose restore as a new draft again/i),
+    ).toBeNull();
     expect(asksBeforeUnload()).toBe(false);
     expect(sent("save-key")[0]).toBeTruthy();
     expect(new Set(sent("save-key")).size).toBe(1);
@@ -314,11 +333,15 @@ describe("AL-2671: restoring from the Versions view", () => {
     await restore();
 
     returnAt(OPENED);
-    expect(screen.getByText(/choose restore as draft again/i)).toBeTruthy();
+    expect(
+      screen.getByText(/choose restore as a new draft again/i),
+    ).toBeTruthy();
     expect(asksBeforeUnload()).toBe(true);
 
     returnAt(newer);
-    expect(screen.queryByText(/choose restore as draft again/i)).toBeNull();
+    expect(
+      screen.queryByText(/choose restore as a new draft again/i),
+    ).toBeNull();
     expect(asksBeforeUnload()).toBe(false);
     await restore();
     expect(sent("loaded-at")).toEqual([OPENED, newer]);

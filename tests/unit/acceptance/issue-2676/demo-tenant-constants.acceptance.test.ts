@@ -55,6 +55,8 @@ const WRITERS_OF_THE_SEED_ORGANIZATION = {
     "the local CMS fixture data, read only by the local CMS scripts (working rule 1)",
   "scripts/cms/seed-local.mjs": "a local CMS script reading local-data.mjs",
   "scripts/cms/verify-local.mjs": "a local CMS script reading local-data.mjs",
+  "scripts/release/lib/bootstrap-data.mjs":
+    "the production bootstrap matches the migration-created organization by this ID to remove it, and never creates it",
   "scripts/run-with-ci-env.mjs":
     "a harness launcher that turns the bypass on and so sets E2E_AUTH_TENANT_ID",
   "scripts/dev/setup-mission-control-cloud.mjs":

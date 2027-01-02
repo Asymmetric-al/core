@@ -17,6 +17,9 @@ import {
   plainAmount,
   rateOf,
 } from "../../../../../apps/admin/app/(app)/accounting/amounts";
+import { BookCheckSection } from "../../../../../apps/admin/app/(app)/accounting/book-check";
+import { CLOSE_WORDS } from "../../../../../apps/admin/app/(app)/accounting/close-words";
+import { SECTIONS } from "../../../../../apps/admin/app/(app)/accounting/section-ids";
 import { StartedBooks } from "../../../../../apps/admin/app/(app)/accounting/started-books";
 import {
   QueryClient,
@@ -31,6 +34,7 @@ import type {
   AccountingChart,
   Designation,
 } from "../../../../../packages/api/src/admin/accounting/chart-answer";
+import { CHECKED_BOOKS, HELD_BOOKS } from "./accounting-book-check-fixture";
 import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 
 const URL = "/api/admin/accounting/chart";
@@ -148,6 +152,70 @@ const noRefunds = json({
   },
 });
 
+const noCosts = json({
+  state: "found",
+  review: {
+    legalEntityId: ENTITY,
+    openingDate: "2026-10-01",
+    inTheOpening: 0,
+    inOtherCurrency: 0,
+    evidence: { accounts: 0, knownUntil: null },
+    limit: 100,
+    stoppedBy: null,
+    nextAfter: null,
+    mayRelease: true,
+    mayChoose: true,
+    months: [],
+    monthStart: null,
+    periodStart: null,
+    periodState: null,
+    decision: null,
+    policyVersion: null,
+    correctionVersion: null,
+    blocks: [],
+    costs: [],
+    recorded: [],
+    reviewSha256: null,
+  },
+});
+
+const noPayouts = json({
+  state: "found",
+  review: {
+    legalEntityId: ENTITY,
+    openingDate: "2026-10-01",
+    inTheOpening: 0,
+    inOtherCurrency: 0,
+    evidence: { accounts: 0, knownUntil: null },
+    limit: 100,
+    stoppedBy: null,
+    nextAfter: null,
+    mayRelease: true,
+    mayChoose: true,
+    months: [],
+    monthStart: null,
+    periodStart: null,
+    periodState: null,
+    decision: null,
+    policyVersion: null,
+    correctionVersion: null,
+    blocks: [],
+    payouts: [],
+    recorded: [],
+    reviewSha256: null,
+  },
+});
+
+const noDestinations = json({
+  state: "found",
+  found: {
+    legalEntityId: ENTITY,
+    mayChange: true,
+    destinations: [],
+    bankAccounts: [],
+  },
+});
+
 const nothingPosted = json({
   state: "nothing_posted",
   openingDate: "2026-10-01",
@@ -165,6 +233,8 @@ const noEntries = json({
     more: false,
   },
 });
+
+const checked = json({ state: "found", check: CHECKED_BOOKS });
 
 const noRestrictions = json({
   state: "found",
@@ -215,14 +285,30 @@ const besideTheChart = (url: string) => {
     return noRefunds;
   }
 
+  if (url.includes("/releases/costs/review")) {
+    return noCosts;
+  }
+
+  if (url.includes("/releases/payouts/review")) {
+    return noPayouts;
+  }
+
+  if (url.includes("/payout-destinations")) {
+    return noDestinations;
+  }
+
   if (url.includes("/releases/review")) {
     return nothingPosted;
+  }
+
+  if (url.endsWith("/book-check")) {
+    return answers.check;
   }
 
   return url.includes("/releases") ? noReleases : null;
 };
 
-const answers = { chart: found(), write: applied };
+const answers = { check: checked, chart: found(), write: applied };
 
 const sentSchema = z.looseObject({ commandId: z.uuid() });
 
@@ -233,6 +319,7 @@ let client: QueryClient;
 configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
+  answers.check = checked;
   answers.chart = found();
   answers.write = applied;
   sent.mockReset();
@@ -300,6 +387,33 @@ const changing = async () => {
 };
 
 describe("AL-3702: the accounts of books kept in Asym", () => {
+  it("has a heading for every Go to section in the close", async () => {
+    answers.check = json({ state: "found", check: HELD_BOOKS });
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <BookCheckSection />
+        <StartedBooks canManage />
+      </QueryClientProvider>,
+    );
+
+    await view.findByRole("heading", { name: "Check these books" });
+    await view.findByRole("heading", { name: "Chart of accounts" });
+    const headings = view.getAllByRole("heading").map(({ id }) => id);
+
+    const targets = Object.values(CLOSE_WORDS).flatMap(({ place }) =>
+      place?.section ? [SECTIONS[place.section]] : [],
+    );
+
+    expect(headings).toEqual(expect.arrayContaining(targets));
+  });
+
+  it("keeps the earlier checks readable at the end of the books", async () => {
+    const view = await show();
+    await view.findByText("Earlier checks of these books");
+    expect(view.container.textContent).toContain("Why: All agrees.");
+  });
+
   it("lists every account under its class, by number, name and use", async () => {
     const view = await show();
     const assets = within(view.getByRole("list", { name: "Assets" }));

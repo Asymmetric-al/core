@@ -7,14 +7,15 @@ import {
   isJsonBodyRecord,
   isString,
 } from "../../../lib/value-guards";
-import { isServicePortRequest, serviceFind } from "../ports/service-port";
+import { actorFind } from "../ports/actor-port";
+import { readReferenceTargets } from "../ports/service-port";
 import { unsupportedSection } from "../section-rules";
 import { idOf } from "./reference-id";
 import { withoutListBreaks } from "./refusal";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
 import type { FieldRefusal } from "./refusal";
-import type { Field, PayloadRequest, Where } from "payload";
+import type { Field, PayloadRequest } from "payload";
 
 export { idOf } from "./reference-id";
 
@@ -26,6 +27,7 @@ const FIELD_TARGETS = [
   "media",
   "pages",
   "forms",
+  "library-folders",
 ] as const;
 
 const STAMPED_FIELDS = new Set(["createdBy", "updatedBy"]);
@@ -198,7 +200,8 @@ function visitNode(
         ) {
           out.refusals.push({
             path,
-            message: "An internal link may point only at a page of this Site.",
+            message:
+              "An internal link may point only at a page of this website.",
           });
         } else {
           out.references.push({ path, relationTo: "pages", id });
@@ -485,7 +488,7 @@ async function readTargets(
   req: PayloadRequest,
   relationTo: FieldTarget,
   ids: string[],
-  asActor: boolean,
+  scope: { tenant: string; asActor: boolean },
 ): Promise<Map<string, Target>> {
   const found = new Map<string, Target>();
   const valid = [...new Set(ids)].filter((id) => CANONICAL_UUID.test(id));
@@ -494,34 +497,12 @@ async function readTargets(
     return found;
   }
 
-  const where: Where = { id: { in: valid } };
-  let docs: unknown[];
-
-  if (asActor) {
-    ({ docs } = await req.payload.find({
-      collection: relationTo,
-      depth: 0,
-      limit: 0,
-      overrideAccess: false,
-      pagination: false,
-      req,
-      user: req.user,
-      where,
-    }));
-  } else {
-    if (!isServicePortRequest(req)) {
-      throw new Error(
-        "The reference guard reads as the service only for a request the service port made.",
-      );
-    }
-
-    docs = await serviceFind(req.payload, {
-      collection: relationTo,
-      depth: 0,
-      req,
-      where,
-    });
-  }
+  const docs: unknown[] = scope.asActor
+    ? await actorFind(req, {
+        collection: relationTo,
+        where: { id: { in: valid } },
+      })
+    : await readReferenceTargets(req, scope.tenant, relationTo, valid);
 
   for (const rawDoc of docs) {
     const parsed = targetDocSchema.safeParse(rawDoc);
@@ -582,14 +563,14 @@ export function refusalsAtTextFields(
 
 function textRefusalMessageFor(relationTo: FieldTarget): string {
   return relationTo === "pages"
-    ? "A linked page was deleted or is not on this Site. Change the link."
+    ? "A linked page was deleted or is not on this website. Change the link."
     : "Media was deleted or is not in this organization. Remove it.";
 }
 
 function refusalMessageFor(relationTo: string): string {
   switch (relationTo) {
     case "site-presentations": {
-      return "Choose a Site of this organization.";
+      return "Choose a website of this organization.";
     }
 
     case "media": {
@@ -601,7 +582,11 @@ function refusalMessageFor(relationTo: string): string {
     }
 
     case "pages": {
-      return "Choose a page of this organization's Site.";
+      return "Choose a page of this organization's website.";
+    }
+
+    case "library-folders": {
+      return "Choose a folder of this organization's website.";
     }
 
     default: {
@@ -660,7 +645,7 @@ export async function checkReferences(
       req,
       relationTo,
       list.map((reference) => reference.id),
-      scope.asActor,
+      scope,
     );
 
     if (
@@ -704,7 +689,9 @@ export async function checkReferences(
       const sameTenant = target !== undefined && target.tenant === scope.tenant;
 
       const sameSite =
-        (relationTo !== "pages" && relationTo !== "forms") ||
+        (relationTo !== "pages" &&
+          relationTo !== "forms" &&
+          relationTo !== "library-folders") ||
         (scope.site !== null && target?.site === scope.site);
 
       if (!sameTenant || !sameSite) {

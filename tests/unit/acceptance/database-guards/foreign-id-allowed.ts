@@ -42,6 +42,11 @@ export const PUBLIC_BY_DESIGN = new Map<
       reason:
         "Returns only an admitted successor on the website serving this host",
     },
+    "public.read_public_page_trail": {
+      address: "p_host",
+      reason:
+        "Returns only live, listed, screened ancestor breadcrumbs on the website serving this host",
+    },
     "public.read_public_project_frame": {
       address: "p_host",
       reason: "Returns the project shown on a published project page",
@@ -311,6 +316,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.imports_switches(uuid)",
       "platform.issue_admin_invitation(uuid, text, text, text)",
       "platform.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
+      "platform.lock_login(uuid, text)",
+      "public.lock_login(uuid, text)",
       "platform.operator_handoff_target(uuid, uuid, text, text)",
       "platform.operator_session()",
       "platform.provision_tenant(text, text, text, text, text, text)",

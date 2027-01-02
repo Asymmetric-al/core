@@ -35,6 +35,7 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { POLICY_CHANGED } from "@asym/api/admin/accounting/answer";
 import type { Confirmation } from "./gift-rules-form";
 import type {
+  CostFund,
   PolicyConfirmed,
   PolicyVersion,
   PostingSetup,
@@ -68,7 +69,13 @@ export function WhyItChanged({
   ) : null;
 }
 
-function EarlierVersions({ versions }: { versions: readonly PolicyVersion[] }) {
+function EarlierVersions({
+  versions,
+  costFunds,
+}: {
+  versions: readonly PolicyVersion[];
+  costFunds: readonly CostFund[];
+}) {
   const headingId = useId();
 
   if (versions.length === 0) {
@@ -98,7 +105,10 @@ function EarlierVersions({ versions }: { versions: readonly PolicyVersion[] }) {
                   Answers for books kept in Asym
                 </summary>
                 <div className="pt-2 pl-4">
-                  <NativeAnswers choices={version.choices.nativeBooks} />
+                  <NativeAnswers
+                    choices={version.choices.nativeBooks}
+                    costFunds={costFunds}
+                  />
                 </div>
               </details>
             ) : null}
@@ -326,6 +336,7 @@ function Rules({
           ) : null}
           <RuleList
             rules={inForce ?? setup.proposed}
+            costFunds={setup.costFunds}
             title={inForce ? "Your rules" : "Suggested rules"}
           />
           <NotCovered rules={inForce ?? setup.proposed} inAsym={asksNative} />
@@ -348,7 +359,7 @@ function Rules({
           )}
         </>
       )}
-      <EarlierVersions versions={earlier} />
+      <EarlierVersions versions={earlier} costFunds={setup.costFunds} />
     </div>
   );
 }

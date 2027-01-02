@@ -41,7 +41,7 @@ const LATER = "Asym can’t record these yet. Nothing for your team to do.";
 
 const NEVER = "Nothing to settle: they never go into these books.";
 
-const NEWER_RULES =
+export const NEWER_RULES =
   "Your team confirms the newest rules under “How your books record gifts”.";
 
 export interface LeftOutWords {
@@ -172,7 +172,7 @@ export function returnedInWords(gifts: readonly ReviewedGift[]) {
 
   return back.length === 0
     ? null
-    : `Money went back for ${giftsInWords(back.length)}: ${sums}. This release still records the full amount of every gift. Each refund gets a release of its own, under “Refunds”. These books don’t record disputes yet.`;
+    : `Money went back for ${giftsInWords(back.length)}: ${sums}. This release still records the full amount of every gift. Release each refund and dispute on its own, under “Refunds and disputes”.`;
 }
 
 const ROLE_WORDS: Record<ReleaseRole, string> = {
@@ -181,7 +181,14 @@ const ROLE_WORDS: Record<ReleaseRole, string> = {
   conditional_gift_liability: "gifts with a condition",
   agent_gift_liability: "gifts you hold for someone else",
   refund: "refunds",
+  dispute: "lost disputes",
+  processor_dispute_receivable:
+    "what the payment processor owes you for disputes",
   promise_receivable: "promises donors still owe",
+  processor_fee: "fees of the payment processor",
+  dispute_fee: "fees for disputes",
+  payout_in_transit: "payouts on their way to your bank",
+  bank: "your bank account",
 };
 
 export const heldInWords = (
@@ -201,6 +208,7 @@ const ROLE_LINES: Partial<Record<ReleaseRole, string>> = {
   conditional_gift_liability: "Gifts with a condition, not income yet",
   agent_gift_liability: "Gifts you hold for someone else, never income",
   refund: "Refunds, shown under contribution income",
+  dispute: "Lost disputes, shown under contribution income",
 };
 
 function giftsLine({
@@ -231,6 +239,12 @@ export function lineInWords(line: RecordedLine) {
     return side === "debit"
       ? "Money on its way from the payment processor"
       : "Money going back through the payment processor";
+  }
+
+  if (accountRole === "processor_dispute_receivable") {
+    return side === "debit"
+      ? "Owed by the payment processor for a dispute"
+      : "No longer owed by the payment processor for a dispute";
   }
 
   if (accountRole === "promise_receivable") {

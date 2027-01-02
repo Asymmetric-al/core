@@ -1,4 +1,13 @@
-import type { RefusalProbeAnswer } from "./ports";
+export type RefusalProbeAnswer =
+  | {
+      kind: "answered";
+      status: number;
+      cacheControl: string | null;
+      setCookieCount: number;
+      location: string | null;
+    }
+  | { kind: "failed"; reason: string }
+  | { kind: "lookup_outage" };
 
 export const REFUSAL_PROBES = [
   { method: "GET", path: "/login" },

@@ -628,7 +628,9 @@ describe.skipIf(!ADMIN_URL)(
         const off = await seen();
         expect(off).toContain("field_accounts.view_own");
         expect(off).toContain("not_started");
-        expect(off).not.toMatch(/expens/iu);
+        expect(off.match(/[\w.]*expens[\w.]*/giu)).toEqual([
+          "expenses.submit_own",
+        ]);
         await save(db, org.finance, turningOn(org, await dayIn(db, ZONE)));
         await expect(seen()).resolves.toBe(off);
         await save(db, org.finance, turningOff(org, 1));

@@ -51,6 +51,8 @@
     "./mission-control/roles": "./mission-control/roles.ts",
     "./mission-control/types": "./mission-control/types.ts",
     "./view-transitions": "./view-transitions/index.ts",
+    "./cms/capacity-profile": "./cms/capacity-profile.ts",
+    "./cms/capacity-profile-reader": "./cms/capacity-profile-reader.ts",
     "./cms/public-form": "./cms/public-form.ts",
     "./cms/public-menu": "./cms/public-menu.ts",
     "./cms/release-image": "./cms/release-image.ts",

@@ -53,6 +53,12 @@ const NAMED_ROW = new Map<string, string | null>(
     expected_release_id: "public.site_releases",
     expected_page_release_id: "public.site_releases",
     expected_navigation_release_id: "public.site_releases",
+    "web_studio_address_source.release_id": "address target",
+    "withdraw_site_page_to.doc_id": "address source:doc_id",
+    "withdraw_site_page_to.expected_release_id": "address source",
+    target_release_id: "address target",
+    "repair_site_address.path": "repaired address:path",
+    "repair_site_address.revision": "private.site_address_receipts:request_key",
     "read_site_publish_result.request_key":
       "public.publish_intents:request_key",
     external_id: "public.external_identifiers:external_id",
@@ -210,6 +216,26 @@ const NAMED_ROW = new Map<string, string | null>(
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "save_expense_program.reviewer_id": "colleague membership",
+    "close_expense_draft.claim_id": "private.expense_claims",
+    "decide_expense_claim.submission_id": "private.expense_submissions",
+    "record_expense_card_payment.claim_id": "private.expense_claims",
+    "record_expense_card_payment.submission_id": "private.expense_submissions",
+    "prepare_reimbursement_package.obligation_ids":
+      "private.reimbursement_obligations",
+    "read_reimbursement_packages.before":
+      "later private.reimbursement_packages",
+    "read_reimbursement_packages.package_id": "private.reimbursement_packages",
+    "read_reimbursements.before": "private.reimbursement_obligations",
+    "read_reimbursements.with_amount_id": "private.reimbursement_obligations",
+    "record_reimbursement_payment.record_id":
+      "private.external_payment_occurrences",
+    "release_reimbursement_package.package_id":
+      "later private.reimbursement_packages",
+    "read_own_expenses.before": "private.expense_claims",
+    "read_submitted_expenses.before": "private.expense_submissions",
+    "save_expense_claim.claim_id": "private.expense_claims",
+    "save_expense_claim.support_id": "private.field_support_assignments",
+    "submit_expense_claim.claim_id": "private.expense_claims",
     "search_support_tickets.after_id": "first ticket",
     "search_support_tickets.queue_id": null,
     "set_assignment_legal_entity.membership_id": "colleague membership",
@@ -274,6 +300,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "post_comments_for_reader.post_id": "approved update",
     "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
     "read_public_old_address.path": "former address:path",
+    "read_public_page_trail.path": "nested page:path",
+    "web_studio_links_to_page.hrefs": "former address:path",
     "web_studio_page_links.paths": "former address:path",
     "read_public_project_frame.path": "project page:path",
     "read_public_project_frame.release_id": "project page",
@@ -346,9 +374,21 @@ const NAMED_ROW = new Map<string, string | null>(
     "sealed_care_case_files.before_id": "private.sealed_care_files:file_id",
     "pending_bank_statement_file.file_id": "bank file to import",
     "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "accept_bank_evidence_change.reconciliation_id":
+      "private.bank_reconciliations",
+    "accept_bank_evidence_change.changes_sha256":
+      "private.accounting_closes:content_sha256",
+    "read_bank_evidence_changes.reconciliation_id":
+      "private.bank_reconciliations",
     "change_bank_matches.reconciliation_id": "private.bank_reconciliations",
     "change_bank_matches.undo": "private.bank_reconciliation_members:group_id",
     "link_bank_ledger.bank_account_id": "private.tenant_bank_accounts:id",
+    "link_payout_destination.bank_account_id":
+      "private.tenant_bank_accounts:id",
+    "link_payout_destination.destination_id":
+      "private.payout_destination_links:destination_id",
+    "link_payout_destination.settlement_account_id":
+      "private.settlement_accounts:id",
     "link_bank_ledger.chart_entry_id": "private.accounting_accounts:account_id",
     "read_bank_reconciliation.reconciliation_id":
       "private.bank_reconciliations",
@@ -374,8 +414,19 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
       "private.accounting_period_changes:period_start",
+    "check_accounting_books.after_entry_id": "private.accounting_entries",
+    "confirm_accounting_book_check.result_sha256":
+      "private.accounting_book_checks:content_sha256",
+    "hard_close_accounting_period.period_start":
+      "private.accounting_period_changes:period_start",
+    "hard_close_accounting_period.view_sha256":
+      "private.accounting_closes:content_sha256",
+    "read_accounting_close.period_start":
+      "private.accounting_period_changes:period_start",
     "create_accounting_release.review_sha256":
       "private.accounting_releases:review_sha256",
+    "read_accounting_cost_review.after_cost_id": "cost of the processor",
+    "read_accounting_payout_review.after_fact_id": "payout that left",
     "read_accounting_refund_review.after_refund_id": "recorded refund",
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
@@ -458,8 +509,12 @@ const NEW_ROW_ID = new Map(
     "confirm_bank_evidence.command_id":
       "private.bank_evidence_observations:observation_id",
     "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "accept_bank_evidence_change.command_id":
+      "private.bank_evidence_exceptions:command_id",
     "change_bank_matches.command_id": "private.bank_reconciliations:command_id",
     "link_bank_ledger.command_id": "private.bank_ledger_links:command_id",
+    "link_payout_destination.command_id":
+      "private.payout_destination_links:command_id",
     "save_bank_reconciliation.command_id":
       "private.bank_reconciliations:command_id",
     "settle_bank_reconciliation.command_id":
@@ -470,9 +525,16 @@ const NEW_ROW_ID = new Map(
       "private.bank_statement_withdrawals:command_id",
     "change_accounting_period.command_id":
       "private.accounting_period_changes:command_id",
+    "check_accounting_books.command_id":
+      "private.accounting_book_check_parts:command_id",
+    "confirm_accounting_book_check.command_id":
+      "private.accounting_book_checks:command_id",
+    "hard_close_accounting_period.command_id":
+      "private.accounting_period_changes:command_id",
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
     "post_accounting_entry.command_id": "private.accounting_entries:command_id",
+    "post_fund_transfer.command_id": "private.accounting_entries:command_id",
     "post_restriction_release.command_id":
       "private.accounting_entries:command_id",
     "review_restriction_evidence.command_id":
@@ -510,6 +572,8 @@ const NEW_ROW_ID = new Map(
       "public.workspace_resource_publications:command_id",
     "record_missionary_partner_activity.idempotency_key":
       "public.crm_command_logs:idempotency_key",
+    "repair_site_address.request_key":
+      "private.site_address_receipts:request_key",
     "request_site_publish.request_key": "public.publish_intents:request_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
@@ -530,6 +594,20 @@ const NEW_ROW_ID = new Map(
     "save_check_in_draft.operation_id": "private.check_in_drafts:operation_id",
     "save_expense_program.command_id":
       "private.expense_program_versions:command_id",
+    "close_expense_draft.command_id":
+      "private.expense_draft_closures:command_id",
+    "decide_expense_claim.command_id": "private.expense_decisions:command_id",
+    "record_expense_card_payment.command_id":
+      "private.expense_decisions:command_id",
+    "prepare_reimbursement_package.command_id":
+      "private.reimbursement_packages:command_id",
+    "record_reimbursement_payment.command_id":
+      "private.external_payment_occurrences:command_id",
+    "release_reimbursement_package.command_id":
+      "private.reimbursement_execution_claims:command_id",
+    "save_expense_claim.command_id":
+      "private.expense_claim_versions:command_id",
+    "submit_expense_claim.command_id": "private.expense_submissions:command_id",
     "save_field_account_publication.command_id":
       "private.field_account_publications:command_id",
     "save_field_support_person.command_id":
@@ -558,6 +636,8 @@ const NEW_ROW_ID = new Map(
     "record_data_import_file.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "record_data_import_columns.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "set_data_import_column_clear.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "set_data_import_column_mode.operation_id":
       "public.imports_migration_import_steps:operation_id",
@@ -690,6 +770,7 @@ export function waitForOneDay(now: number, needed: number) {
 
 const VALUES_AT_THE_CALL = new Map<string, () => Json>(
   Object.entries({
+    "confirm_accounting_connection.first_day": firstOfNextMonth,
     "donor_annual_activity.year": thisYear,
     "missionary_giving_summary.month": today,
     "missionary_supporter_summary.month": today,
@@ -834,6 +915,7 @@ const VALUES = new Map<string, Json>(
     "read_finished_bank_reconciliation.limit": 50,
     "read_finished_bank_reconciliation.offset": 0,
     "read_finished_bank_reconciliation.sequence": 1,
+    "accept_bank_evidence_change.expected_revision": 1,
     "save_bank_reconciliation.expected_revision": 1,
     "settle_bank_reconciliation.action": "finish",
     "settle_bank_reconciliation.expected_revision": 1,
@@ -843,7 +925,13 @@ const VALUES = new Map<string, Json>(
     "change_accounting_account.number": "1000",
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
+    "check_accounting_books.expected_sequence": 1,
+    "confirm_accounting_book_check.expected_sequence": 1,
+    "confirm_accounting_book_check.looked_at_months": true,
+    "confirm_accounting_book_check.settled": false,
+    "hard_close_accounting_period.expected_revision": 1,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
+    "post_fund_transfer.preview_sha256": "a".repeat(64),
     "post_restriction_release.preview_sha256": "a".repeat(64),
     "read_accounting_restrictions.set_aside_skip": 0,
     "read_accounting_restrictions.skip": 0,
@@ -865,6 +953,7 @@ const VALUES = new Map<string, Json>(
     "consume_accounting_connection.provider": "quickbooks_online",
     "begin_accounting_connection.scopes": ["com.intuit.quickbooks.accounting"],
     "begin_accounting_connection.state_sha256": "a".repeat(64),
+    "begin_accounting_connection.replaces_sequence": 1,
     "reject_accounting_connection.reason": "declined",
     "cancel_recurring_staff.key": "sweep-cancel-key-0001",
     "close_monthly_follow_up.outcome": "dismissed",
@@ -873,6 +962,8 @@ const VALUES = new Map<string, Json>(
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
     "read_accounting_entries.origin": null,
+    "read_accounting_cost_review.treatment": null,
+    "read_accounting_payout_review.treatment": null,
     "read_accounting_refund_review.period_start": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,
@@ -997,6 +1088,26 @@ const VALUES = new Map<string, Json>(
     "save_contribution_approval_policy.mode": "separation_of_duties",
     "save_expense_program.expected_currency": "usd",
     "save_expense_program.expected_time_zone": "UTC",
+    "close_expense_draft.expected_version": 1,
+    "read_reimbursements.section": null,
+    "record_reimbursement_payment.happened_on": "2026-03-15",
+    "record_reimbursement_payment.kind": "return",
+    "record_reimbursement_payment.overpaid_minor": null,
+    "record_reimbursement_payment.reference": "Check 1042",
+    "release_reimbursement_package.handed_on": "2026-01-15",
+    "release_reimbursement_package.handed_to": "Payroll office",
+    "release_reimbursement_package.method": "sent_file",
+    "decide_expense_claim.disposition": "rejected",
+    "decide_expense_claim.note": "Not an expense of the organization",
+    "record_expense_card_payment.amount_minor": 1,
+    "record_expense_card_payment.currency": "usd",
+    "record_expense_card_payment.version": 1,
+    "save_expense_claim.amount_minor": 13_742,
+    "save_expense_claim.currency": "usd",
+    "save_expense_claim.expected_version": 1,
+    "save_expense_claim.incurred_on": "2026-01-15",
+    "save_expense_claim.paid_by_claimant": true,
+    "submit_expense_claim.expected_version": 1,
     "save_expense_program.expected_version": 1,
     "save_expense_program.state": "on",
     "save_field_account_publication.expected_version": 0,
@@ -1025,6 +1136,9 @@ const VALUES = new Map<string, Json>(
     "set_card_fee_setting.choice": "off",
     "set_card_fee_setting.rate_bps": 220,
     "set_contribution_approval_policy.mode": "separation_of_duties",
+    "set_data_import_column_clear.action": "take_back",
+    "set_data_import_column_clear.column": 1,
+    "set_data_import_column_clear.values": null,
     "set_data_import_column_mode.column": 1,
     "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",

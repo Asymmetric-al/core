@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   focusManager,
@@ -102,6 +103,27 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
     expect(asked.flat().toSorted(byText)).toEqual(ids.toSorted(byText));
     expect(screen.getAllByText("Public")).toHaveLength(2);
     expect(screen.getAllByText("Editors only")).toHaveLength(100);
+  });
+
+  it("asks for no more pages at once than the capacity profile says", async () => {
+    const budget = CAPACITY_PROFILE.budgets["publish.standingRows"];
+    const { limit } = budget;
+    Object.assign(budget, { limit: 40 });
+    onTestFinished(() => {
+      Object.assign(budget, { limit });
+    });
+
+    const batches: number[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      const asked = new URL(input, "https://admin.test").searchParams;
+      batches.push((asked.get("ids") ?? "").split(",").length);
+
+      return Response.json({ states: {}, visibility: {} });
+    });
+    renderList(Array.from({ length: 101 }, (_, index) => page(index + 1)));
+
+    await screen.findByText("ready");
+    expect(batches).toEqual([40, 40, 21]);
   });
 
   it("says it couldn't check only for a visible page omitted from an otherwise successful read", async () => {
@@ -220,5 +242,76 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
 
     await screen.findByText("ready");
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("reads live paths and keeps known unchanged badges while newly expanded rows load", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const first = page(1);
+    const second = page(2);
+    const pendingExpand = Promise.withResolvers<Response>();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          states: { [first]: "public" },
+          visibility: { [first]: "shown" },
+          paths: { [first]: "/about" },
+        }),
+      )
+      .mockReturnValueOnce(pendingExpand.promise);
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    function ListWithPaths({ ids }: { ids: string[] }) {
+      const publication = usePagePublication(
+        ids.map((id) => ({ id, updatedAt: "2026-12-16T10:00:00.000Z" })),
+      );
+
+      return (
+        <PagePublicationContext value={publication}>
+          <p>{publication.status}</p>
+          <p data-testid="path-1">{publication.paths?.[first] ?? ""}</p>
+          {ids.map((id) => (
+            <PagePublicationBadge key={id} id={id} />
+          ))}
+        </PagePublicationContext>
+      );
+    }
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <ListWithPaths ids={[first]} />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("ready");
+    expect(screen.getByText("Public")).toBeTruthy();
+    expect(screen.getByTestId("path-1").textContent).toBe("/about");
+
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <ListWithPaths ids={[first, second]} />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("loading");
+    expect(screen.getByText("Public")).toBeTruthy();
+    expect(screen.getByTestId("path-1").textContent).toBe("/about");
+    expect(screen.queryByText("Couldn’t check")).toBeNull();
+
+    pendingExpand.resolve(
+      Response.json({
+        states: { [first]: "public", [second]: "editors_only" },
+        visibility: { [first]: "shown" },
+        paths: { [first]: "/about" },
+      }),
+    );
+
+    await screen.findByText("ready");
+    expect(screen.getByText("Editors only")).toBeTruthy();
   });
 });

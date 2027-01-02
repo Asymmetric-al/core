@@ -97,6 +97,7 @@ const authOptions: AuthMiddlewareOptions = {
     "/donor-dashboard",
     ...(GIVING_OPEN ? [] : ["/checkout"]),
   ],
+  designationPaths: ["/checkout"],
   loginPath: "/login",
   redirectAuthenticatedTo: "/donor-dashboard",
   unauthorizedRedirectTo: "/no-access",

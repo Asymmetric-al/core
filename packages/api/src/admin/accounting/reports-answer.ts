@@ -13,6 +13,7 @@ export const ACCOUNT_CLASSES = [
   "revenue",
   "reduction_of_contributions",
   "reclassification",
+  "transfer",
   "expense",
 ] as const;
 
@@ -98,6 +99,7 @@ const placeSchema = z.object({
 export const accountingReportSchema = placeSchema.extend({
   firstMonth: z.iso.date(),
   lastMonth: z.iso.date(),
+  periodRevision: z.number().int().nonnegative().optional(),
   mark: markSchema,
   cashDefinition: nativeChoicesSchema.shape.cash_definition,
   roles: z.array(
@@ -214,6 +216,7 @@ export const linesQuery = (
 
 export const reportLinesSchema = z.object({
   legalEntityId: z.string(),
+  periodRevision: z.number().int().nonnegative().optional(),
   newer: z.number().int().nonnegative(),
   count: z.number().int().nonnegative(),
   debitCents: cents.nonnegative(),
@@ -230,34 +233,49 @@ export type ReportLinesAnswer = z.infer<typeof reportLinesAnswerSchema>;
 
 const count = z.number().int().nonnegative();
 
-export const reportGapsSchema = z.object({
-  legalEntityId: z.string(),
-  entries: count.describe(
-    "Ledger entries from the opening through the last month, inclusive.",
-  ),
-  openingRecorded: z
-    .boolean()
-    .describe(
-      "True when an entry records opening balances. False when a person approved opening these books at zero. Both are complete ways to start the books.",
+export const reportGapsSchema = z
+  .object({
+    legalEntityId: z.string(),
+    entries: count.describe(
+      "Ledger entries from the opening through the last month, inclusive.",
     ),
-  giftsNotReleased: count.describe(
-    "Gifts still waiting for release to these books.",
-  ),
-  giftsChanged: count.describe(
-    "Posted gifts with changes the books may not fully reflect, such as refunds or corrections. This count gives no amounts.",
-  ),
-  termsNotDecided: count.describe(
-    "Sets of donor terms awaiting a decision. A single set can cover several gifts.",
-  ),
-  giftsWithoutTerms: count.describe(
-    "Gifts waiting because Asym cannot match them to a set of donor terms for a decision. These gifts are also included in giftsNotReleased.",
-  ),
-  sharedCostMonths: count.describe("Months with shared costs still to divide."),
-  activityLocation:
-    nativeChoicesSchema.shape.foreign_activity_location.describe(
-      "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide.",
+    openingRecorded: z
+      .boolean()
+      .describe(
+        "True when an entry records opening balances. False when a person approved opening these books at zero. Both are complete ways to start the books.",
+      ),
+    giftsNotReleased: count.describe(
+      "Gifts still waiting for release to these books.",
     ),
-});
+    giftsChanged: count.describe(
+      "Posted gifts with changes the books may not fully reflect, such as refunds or corrections. This count gives no amounts.",
+    ),
+    termsNotDecided: count.describe(
+      "Sets of donor terms awaiting a decision. A single set can cover several gifts.",
+    ),
+    giftsWithoutTerms: count.describe(
+      "Gifts waiting because Asym cannot match them to a set of donor terms for a decision. These gifts are also included in giftsNotReleased.",
+    ),
+    sharedCostMonths: count.describe(
+      "Months with shared costs still to divide.",
+    ),
+    feesNotReleased: count
+      .optional()
+      .describe(
+        "Processing fees still waiting for release to these books. Absent when the confirmed rules don't record fees.",
+      ),
+    payoutsNotReleased: count
+      .optional()
+      .describe("Payout steps waiting for release to these books."),
+    activityLocation:
+      nativeChoicesSchema.shape.foreign_activity_location.describe(
+        "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide.",
+      ),
+  })
+  .refine(
+    ({ feesNotReleased, payoutsNotReleased }) =>
+      payoutsNotReleased === undefined || feesNotReleased !== undefined,
+  );
 
 export type ReportGaps = z.infer<typeof reportGapsSchema>;
 

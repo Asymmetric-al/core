@@ -58,7 +58,7 @@ export type GroupedRow =
       readonly matched: MatchedRecord;
     };
 
-function matchedGroup(changes: readonly FieldChange[]): MatchGroup {
+export function matchedGroup(changes: readonly FieldChange[]): MatchGroup {
   if (changes.some((change) => change.kept && !change.alreadyRestricted)) {
     return "kept";
   }

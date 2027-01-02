@@ -25,12 +25,18 @@ const TARGET_TABLES = [
   "_pages_v_rels",
   "forms",
   "forms_rels",
+  "library_folder_audit",
+  "library_folders",
+  "library_placements",
   "media",
   "media_rels",
   "navigation",
   "navigation_items",
   "navigation_items_links",
   "navigation_rels",
+  "page_checkpoints",
+  "page_orders",
+  "page_orders_rels",
   "pages",
   "pages_rels",
   "payload_kv",
@@ -50,6 +56,7 @@ const TARGET_SEQUENCES = [
   "forms_rels_id_seq",
   "media_rels_id_seq",
   "navigation_rels_id_seq",
+  "page_orders_rels_id_seq",
   "pages_rels_id_seq",
   "payload_locked_documents_rels_id_seq",
   "payload_preferences_rels_id_seq",
@@ -346,28 +353,32 @@ describe.skipIf(!ADMIN_URL)(
       expect(catalog(db.url).tables).toEqual(TARGET_TABLES);
     });
 
-    it("rolls the empty forms migration back without changing earlier tables and reapplies it", async () => {
-      const { migrations } =
-        await import("../../../../apps/admin/src/migrations");
+    it.each([
+      ["forms", "20261229_025838_page_forms"],
+      ["page_checkpoints", "20261229_034108_page_history"],
+    ] as const)(
+      "rolls the empty %s migration back without changing earlier tables and reapplies it",
+      async (table, migration) => {
+        const { migrations } =
+          await import("../../../../apps/admin/src/migrations");
 
-      const index = migrations.findIndex(
-        ({ name }) => name === "20261229_025838_page_forms",
-      );
+        const index = migrations.findIndex(({ name }) => name === migration);
 
-      expect(index).toBeGreaterThan(0);
-      const db = clone("forms");
-      expect(migratePayload(db.url, index).ok).toBe(true);
-      const before = catalog(db.url);
-      const priorEntries = ledger(db.url);
-      expect(before.tables).not.toContain("forms");
-      expect(migratePayload(db.url, index + 1).ok).toBe(true);
-      expect(catalog(db.url).tables).toContain("forms");
-      expect(migratePayload(db.url, "down").ok).toBe(true);
-      expect(catalog(db.url)).toEqual(before);
-      expect(ledger(db.url)).toEqual(priorEntries);
-      expect(migratePayload(db.url, index + 1).ok).toBe(true);
-      expect(catalog(db.url).tables).toContain("forms");
-    });
+        expect(index).toBeGreaterThan(0);
+        const db = clone(table);
+        expect(migratePayload(db.url, index).ok).toBe(true);
+        const before = catalog(db.url);
+        const priorEntries = ledger(db.url);
+        expect(before.tables).not.toContain(table);
+        expect(migratePayload(db.url, index + 1).ok).toBe(true);
+        expect(catalog(db.url).tables).toContain(table);
+        expect(migratePayload(db.url, "down").ok).toBe(true);
+        expect(catalog(db.url)).toEqual(before);
+        expect(ledger(db.url)).toEqual(priorEntries);
+        expect(migratePayload(db.url, index + 1).ok).toBe(true);
+        expect(catalog(db.url).tables).toContain(table);
+      },
+    );
 
     it("test 12: the upgraded database equals a fresh replay, and holds exactly the target's tables, sequences and enums", async () => {
       const upgraded = clone("upgraded");

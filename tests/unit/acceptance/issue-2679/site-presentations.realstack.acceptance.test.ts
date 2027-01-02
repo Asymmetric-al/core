@@ -555,7 +555,11 @@ describe.skipIf(!ADMIN_URL)(
           tenant,
         })),
       ).toEqual([{ id: site.id, tenant: a.tenant }]);
-      const editor = await s.person(a.tenant);
+
+      const editor = {
+        ...(await s.person(a.tenant)),
+        selectedWebsite: site.id,
+      };
 
       const listed = await s.restAs(
         editor,
@@ -687,11 +691,13 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await client.query("begin");
+          const session = await createProviderSession(client, operator);
           await client.query("set local role authenticated");
           await client.query(
             "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', '', true)",
             [
               JSON.stringify({
+                session_id: session,
                 sub: operator,
                 role: "authenticated",
                 aal: "aal2",

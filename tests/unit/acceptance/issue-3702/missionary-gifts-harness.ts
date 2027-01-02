@@ -309,14 +309,31 @@ export async function wholeRelease(db: Client, org: Books): Promise<Graph> {
   return graph;
 }
 
-export async function commitOf(db: Client, graph: Graph) {
-  await role(db, null);
+const PAYOUT_TABLES = [
+  "private.accounting_payout_sources",
+  "private.accounting_payout_balances",
+  "private.accounting_payout_counted",
+] as const;
 
-  for (const table of GRAPH) {
+export async function commitOf(
+  db: Client,
+  graph: Graph,
+  payouts: Partial<Record<(typeof PAYOUT_TABLES)[number], JsonObject[]>> = {},
+) {
+  await role(db, null);
+  await db.query("SET CONSTRAINTS ALL DEFERRED");
+
+  const rows = { ...graph, ...payouts };
+
+  for (const table of [...GRAPH, ...PAYOUT_TABLES]) {
+    if (rows[table] === undefined) {
+      continue;
+    }
+
     const planted = await attempt(
       db,
       `INSERT INTO ${table} SELECT * FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`,
-      [JSON.stringify(graph[table])],
+      [JSON.stringify(rows[table])],
     );
 
     if (!planted.ok) {

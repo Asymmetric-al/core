@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { APIError } from "payload";
 import { z } from "zod";
 
@@ -7,6 +8,7 @@ import { logCmsChangeAudit, logCmsDeleteAudit } from "../hooks/audit";
 import { isServicePortRequest } from "../ports/service-port";
 import { isSaveCheckedCollection } from "../stale-document";
 import { hasLiveSiteHead, openCoreSession } from "./core-session";
+import { isRestoreAsDraft } from "./page-rules";
 import {
   CANONICAL_UUID,
   checkReferences,
@@ -68,6 +70,8 @@ export type TenantScopedOptions = {
   actorDelete: boolean;
   keepsServiceId: boolean;
   rules?: DocumentRule[];
+  actorGate?: (req: PayloadRequest) => boolean;
+  gateRead?: boolean;
 };
 
 const NO_ACTOR = "Web Studio could not tell who is making this change.";
@@ -88,6 +92,35 @@ export const tenantScopedAccess: Access = ({ req }) => {
   const actor = readEditingActor(req);
 
   return actor ? { tenant: { equals: actor.tenantId } } : false;
+};
+
+function belongsToWebsite(slug: string) {
+  return [
+    "pages",
+    "navigation",
+    "forms",
+    "page-orders",
+    "library-folders",
+    "library-placements",
+  ].includes(slug);
+}
+
+const websiteAccess: Access = ({ req }) => {
+  const actor = readEditingActor(req);
+
+  if (!actor) {
+    return false;
+  }
+
+  const tenant = { tenant: { equals: actor.tenantId } };
+
+  if (actor.siteId === null) {
+    return { and: [tenant, { site: { exists: false } }] };
+  }
+
+  return actor.siteId === undefined
+    ? tenant
+    : { and: [tenant, { site: { equals: actor.siteId } }] };
 };
 
 const actorMayCreate: Access = ({ req }) => readEditingActor(req) !== null;
@@ -138,6 +171,22 @@ export const keepTenant: CollectionBeforeValidateHook<TenantDocument> = ({
         refuse(req, collection.slug, [
           { path: "tenant", message: FOREIGN_TENANT },
         ]);
+      }
+
+      if (belongsToWebsite(collection.slug) && actor.siteId !== undefined) {
+        if (
+          actor.siteId === null ||
+          (data.site !== undefined && idOf(data.site) !== actor.siteId)
+        ) {
+          refuse(req, collection.slug, [
+            {
+              path: "site",
+              message: "Choose the website for this document in Web Studio.",
+            },
+          ]);
+        }
+
+        return { ...data, tenant: actor.tenantId, site: actor.siteId };
       }
 
       return { ...data, tenant: actor.tenantId };
@@ -210,6 +259,7 @@ export function guardReferences(
     const previousPictures =
       collection.slug === "pages" &&
       actor &&
+      !isRestoreAsDraft(req) &&
       references.some(({ relationTo }) => relationTo === "media")
         ? collectReferences(
             collection.fields,
@@ -342,7 +392,7 @@ function guardLiveSiteHeadAfterDelete(
               true,
             ),
           ),
-        5000,
+        budgetLimit("publish.liveReadTime"),
       );
 
       deadline.signal.addEventListener("abort", () => clearTimeout(timer), {
@@ -394,6 +444,11 @@ export function tenantScoped(
   options: TenantScopedOptions,
 ): CollectionConfig {
   const docKind = liveHeadDocKind(config.slug);
+
+  const access = belongsToWebsite(config.slug)
+    ? websiteAccess
+    : tenantScopedAccess;
+
   const hasLiveHeadGuard = docKind !== null;
 
   const staleSaveGuard = isSaveCheckedCollection(config.slug)
@@ -409,14 +464,24 @@ export function tenantScoped(
     ? [guardLiveSiteHeadAfterDelete(docKind)]
     : [];
 
+  const gate = options.actorGate;
+
+  const gatedAccess: Access = gate
+    ? (args) => gate(args.req) && access(args)
+    : access;
+
+  const gatedCreateAccess: Access = gate
+    ? ({ req }) => readEditingActor(req) !== null && gate(req)
+    : actorMayCreate;
+
   return {
     ...config,
     access: {
       ...config.access,
-      read: tenantScopedAccess,
-      create: options.actorCreate ? actorMayCreate : nobody,
-      update: options.actorUpdate ? tenantScopedAccess : nobody,
-      delete: options.actorDelete ? tenantScopedAccess : nobody,
+      read: options.gateRead ? gatedAccess : access,
+      create: options.actorCreate ? gatedCreateAccess : nobody,
+      update: options.actorUpdate ? gatedAccess : nobody,
+      delete: options.actorDelete ? gatedAccess : nobody,
     },
     hooks: {
       ...config.hooks,

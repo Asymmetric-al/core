@@ -83,19 +83,44 @@ const THIRD_RULES =
 const FOURTH_RULES =
   "Refunds now go into your books, on the date your rules under “When something changes later” give them. Before, they weren’t recorded.";
 
-export const newerRulesInWords = (
-  inForce: Pick<PolicyRules, "rulesVersion">,
-  proposed: Pick<PolicyRules, "rulesVersion">,
-) =>
-  [
-    { version: 2, words: SECOND_RULES },
-    { version: 3, words: THIRD_RULES },
-    { version: 4, words: FOURTH_RULES },
-  ].flatMap(({ version, words }) =>
-    version > inForce.rulesVersion && version <= proposed.rulesVersion
-      ? [words]
-      : [],
-  );
+const FIFTH_RULES =
+  "What your payment processor charges now goes into your books, as a cost in the fund you chose. Before, it waited.";
+
+const SIXTH_RULES =
+  "Disputes now go into your books. While one is open, they show the money as owed by your payment processor. If you lose it, the gift gets smaller. Before, disputes weren’t recorded.";
+
+const SEVENTH_RULES =
+  "Payouts from your payment processor to your bank now go into your books, each one divided by fund. Before, they waited.";
+
+type Rules = Pick<PolicyRules, "choices" | "rulesVersion">;
+
+const recordsCosts = ({ choices, rulesVersion }: Rules) =>
+  rulesVersion >= 5 &&
+  Boolean(choices.nativeBooks?.processor_costs) &&
+  choices.nativeBooks?.processor_fee_fund !== "fund_of_the_gift";
+
+const recordsPayouts = (rules: Rules) =>
+  rules.rulesVersion >= 7 && recordsCosts(rules);
+
+export function newerRulesInWords(inForce: Rules, proposed: Rules) {
+  const isNew = (version: number) =>
+    version > inForce.rulesVersion && version <= proposed.rulesVersion;
+
+  return [
+    { added: isNew(2), words: SECOND_RULES },
+    { added: isNew(3), words: THIRD_RULES },
+    { added: isNew(4), words: FOURTH_RULES },
+    {
+      added: recordsCosts(proposed) && !recordsCosts(inForce),
+      words: FIFTH_RULES,
+    },
+    { added: isNew(6), words: SIXTH_RULES },
+    {
+      added: recordsPayouts(proposed) && !recordsPayouts(inForce),
+      words: SEVENTH_RULES,
+    },
+  ].flatMap(({ added, words }) => (added ? [words] : []));
+}
 
 const OWED = [
   {
@@ -115,10 +140,37 @@ const TOWARD_MISSIONARIES = {
     "A gift toward a missionary goes into the fund your team chose under “Funds for your missionaries”. Choosing a missionary is a preference, and by itself it restricts nothing. What your team decided under “Donor terms” counts.",
 };
 
-export function rulesInWords({
-  choices,
-  rulesVersion,
-}: Pick<PolicyRules, "choices" | "rulesVersion">) {
+const PROCESSING_FEES = {
+  title: "Processing fees",
+  description:
+    "What your payment processor charges is a cost of your organization, in the fund you chose. It never lowers the income from a gift. Fees for disputes go to an account of their own. If your payment processor gives a fee back, the cost goes down again.",
+};
+
+const PAYOUTS = {
+  title: "Payouts to your bank",
+  description:
+    "A payout adds nothing to income and costs nothing. When it leaves your payment processor, each fund’s part of it counts as on its way. When the payment processor says it arrived, it counts as in your bank account. If it comes back, each fund gets its part back at the payment processor.",
+};
+
+const OPEN_DISPUTES = {
+  title: "Open disputes",
+  description:
+    "While a dispute is open, your books show the money as owed by your payment processor, and income stays as it was. If you win it or it’s called off, the money is back with your payment processor.",
+};
+
+function recordedThisWay(rulesVersion: number) {
+  if (rulesVersion >= 6) {
+    return "Asym records refunds and lost disputes this way.";
+  }
+
+  return rulesVersion >= 4
+    ? "Asym records refunds this way. Lost disputes wait."
+    : "Only the income part is covered so far. Anything else waits.";
+}
+
+export function rulesInWords(rules: Rules) {
+  const { choices, rulesVersion } = rules;
+
   return [
     {
       title: "Gifts",
@@ -138,18 +190,17 @@ export function rulesInWords({
       title: "Refunds",
       description: `${REDUCTIONS.refunds[choices.refunds]} If a refund fails and the money comes back, what it lowered goes back up.`,
     },
+    ...(rulesVersion >= 6 ? [OPEN_DISPUTES] : []),
     {
       title: "Lost disputes",
       description: `${REDUCTIONS.lostDisputes[choices.lostDisputes]} If you win it later, what it lowered goes back up.`,
     },
     {
       title: "What a refund or lost dispute lowers first",
-      description: `A refund or a lost dispute first lowers what you still owe on that gift, then income, and last a promise it had paid, which the donor then owes again. ${
-        rulesVersion >= 4
-          ? "Asym records refunds this way. Lost disputes wait."
-          : "Only the income part is covered so far. Anything else waits."
-      }`,
+      description: `A refund or a lost dispute first lowers what you still owe on that gift, then income, and last a promise it had paid, which the donor then owes again. ${recordedThisWay(rulesVersion)}`,
     },
+    ...(recordsCosts(rules) ? [PROCESSING_FEES] : []),
+    ...(recordsPayouts(rules) ? [PAYOUTS] : []),
     {
       title: "Donor restrictions",
       description:

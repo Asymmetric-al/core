@@ -232,3 +232,13 @@ ADR candidates 1, 2, 3, 5, 7, and 8 into one decision record, records the
 28 December 2026 owner ruling on unknown `party_kind` (`NULL`), and links
 existing ADRs rather than re-deciding them. It records accepted target intent,
 not runtime implementation.
+
+## Accepted online-giving recipe record — AL-1040
+
+- [0248: Balanced journal entries are the standard recipe for online giving](0248-journal-entries-are-the-standard-recipe-for-online-giving.md) ([AL-1040](https://github.com/Asymmetric-al/core/issues/1040))
+
+The canonical directory ended at 0247 before allocation. Number 0248 was absent
+from the directory on `develop`, from the pending-collision register, and from
+the open pull requests inspected on 2027-01-02; existing accepted identities are
+unchanged. The record amends 0046, 0048 and 0049 in the clauses it names. It
+records accepted target intent, not runtime implementation.

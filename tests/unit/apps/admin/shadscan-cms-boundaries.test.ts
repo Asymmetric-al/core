@@ -101,6 +101,16 @@ function guardFor(source: ts.SourceFile, condition: string) {
   return guard;
 }
 
+function functionIn(source: ts.SourceFile, name: string) {
+  const declaration = nodesMatching(source, ts.isFunctionDeclaration).find(
+    (node) => node.name?.text === name,
+  );
+
+  assert.isDefined(declaration, `Expected the function ${name}`);
+
+  return declaration;
+}
+
 describe("Shadscan CMS boundary evidence", () => {
   it("keeps preview and its auth shell explicitly blocking rather than flushing a loading response", () => {
     for (const filePath of [
@@ -141,57 +151,89 @@ describe("Shadscan CMS boundary evidence", () => {
     expect(suspendedContent).toBe(false);
   });
 
-  it("authenticates before reading the current draft and resolves redirect/not-found before rendering (D-18: it runs the strategies with no request, as the layout does, F2)", () => {
-    const source = sourceAt(previewPath);
-    const authenticate = callTo(source, "executeAuthStrategies");
-    const read = callTo(source, "payload.findByID");
-    expect(authenticate.parent.kind).toBe(ts.SyntaxKind.AwaitExpression);
-    expect(read.parent.kind).toBe(ts.SyntaxKind.AwaitExpression);
-    const unauthenticated = guardFor(source, "!auth.user");
-    // Through the tenant helper, the plain redirect outside the segment
-    // (council round 1, A10).
-    const redirect = callsTo(source, "redirectInTenant", unauthenticated)[0];
-    assert.isDefined(redirect);
-    expect(authenticate.getStart()).toBeLessThan(unauthenticated.getStart());
-    expect(unauthenticated.end).toBeLessThan(read.getStart());
-    expect(redirect.arguments[0]?.getText(source)).toContain("/login?next=");
-    expect(redirect.arguments[0]?.getText(source)).toContain(
-      "encodeURIComponent",
-    );
+  it.each([
+    {
+      collection: "pages",
+      reader: "actorPreviewPage",
+      missing: "!doc",
+      render: "buildWebStudioPreviewModel",
+    },
+    {
+      collection: "navigation",
+      reader: "actorPreviewMenu",
+      missing: "!menu",
+      render: "previewSavedMenu",
+    },
+  ])(
+    "authenticates before reading the current draft in $collection and resolves redirect/not-found before rendering (D-18: it runs the strategies with no request, as the layout does, F2)",
+    ({ collection, reader, missing, render }) => {
+      const source = sourceAt(previewPath);
+      const authenticate = callTo(source, "executeAuthStrategies");
+      const read = callTo(source, reader);
+      expect(authenticate.parent.kind).toBe(ts.SyntaxKind.AwaitExpression);
+      expect(read.parent.kind).toBe(ts.SyntaxKind.AwaitExpression);
+      const unauthenticated = guardFor(source, "!auth.user");
+      // Through the tenant helper, the plain redirect outside the segment
+      // (council round 1, A10).
+      const redirect = callsTo(source, "redirectInTenant", unauthenticated)[0];
+      assert.isDefined(redirect);
+      expect(authenticate.getStart()).toBeLessThan(unauthenticated.getStart());
+      expect(unauthenticated.end).toBeLessThan(read.getStart());
+      expect(redirect.arguments[0]?.getText(source)).toContain("/login?next=");
+      expect(redirect.arguments[0]?.getText(source)).toContain(
+        "encodeURIComponent",
+      );
 
-    expect(fields(source, read.arguments[0])).toMatchObject({
-      collection: "collection",
-      id: "id",
-      draft: "true",
-      overrideAccess: "false",
-      req: "authedReq",
-      user: "auth.user",
-    });
+      expect(
+        read.arguments.map((argument) => argument.getText(source)),
+      ).toEqual(["authedReq", "id"]);
 
-    const authenticatedRequest = nodesMatching(
-      source,
-      ts.isVariableDeclaration,
-    ).find((declaration) => declaration.name.getText(source) === "authedReq");
+      const port = sourceAt("apps/admin/src/cms/ports/actor-port.ts");
 
-    assert.isDefined(authenticatedRequest);
+      const drafts = callsTo(
+        port,
+        "req.payload.findByID",
+        functionIn(port, reader),
+      );
 
-    const createRequest = callsTo(
-      source,
-      "createPayloadRequest",
-      authenticatedRequest,
-    )[0];
+      expect(drafts).toHaveLength(1);
+      expect(fields(port, drafts[0]?.arguments[0])).toMatchObject({
+        collection: `"${collection}"`,
+        id: "id",
+        draft: "true",
+        overrideAccess: "false",
+        req: "req",
+        user: "req.user",
+      });
 
-    expect(fields(source, createRequest?.arguments[0])).toMatchObject({
-      payload: "payload",
-      user: "auth.user",
-    });
-    const missingRecord = guardFor(source, "!doc");
-    expect(callsTo(source, "notFound", missingRecord)).toHaveLength(1);
-    expect(read.getStart()).toBeLessThan(missingRecord.getStart());
-    expect(missingRecord.end).toBeLessThan(
-      callTo(source, "buildWebStudioPreviewModel").getStart(),
-    );
-  });
+      const authenticatedRequest = nodesMatching(
+        source,
+        ts.isVariableDeclaration,
+      ).find((declaration) => declaration.name.getText(source) === "authedReq");
+
+      assert.isDefined(authenticatedRequest);
+
+      const createRequest = callsTo(
+        source,
+        "createPayloadRequest",
+        authenticatedRequest,
+      )[0];
+
+      expect(fields(source, createRequest?.arguments[0])).toMatchObject({
+        payload: "payload",
+        user: "auth.user",
+      });
+      const missingRecord = guardFor(source, missing);
+      expect(missingRecord.thenStatement.getText(source)).toMatch(
+        /^\{\s*return await showMissingDocument\(access, collection, id\);\s*\}$/,
+      );
+      expect(
+        callsTo(source, "notFound", functionIn(source, "showMissingDocument")),
+      ).toHaveLength(1);
+      expect(read.getStart()).toBeLessThan(missingRecord.getStart());
+      expect(missingRecord.end).toBeLessThan(callTo(source, render).getStart());
+    },
+  );
 
   it("gives the flagged route recovery links, and Payload's own for people outside Web Studio", () => {
     const route = sourceAt(notFoundPath);

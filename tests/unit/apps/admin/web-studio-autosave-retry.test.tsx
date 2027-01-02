@@ -41,7 +41,11 @@ beforeEach(() => {
 
 afterEach(closeStudio);
 
-const stale = (more?: { acknowledgedAt: string; collection?: string }) =>
+const stale = (more?: {
+  acknowledgedAt?: string;
+  collection?: string;
+  loadedAt?: string;
+}) =>
   failed(409, {
     errors: [
       {
@@ -553,6 +557,60 @@ describe("FR-88: when a retry is sent", () => {
     },
   );
 
+  it.each(["while open", "on return"])(
+    "starts the comparison from the newer page accepted %s",
+    async (when) => {
+      const editor = await openStudioEditor();
+      const updatedAt = "2026-12-01T08:01:00.000Z";
+      const newer = { updatedAt, values: { title: "Colleague text" } };
+
+      if (when === "on return") {
+        await editor.leave();
+        await editor.returnTo(newer);
+      } else {
+        await editor.pageDataArrives(newer);
+      }
+
+      expect(field("title").value).toBe("Colleague text");
+      network.answers.push(stale({ loadedAt: updatedAt }));
+      await typeAndWait("My edit");
+      expect(network.saves.at(-1)?.headers.get(BASE)).toBe(updatedAt);
+
+      network.session = (path) =>
+        path.endsWith("/web-studio/page-history")
+          ? Response.json({ current: { title: "Newest draft" } })
+          : null;
+
+      fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+      await pass(100);
+      const start = screen.getByRole("heading", { name: "Started from" });
+
+      expect(start.closest("section")?.textContent).toContain("Colleague text");
+    },
+  );
+
+  it("compares the confirmed starting text, the newly read draft and newer local words without sending them", async () => {
+    await openStudioEditor();
+    await typeAndWait("Started here");
+    network.answers.push(stale());
+    await typeAndWait("Local draft");
+    type("title", "Still typing");
+
+    network.session = (path) =>
+      path.endsWith("/web-studio/page-history")
+        ? Response.json({ current: { title: "Another editor" } })
+        : null;
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+    await pass(100);
+    const dialog = screen.getByRole("dialog", { name: "Compare changes" });
+    expect(dialog.textContent).toContain("Started from");
+    expect(dialog.textContent).toContain("Started here");
+    expect(dialog.textContent).toContain("Another editor");
+    expect(dialog.textContent).toContain("Still typing");
+    expect(titles()).toEqual(["Started here", "Local draft"]);
+  });
+
   it("credits a confirmed save when a later edit makes the receipt stale", async () => {
     await openStudioEditor();
     network.answers.push(
@@ -753,6 +811,27 @@ describe("FR-88: when a retry is sent", () => {
       url: autosave?.url,
     });
     expect([...(retry?.headers ?? [])]).toEqual([...(autosave?.headers ?? [])]);
+  });
+
+  it("holds the menu preview while a menu save is unconfirmed", async () => {
+    await openStudioEditor({ collection: "navigation" });
+    const link = previewLink();
+    link.href = `/web-studio/preview/navigation/${DOC}`;
+    expect(fireEvent.click(link)).toBe(true);
+    network.answers.push(disconnected);
+    type("label", "Main menu");
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(500);
+    expect(fireEvent.click(link)).toBe(false);
+    await pass(100);
+    expect(toasts()).toContain(
+      "We need to confirm the save before previewing this menu.",
+    );
+    network.answers.push(saved);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(500);
+    expect(fireEvent.click(link)).toBe(true);
   });
 
   it("does not retry a menu, which has no autosave, and says it is not saved", async () => {

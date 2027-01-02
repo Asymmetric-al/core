@@ -1,14 +1,17 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+
 export const MEDIA_BUCKET = "cms-media" as const;
 
-export const MEDIA_MAX_BYTES = 15_728_640;
+export const MEDIA_MAX_BYTES = budgetLimit("picture.uploadBytes");
 
-export const MEDIA_MAX_PIXELS = 25_000_000;
+export const MEDIA_MAX_PIXELS = budgetLimit("picture.pixels");
 
-export const MEDIA_MAX_VARIANT_BYTES = 4 * 1024 * 1024;
+export const MEDIA_MAX_VARIANT_BYTES = budgetLimit("picture.variantBytes");
 
-export const MEDIA_MAX_CONCURRENT_TRANSFORMS = 1;
+export const MEDIA_MAX_CONCURRENT_TRANSFORMS =
+  budgetLimit("picture.transforms");
 
-export const MEDIA_PURGE_DELAY_DAYS = 35;
+export const MEDIA_PURGE_DELAY_DAYS = budgetLimit("purge.delayDays");
 
 export const MEDIA_ALLOWED_MIME_TYPES = [
   "image/jpeg",

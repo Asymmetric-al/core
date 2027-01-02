@@ -7,6 +7,7 @@ import {
 import { siteField } from "./site-field";
 import { pagesGeneratePreviewURL } from "../../cms-ui/web-studio/adapters/preview-url";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
+import { pagesBaseFilter } from "../folders/base-filter";
 import { pageEditor } from "../page-editor";
 import {
   coreRichTextDocumentSchema,
@@ -31,6 +32,7 @@ import {
   keepPageChildren,
   onePagePlacement,
 } from "../tenancy/page-tree";
+import { checkpointPage, checkpointConflict } from "../tenancy/page-history";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
@@ -40,6 +42,8 @@ export const Pages: CollectionConfig = tenantScoped(
     slug: "pages",
     authorship: true,
     hooks: {
+      afterChange: [checkpointPage],
+      afterError: [checkpointConflict],
       beforeOperation: [
         refuseRestoreUnderLock,
         recordPageWriteMode,
@@ -57,6 +61,7 @@ export const Pages: CollectionConfig = tenantScoped(
       beforeDelete: [keepPageChildren],
     },
     admin: {
+      baseFilter: pagesBaseFilter,
       defaultColumns: ["title", "slug", "family", "updatedAt"],
       useAsTitle: "title",
       preview: pagesGeneratePreviewURL,
@@ -69,6 +74,7 @@ export const Pages: CollectionConfig = tenantScoped(
           },
           edit: studioDocumentEditViews(
             "/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx#PagesNativeEditView",
+            true,
           ),
           ...webStudioCreateFlowView(
             "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView",
@@ -77,7 +83,7 @@ export const Pages: CollectionConfig = tenantScoped(
       },
     },
     versions: {
-      maxPerDoc: 50,
+      maxPerDoc: 0,
       drafts: {
         autosave: {
           interval: 2000,
@@ -115,6 +121,12 @@ export const Pages: CollectionConfig = tenantScoped(
         type: "text",
         required: true,
         index: true,
+        admin: {
+          components: {
+            Field:
+              "/src/cms-ui/web-studio/pages/document/PageAddressField.tsx#PageAddressField",
+          },
+        },
       },
       {
         name: "articleDate",

@@ -10,6 +10,12 @@ import { useId } from "react";
 import { plainAmount } from "./amounts";
 import { RadioQuestion } from "./books-form";
 import {
+  CostRuleFields,
+  costRuleDraftOf,
+  costRuleOf,
+  costRuleProblems,
+} from "./cost-rule-fields";
+import {
   NATIVE_CHOICES,
   NATIVE_WORDS,
   amountWords,
@@ -18,6 +24,9 @@ import {
 } from "./native-words";
 import { TextField } from "./text-field";
 
+import type { CostRuleDraft } from "./cost-rule-fields";
+import type { CostFund } from "@asym/api/admin/accounting/answer";
+
 const AMOUNT = "amount";
 
 interface DraftAnswer {
@@ -25,9 +34,14 @@ interface DraftAnswer {
   amount: string;
 }
 
-export type NativeDraft = ReadonlyMap<NativeChoice, DraftAnswer>;
+type Answers = ReadonlyMap<NativeChoice, DraftAnswer>;
 
-export const nativeDraftOf = (choices: NativeChoices): NativeDraft =>
+export interface NativeDraft {
+  answers: Answers;
+  costs: CostRuleDraft;
+}
+
+const answersOf = (choices: NativeChoices): Answers =>
   new Map(
     NATIVE_CHOICES.map((choice) => {
       const given = choices[choice];
@@ -42,22 +56,50 @@ export const nativeDraftOf = (choices: NativeChoices): NativeDraft =>
     }),
   );
 
+export const nativeDraftOf = (choices: NativeChoices): NativeDraft => ({
+  answers: answersOf(choices),
+  costs: costRuleDraftOf(choices.processor_costs),
+});
+
+const feesPaidBy = (answers: Answers) =>
+  answers.get("processor_fee_fund")?.answer;
+
+const asksForFund = (answers: Answers) =>
+  feesPaidBy(answers) !== "fund_of_the_gift";
+
 const valueOf = (choice: NativeChoice, { answer, amount }: DraftAnswer) =>
   answer === AMOUNT ? (amountWords(choice)?.read(amount) ?? null) : answer;
 
-export const nativeChoicesOf = (draft: NativeDraft): NativeChoices | null =>
-  nativeChoicesSchema.safeParse(
-    Object.fromEntries(
-      [...draft].map(([choice, given]) => [choice, valueOf(choice, given)]),
-    ),
-  ).data ?? null;
+export function nativeChoicesOf({
+  answers,
+  costs,
+}: NativeDraft): NativeChoices | null {
+  const given = [...answers].map(([choice, answer]) => [
+    choice,
+    valueOf(choice, answer),
+  ]);
+
+  const rule = asksForFund(answers) ? costRuleOf(costs) : undefined;
+
+  return (
+    nativeChoicesSchema.safeParse(
+      Object.fromEntries(
+        rule === undefined ? given : [...given, ["processor_costs", rule]],
+      ),
+    ).data ?? null
+  );
+}
 
 export const amountId = (id: string, choice: NativeChoice) =>
   `${id}-${choice}-value`;
 
-export const nativeProblems = (id: string, draft: NativeDraft) =>
-  [...draft].flatMap(([choice, given]) => {
+export const nativeProblems = (id: string, { answers, costs }: NativeDraft) =>
+  [...answers].flatMap(([choice, given]) => {
     const words = amountWords(choice);
+
+    if (choice === "processor_fee_fund") {
+      return asksForFund(answers) ? costRuleProblems(id, costs) : [];
+    }
 
     return words && valueOf(choice, given) === null
       ? [
@@ -73,11 +115,13 @@ export const nativeProblems = (id: string, draft: NativeDraft) =>
 export function NativeFields({
   id,
   draft,
+  costFunds,
   onChange,
   messageOf,
 }: {
   id: string;
   draft: NativeDraft;
+  costFunds: readonly CostFund[];
   onChange: (draft: NativeDraft) => void;
   messageOf: (id: string) => string | undefined;
 }) {
@@ -94,7 +138,7 @@ export function NativeFields({
           only what needs it waits.
         </p>
       </div>
-      {[...draft].map(([choice, given]) => {
+      {[...draft.answers].map(([choice, given]) => {
         const { question, description } = NATIVE_WORDS[choice];
         const words = amountWords(choice);
         const field = amountId(id, choice);
@@ -105,7 +149,10 @@ export function NativeFields({
         ];
 
         const change = (next: Partial<DraftAnswer>) =>
-          onChange(new Map(draft).set(choice, { ...given, ...next }));
+          onChange({
+            ...draft,
+            answers: new Map(draft.answers).set(choice, { ...given, ...next }),
+          });
 
         return (
           <div key={choice} className="flex flex-col gap-3">
@@ -129,6 +176,16 @@ export function NativeFields({
                   inputMode="decimal"
                 />
               </div>
+            ) : null}
+            {choice === "processor_fee_fund" && asksForFund(draft.answers) ? (
+              <CostRuleFields
+                id={id}
+                draft={draft.costs}
+                funds={costFunds}
+                undecided={feesPaidBy(draft.answers) === "not_decided"}
+                onChange={(costs) => onChange({ ...draft, costs })}
+                messageOf={messageOf}
+              />
             ) : null}
           </div>
         );

@@ -4,7 +4,7 @@ import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
-import { columnModesSchema } from "./column-modes";
+import { columnClearsSchema, columnModesSchema } from "./column-modes";
 import { columnUseSchema } from "./column-use";
 import { readJobFile } from "./import-file-records";
 import {
@@ -51,6 +51,7 @@ const sourceSchema = z.object({
     .optional(),
   mapping: mappingSchema,
   column_modes: columnModesSchema.nullable(),
+  column_clears: columnClearsSchema.nullable(),
 });
 
 const editsSchema = z.object({
@@ -104,11 +105,18 @@ const doneSchema = z.object({
   tenant_id: z.guid(),
 });
 
-const finishedSchema = z.object({
-  outcome: z.literal("finished"),
-  tenant_id: z.guid(),
-  row_count: count,
-});
+const finishedSchema = z.union([
+  z.object({ outcome: z.literal("linking"), tenant_id: z.guid() }),
+  z.object({
+    outcome: z.literal("too_many_rows_at_address"),
+    tenant_id: z.guid(),
+  }),
+  z.object({
+    outcome: z.literal("finished"),
+    tenant_id: z.guid(),
+    row_count: count,
+  }),
+]);
 
 type PlanChunk = z.output<typeof rowsSchema>;
 
@@ -133,6 +141,7 @@ export interface FileRow {
 }
 
 export interface RecordedRow {
+  readonly claims?: readonly string[] | undefined;
   readonly staged: ChunkRow;
   readonly group: GroupedRow;
 }
@@ -164,7 +173,7 @@ function problemsOf(
   );
 }
 
-function storedRow({ staged, group }: RecordedRow): Json {
+function storedRow({ staged, group, claims }: RecordedRow): Json {
   const matched = "matched" in group ? group.matched : undefined;
   const record = "record" in group ? group.record : matched?.record;
   const refused = "refused" in group ? group.refused : undefined;
@@ -173,6 +182,8 @@ function storedRow({ staged, group }: RecordedRow): Json {
 
   return {
     row_number: staged.row,
+    ...(claims !== undefined &&
+      claims.length > 0 && { address_claims: [...claims] }),
     planned: group.planned,
     reason_code: group.planned === "needs_decision" ? group.reason : null,
     record_id: record?.id ?? null,

@@ -387,7 +387,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     });
 
     const site = await screen.findByRole("combobox", {
-      name: "Site",
+      name: "Website",
     });
 
     await waitFor(() => expect(site.hasAttribute("disabled")).toBe(false));
@@ -433,7 +433,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
 
     stubCreateFetch(fetchMock);
     const { client, form } = renderFlow();
-    expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Website" })).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "About us" },
     });
@@ -444,7 +444,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
           .hasAttribute("disabled"),
       ).toBe(false),
     );
-    expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Website" })).toBeNull();
     expect(document.body.textContent).not.toContain(SITE);
     fireEvent.submit(form());
     await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
@@ -469,10 +469,12 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     );
     const { client } = renderFlow();
     await expect(
-      screen.findByText("Sites didn't load. Try again."),
+      screen.findByText("Websites didn't load. Try again."),
     ).resolves.toBeTruthy();
     expect(
-      screen.getByRole("combobox", { name: "Site" }).hasAttribute("disabled"),
+      screen
+        .getByRole("combobox", { name: "Website" })
+        .hasAttribute("disabled"),
     ).toBe(true);
     client.clear();
   });
@@ -532,13 +534,13 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
 
   it("keeps another problem of the same refusal beside the address problem", async () => {
     const { client } = await submitRefused("template=standard", {
-      error: "Choose a Site of this organization.",
+      error: "Choose a website of this organization.",
       fieldErrors: { slug: [RESERVED] },
     });
 
     await expect(screen.findAllByText(RESERVED)).resolves.toHaveLength(1);
     expect(
-      screen.getByText("Choose a Site of this organization."),
+      screen.getByText("Choose a website of this organization."),
     ).toBeTruthy();
     client.clear();
   });

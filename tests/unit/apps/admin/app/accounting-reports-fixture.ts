@@ -75,6 +75,7 @@ export const REPORT: AccountingReport = {
   months: MONTHS,
   firstMonth: "2026-01-01",
   lastMonth: "2026-03-01",
+  periodRevision: 4,
   mark: { entryId: ENTRY, entries: 9 },
   cashDefinition: "accepted",
   roles: [
@@ -151,6 +152,25 @@ export const REPORT: AccountingReport = {
   ],
 };
 
+export const MOVED: AccountingReport = {
+  ...REPORT,
+  roles: [
+    ...REPORT.roles,
+    { accountRole: "fund_transfer", accountClass: "transfer" },
+  ],
+  accounts: [
+    ...REPORT.accounts,
+    account("fund_transfer", "4950", "Moved between Funds"),
+  ],
+  figures: [
+    ...REPORT.figures,
+    held("1000", GENERAL, [0, 0, 80]),
+    held("4950", GENERAL, [0, 80, 0], WITHOUT),
+    held("1000", WORKER, [0, 80, 0]),
+    held("4950", WORKER, [0, 0, 80], WITHOUT),
+  ],
+};
+
 export const GAPS: ReportGaps = {
   legalEntityId: ENTITY,
   entries: 9,
@@ -160,6 +180,8 @@ export const GAPS: ReportGaps = {
   termsNotDecided: 2,
   giftsWithoutTerms: 1,
   sharedCostMonths: 1,
+  feesNotReleased: 2,
+  payoutsNotReleased: 3,
   activityLocation: "not_decided",
 };
 
@@ -183,6 +205,7 @@ const LINE: ReportLine = {
 
 export const REFUND_LINES: ReportLines = {
   legalEntityId: ENTITY,
+  periodRevision: 4,
   newer: 0,
   count: 2,
   debitCents: 5000,

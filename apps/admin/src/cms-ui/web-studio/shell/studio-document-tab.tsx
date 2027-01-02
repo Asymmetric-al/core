@@ -34,10 +34,6 @@ function documentTabFor(path: string): DocumentTabDefinition | undefined {
       };
     }
 
-    case "/api": {
-      return { href: "/api", label: () => "API" };
-    }
-
     default: {
       return undefined;
     }
@@ -51,7 +47,11 @@ function documentTabFor(path: string): DocumentTabDefinition | undefined {
  * label and version count inside an `<li>`. The link keeps Payload's own
  * active-tab and locale handling.
  */
-export function StudioDocumentTab({ path, req }: DocumentTabServerProps) {
+export function StudioDocumentTab({
+  path,
+  req,
+  collectionConfig,
+}: DocumentTabServerProps) {
   const tab = documentTabFor(path);
 
   if (!tab) {
@@ -69,7 +69,7 @@ export function StudioDocumentTab({ path, req }: DocumentTabServerProps) {
       >
         <span className="flex items-center gap-1">
           {tab.label(req.i18n.t)}
-          {tab.versionCount ? (
+          {tab.versionCount && collectionConfig?.slug !== "pages" ? (
             <>
               {" "}
               <VersionsPill />

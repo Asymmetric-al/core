@@ -1,3 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { isJsonBodyRecord } from "../../apps/admin/lib/value-guards";
+import type { JsonBodyObject } from "../../apps/admin/lib/value-guards";
+import { serializePageForPublish } from "../../apps/admin/src/cms/publish-serializer";
+import { newPublicForm } from "@asym/lib/cms/public-form";
 import {
   existingPageText,
   textWithPageLink,
@@ -38,6 +43,10 @@ const draftPageSchema = z.object({
   _status: z.string().optional(),
 });
 
+const savedPreferenceSchema = z.object({
+  doc: z.object({ id: z.guid(), value: z.unknown() }),
+});
+
 const docsListSchema = z.object({
   docs: z.array(z.unknown()),
 });
@@ -70,7 +79,7 @@ async function verifyDraftPublicationRow(publicationRow: Locator) {
     ).toBeVisible();
     await expect(
       publicationRow.getByText(
-        "The site can't show this until it is published.",
+        "The website can't show this until it is published.",
         { exact: true },
       ),
     ).toBeVisible();
@@ -104,6 +113,47 @@ async function deletePageDirectly(id: string | number) {
   } finally {
     await client.end();
   }
+}
+
+async function writeDirectly(text: string, values: unknown[]) {
+  const client = new Client({
+    connectionString: process.env.DATABASE_URL,
+  });
+
+  await client.connect();
+
+  try {
+    await client.query(text, values);
+  } finally {
+    await client.end();
+  }
+}
+
+async function readEveryPage(drawer: Locator, name: string) {
+  const rows = drawer.getByRole("table").locator("tbody tr");
+  const next = drawer.getByRole("button", { name: "Next table page" });
+  const position = drawer.getByRole("textbox", { name: "Go to table page" });
+  const listed = new Set<string>();
+
+  async function readPage(at: number) {
+    await expect(position).toHaveValue(String(at));
+    await expect(rows.first()).toBeVisible();
+    const shown = await rows.allInnerTexts();
+    expect(shown.length).toBeLessThanOrEqual(100);
+
+    for (const found of shown.join("\n").match(new RegExp(name, "g")) ?? []) {
+      listed.add(found);
+    }
+
+    if (await next.isEnabled()) {
+      await next.click();
+      await readPage(at + 1);
+    }
+  }
+
+  await readPage(1);
+
+  return listed;
 }
 
 async function deleteNativeDraftIfCreated(
@@ -230,6 +280,137 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     await expect(
       page.getByRole("heading", { name: /pages/i }).first(),
     ).toBeVisible();
+  });
+
+  test("a service worker cannot use a listed Web Studio operation", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+
+    const response = await page.request.get(
+      `${adminBaseURL}/web-studio/api/pages`,
+      {
+        headers: { "service-worker": "script", ...NO_IDLE_CONNECTION },
+      },
+    );
+
+    expect(response.status()).toBe(403);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+  });
+
+  test("a provider sign-in view leads to Web Studio recovery", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    await page.goto(`${adminBaseURL}/web-studio/forgot`);
+    await expect(
+      page.getByRole("heading", { name: "This page isn’t here" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Back to Web Studio" }),
+    ).toHaveAttribute("href", "/web-studio");
+  });
+
+  test("the rows, total and bulk deletion use both bookmarked filter groups", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+    const stamp = `groups-${Date.now()}`;
+    const match = `Both ${stamp}`;
+    const moved = `Moved ${stamp}`;
+    const changed = `Changed ${stamp}`;
+    const kept = `Kept ${stamp}`;
+    const first = `First ${stamp}`;
+    const second = `Second ${stamp}`;
+    const ids: string[] = [];
+    const api = `${adminBaseURL}/web-studio/api/forms`;
+
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
+
+    const site = await siteOf(page, adminBaseURL);
+
+    const remaining = z.object({
+      docs: z.array(z.object({ title: z.string() })),
+    });
+
+    try {
+      for (const title of [match, moved, kept, first, second]) {
+        const created = await page.request.post(api, {
+          headers,
+          data: { title, site, definition: newPublicForm("general_inquiry") },
+        });
+
+        expect(created.status()).toBe(201);
+        ids.push(String(createdPageSchema.parse(await created.json()).doc.id));
+      }
+
+      const query = new URLSearchParams({
+        "where[and][0][id][in]": ids.slice(0, 4).join(","),
+        "where[or][0][title][equals]": match,
+        "where[or][1][title][equals]": second,
+        "where[or][2][title][equals]": moved,
+        "where[or][3][title][equals]": kept,
+        sort: "title",
+      });
+
+      await page.goto(`${adminBaseURL}/web-studio/collections/forms?${query}`);
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${match}` }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${first}` }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("checkbox", { name: `Select ${second}` }),
+      ).toHaveCount(0);
+      await expect(
+        page.locator('[data-slot="data-grid-panel-pagination"]'),
+      ).toContainText("1 - 3 of 3");
+      await page.getByRole("checkbox", { name: `Select ${match}` }).check();
+      await page.getByRole("checkbox", { name: `Select ${moved}` }).check();
+      await page
+        .locator("[data-web-studio-bulk-delete]")
+        .getByRole("button", { name: "Delete" })
+        .click();
+
+      await expect(page.getByText(/about to delete 2 forms/i)).toBeVisible();
+
+      const renamed = await page.request.patch(`${api}/${ids[1]}`, {
+        headers,
+        data: { title: changed },
+      });
+
+      expect(renamed.status()).toBe(200);
+
+      const deleted = page.waitForResponse(
+        (response) =>
+          response.request().method() === "DELETE" &&
+          response.url().startsWith(`${api}?`),
+      );
+
+      await page.getByRole("button", { name: "Confirm", exact: true }).click();
+      expect((await deleted).status()).toBe(200);
+
+      const result = await page.request.get(
+        `${api}?where[title][like]=${stamp}&sort=title`,
+        { headers },
+      );
+
+      const { docs } = remaining.parse(await result.json());
+      expect(docs.map((doc) => doc.title)).toEqual([
+        changed,
+        first,
+        kept,
+        second,
+      ]);
+    } finally {
+      for (const id of ids) {
+        await page.request.delete(`${api}/${id}`, { headers });
+      }
+    }
   });
 
   test("Pages clears a saved draft grouping and sort while keeping the bookmarked title filter", async ({
@@ -428,6 +609,318 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await expect(editor).toBeFocused();
       await expect(announcement).toHaveText("Picture added.");
     } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
+  async function publishAndCheck(page: Page, expected: string) {
+    await page
+      .getByRole("button", { name: "Publish", exact: true })
+      .press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Publish page" });
+    await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+    await dialog.getByRole("button", { name: "Publish now" }).press("Enter");
+    await expect(
+      page.getByText(expected, { exact: true }).first(),
+    ).toBeVisible();
+
+    if (await dialog.isVisible()) {
+      await page.keyboard.press("Escape");
+    }
+
+    await expect(dialog).toBeHidden();
+  }
+
+  async function checkPublicationLimit(
+    page: Page,
+    id: string,
+    expected: string,
+  ) {
+    const version = randomUUID();
+
+    await page.route("**/web-studio/api/web-studio/heads*", (route) =>
+      route.fulfill({
+        json: {
+          canPublish: true,
+          confirmationScope: version,
+          orgDefaultReach: "listed",
+          latestVersionId: version,
+          head: null,
+          siteNavigations: [],
+        },
+      }),
+    );
+
+    const read = async () => {
+      const response = await page.request.get(
+        `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+        { headers: NO_IDLE_CONNECTION },
+      );
+
+      expect(response.status()).toBe(200);
+      const draft: unknown = await response.json();
+
+      if (!isJsonBodyRecord(draft) || draft.id !== id) {
+        throw new Error("The saved page was not returned");
+      }
+
+      return draft;
+    };
+
+    const serialize = (draft: JsonBodyObject) =>
+      serializePageForPublish(draft, {
+        mediaAltById: new Map(),
+        sitePagePaths: new Map(),
+      });
+
+    await page.route("**/web-studio/api/web-studio/publish", async (route) => {
+      const draft = await read();
+
+      try {
+        serialize(draft);
+      } catch (error) {
+        if (error instanceof Error) {
+          await route.fulfill({ status: 400, json: { error: error.message } });
+
+          return;
+        }
+
+        throw error;
+      }
+
+      await route.fulfill({
+        status: 409,
+        json: {
+          error:
+            "Your organization is publishing a lot of changes right now. Wait a few minutes and publish again.",
+        },
+      });
+    });
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+    await publishAndCheck(page, expected);
+
+    return async () => serialize(await read());
+  }
+
+  test("a saved draft with too many lists opens and can be repaired without losing its words", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `School supplies ${Date.now()}`,
+    );
+
+    try {
+      const base = { direction: "ltr", format: "", indent: 0, version: 1 };
+      const words = "School supplies";
+
+      let node: JsonBodyObject = {
+        type: "text",
+        text: words,
+        detail: 0,
+        format: 0,
+        mode: "normal",
+        style: "",
+        version: 1,
+      };
+
+      for (let i = 0; i < 16; i += 1) {
+        const item = { ...base, type: "listitem", value: 1, children: [node] };
+        node = {
+          ...base,
+          type: "list",
+          listType: "bullet",
+          tag: "ul",
+          start: 1,
+          children: [item],
+        };
+      }
+
+      const response = await page.request.patch(
+        `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+        {
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
+          data: {
+            content: { root: { ...base, type: "root", children: [node] } },
+            legacyContentFallback: true,
+          },
+        },
+      );
+
+      expect(response.status(), await response.text()).toBe(200);
+
+      const repaired = await checkPublicationLimit(
+        page,
+        id,
+        "The body text has too many lists inside each other to publish. Move some of them out a level.",
+      );
+
+      const editor = page.getByRole("textbox", { name: "Body text" });
+      await expect(editor).toContainText(words);
+      await expect(editor.getByRole("list")).toHaveCount(16);
+      await editor.focus();
+      await expect(editor).toBeFocused();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.press("Control+Shift+Home");
+
+      await expect
+        .poll(() => page.evaluate(() => window.getSelection()?.toString()))
+        .toBe(words);
+
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Backspace");
+      await expect(editor.getByRole("list")).toHaveCount(15);
+
+      await expect
+        .poll(
+          async () =>
+            JSON.stringify(await readBody(page, id)).match(/"type":"list"/g)
+              ?.length,
+          { timeout: 30_000 },
+        )
+        .toBe(15);
+
+      await page.reload();
+      await expect(editor).toContainText(words);
+      await expect(editor.getByRole("list")).toHaveCount(15);
+      expect(JSON.stringify((await repaired()).body.content)).toContain(words);
+
+      await publishAndCheck(
+        page,
+        "Your organization is publishing a lot of changes right now. Wait a few minutes and publish again.",
+      );
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
+  test("publishing a saved gallery with 101 pictures tells staff the count and the limit", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `Gallery ${Date.now()}`,
+    );
+
+    const ids = Array.from({ length: 101 }, () => randomUUID());
+
+    try {
+      await writeDirectly(
+        "insert into cms.media (id,tenant,alt) select asset,$2,'School supplies' from unnest($1::uuid[]) asset",
+        [ids, fixturePerson("demoAdmin").memberships[0]?.tenantId],
+      );
+
+      const layout = [
+        {
+          id: randomUUID(),
+          blockType: "gallery",
+          images: ids.map((media) => ({ media, id: randomUUID() })),
+        },
+      ];
+
+      await writeDirectly("update cms.pages set layout=$2 where id=$1", [
+        id,
+        JSON.stringify(layout),
+      ]);
+      await writeDirectly(
+        "update cms._pages_v set version_layout=$2 where parent_id=$1 and latest",
+        [id, JSON.stringify(layout)],
+      );
+
+      const publishAgain = await checkPublicationLimit(
+        page,
+        id,
+        "This page has too many pictures to publish. It has 101, and a page can have up to 100.",
+      );
+
+      await expect(publishAgain()).rejects.toThrow("It has 101");
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+      await writeDirectly("delete from cms.media where id=any($1::uuid[])", [
+        ids,
+      ]);
+    }
+  });
+
+  test("the picture list shows at most 100 rows when a larger number is saved or was saved earlier, and its pages reach every picture", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const added = 130;
+    const name = `Listed picture ${Date.now()}`;
+    const tenantId = fixturePerson("demoAdmin").memberships[0]?.tenantId;
+    const preference = `${adminBaseURL}/web-studio/api/payload-preferences/collection-media`;
+
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
+
+    let id: string | number | undefined;
+    let preferenceId: string | undefined;
+
+    try {
+      await writeDirectly(
+        `insert into cms.media (tenant, alt, created_at)
+         select $1::varchar, $2::text || ' ' || lpad(n::text, 3, '0'),
+                timestamptz '2001-01-01' + n * interval '1 second'
+         from generate_series(1, $3::int) n`,
+        [tenantId, name, added],
+      );
+
+      const saved = await page.request.post(preference, {
+        headers,
+        data: { value: { limit: 5000 } },
+      });
+
+      expect(saved.ok()).toBe(true);
+      const { doc } = savedPreferenceSchema.parse(await saved.json());
+      preferenceId = doc.id;
+      expect(doc.value).toEqual({ limit: 100 });
+
+      await writeDirectly(
+        `update cms.payload_preferences set value = '{"limit":5000}' where id = $1`,
+        [preferenceId],
+      );
+
+      id = await createDraftPage(
+        page,
+        adminBaseURL,
+        `Picture list ${Date.now()}`,
+      );
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      await page.getByRole("textbox", { name: "Body text" }).click();
+      await page.keyboard.type("/relationship");
+      await page.getByText("Relationship", { exact: true }).last().click();
+
+      const drawer = page.getByRole("dialog").last();
+      await expect(drawer.getByRole("table").locator("tbody tr")).toHaveCount(
+        100,
+      );
+
+      const listed = await readEveryPage(drawer, `${name} \\d{3}`);
+      expect(listed.size).toBe(added);
+    } finally {
+      await writeDirectly(
+        "delete from cms.media where tenant = $1 and alt like $2",
+        [tenantId, `${name} %`],
+      );
+      await writeDirectly("delete from cms.payload_preferences where id = $1", [
+        preferenceId,
+      ]);
       await deleteNativeDraftIfCreated(page, id);
     }
   });
@@ -1212,7 +1705,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         await expect(select).toBeChecked();
         await select.tap();
         await expect(select).not.toBeChecked();
-        const address = cards.getByText(slug, { exact: true });
+        const address = cards.getByText(`/${slug}`, { exact: true });
         await expect(address).toBeVisible();
         expect(
           await address.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
@@ -1252,7 +1745,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         expect
           .soft((await details.boundingBox())?.height)
           .toBeGreaterThanOrEqual(44);
-        const currentSlug = page.getByText(`/${slug}`, { exact: true });
+
+        const currentSlug = page
+          .getByText(`/${slug}`, { exact: true })
+          .filter({ visible: true });
+
         await expect(currentSlug).toBeVisible();
         expect
           .soft(
@@ -1300,7 +1797,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           .tap();
 
         const tableAddress = page
-          .getByText(slug, { exact: true })
+          .getByText(`/${slug}`, { exact: true })
           .filter({ visible: true })
           .first();
 

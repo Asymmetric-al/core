@@ -23,6 +23,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { saysHidden } from "./hidden-values";
 import { useSayShown } from "./use-say-shown";
 import { useValueSearch } from "./use-value-search";
 import { readRows, rowsKey, importKey, refusalOf } from "./import-api";
@@ -40,7 +41,6 @@ import type { CorrectionDraft } from "./correction-draft";
 import type { Decisions } from "./use-decisions";
 import { changeProblem } from "./use-import-change";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 const LONGEST_SEARCH = 200;
@@ -185,6 +185,7 @@ export function GroupRows({
   correction,
   refresh,
   isRefreshed,
+  isChanging,
   onRowAccess,
 }: {
   view: ImportAnswer;
@@ -198,10 +199,16 @@ export function GroupRows({
   refresh: () => Promise<void>;
 
   isRefreshed: boolean;
+  isChanging: boolean;
   onRowAccess: (current: boolean, error?: Error | null) => void;
 }) {
   const section = useRef<HTMLElement>(null);
-  const { typed, search, setTyped } = useValueSearch();
+  const { show } = decisions;
+
+  const { typed, search, setTyped } = useValueSearch(
+    address.jump === undefined ? "" : `#${address.jump}`,
+  );
+
   const { reason, open, showEveryReason } = address;
   const { hidden } = view;
 
@@ -210,7 +217,7 @@ export function GroupRows({
   const wanted = { planRevision: decisions.planRevision, group };
 
   const restricted = (page: RowsAnswer) =>
-    page.hidden !== hidden ||
+    saysHidden(page) !== hidden ||
     (view.prepared !== null &&
       (page.cellsWithheld === true ||
         (!hidden && page.rows.some((row) => row.cells === null))));
@@ -231,7 +238,7 @@ export function GroupRows({
 
   const pages = useRowPages({
     queryKey: [...rowsKey(view.id, hidden), wanted, filter],
-    hidden,
+    keepPreviousRows: !hidden,
     read: async (afterRow, signal) =>
       await readPage({ ...wanted, ...filter }, afterRow, signal),
   });
@@ -249,6 +256,7 @@ export function GroupRows({
 
   const withoutRows =
     reason !== null &&
+    reason !== "related" &&
     whole.isSuccess &&
     !whole.isFetching &&
     !reasons.some(({ code }) => code === reason);
@@ -288,6 +296,23 @@ export function GroupRows({
         { reason, search },
       );
 
+  const listed = rows.map(({ row }) => row).join(",");
+  const inSight = pages.isFetching ? undefined : listed;
+  const hasReasons = source.isSuccess && !source.isFetching;
+
+  const offered = reasons.filter(
+    ({ code }) => reason === null || code === reason,
+  );
+
+  const openReasons = hasReasons
+    ? offered.map(({ code }) => code).join(",")
+    : (reason ?? undefined);
+
+  useLayoutEffect(
+    () => show({ group, reasons: openReasons, rows: inSight }),
+    [group, inSight, openReasons, show],
+  );
+
   const settled =
     pages.data !== undefined && !pages.isPlaceholderData && !withdrawn;
 
@@ -302,6 +327,8 @@ export function GroupRows({
     rows,
     correction,
     group,
+    heading,
+    isChanging,
     onRowAccess,
   });
 
@@ -319,14 +346,10 @@ export function GroupRows({
 
   const last = decisions.last?.group === group ? decisions.last : undefined;
 
-  const wasSaved =
-    isUnknownOutcome(decisions.error) &&
-    last?.row !== undefined &&
-    settled &&
-    !pages.isFetching &&
-    !rows.some(({ row }) => row === last.row);
+  const related = pages.data?.pages[0]?.related;
 
-  const problem = last === undefined || wasSaved ? null : decisions.error;
+  const problem = last === undefined ? null : decisions.error;
+
   const shown = settled ? rowsShown(rows.length, pages.hasNextPage) : undefined;
   const asked = `${JSON.stringify(filter)}/${pages.data?.pages.length ?? 0}`;
   useSayShown(asked, shown);
@@ -334,7 +357,6 @@ export function GroupRows({
   const { move } = decisions;
   const moved = useRef(move.turn);
   const focused = useRef<number>(null);
-  const listed = rows.map(({ row }) => row).join(",");
 
   useEffect(() => {
     const lost =
@@ -408,15 +430,39 @@ export function GroupRows({
       {group === "needs_fixing" ? (
         <p className="text-sm">{REVIEW_WORDS.fixInFile}</p>
       ) : null}
+      {related && reason !== "related" ? (
+        <p className="text-sm">
+          {related.label}{" "}
+          <a
+            className="inline-flex min-h-6 items-center rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            href={`?group=${group}&reason=related`}
+            onClick={(event) => {
+              event.preventDefault();
+              setTyped("");
+              open(group, { reason: "related" });
+            }}
+          >
+            {related.action}
+          </a>
+        </p>
+      ) : null}
+      {reason === "related" ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          onClick={showEveryReason}
+        >
+          {REVIEW_WORDS.everyReason}
+        </Button>
+      ) : null}
       {last?.said === undefined ? null : (
         <p className="text-sm font-medium">{last.said}</p>
       )}
       {group === "needs_decision" ? (
         <ReasonActions
-          reasons={reasons.filter(
-            ({ code }) => reason === null || code === reason,
-          )}
-          current={counted && source.isSuccess && !source.isFetching}
+          reasons={offered}
+          current={counted && hasReasons}
           seenRevision={view.revision}
           decisions={decisions}
         />
@@ -436,7 +482,7 @@ export function GroupRows({
         }
         filters={
           <>
-            {group === "needs_decision" ? (
+            {group === "needs_decision" && reason !== "related" ? (
               <Filter
                 label={REVIEW_WORDS.reason}
                 every={REVIEW_WORDS.everyReason}
@@ -534,6 +580,13 @@ export function GroupRows({
               ) : null}
               <ReviewRowDetail
                 row={row}
+                jump={(n, to) => {
+                  if (to === group) {
+                    setTyped(`#${n}`);
+                  }
+
+                  open(to, { row: n });
+                }}
                 hidden={hidden}
                 collision={collisionOf(row)}
                 search={search}

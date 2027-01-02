@@ -1,0 +1,1693 @@
+// @vitest-environment jsdom
+
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import NextLink from "next/link";
+import { Profiler } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import {
+  ConfigProvider,
+  RouterAdapterContext,
+} from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { dashboardRequest } from "./web-studio-dashboard-payload";
+import {
+  fetchSitePageOrders,
+  fetchSitePages,
+  SITE_PAGES_QUERY_KEY,
+  SITE_PAGE_ORDERS_QUERY_KEY,
+} from "../../../../apps/admin/src/cms-ui/web-studio/pages/shared/use-site-pages";
+import { MovePageDialog } from "../../../../apps/admin/src/cms-ui/web-studio/pages/list/MovePageDialog";
+import {
+  PageStructureList,
+  PageStructureWorkspace,
+} from "../../../../apps/admin/src/cms-ui/web-studio/pages/list/PageStructureView";
+import { buildPageTree } from "../../../../apps/admin/src/cms-ui/web-studio/pages/shared/page-tree-model";
+
+import type { SitePageSummary } from "../../../../apps/admin/src/cms-ui/web-studio/pages/shared/page-tree-model";
+
+const TEAM_PAGE: SitePageSummary = {
+  id: "p-team",
+  title: "Team",
+  slug: "team",
+  family: "standard",
+  parentPage: "p-about",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+  position: 0,
+};
+
+const PAGES: readonly SitePageSummary[] = [
+  {
+    id: "p-home",
+    title: "Home",
+    slug: "home",
+    family: "standard",
+    parentPage: null,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  },
+  {
+    id: "p-about",
+    title: "About",
+    slug: "about",
+    family: "standard",
+    parentPage: null,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    position: 1,
+  },
+  {
+    id: "p-who",
+    title: "Who we are",
+    slug: "who-we-are",
+    family: "standard",
+    parentPage: null,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    position: 2,
+  },
+  TEAM_PAGE,
+  {
+    id: "p-board",
+    title: "Board",
+    slug: "board",
+    family: "standard",
+    parentPage: "p-about",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    position: 1,
+  },
+];
+
+function waitForFocusFrames() {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => resolve());
+    });
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("buildPageTree", () => {
+  it("orders siblings by saved position with nested addresses derived from one helper", () => {
+    const roots = buildPageTree(
+      PAGES,
+      new Map([
+        ["p-who", 0],
+        ["p-about", 1],
+      ]),
+    );
+
+    expect(roots.map((node) => node.id)).toEqual([
+      "p-who",
+      "p-about",
+      "p-home",
+    ]);
+    const about = roots.find((node) => node.id === "p-about");
+    expect(about?.address).toBe("/about");
+    expect(about?.children.map((child) => child.address)).toEqual([
+      "/about/team",
+      "/about/board",
+    ]);
+  });
+});
+
+describe("PageStructureWorkspace", () => {
+  function unexpectedNavigation(): never {
+    throw new Error("Opening the action menu must keep the page tree open.");
+  }
+
+  async function renderWorkspace(client: QueryClient, api = "/api") {
+    const { payload, i18n } = await dashboardRequest();
+
+    const config = createClientConfig({
+      config: payload.config,
+      i18n,
+      importMap: {},
+      user: true,
+    });
+
+    return render(
+      <RouterAdapterContext
+        value={{
+          Link: NextLink,
+          pathname: "/web-studio/collections/pages",
+          params: {},
+          searchParams: new URLSearchParams(),
+          router: {
+            back: unexpectedNavigation,
+            push: unexpectedNavigation,
+            replace: unexpectedNavigation,
+            refresh: unexpectedNavigation,
+          },
+        }}
+      >
+        <ConfigProvider
+          config={{
+            ...config,
+            serverURL: "",
+            routes: { ...config.routes, api, admin: "/web-studio" },
+          }}
+        >
+          <QueryClientProvider client={client}>
+            <PageStructureWorkspace />
+          </QueryClientProvider>
+        </ConfigProvider>
+      </RouterAdapterContext>,
+    );
+  }
+
+  it.each(["click", "Enter"])(
+    "opens the first row menu by %s without repeatedly rendering a flat tree",
+    async (action) => {
+      const { payload, i18n } = await dashboardRequest();
+
+      const config = createClientConfig({
+        config: payload.config,
+        i18n,
+        importMap: {},
+        user: true,
+      });
+
+      const client = new QueryClient({
+        defaultOptions: { queries: { refetchOnMount: false, retry: false } },
+      });
+
+      const api = "/api";
+      const site = "main";
+
+      client.setQueryData(
+        ["web-studio", "sites", api],
+        [{ id: site, label: "Main" }],
+      );
+      client.setQueryData(
+        [...SITE_PAGES_QUERY_KEY, api, site],
+        PAGES.filter((page) => !page.parentPage),
+      );
+      client.setQueryData(
+        [...SITE_PAGE_ORDERS_QUERY_KEY, api, site],
+        new Map(),
+      );
+
+      let renders = 0;
+
+      function countRenders() {
+        renders += 1;
+
+        if (renders > 20) {
+          throw new Error(
+            "The page structure kept rendering without any changes.",
+          );
+        }
+      }
+
+      render(
+        <RouterAdapterContext
+          value={{
+            Link: NextLink,
+            pathname: "/web-studio/collections/pages",
+            params: {},
+            searchParams: new URLSearchParams(),
+            router: {
+              back: unexpectedNavigation,
+              push: unexpectedNavigation,
+              replace: unexpectedNavigation,
+              refresh: unexpectedNavigation,
+            },
+          }}
+        >
+          <ConfigProvider
+            config={{
+              ...config,
+              serverURL: "",
+              routes: { ...config.routes, api, admin: "/web-studio" },
+            }}
+          >
+            <QueryClientProvider client={client}>
+              <Profiler id="structure" onRender={countRenders}>
+                <PageStructureWorkspace />
+              </Profiler>
+            </QueryClientProvider>
+          </ConfigProvider>
+        </RouterAdapterContext>,
+      );
+
+      const trigger = screen.getByRole("button", { name: "Actions for About" });
+
+      trigger.focus();
+
+      if (action === "Enter") {
+        const activate = fireEvent.keyDown(trigger, {
+          key: "Enter",
+          code: "Enter",
+        });
+
+        if (activate) {
+          fireEvent.click(trigger, { detail: 0 });
+        }
+
+        fireEvent.keyUp(trigger, { key: "Enter", code: "Enter" });
+      } else {
+        fireEvent.click(trigger);
+      }
+
+      const menu = await screen.findByRole("menu");
+
+      expect(
+        within(menu).getByRole("menuitem", { name: "Move page…" }),
+      ).toBeTruthy();
+      expect(screen.getByText("/about")).toBeTruthy();
+    },
+  );
+
+  it("shows an empty state instead of loading forever when the organization has no websites", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { refetchOnMount: false, retry: false } },
+    });
+
+    client.setQueryData(["web-studio", "sites", "/api"], []);
+    await renderWorkspace(client);
+
+    expect(
+      screen.getByText("This organization has no website in Web Studio yet."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Loading page structure…")).toBeNull();
+  });
+
+  it("requests a unique sort for every batch of pages and saved positions", async () => {
+    const sorts: (string | null)[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = input instanceof Request ? input.url : input;
+      const url = new URL(path, "https://admin.example.org");
+      const hasNextPage = url.searchParams.get("page") === "1";
+      sorts.push(url.searchParams.get("sort"));
+
+      return Response.json({
+        docs: [],
+        hasNextPage,
+        nextPage: hasNextPage ? 2 : null,
+      });
+    });
+
+    const site = { apiRoute: "/web-studio/api", siteId: "site-a" };
+
+    await fetchSitePages(site);
+    await fetchSitePageOrders(site);
+
+    expect(sorts).toEqual(["-createdAt,id", "-createdAt,id", "id", "id"]);
+  });
+
+  it.each([
+    { reason: "missing rows", data: { hasNextPage: false } },
+    {
+      reason: "missing position",
+      data: { docs: [{ id: "o-1", page: "p-who" }], hasNextPage: false },
+    },
+    {
+      reason: "missing page",
+      data: { docs: [{ id: "o-1", position: 0 }], hasNextPage: false },
+    },
+    {
+      reason: "broken pagination",
+      data: { docs: [], hasNextPage: true, nextPage: 1 },
+    },
+  ])("rejects an incomplete order with $reason", async ({ data }) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(data));
+    await expect(
+      fetchSitePageOrders({
+        apiRoute: "/web-studio/api",
+        siteId: "11111111-1111-4111-8111-111111111111",
+      }),
+    ).rejects.toThrow("Couldn’t load the page order.");
+  });
+
+  it("waits for page orders, refuses reordering on a 503 order read, and lets staff retry", async () => {
+    const siteId = "11111111-1111-4111-8111-111111111111";
+    const ordersDeferred = Promise.withResolvers<Response>();
+    let orderAttempts = 0;
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url = input instanceof Request ? input.url : String(input);
+
+        if (url.includes("/web-studio/sites")) {
+          return Response.json({ sites: [{ id: siteId, label: "Main" }] });
+        }
+
+        if (url.includes("/pages?")) {
+          return Response.json({
+            docs: PAGES.filter((page) => !page.parentPage),
+            hasNextPage: false,
+            nextPage: null,
+          });
+        }
+
+        if (url.includes("/page-orders?")) {
+          orderAttempts += 1;
+
+          if (orderAttempts === 1) {
+            return await ordersDeferred.promise;
+          }
+
+          return Response.json({
+            docs: [
+              { id: "o-1", page: "p-who", position: 0 },
+              { id: "o-2", page: "p-about", position: 1 },
+            ],
+            hasNextPage: false,
+            nextPage: null,
+          });
+        }
+
+        return Response.json({ states: {}, visibility: {}, paths: {} });
+      });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    await renderWorkspace(client);
+
+    expect(screen.getByText("Loading page structure…")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Actions for About" }),
+    ).toBeNull();
+
+    ordersDeferred.resolve(
+      Response.json({ error: "unavailable" }, { status: 503 }),
+    );
+
+    await expect(
+      screen.findByText("Couldn’t load the page structure."),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Actions for About" }),
+    ).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        (input instanceof Request ? input.url : String(input)).includes(
+          "/web-studio/page-order",
+        ),
+      ),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(
+      screen.findByRole("button", { name: "Actions for About" }),
+    ).resolves.toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "reloads a conflicting order and restores focus when the row remains: %s",
+    async (remains) => {
+      const siteId = "11111111-1111-4111-8111-111111111111";
+      const refreshDeferred = Promise.withResolvers<Response>();
+      let orderFetches = 0;
+      let pageFetches = 0;
+      let postCount = 0;
+      let requestBody: unknown;
+
+      const flatPages = PAGES.filter((page) => !page.parentPage);
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+
+        if (url.includes("/web-studio/sites")) {
+          return Response.json({ sites: [{ id: siteId, label: "Main" }] });
+        }
+
+        if (url.includes("/pages?")) {
+          pageFetches += 1;
+
+          return Response.json({
+            docs:
+              remains || pageFetches === 1
+                ? flatPages
+                : flatPages.filter((page) => page.id !== "p-who"),
+            hasNextPage: false,
+            nextPage: null,
+          });
+        }
+
+        if (url.includes("/page-orders?")) {
+          orderFetches += 1;
+
+          if (orderFetches === 2) {
+            return await refreshDeferred.promise;
+          }
+
+          return Response.json({
+            docs: [
+              { id: "o-home", page: "p-home", position: 0 },
+              { id: "o-about", page: "p-about", position: 1 },
+              { id: "o-who", page: "p-who", position: 2 },
+            ],
+            hasNextPage: false,
+            nextPage: null,
+          });
+        }
+
+        if (url.includes("/web-studio/page-order") && init?.method === "POST") {
+          postCount += 1;
+          requestBody = JSON.parse(z.string().parse(init.body));
+
+          if (postCount === 1) {
+            return Response.json({ positions: { "p-who": 1, "p-about": 2 } });
+          }
+
+          return Response.json(
+            {
+              error:
+                "Somebody else changed these pages. Check the order, then move the page again.",
+            },
+            { status: 409 },
+          );
+        }
+
+        return Response.json({ states: {}, visibility: {}, paths: {} });
+      });
+
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+
+      await renderWorkspace(client);
+
+      const whoTrigger = await screen.findByRole("button", {
+        name: "Actions for Who we are",
+      });
+
+      fireEvent.click(whoTrigger);
+      fireEvent.click(
+        within(await screen.findByRole("menu")).getByRole("menuitem", {
+          name: "Move up",
+        }),
+      );
+
+      await waitFor(() => expect(orderFetches).toBe(2));
+
+      fireEvent.click(whoTrigger);
+      const secondMenu = await screen.findByRole("menu");
+
+      expect(
+        within(secondMenu)
+          .getByRole("menuitem", { name: "Move up" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      expect(postCount).toBe(1);
+      expect(requestBody).toEqual({
+        siteId,
+        parentPage: null,
+        pages: [
+          { id: "p-home", position: 0 },
+          { id: "p-who", position: 2 },
+          { id: "p-about", position: 1 },
+        ],
+      });
+
+      refreshDeferred.resolve(
+        Response.json({
+          docs: [
+            { id: "o-home", page: "p-home", position: 0 },
+            { id: "o-who", page: "p-who", position: 1 },
+            { id: "o-about", page: "p-about", position: 2 },
+          ],
+          hasNextPage: false,
+          nextPage: null,
+        }),
+      );
+
+      await waitFor(() =>
+        expect(
+          within(secondMenu)
+            .getByRole("menuitem", { name: "Move up" })
+            .getAttribute("aria-disabled"),
+        ).not.toBe("true"),
+      );
+      await waitForFocusFrames();
+
+      const pagesBeforeMismatch = pageFetches;
+
+      fireEvent.click(
+        within(secondMenu).getByRole("menuitem", { name: "Move up" }),
+      );
+
+      await expect(
+        screen.findByText(
+          "Somebody else changed these pages. Check the order, then move the page again.",
+        ),
+      ).resolves.toBeTruthy();
+      await waitFor(() =>
+        expect(pageFetches).toBeGreaterThan(pagesBeforeMismatch),
+      );
+      await waitFor(() => expect(orderFetches).toBe(3));
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          remains
+            ? whoTrigger
+            : within(
+                screen.getByRole("group", { name: "Page structure" }),
+              ).getByRole("alert"),
+        ),
+      );
+    },
+  );
+
+  const conflict = "Somebody else changed these pages.";
+
+  async function openActions(title: string) {
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Actions for ${title}` }),
+    );
+
+    return within(await screen.findByRole("menu"));
+  }
+
+  async function renderWithPageReload() {
+    const reload = Promise.withResolvers<Response>();
+    let reads = 0;
+    let pages = PAGES;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({
+          sites: [
+            { id: "main", label: "Main" },
+            { id: "other", label: "Other" },
+          ],
+        });
+      }
+
+      if (url.includes("/pages?")) {
+        reads += 1;
+
+        if (reads === 2) {
+          return await reload.promise;
+        }
+
+        return Response.json({
+          docs: url.includes("=other")
+            ? [{ id: "new", title: "Another page" }]
+            : pages,
+          hasNextPage: false,
+        });
+      }
+
+      if (url.includes("/page-orders?")) {
+        return Response.json({
+          docs: pages.map(({ id }, position) => ({ id, page: id, position })),
+          hasNextPage: false,
+        });
+      }
+
+      if (url.includes("/web-studio/page-order")) {
+        return Response.json({ error: conflict }, { status: 409 });
+      }
+
+      if (init?.method === "PATCH") {
+        const moved = { ...TEAM_PAGE, parentPage: "p-who" };
+        pages = pages.map((page) => (page.id === moved.id ? moved : page));
+
+        return Response.json({ doc: moved });
+      }
+
+      return Response.json({ states: {}, visibility: {}, paths: {} });
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const { container } = await renderWorkspace(client);
+
+    return {
+      container,
+      reload,
+      async finish() {
+        reload.resolve(Response.json({ docs: pages, hasNextPage: false }));
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+        await waitForFocusFrames();
+      },
+    };
+  }
+
+  async function refuseReorder() {
+    const pending = await renderWithPageReload();
+    const actions = await openActions("Who we are");
+    fireEvent.click(actions.getByRole("menuitem", { name: "Move up" }));
+    await screen.findByText(conflict);
+
+    return pending;
+  }
+
+  async function moveTeam() {
+    const menu = await openActions("Team");
+    fireEvent.click(menu.getByRole("menuitem", { name: "Move page…" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: /New parent page/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Who we are/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "Move page" }));
+    await screen.findByRole("region", { name: "Move result" });
+  }
+
+  it.each(["dialog", "menu", "another row"])(
+    "preserves focus during a refused order reload in %s",
+    async (place) => {
+      const pending = await refuseReorder();
+      let target = screen.getByRole("button", { name: "Actions for About" });
+
+      if (place !== "another row") {
+        const menu = await openActions("About");
+        target = menu.getByRole("menuitem", { name: "Move page…" });
+
+        if (place === "dialog") {
+          fireEvent.click(target);
+          target = within(await screen.findByRole("dialog")).getByRole(
+            "button",
+            { name: "Cancel" },
+          );
+        }
+      }
+
+      target.focus();
+      expect(document.activeElement).toBe(target);
+      await pending.finish();
+      expect(document.activeElement).toBe(target);
+    },
+  );
+
+  it.each(["the button", "the message"])(
+    "focuses the load error after a refused order and the structure on recovery from %s",
+    async (place) => {
+      const { reload, container } = await refuseReorder();
+      reload.resolve(Response.json({}, { status: 500 }));
+      await screen.findByText("Couldn’t load the page structure.");
+      const error = within(container).getByRole("alert");
+      await waitFor(() => expect(document.activeElement).toBe(error));
+
+      const retry = within(error).getByRole("button", { name: "Try again" });
+
+      if (place === "the button") {
+        retry.focus();
+      }
+
+      fireEvent.click(retry);
+
+      const structure = await screen.findByRole("group", {
+        name: "Page structure",
+      });
+
+      await waitFor(() => expect(document.activeElement).toBe(structure));
+    },
+  );
+
+  it("waits for the page list after moving a page before allowing another reorder", async () => {
+    const pending = await renderWithPageReload();
+    await moveTeam();
+    const menu = await openActions("About");
+
+    for (const name of ["Move up", "Move down"]) {
+      expect(
+        menu.getByRole("menuitem", { name }).getAttribute("aria-disabled"),
+      ).toBe("true");
+    }
+
+    await pending.finish();
+
+    for (const name of ["Move up", "Move down"]) {
+      expect(
+        menu.getByRole("menuitem", { name }).getAttribute("aria-disabled"),
+      ).not.toBe("true");
+    }
+  });
+
+  it("clears a refused order when changing websites", async () => {
+    const pending = await refuseReorder();
+    await pending.finish();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: /^Website/ }), {
+      key: "ArrowDown",
+      keyCode: 40,
+    });
+    const option = await screen.findByRole("option", { name: "Other" });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+    await screen.findByText("Another page");
+    expect(screen.queryByText(conflict)).toBeNull();
+  });
+
+  it("clears a refused order after a successful move to another parent", async () => {
+    const pending = await refuseReorder();
+    await pending.finish();
+    await moveTeam();
+    expect(screen.queryByText(conflict)).toBeNull();
+  });
+
+  it("expands all ancestors to a closed third-level destination, announces once, and restores focus to the moved row", async () => {
+    const siteId = "11111111-1111-4111-8111-111111111111";
+    const l1Id = "22222222-2222-4222-8222-222222222221";
+    const l2Id = "22222222-2222-4222-8222-222222222222";
+    const l3Id = "22222222-2222-4222-8222-222222222223";
+    const moveId = "22222222-2222-4222-8222-222222222224";
+
+    let serverPages: SitePageSummary[] = [
+      {
+        id: l1Id,
+        title: "Level 1",
+        slug: "l1",
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: l2Id,
+        title: "Level 2",
+        slug: "l2",
+        family: "standard",
+        parentPage: l1Id,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: l3Id,
+        title: "Level 3",
+        slug: "l3",
+        family: "standard",
+        parentPage: l2Id,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: moveId,
+        title: "Moved Page",
+        slug: "moved-page",
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({ sites: [{ id: siteId, label: "Main" }] });
+      }
+
+      if (url.includes("/pages?")) {
+        return Response.json({
+          docs: serverPages,
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.includes("/page-orders?")) {
+        return Response.json({ docs: [], hasNextPage: false, nextPage: null });
+      }
+
+      if (url.includes(`/pages/${moveId}`) && init?.method === "PATCH") {
+        serverPages = serverPages.map((item) =>
+          item.id === moveId
+            ? {
+                ...item,
+                parentPage: l3Id,
+                updatedAt: "2026-12-02T00:00:00.000Z",
+              }
+            : item,
+        );
+
+        return Response.json({
+          doc: {
+            id: moveId,
+            parentPage: l3Id,
+            updatedAt: "2026-12-02T00:00:00.000Z",
+          },
+        });
+      }
+
+      return Response.json({
+        states: {
+          [l1Id]: "public",
+          [l2Id]: "public",
+          [l3Id]: "public",
+          [moveId]: "editors_only",
+        },
+        visibility: {
+          [l1Id]: "shown",
+          [l2Id]: "shown",
+          [l3Id]: "shown",
+        },
+        paths: {
+          [l1Id]: "/l1",
+          [l2Id]: "/l1/l2",
+          [l3Id]: "/l1/l2/l3",
+        },
+      });
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    await renderWorkspace(client);
+
+    const trigger = await screen.findByRole("button", {
+      name: "Actions for Moved Page",
+    });
+
+    expect(screen.queryByText("Level 3")).toBeNull();
+    fireEvent.click(trigger);
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", {
+        name: "Move page…",
+      }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /New parent page/ }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: /Level 3/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move page" }));
+
+    await expect(
+      screen.findByText("/l1/l2/l3/moved-page"),
+    ).resolves.toBeTruthy();
+
+    const movedTrigger = screen.getByRole("button", {
+      name: "Actions for Moved Page",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(movedTrigger));
+
+    const notice = screen.getByRole("region", { name: "Move result" });
+
+    expect(notice.getAttribute("role")).toBe("region");
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(document.activeElement).toBe(movedTrigger));
+  });
+
+  it("stops waiting and focuses the result notice when the moved row disappears after refetch", async () => {
+    const siteId = "11111111-1111-4111-8111-111111111111";
+
+    let serverPages: SitePageSummary[] = [
+      {
+        id: "p-about",
+        title: "About",
+        slug: "about",
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: "p-gone",
+        title: "Vanishing Page",
+        slug: "vanishing",
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({ sites: [{ id: siteId, label: "Main" }] });
+      }
+
+      if (url.includes("/pages?")) {
+        return Response.json({
+          docs: serverPages,
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.includes("/page-orders?")) {
+        return Response.json({ docs: [], hasNextPage: false, nextPage: null });
+      }
+
+      if (url.includes("/pages/p-gone") && init?.method === "PATCH") {
+        serverPages = serverPages.filter((item) => item.id !== "p-gone");
+
+        return Response.json({ doc: { id: "p-gone" } });
+      }
+
+      return Response.json({ states: {}, visibility: {}, paths: {} });
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    await renderWorkspace(client);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for Vanishing Page" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", {
+        name: "Move page…",
+      }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /New parent page/ }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: /About/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move page" }));
+
+    const notice = await screen.findByRole("region", { name: "Move result" });
+
+    await waitFor(() => expect(document.activeElement).toBe(notice));
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("group", { name: "Page structure" }),
+      ),
+    );
+  });
+
+  it("turns to the right hundred after moving a page beyond the first 100 siblings", async () => {
+    const siteId = "11111111-1111-4111-8111-111111111111";
+    const destId = "33333333-3333-4333-8333-333333333331";
+    const zetaId = "33333333-3333-4333-8333-333333333332";
+
+    const initialSiblings: SitePageSummary[] = Array.from(
+      { length: 100 },
+      (_, index) => ({
+        id: `p-c-${index + 1}`,
+        title: `Alpha ${String(index + 1).padStart(3, "0")}`,
+        slug: `alpha-${index + 1}`,
+        family: "standard",
+        parentPage: destId,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    );
+
+    let serverPages: SitePageSummary[] = [
+      {
+        id: destId,
+        title: "Destination",
+        slug: "destination",
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: zetaId,
+        title: "Zeta Page",
+        slug: "zeta-page",
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      ...initialSiblings,
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({ sites: [{ id: siteId, label: "Main" }] });
+      }
+
+      if (url.includes("/pages?")) {
+        return Response.json({
+          docs: serverPages,
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.includes("/page-orders?")) {
+        return Response.json({ docs: [], hasNextPage: false, nextPage: null });
+      }
+
+      if (url.includes(`/pages/${zetaId}`) && init?.method === "PATCH") {
+        serverPages = serverPages.map((item) =>
+          item.id === zetaId
+            ? {
+                ...item,
+                parentPage: destId,
+                updatedAt: "2026-12-02T00:00:00.000Z",
+              }
+            : item,
+        );
+
+        return Response.json({ doc: { id: zetaId, parentPage: destId } });
+      }
+
+      return Response.json({
+        states: {
+          [destId]: "public",
+          [zetaId]: "editors_only",
+        },
+        visibility: { [destId]: "shown" },
+        paths: { [destId]: "/destination" },
+      });
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    await renderWorkspace(client);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for Zeta Page" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", {
+        name: "Move page…",
+      }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /New parent page/ }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: /Destination/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move page" }));
+
+    await expect(
+      screen.findByText("/destination/zeta-page"),
+    ).resolves.toBeTruthy();
+
+    const zetaTrigger = screen.getByRole("button", {
+      name: "Actions for Zeta Page",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(zetaTrigger));
+  });
+
+  it("follows a page that its new order puts on the next hundred", async () => {
+    const siblings: SitePageSummary[] = Array.from(
+      { length: 101 },
+      (_, index) => ({
+        id: `p-${index + 1}`,
+        title: `Alpha ${String(index + 1).padStart(3, "0")}`,
+        slug: `alpha-${index + 1}`,
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    );
+
+    let order = siblings.map((page) => page.id);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/web-studio/sites")) {
+        return Response.json({
+          sites: [
+            { id: "11111111-1111-4111-8111-111111111111", label: "Main" },
+          ],
+        });
+      }
+
+      if (url.includes("/pages?")) {
+        return Response.json({
+          docs: siblings,
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.includes("/page-orders?")) {
+        return Response.json({
+          docs: order.map((page, position) => ({
+            id: `o-${page}`,
+            page,
+            position,
+          })),
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.includes("/web-studio/page-order") && init?.method === "POST") {
+        order = z
+          .object({
+            pages: z.array(z.object({ id: z.string(), position: z.number() })),
+          })
+          .parse(JSON.parse(z.string().parse(init.body)))
+          .pages.map(({ id }) => id);
+
+        return Response.json({ positions: {} });
+      }
+
+      return Response.json({ states: {}, visibility: {}, paths: {} });
+    });
+
+    await renderWorkspace(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for Alpha 100" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", {
+        name: "Move down",
+      }),
+    );
+
+    await screen.findByText("Showing 101–101 of 101 pages");
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Actions for Alpha 100",
+      ),
+    );
+  });
+});
+
+describe("PageStructureList", () => {
+  it("renders a nested list with expand/collapse buttons, addresses, and row actions", async () => {
+    const onMovePage = vi.fn<() => void>();
+    const onReorder = vi.fn<() => void>();
+
+    render(
+      <PageStructureList
+        pages={PAGES}
+        positions={
+          new Map([
+            ["p-home", 0],
+            ["p-about", 1],
+            ["p-who", 2],
+          ])
+        }
+        onMovePage={onMovePage}
+        onReorder={onReorder}
+      />,
+    );
+
+    const toggle = screen.getByRole("button", {
+      name: "Collapse pages below About",
+    });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("/about/team")).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("/about/team")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.getByText("/about/team")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for About" }));
+    const menu = await screen.findByRole("menu");
+
+    expect(within(menu).getByRole("menuitem", { name: "Open" })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Move down" }));
+    expect(onReorder).toHaveBeenCalledWith(
+      null,
+      ["p-home", "p-about", "p-who"],
+      expect.objectContaining({ id: "p-about" }),
+      "down",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for About" }));
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", {
+        name: "Move page…",
+      }),
+    );
+    expect(onMovePage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "p-about" }),
+      expect.anything(),
+    );
+  });
+
+  it("paginates levels larger than 100 pages and keeps visible pages synced when the last page shrinks", () => {
+    const many: SitePageSummary[] = Array.from({ length: 101 }, (_, index) => ({
+      id: `p-${index + 1}`,
+      title: `Page ${String(index + 1).padStart(3, "0")}`,
+      slug: `page-${index + 1}`,
+      family: "standard",
+      parentPage: null,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    }));
+
+    let reportedVisible = 0;
+
+    const view = render(
+      <PageStructureList
+        pages={many}
+        positions={new Map()}
+        onMovePage={vi.fn<() => void>()}
+        onReorder={vi.fn<() => void>()}
+        onVisibleChange={(visible) => {
+          reportedVisible = visible.length;
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Page 001")).toBeTruthy();
+    expect(screen.queryByText("Page 101")).toBeNull();
+    expect(screen.getByText("Showing 1–100 of 101 pages")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Previous 0/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next 1 page" }));
+    expect(screen.getByText("Page 101")).toBeTruthy();
+    expect(screen.queryByText("Page 001")).toBeNull();
+    expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
+    expect(reportedVisible).toBe(1);
+
+    view.rerender(
+      <PageStructureList
+        pages={many.slice(0, 100)}
+        positions={new Map()}
+        onMovePage={vi.fn<() => void>()}
+        onReorder={vi.fn<() => void>()}
+        onVisibleChange={(visible) => {
+          reportedVisible = visible.length;
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Page 001")).toBeTruthy();
+    expect(reportedVisible).toBe(100);
+  });
+});
+
+describe("MovePageDialog", () => {
+  it("saves the draft with the loaded timestamp and reports the publish reminder", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ doc: { id: "p-team" } }));
+
+    const onMoved =
+      vi.fn<
+        (result: {
+          parentPage: string | null;
+          page: { updatedAt: string };
+        }) => void
+      >();
+
+    const onClose = vi.fn<() => void>();
+
+    render(
+      <MovePageDialog
+        open
+        apiRoute="/web-studio/api"
+        page={TEAM_PAGE}
+        pages={PAGES}
+        onMoved={onMoved}
+        onClose={onClose}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "New parent page About (/about)",
+      }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: /Who we are/ }));
+
+    expect(
+      within(dialog).getByText("New address: /who-we-are/team"),
+    ).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move page" }));
+
+    await waitFor(() => expect(onMoved).toHaveBeenCalledOnce());
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/web-studio/api/pages/p-team?draft=true&depth=0");
+    expect(init?.method).toBe("PATCH");
+    expect(init?.body).toBe(JSON.stringify({ parentPage: "p-who" }));
+    expect(new Headers(init?.headers).get("x-asym-web-studio-loaded-at")).toBe(
+      "2026-12-01T00:00:00.000Z",
+    );
+
+    expect(onMoved).toHaveBeenCalledWith({
+      page: TEAM_PAGE,
+      parentPage: "p-who",
+      message: "Not public yet. Publish “Team” to change its address.",
+    });
+  });
+
+  it("shows the 503 lock-wait message verbatim without losing the dialog", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json(
+        {
+          errors: [
+            {
+              message:
+                "Somebody else is changing the page structure. Your text is still here. Try again.",
+            },
+          ],
+        },
+        { status: 503 },
+      ),
+    );
+
+    const onMoved =
+      vi.fn<
+        (result: {
+          parentPage: string | null;
+          page: { updatedAt: string };
+        }) => void
+      >();
+
+    render(
+      <MovePageDialog
+        open
+        apiRoute="/web-studio/api"
+        page={TEAM_PAGE}
+        pages={PAGES}
+        onMoved={onMoved}
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "New parent page About (/about)",
+      }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: /Top level/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move page" }));
+
+    await expect(
+      within(dialog).findByText(
+        "Somebody else is changing the page structure. Your text is still here. Try again.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(onMoved).not.toHaveBeenCalled();
+  });
+
+  it("plans from the chosen parent’s live address, warns for unpublished parents, and notes returning to a live address", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ doc: { id: "p-team" } }));
+
+    const onMoved =
+      vi.fn<
+        (result: {
+          parentPage: string | null;
+          page: { updatedAt: string };
+        }) => void
+      >();
+
+    const movedTeamPage: SitePageSummary = {
+      id: "p-team",
+      title: "Team",
+      slug: "team",
+      family: "standard",
+      parentPage: null,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+
+    const renamedParentPages: readonly SitePageSummary[] = [
+      {
+        id: "p-about",
+        title: "About us",
+        slug: "who-we-are",
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      {
+        id: "p-draft",
+        title: "Draft parent",
+        slug: "draft-parent",
+        family: "standard",
+        parentPage: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      movedTeamPage,
+    ];
+
+    render(
+      <MovePageDialog
+        open
+        apiRoute="/web-studio/api"
+        page={movedTeamPage}
+        pages={renamedParentPages}
+        publication={{
+          status: "ready",
+          states: {
+            "p-about": "older_version_public",
+            "p-draft": "editors_only",
+            "p-team": "older_version_public",
+          },
+          visibility: {
+            "p-about": "shown",
+            "p-team": "shown",
+          },
+          paths: {
+            "p-about": "/about",
+            "p-team": "/about/team",
+          },
+        }}
+        onMoved={onMoved}
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    const picker = within(dialog).getByRole("button", {
+      name: "New parent page Top level",
+    });
+
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("option", { name: /Draft parent/ }));
+    expect(
+      within(dialog).getByRole("button", {
+        name: "New parent page Draft parent (/draft-parent)",
+      }),
+    ).toBe(picker);
+    expect(
+      within(dialog).getByText(
+        "Publish “Draft parent” first before publishing “Team” here.",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("option", { name: /About us/ }));
+    expect(
+      within(dialog).getByRole("button", {
+        name: "New parent page About us (/who-we-are)",
+      }),
+    ).toBe(picker);
+    expect(within(dialog).getByText("New address: /about/team")).toBeTruthy();
+    expect(
+      within(dialog).queryByText("New address: /who-we-are/team"),
+    ).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move page" }));
+    await waitFor(() => expect(onMoved).toHaveBeenCalledOnce());
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(onMoved).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parentPage: "p-about",
+        message: "Moved “Team” back to its live address (/about/team).",
+      }),
+    );
+  });
+
+  it.each([
+    { reason: "missing page", data: {} },
+    {
+      reason: "no parent field",
+      data: { id: "p-team", updatedAt: TEAM_PAGE.updatedAt },
+    },
+    {
+      reason: "invalid parent",
+      data: { id: "p-team", parentPage: {}, updatedAt: TEAM_PAGE.updatedAt },
+    },
+    { reason: "missing timestamp", data: { id: "p-team", parentPage: null } },
+    {
+      reason: "another page",
+      data: { id: "p-who", parentPage: null, updatedAt: TEAM_PAGE.updatedAt },
+    },
+  ])(
+    "does not confirm a top-level move from a read with $reason",
+    async ({ data }) => {
+      const moved = {
+        id: "p-team",
+        parentPage: null,
+        updatedAt: "2026-12-02T00:00:00.000Z",
+      };
+
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValueOnce(new TypeError("lost reply"))
+        .mockResolvedValueOnce(Response.json(data))
+        .mockResolvedValueOnce(Response.json(moved));
+
+      const onMoved = vi.fn<() => void>();
+
+      render(
+        <MovePageDialog
+          open
+          apiRoute="/web-studio/api"
+          page={TEAM_PAGE}
+          pages={PAGES}
+          onMoved={onMoved}
+          onClose={vi.fn<() => void>()}
+        />,
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      fireEvent.click(dialog.getByRole("button", { name: /New parent page/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Top level/ }));
+      const move = dialog.getByRole("button", { name: "Move page" });
+      fireEvent.click(move);
+      await waitFor(() => expect(move.hasAttribute("disabled")).toBe(false));
+      expect(onMoved).not.toHaveBeenCalled();
+      expect(dialog.getByRole("alert")).toBeTruthy();
+      fireEvent.click(move);
+      await waitFor(() => expect(onMoved).toHaveBeenCalledOnce());
+      expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual([
+        "PATCH",
+        "GET",
+        "GET",
+      ]);
+    },
+  );
+
+  it.each([
+    { reason: "truncated", reply: () => new Response('{"doc":') },
+    {
+      reason: "for another page",
+      reply: () => Response.json({ doc: { id: "p-who" } }),
+    },
+    {
+      reason: "for another destination",
+      reply: () =>
+        Response.json({ doc: { id: "p-team", parentPage: "p-about" } }),
+    },
+  ])(
+    "reads the saved page when a successful move reply is $reason",
+    async ({ reply }) => {
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(reply())
+        .mockResolvedValueOnce(
+          Response.json({
+            id: "p-team",
+            parentPage: null,
+            updatedAt: "2026-12-02T00:00:00.000Z",
+          }),
+        );
+
+      const onMoved = vi.fn<() => void>();
+
+      render(
+        <MovePageDialog
+          open
+          apiRoute="/web-studio/api"
+          page={TEAM_PAGE}
+          pages={PAGES}
+          onMoved={onMoved}
+          onClose={vi.fn<() => void>()}
+        />,
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      fireEvent.click(dialog.getByRole("button", { name: /New parent page/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Top level/ }));
+      fireEvent.click(dialog.getByRole("button", { name: "Move page" }));
+      await waitFor(() => expect(onMoved).toHaveBeenCalledOnce());
+      expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual([
+        "PATCH",
+        "GET",
+      ]);
+      expect(onMoved.mock.calls).toMatchObject([
+        [{ page: { updatedAt: "2026-12-02T00:00:00.000Z" }, parentPage: null }],
+      ]);
+    },
+  );
+
+  it("reconciles a lost move reply against the server before retrying so it never blames another editor", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockRejectedValueOnce(new TypeError("still offline"))
+      .mockResolvedValueOnce(
+        Response.json({
+          id: "p-team",
+          parentPage: "p-who",
+          updatedAt: "2026-12-02T00:00:00.000Z",
+        }),
+      );
+
+    const onMoved =
+      vi.fn<
+        (result: {
+          parentPage: string | null;
+          page: { updatedAt: string };
+        }) => void
+      >();
+
+    render(
+      <MovePageDialog
+        open
+        apiRoute="/web-studio/api"
+        page={TEAM_PAGE}
+        pages={PAGES}
+        onMoved={onMoved}
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    const picker = within(dialog).getByRole("button", {
+      name: /New parent page/,
+    });
+
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("option", { name: /Who we are/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move page" }));
+
+    await expect(
+      within(dialog).findByText(
+        "Couldn’t save the move. Check your connection and try again.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(picker.getAttribute("aria-invalid")).toBe("true");
+    expect(onMoved).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move page" }));
+
+    await waitFor(() => expect(onMoved).toHaveBeenCalledOnce());
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH"),
+    ).toHaveLength(1);
+    const movedCall = onMoved.mock.calls[0]?.[0];
+
+    expect(movedCall?.parentPage).toBe("p-who");
+    expect(movedCall?.page.updatedAt).toBe("2026-12-02T00:00:00.000Z");
+  });
+});

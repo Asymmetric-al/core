@@ -5,6 +5,7 @@ import {
   readInstant,
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../cms/stale-document";
+import { useOpenEditor } from "./web-studio-open-editors";
 import { resetSaveStatus, settleSave } from "./web-studio-save-status";
 
 import type {
@@ -13,6 +14,7 @@ import type {
 } from "../../../cms/stale-document";
 import type { EditorRequests } from "./web-studio-document-save";
 import type { SaveResult } from "./web-studio-save-status";
+import type { Data } from "payload";
 import type { RefObject } from "react";
 
 type DelayedAnswer = {
@@ -26,6 +28,7 @@ type DelayedAnswer = {
 
 export type LoadedSave = {
   readonly conflict: StaleDocument | null;
+  readonly original?: Data | null;
   readonly loadedAt: string | null;
   readonly owner: symbol | null;
   readonly seen: ReadonlySet<number>;
@@ -110,6 +113,7 @@ function openLoadedSave(
   savedAt: string,
   whileAway: RefObject<DelayedAnswer | null>,
   requests: EditorRequests,
+  original?: Data | null,
 ) {
   const instant = readInstant(savedAt);
 
@@ -134,6 +138,7 @@ function openLoadedSave(
 
   publish(key, {
     conflict: null,
+    original,
     loadedAt: savedAt,
     owner,
     seen: new Set([...(isSameForm ? current.seen : []), instant]),
@@ -170,7 +175,11 @@ export function advanceLoadedSave(
   });
 }
 
-export function takePageData(key: string, savedAt: string): void {
+export function takePageData(
+  key: string,
+  savedAt: string,
+  original: Data | null | undefined,
+): void {
   const current = readLoadedSave(key);
   const instant = readInstant(savedAt);
 
@@ -190,6 +199,7 @@ export function takePageData(key: string, savedAt: string): void {
   publish(key, {
     ...current,
     conflict: null,
+    original,
     loadedAt: savedAt,
     seen: new Set([...current.seen, instant]),
   });
@@ -218,6 +228,7 @@ export function refuseLoadedSave(key: string, conflict: StaleDocument): void {
 
   publish(key, {
     conflict,
+    original: current?.original,
     loadedAt: current?.loadedAt ?? null,
     owner: current?.owner ?? null,
     seen: current?.seen ?? new Set(),
@@ -295,6 +306,7 @@ export function useLoadedSave(
   collection: SaveCheckedCollection | null,
   id: string | null,
   savedAt: string | null,
+  original?: Data | null,
 ): LoadedSave | null {
   const [owner] = useState(() => Symbol("loaded save"));
   const whileAway = useRef<DelayedAnswer | null>(null);
@@ -306,11 +318,13 @@ export function useLoadedSave(
     setOpened(openRequests(key));
   }
 
+  useOpenEditor(key);
+
   useEffect(() => {
     if (key && savedAt) {
-      openLoadedSave(key, owner, savedAt, whileAway, requests);
+      openLoadedSave(key, owner, savedAt, whileAway, requests, original);
     }
-  }, [key, owner, savedAt, requests]);
+  }, [key, owner, savedAt, requests, original]);
 
   useEffect(
     () => () => {

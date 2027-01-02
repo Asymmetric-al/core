@@ -51,6 +51,7 @@ import {
 import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import {
   charge,
+  debitOf,
   disputed,
   givingFor,
   providerOf,
@@ -188,6 +189,73 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
     afterAll(() => db.end());
 
+    it("shows movement in a balance without naming the gifts in a manual payout", async () => {
+      const at = nowSeconds() - DAY;
+      const paid = payout({ created: at, automatic: false, amount: 800 });
+      const known = component({ created: at - 5, amount: 1000, fee: 59 });
+
+      const unknown = component({
+        created: at - 2,
+        amount: 90,
+        fee: 0,
+        type: "new_kind",
+        reporting_category: "unseen",
+      });
+
+      await readAll(db, id, A.account, {
+        components: [debitOf(paid), unknown, known],
+        payouts: [paid],
+        pageSize: 2,
+      });
+      const answer = await opened(paid.id);
+
+      expect(answer).toMatchObject({
+        detail: {
+          payout: { state: "not_attributable", transactionCount: null },
+          composition: null,
+          costEvidence: null,
+          balanceWindow: {
+            mode: "balance_window",
+            currency: "usd",
+            balanceType: "payments",
+            pages: 2,
+            movementCount: 3,
+            amountMinor: 290,
+            feeMinor: 59,
+            netMinor: 231,
+            unclassified: 1,
+            classifications: [
+              { class: "charge", count: 1, netMinor: 941 },
+              { class: "payout", count: 1, netMinor: -800 },
+              {
+                class: null,
+                count: 1,
+                netMinor: 90,
+                example: { type: "new_kind", reportingCategory: "unseen" },
+              },
+            ],
+          },
+        },
+      });
+
+      const window =
+        answer.state === "found" ? answer.detail.balanceWindow : null;
+
+      expect(Date.parse(window?.fromAt ?? "")).toBe((at - 5) * 1000);
+      expect(Date.parse(window?.untilAt ?? "")).toBe((at + 1) * 1000);
+      expect(Date.parse(window?.readAt ?? "")).toBeGreaterThan(at * 1000);
+
+      for (const hidden of [
+        known.id,
+        known.sha256,
+        unknown.id,
+        A.account,
+        paid.balance_transaction ?? "txn_missing",
+      ]) {
+        expect(JSON.stringify(answer)).not.toContain(hidden);
+      }
+    });
+
     it("carries a dispute that was won and a kind nobody knows, each with its own answer", async () => {
       const giving = await givingFor(db, A);
       const gift = await giving.cardGift([{ amount: 2500 }]);
@@ -214,6 +282,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       expect(answer).toMatchObject({
         detail: {
           payout: { state: "unknown_kind", differenceMinor: 0 },
+          costEvidence: null,
           composition: {
             unattributed: [
               { reason: "dispute_won", count: 1, amountMinor: -2500 },
@@ -258,6 +327,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         state: "found",
         detail: {
           payout: { differenceMinor: 0, transactionCount: 4 },
+          costEvidence: {
+            costCount: 3,
+            totalMinor: 1908,
+            missing: 0,
+            differs: 0,
+            unclassified: 0,
+          },
           composition: {
             funds: [
               { name: "Clean water", totalMinor: -601 },
@@ -271,6 +347,31 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           },
           bankAccountCount: 0,
           bankLines: [],
+        },
+      });
+    });
+
+    it("withholds the fee total when the balance lacks a listed transaction", async () => {
+      const paid = payout({ amount: 1882 });
+      const known = component();
+      const provider = providerOf({ paid, members: [known, component()] });
+      await readAll(db, id, A.account, {
+        ...provider,
+        components: [debitOf(paid), known],
+      });
+
+      const answer = await opened(paid.id);
+      expect(answer).toMatchObject({
+        detail: {
+          payout: { state: "exact" },
+          composition: { transactionFeesMinor: 118 },
+          costEvidence: {
+            costCount: 1,
+            totalMinor: null,
+            missing: 1,
+            differs: 0,
+            unclassified: 0,
+          },
         },
       });
     });

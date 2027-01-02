@@ -8,6 +8,7 @@ import {
 import {
   formatArticleDate,
   isReservedPublicPageSlug,
+  publicPageAncestorPaths,
 } from "@asym/lib/cms/public-page";
 import { isLexicalObject } from "@asym/lib/cms/public-page-renderer";
 import {
@@ -18,6 +19,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { PublicPageTrail } from "./public-page-trail";
 import { ProjectFrame, WorkerFrame } from "./release-frames";
 import { RELEASE_ARTICLE_ID } from "./release-landmarks";
 import { releaseSurface } from "./release-surface";
@@ -224,6 +226,8 @@ export default async function PublicReleasePageView({ params }: PageProps) {
     Frame = ProjectFrame;
   }
 
+  const hasAncestors = publicPageAncestorPaths(path).length > 0;
+
   return (
     <>
       <Suspense fallback={null}>
@@ -233,6 +237,15 @@ export default async function PublicReleasePageView({ params }: PageProps) {
         id={RELEASE_ARTICLE_ID}
         className="mx-auto w-full max-w-5xl px-4 pt-24 pb-16 wrap-anywhere sm:px-6 sm:pt-28 lg:px-8"
       >
+        {hasAncestors ? (
+          <Suspense fallback={<div aria-hidden="true" className="mb-4 h-5" />}>
+            <PublicPageTrail
+              host={host}
+              path={path}
+              currentTitle={page.title}
+            />
+          </Suspense>
+        ) : null}
         <header className="mb-8 space-y-3">
           {page.articleDate ? (
             <time

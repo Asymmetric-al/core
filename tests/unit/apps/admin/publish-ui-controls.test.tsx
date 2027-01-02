@@ -32,6 +32,8 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
+import { setLimitForTest } from "../../../fixtures/cms-capacity";
+import { OldAddresses } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/old-addresses";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import { createPublishNotice } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-notice";
 import { buildNativeDocumentStateItems } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
@@ -54,6 +56,14 @@ import {
 import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import type { DocumentPublishControlsProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
+
+function fetchCallUrl(input: RequestInfo | URL): string {
+  if (input instanceof Request) {
+    return input.url;
+  }
+
+  return input instanceof URL ? input.toString() : input;
+}
 
 type MockDocumentInfo = {
   id: string;
@@ -161,6 +171,7 @@ function releaseControls(
       navigationUpdatedAt={null}
       modified={false}
       headState={releaseHead.data}
+      onCheckAddress={releaseHead.refetch}
       onChanged={() => {
         runDetached(releaseHead.refetch());
       }}
@@ -177,11 +188,22 @@ const ASSET_ID = "55555555-5555-4555-8555-555555555555";
 const fetchMock = vi.fn<typeof fetch>();
 
 function StandalonePublishControls(
-  props: Omit<DocumentPublishControlsProps, "publishNotice">,
+  props: Omit<
+    DocumentPublishControlsProps,
+    "publishNotice" | "onCheckAddress"
+  > & {
+    onCheckAddress?: DocumentPublishControlsProps["onCheckAddress"];
+  },
 ) {
   const [publishNotice] = useState(createPublishNotice);
 
-  return <DocumentPublishControls {...props} publishNotice={publishNotice} />;
+  return (
+    <DocumentPublishControls
+      onCheckAddress={vi.fn<DocumentPublishControlsProps["onCheckAddress"]>()}
+      {...props}
+      publishNotice={publishNotice}
+    />
+  );
 }
 
 async function openPageWithMenu() {
@@ -279,6 +301,294 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("Old web addresses", () => {
+  const history = {
+    rows: [
+      { path: "/first", revision: null },
+      { path: "/manual", revision: ASSET_ID },
+    ],
+    hidden: 1,
+    more: false,
+  };
+
+  const openWith = async (
+    first: { rows: object[]; hidden: number; more: boolean },
+    automatic = true,
+  ) => {
+    fetchMock.mockResolvedValueOnce(Response.json(first));
+    render(
+      <OldAddresses
+        apiRoute="/web-studio/api"
+        siteId={SITE_ID}
+        docId={DOC_ID}
+        automatic={automatic}
+      />,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Old web addresses" }));
+
+    return within(await screen.findByRole("dialog"));
+  };
+
+  const open = async () => {
+    const dialog = await openWith(history);
+    await dialog.findByText("Protected automatically");
+
+    return dialog;
+  };
+
+  it("uses the address time limit for both reading and repairing a link", async ({
+    onTestFinished,
+  }) => {
+    setLimitForTest("address.requestTime", 4321);
+    const timeouts = vi.spyOn(AbortSignal, "timeout");
+    onTestFinished(() => timeouts.mockRestore());
+    const dialog = await open();
+    expect(timeouts).toHaveBeenCalledWith(4321);
+    timeouts.mockClear();
+    fireEvent.click(dialog.getByRole("button", { name: "Remove /manual" }));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Changed" }, { status: 409 }),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    await dialog.findByRole("alert");
+    expect(timeouts).toHaveBeenCalledWith(4321);
+  });
+
+  it("shows automatic links without actions, counts hidden addresses and confirms removal against the reviewed revision", async () => {
+    const dialog = await open();
+    expect(dialog.getByText("1 address is hidden for safety.")).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: /first/ })).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Remove /manual" }));
+    expect(
+      dialog.getByText(
+        "Visitors at /manual will see “Page not found”. Links to it in your menus disappear. This address stays reserved.",
+      ),
+    ).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: "This address changed. Check it again." },
+        { status: 409 },
+      ),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain(
+      "This address changed",
+    );
+    expect(
+      JSON.parse(z.string().parse(fetchMock.mock.calls[1]?.[1]?.body)),
+    ).toMatchObject({
+      siteId: SITE_ID,
+      revision: ASSET_ID,
+      targetReleaseId: null,
+      path: "/manual",
+    });
+  });
+
+  const changedSince = (path: string) =>
+    `Your change to ${path} was saved, but this address or its page has changed since. Open the address to check where it leads now.`;
+
+  it.each([true, false])("retry still current: %s", async (current) => {
+    const dialog = await open();
+
+    const pages = {
+      pages: [{ releaseId: VER_ID, title: "Welcome", path: "/welcome" }],
+    };
+
+    fetchMock.mockResolvedValueOnce(Response.json(pages));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Fix an old web address" }),
+    );
+    const address = dialog.getByLabelText<HTMLInputElement>("Old web address");
+    fireEvent.change(address, { target: { value: "/typed" } });
+    fireEvent.click(
+      await dialog.findByRole("button", { name: /Welcome.*welcome/ }),
+    );
+    expect(document.activeElement).toBe(
+      dialog.getByRole("button", { name: "Choose a different page" }),
+    );
+    expect(dialog.getByText(/Visitors at .*typed.*Welcome/)).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Choose another address." }, { status: 409 }),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm fix" }));
+    await dialog.findByRole("alert");
+    expect(address.value).toBe("/typed");
+    fireEvent.change(address, { target: { value: "/corrected" } });
+    fetchMock.mockRejectedValueOnce(new TypeError("lost reply"));
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm fix" }));
+    const retry = await dialog.findByRole("button", { name: "Try again" });
+    const body = fetchMock.mock.calls.at(-1)?.[1]?.body;
+
+    const request = z
+      .object({ requestKey: z.guid() })
+      .parse(JSON.parse(z.string().parse(body)));
+
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({ revision: request.requestKey, current }),
+      )
+      .mockResolvedValueOnce(Response.json(history));
+    fireEvent.click(retry);
+    await dialog.findByText("Protected automatically");
+    expect(fetchMock.mock.calls.at(-2)?.[1]?.body).toBe(body);
+    expect(
+      dialog.getByText(
+        current
+          ? "Old web address updated. /corrected now leads to “Welcome”. You can change it under Old web addresses on that page."
+          : changedSince("/corrected"),
+      ),
+    ).toBeTruthy();
+  });
+
+  it.each([true, false])("removal still current: %s", async (current) => {
+    const dialog = await open();
+    fireEvent.click(dialog.getByRole("button", { name: "Remove /manual" }));
+    fetchMock.mockRejectedValueOnce(new TypeError("lost reply"));
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    const retry = await dialog.findByRole("button", { name: "Try again" });
+
+    fetchMock.mockImplementationOnce(async (_input, init) =>
+      Response.json({
+        current,
+        revision: z
+          .object({ requestKey: z.guid() })
+          .parse(JSON.parse(z.string().parse(init?.body))).requestKey,
+      }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ rows: [], hidden: 0, more: false }),
+    );
+    fireEvent.click(retry);
+    await dialog.findByText("No old addresses yet.");
+    await expect(
+      dialog.findByText(
+        current
+          ? "Old web address updated. Visitors at /manual now see “Page not found”."
+          : changedSince("/manual"),
+      ),
+    ).resolves.toBeTruthy();
+  });
+
+  it("asks for the next batch after the configured number of old addresses", async () => {
+    setLimitForTest("address.historyRows", 2);
+    const dialog = await openWith({ ...history, more: true });
+    await dialog.findByText("Showing 1–2.");
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...history, rows: [history.rows[0]] }),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await dialog.findByText("Showing 3–3.");
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("offset=2");
+  });
+
+  it("keeps the list and the keyboard's place while more old addresses load, and says which ones are shown", async () => {
+    const dialog = await openWith({
+      rows: Array.from({ length: 20 }, (_, index) => ({
+        path: `/old-${index + 1}`,
+        revision: null,
+      })),
+      hidden: 0,
+      more: true,
+    });
+
+    await dialog.findByText("Showing 1–20.");
+    const later = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(later.promise);
+    const next = dialog.getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
+    await dialog.findByText("Checking old addresses…");
+    expect(next.hasAttribute("disabled")).toBe(false);
+    expect(dialog.getByText("/old-1")).toBeTruthy();
+    expect(document.activeElement).toBe(next);
+    later.resolve(
+      Response.json({
+        rows: [{ path: "/old-21", revision: null }],
+        hidden: 0,
+        more: false,
+      }),
+    );
+    await dialog.findByText("Showing 21–21.");
+    expect(document.activeElement).toBe(next);
+    const earlier = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(earlier.promise);
+    const previous = dialog.getByRole("button", { name: "Previous" });
+    previous.focus();
+    fireEvent.click(previous);
+    await dialog.findByText("Checking old addresses…");
+    expect(previous.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(previous);
+    earlier.resolve(
+      Response.json({
+        rows: [{ path: "/old-1", revision: null }],
+        hidden: 0,
+        more: true,
+      }),
+    );
+    await dialog.findByText("Showing 1–1.");
+    expect(document.activeElement).toBe(previous);
+  });
+
+  it("keeps the keyboard's place while more pages load in the page search", async () => {
+    setLimitForTest("address.searchCharacters", 8);
+    setLimitForTest("page.addressCharacters", 13);
+    setLimitForTest("address.targetRows", 1);
+    const dialog = await open();
+
+    const page = (title: string, more: boolean) =>
+      Response.json({
+        pages: [{ releaseId: VER_ID, title, path: "/welcome" }],
+        more,
+      });
+
+    fetchMock.mockResolvedValueOnce(page("Welcome", true));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Fix an old web address" }),
+    );
+    await dialog.findByRole("button", { name: /Welcome/ });
+
+    expect(dialog.getByLabelText("Find a listed page")).toHaveProperty(
+      "maxLength",
+      8,
+    );
+    expect(dialog.getByLabelText("Old web address")).toHaveProperty(
+      "maxLength",
+      14,
+    );
+
+    for (const [name, title, more] of [
+      ["Next", "Later", false],
+      ["Previous", "Earlier", true],
+    ] as const) {
+      const answer = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(answer.promise);
+      const control = dialog.getByRole("button", { name });
+      control.focus();
+      fireEvent.click(control);
+      await dialog.findByText("Looking for pages…");
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toContain(
+        name === "Next" ? "offset=1" : "offset=0",
+      );
+      expect(control.hasAttribute("disabled")).toBe(false);
+      expect(document.activeElement).toBe(control);
+      answer.resolve(page(title, more));
+      await dialog.findByRole("button", { name: new RegExp(title) });
+      expect(document.activeElement).toBe(control);
+    }
+  });
+
+  it("promises automatic protection only on pages that have it", async () => {
+    const empty = { rows: [], hidden: 0, more: false };
+    const dialog = await openWith(empty, false);
+    expect(
+      dialog.getByText("You can fix a link from an older website."),
+    ).toBeTruthy();
+    expect(dialog.queryByText(/protected automatically/)).toBeNull();
+  });
+});
+
 describe("Web Studio publish recovery", () => {
   const success = {
     intentId: VER_ID,
@@ -306,51 +616,62 @@ describe("Web Studio publish recovery", () => {
     current: string | null = null,
     addressChanging = false,
     reach: "listed" | "link_only" = "listed",
-    orgDefaultReach: "listed" | "link_only" = "listed",
-    oldLinksCanFollow = true,
-  ) => (
-    <StandalonePublishControls
-      headAvailable
-      apiRoute="/web-studio/api"
-      docKind="page"
-      docId={DOC_ID}
-      siteId={SITE_ID}
-      locale="en"
-      latestVersionId={VER_ID}
-      navigationUpdatedAt={null}
-      pageUpdatedAt={savedAt}
-      modified={false}
-      headState={{
-        siteHost: null,
-        canPublish: true,
-        orgDefaultReach,
-        latestVersionId: VER_ID,
-        confirmationScope: scope,
-        addressChanging,
-        oldLinksCanFollow,
-        head: current
-          ? {
-              id: VER_ID,
-              status: "live",
-              path: "/about",
-              releaseId: current,
-              headRevision: 1,
-              reach,
-              sourceVersionId: VER_ID,
-              sourceUpdatedAt: savedAt,
-              withdrawalCause: null,
-              publishedAt: savedAt,
-              updatedAt: savedAt,
-            }
-          : null,
-        siteNavigations: [
-          { id: NAV_ID, label: "Main Menu", updatedAt: savedAt },
-        ],
-      }}
-      onChanged={onChanged}
-      onAccessDenied={onAccessDenied}
-    />
-  );
+    orgDefaultReach: "listed" | "link_only" | null = "listed",
+    oldLinksCanFollow: boolean | null = true,
+    canReplace = true,
+  ) => {
+    let plannedPath: string | undefined;
+
+    if (current) {
+      plannedPath = addressChanging ? "/about-us" : "/about";
+    }
+
+    return (
+      <StandalonePublishControls
+        headAvailable
+        apiRoute="/web-studio/api"
+        docKind="page"
+        docId={DOC_ID}
+        siteId={SITE_ID}
+        locale="en"
+        latestVersionId={VER_ID}
+        navigationUpdatedAt={null}
+        pageUpdatedAt={savedAt}
+        modified={false}
+        headState={{
+          siteHost: null,
+          canPublish: true,
+          orgDefaultReach,
+          latestVersionId: VER_ID,
+          confirmationScope: scope,
+          addressChanging,
+          plannedPath,
+          oldLinksCanFollow: oldLinksCanFollow ?? undefined,
+          canReplace,
+          head: current
+            ? {
+                id: VER_ID,
+                status: "live",
+                path: "/about",
+                releaseId: current,
+                headRevision: 1,
+                reach,
+                sourceVersionId: VER_ID,
+                sourceUpdatedAt: savedAt,
+                withdrawalCause: null,
+                publishedAt: savedAt,
+                updatedAt: savedAt,
+              }
+            : null,
+          siteNavigations: [
+            { id: NAV_ID, label: "Main Menu", updatedAt: savedAt },
+          ],
+        }}
+        onChanged={onChanged}
+        onAccessDenied={onAccessDenied}
+      />
+    );
+  };
 
   const start = async (scope = "first") => {
     const view = render(editor(scope));
@@ -793,7 +1114,253 @@ describe("Web Studio publish recovery", () => {
     });
   });
 
+  it("makes no promise about old links before choosing reach", async () => {
+    render(editor("first", ASSET_ID, true, "listed", null));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText(/Old links/)).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: /^Listed/ }));
+    expect(
+      dialog.getByText("Old links will keep working automatically."),
+    ).toBeTruthy();
+  });
+
+  it("offers no replacement when the live release is outside ordinary page history", async () => {
+    render(editor("first", ASSET_ID, false, "listed", "listed", false, false));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    expect(
+      dialog.getByText("Visitors will see “Page not found”."),
+    ).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Withdraw now" })).toBeTruthy();
+  });
+
+  it("gives no verdict on earlier links when the source check fails", async () => {
+    render(editor("first", ASSET_ID, true, "listed", "listed", null));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText(/Old links/)).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: /^Link only/ }));
+    expect(dialog.queryByText(/Old links/)).toBeNull();
+  });
+
+  const pickPageForWithdrawal = async () => {
+    render(editor("first", ASSET_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const reason = dialog.getByLabelText<HTMLTextAreaElement>("Reason");
+    fireEvent.change(reason, { target: { value: "Camp ended" } });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        pages: [{ releaseId: VER_ID, title: "Camp guide", path: "/guide" }],
+      }),
+    );
+    const choice = dialog.getByRole("checkbox");
+    fireEvent.click(choice);
+    const page = await dialog.findByRole("button", { name: /Camp guide/ });
+
+    const confirm = dialog.getByRole<HTMLButtonElement>("button", {
+      name: "Withdraw now",
+    });
+
+    return { dialog, choice, confirm, reason, page };
+  };
+
+  it("explains that automatic addresses follow a withdrawal destination but manual repairs stop", async () => {
+    const { dialog, page } = await pickPageForWithdrawal();
+    expect(
+      dialog.queryByText("Visitors will see “Page not found”."),
+    ).toBeNull();
+    expect(dialog.getByText(/Choose a listed page/)).toBeTruthy();
+    fireEvent.click(page);
+    expect(
+      dialog.getByText(/automatically protected addresses.*Camp guide/),
+    ).toBeTruthy();
+    expect(dialog.getByText(/fixed by hand.*Page not found/)).toBeTruthy();
+  });
+
+  it.each(["choose again", "withdraw without one"])(
+    "recovers from a changed destination without losing the reason, then lets staff %s",
+    async (mode) => {
+      const { dialog, page, choice, confirm, reason } =
+        await pickPageForWithdrawal();
+
+      fireEvent.click(page);
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json(
+            {
+              code: "destination_changed",
+              error: "Choose a current destination.",
+            },
+            { status: 409 },
+          ),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            pages: [{ releaseId: NAV_ID, title: "New guide", path: "/new" }],
+          }),
+        );
+      fireEvent.click(confirm);
+      await dialog.findByText("Choose a current destination.");
+      expect(reason.value).toBe("Camp ended");
+      expect(confirm.disabled).toBe(true);
+      expect(dialog.queryByText(/Camp guide/)).toBeNull();
+      const updated = await dialog.findByRole("button", { name: /New guide/ });
+      fireEvent.click(mode === "choose again" ? updated : choice);
+      expect(confirm.disabled).toBe(false);
+      expect(dialog.queryByText("Choose a current destination.")).toBeNull();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ status: "withdrawn", withdrawnReleaseId: ASSET_ID }),
+      );
+      vi.useFakeTimers();
+      fireEvent.click(confirm);
+      await tick(0);
+      await tick(1000);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(spoken).toContain("Withdrawn");
+
+      const sent = z
+        .record(z.string(), z.unknown())
+        .parse(
+          JSON.parse(z.string().parse(fetchMock.mock.calls.at(-1)?.[1]?.body)),
+        );
+
+      expect(sent).toMatchObject({
+        reason: "Camp ended",
+        expectedReleaseId: ASSET_ID,
+      });
+      expect(sent.replacementReleaseId).toBe(
+        mode === "choose again" ? NAV_ID : undefined,
+      );
+    },
+  );
+
+  it("blocks a changed source even if the publisher clears the replacement", async () => {
+    const { dialog, page, choice, confirm, reason } =
+      await pickPageForWithdrawal();
+
+    fireEvent.click(page);
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code: "live_release_changed" }, { status: 409 }),
+    );
+    fireEvent.click(confirm);
+    await dialog.findByText(/Check which version is published/);
+    fireEvent.click(choice);
+    expect(confirm.disabled).toBe(true);
+    expect(reason.value).toBe("Camp ended");
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it("keeps withdrawal available when replacement search fails", async () => {
+    render(editor("first", ASSET_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog.getByText("Visitors will see “Page not found”."),
+    ).toBeTruthy();
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+
+    const choice = dialog.getByRole("checkbox", {
+      name: "Send visitors to another page instead",
+    });
+
+    fireEvent.click(choice);
+    await expect(
+      dialog.findByText(/couldn’t load pages/),
+    ).resolves.toBeTruthy();
+
+    const confirm = dialog.getByRole<HTMLButtonElement>("button", {
+      name: "Withdraw now",
+    });
+
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(choice);
+    expect(confirm.disabled).toBe(false);
+  });
+
+  it("checks the chosen replacement on retry and on the closing receipt after losing a reply", async () => {
+    render(editor("first", ASSET_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "Retired" },
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        pages: [{ releaseId: VER_ID, title: "Welcome", path: "/welcome" }],
+      }),
+    );
+    fireEvent.click(
+      dialog.getByRole("checkbox", {
+        name: "Send visitors to another page instead",
+      }),
+    );
+    fireEvent.click(
+      await dialog.findByRole("button", { name: /Welcome.*welcome/ }),
+    );
+    expect(document.activeElement).toBe(
+      dialog.getByRole("button", { name: "Choose a different page" }),
+    );
+    expect(dialog.getByText(/Visitors.*Welcome.*welcome/)).toBeTruthy();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("lost"))
+      .mockResolvedValueOnce(
+        Response.json({
+          alreadyWithdrawn: true,
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+          replaced: false,
+        }),
+      );
+    vi.useFakeTimers();
+    fireEvent.click(dialog.getByRole("button", { name: "Withdraw now" }));
+    await tick(1000);
+
+    const bodies = fetchMock.mock.calls
+      .slice(1)
+      .map(([, request]) =>
+        z
+          .record(z.string(), z.unknown())
+          .parse(JSON.parse(z.string().parse(request?.body))),
+      );
+
+    expect(bodies).toEqual([
+      expect.objectContaining({
+        expectedReleaseId: ASSET_ID,
+        replacementReleaseId: VER_ID,
+      }),
+      bodies[0],
+      expect.objectContaining({
+        requestKey: ASSET_ID,
+        withdrawal: true,
+        replacementReleaseId: VER_ID,
+      }),
+    ]);
+    expect(spoken).toContain("Withdrawn");
+  });
+
   it("describes the fate of old links as the publisher changes reach, including the organization default", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({
+        path: "/about-us",
+        rootBlocker: null,
+        count: 0,
+        matches: 0,
+        blockerCount: 0,
+        tooLarge: false,
+        digest: "a".repeat(64),
+        rows: [],
+      }),
+    );
+
     const { rerender } = render(
       editor("first", ASSET_ID, true, "listed", "link_only"),
     );
@@ -837,8 +1404,27 @@ describe("Web Studio publish recovery", () => {
       const dialog = within(await screen.findByRole("dialog"));
       const notice = "Old links will keep working automatically.";
       expect(dialog.queryByText(notice)).toBeNull();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/about-us",
+          rootBlocker: null,
+          count: 0,
+          matches: 0,
+          blockerCount: 0,
+          tooLarge: false,
+          digest: "a".repeat(64),
+          rows: [],
+        }),
+      );
       rerender(editor("first", ASSET_ID, true, reach));
       expect(dialog.getByText(notice)).toBeTruthy();
+      await waitFor(() =>
+        expect(
+          dialog.getByRole<HTMLButtonElement>("button", {
+            name: "Publish now",
+          }).disabled,
+        ).toBe(false),
+      );
       fetchMock.mockResolvedValueOnce(
         Response.json(
           { code: "address_reserved", error: refusal },
@@ -847,7 +1433,11 @@ describe("Web Studio publish recovery", () => {
       );
       fireEvent.click(dialog.getByRole("button", { name: "Publish now" }));
       await expect(dialog.findByText(refusal)).resolves.toBeTruthy();
-      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(
+        fetchMock.mock.calls.filter(([url]) =>
+          fetchCallUrl(url).includes("/web-studio/publish"),
+        ),
+      ).toHaveLength(1);
     },
   );
 
@@ -1093,6 +1683,7 @@ describe("Web Studio publish recovery", () => {
             navigationUpdatedAt={null}
             modified={false}
             headState={releaseHead.data}
+            onCheckAddress={releaseHead.refetch}
             onAccessDenied={releaseHead.forgetConfirmed}
             onChanged={() => {
               runDetached(releaseHead.refetch());
@@ -1547,6 +2138,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           canPublish: true,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
+          plannedPath: "/about",
           head: {
             id: "66666666-6666-4666-8666-666666666666",
             status: "live",
@@ -1605,7 +2197,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const withdrawDialog = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     fireEvent.click(
@@ -1746,10 +2338,12 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       {
         docKind = "page",
         hiddenPagePaths,
+        replacedMenuPaths,
         formSection,
       }: {
         docKind?: "page" | "navigation";
         hiddenPagePaths?: string[];
+        replacedMenuPaths?: string[];
         formSection?: number;
       } = {},
     ) => {
@@ -1774,6 +2368,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             missingPagePaths,
             formSection,
             hiddenPagePaths,
+            replacedMenuPaths,
             linksToEmptyGivingList,
             head: null,
             siteNavigations: [],
@@ -1855,7 +2450,11 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       ],
       [
         ["/about/team"],
-        "This page links to /about/team. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+        "This page links to /about/team, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link.",
+      ],
+      [
+        ["/give/special"],
+        "This page links to /give/special. No page can have that address, so visitors will see “Page not found” there. Change the link.",
       ],
       [
         ["/choose-organization/start", "/operator%20"],
@@ -1928,6 +2527,28 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       },
     );
 
+    it.each([
+      [
+        ["/camp"],
+        "The link to /camp won’t show in this menu until that page is published again. Publish it or link to another page.",
+      ],
+      [
+        ["/camp", "/team"],
+        "The links to /camp and /team won’t show in this menu until those pages are published again. Publish them or link to other pages.",
+      ],
+    ] as const)(
+      "explains why a menu omits replaced pages %j",
+      async (paths, message) => {
+        const dialog = await openDialog([], false, {
+          docKind: "navigation",
+          replacedMenuPaths: [...paths],
+        });
+
+        expect(within(dialog).getByRole("alert").textContent).toBe(message);
+        await publishes(dialog);
+      },
+    );
+
     it("AL-2671 FR-181: calls a menu a menu", async () => {
       const dialog = await openDialog(["/give", "/help", null], true, {
         docKind: "navigation",
@@ -1939,9 +2560,24 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           .getAllByRole("alert")
           .map((alert) => alert.textContent),
       ).toEqual([
-        "This menu links to /give, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. It also links to /help. No page can have that address, so visitors will see “Page not found” there. Change the link. We couldn’t check every link on this menu, so check the others after you publish.",
-        "This menu links to /team, which is published but not showing to visitors, so they will see “Page not found” there. Open that page in Web Studio to see why, or change the link.",
+        "This menu links to /give, which isn’t published. Visitors can’t open it from this menu. Change the link or publish that page. It also links to /help. No page can have that address, so visitors will see “Page not found” there. Change the link. We couldn’t check every link on this menu, so check the others after you publish.",
+        "This menu links to /team, which is published but not showing to visitors, so they can’t open it from this menu. Open that page in Web Studio to see why, or change the link.",
         "This menu links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.",
+      ]);
+      cleanup();
+
+      const several = await openDialog(["/About", "/give"], false, {
+        docKind: "navigation",
+        hiddenPagePaths: ["/news", "/team"],
+      });
+
+      expect(
+        within(several)
+          .getAllByRole("alert")
+          .map((alert) => alert.textContent),
+      ).toEqual([
+        "This menu links to /About and /give, which aren’t published. Visitors can’t open them from this menu. Change the links or publish those pages. Page addresses have no capital letters, so write /about.",
+        "This menu links to /news and /team, which are published but not showing to visitors, so they can’t open them from this menu. Open those pages in Web Studio to see why, or change the links.",
       ]);
       cleanup();
 
@@ -1981,6 +2617,12 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         head: null,
         siteNavigations: [],
       };
+
+      expect(
+        releaseHeadPayload.parse({ ...answer, replacedMenuPaths: ["/camp"] }),
+      ).toMatchObject({
+        replacedMenuPaths: ["/camp"],
+      });
 
       const read = (missingPagePaths: unknown) =>
         releaseHeadPayload.parse({ ...answer, missingPagePaths })
@@ -2051,7 +2693,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const dialog = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     expect(within(dialog).queryByText(/newer version/i)).toBeNull();
@@ -2094,9 +2736,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expectedReleaseId: RELEASE_N,
     });
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(screen.getByRole("dialog", { name: /Withdraw from site/i })).toBe(
-      dialog,
-    );
+    expect(
+      screen.getByRole("dialog", { name: /Withdraw from the website/i }),
+    ).toBe(dialog);
   });
 
   it("3b publish help: before a publish is confirmed, the dialog states what the name check refuses and what it does not catch, and the confirm button is described by it", async () => {
@@ -2889,6 +3531,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           canPublish: true,
           orgDefaultReach: "listed",
           latestVersionId: VER_ID,
+          plannedPath: path,
           head: {
             id: "66666666-6666-4666-8666-666666666666",
             status: "live",
@@ -3144,6 +3787,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       canPublish: true,
       orgDefaultReach: "listed" as const,
       latestVersionId: VER_ID,
+      plannedPath: "/about",
       head: {
         id: "66666666-6666-4666-8666-666666666666",
         status: "live" as const,
@@ -3189,6 +3833,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
                     navigationUpdatedAt={null}
                     modified={modified}
                     headState={liveHead}
+                    onCheckAddress={vi.fn<
+                      DocumentPublishControlsProps["onCheckAddress"]
+                    >()}
                     onChanged={onChanged}
                   />,
                   publishTarget,
@@ -3277,7 +3924,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const withdrawDialog = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     expect(editorSubmit).not.toHaveBeenCalled();
@@ -3308,7 +3955,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const withdrawDialogAgain = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     fireEvent.change(within(withdrawDialogAgain).getByLabelText("Reason"), {
@@ -3513,6 +4160,1040 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       expect(result.current.status).toBe("idle");
       expect(result.current.siteId).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("AL-1354 page branch review in publish dialog", () => {
+    const DIGEST_A = "a".repeat(64);
+    const DIGEST_B = "b".repeat(64);
+
+    const branchPublishBodySchema = z.object({
+      branchDigest: z.string(),
+      requestKey: z.string(),
+    });
+
+    function livePageProps({
+      onCheckAddress = vi.fn<DocumentPublishControlsProps["onCheckAddress"]>(),
+      browserParent,
+      serverParent,
+      plannedPath = "/who-we-are",
+      addressBlockingMessage,
+      orgDefaultReach = "listed",
+      status = "live",
+      addressChanging = true,
+      oldLinksCanFollow = true,
+    }: {
+      onCheckAddress?: DocumentPublishControlsProps["onCheckAddress"];
+      browserParent?: string;
+      serverParent?: string;
+      plannedPath?: string | null;
+      addressBlockingMessage?: string;
+      orgDefaultReach?: "listed" | "link_only" | null;
+      status?: "live" | "withdrawn";
+      addressChanging?: boolean;
+      oldLinksCanFollow?: boolean;
+    } = {}) {
+      return (
+        <StandalonePublishControls
+          headAvailable
+          apiRoute="/web-studio/api"
+          docKind="page"
+          docId={DOC_ID}
+          siteId={SITE_ID}
+          locale="en"
+          latestVersionId={VER_ID}
+          navigationUpdatedAt={null}
+          pageUpdatedAt="2026-12-01T07:00:00.000Z"
+          modified={false}
+          parentBlockingMessage={browserParent ?? null}
+          headState={releaseHeadPayload.parse({
+            parentBlockingMessage: serverParent,
+            addressBlockingMessage,
+            siteHost: "hope.example",
+            canPublish: true,
+            orgDefaultReach,
+            latestVersionId: VER_ID,
+            latestVersionUpdatedAt: "2026-12-01T07:00:00.000Z",
+            confirmationScope: "branch-scope",
+            addressChanging,
+            plannedPath: plannedPath ?? undefined,
+            oldLinksCanFollow,
+            head: {
+              id: VER_ID,
+              status,
+              path: status === "live" ? "/about" : null,
+              releaseId: status === "live" ? ASSET_ID : null,
+              headRevision: 2,
+              reach: status === "live" ? "listed" : null,
+              sourceVersionId: VER_ID,
+              sourceUpdatedAt: "2026-12-01T07:00:00.000Z",
+              withdrawalCause: status === "withdrawn" ? "manual" : null,
+              publishedAt: "2026-12-01T07:00:00.000Z",
+              updatedAt: "2026-12-01T07:00:00.000Z",
+            },
+            siteNavigations: [],
+          })}
+          onCheckAddress={onCheckAddress}
+          onChanged={vi.fn<() => void>()}
+        />
+      );
+    }
+
+    it("says nothing about an address change or old links when plannedPath is absent", async () => {
+      render(
+        livePageProps({
+          plannedPath: null,
+          addressChanging: true,
+        }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = await screen.findByRole("dialog");
+
+      expect(dialog.textContent).not.toContain(
+        "Old links will keep working automatically.",
+      );
+      expect(dialog.textContent).not.toContain(
+        "Old links to this page will stop working.",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("withholds old-links claims until a reach is chosen when no organization default is set", async () => {
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/who-we-are",
+          rootBlocker: null,
+          count: 0,
+          matches: 0,
+          blockerCount: 0,
+          tooLarge: false,
+          digest: DIGEST_A,
+          rows: [],
+        }),
+      );
+
+      render(livePageProps({ orgDefaultReach: null }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = await screen.findByRole("dialog");
+
+      expect(dialog.textContent).not.toContain(
+        "Old links will keep working automatically.",
+      );
+      expect(dialog.textContent).not.toContain(
+        "Old links to this page will stop working.",
+      );
+
+      fireEvent.click(
+        within(dialog).getByRole("radio", { name: /^Link only/ }),
+      );
+      expect(dialog.textContent).toContain(
+        "Old links to this page will stop working.",
+      );
+
+      fireEvent.click(within(dialog).getByRole("radio", { name: /^Listed/ }));
+      expect(dialog.textContent).toContain(
+        "Old links will keep working automatically.",
+      );
+    });
+
+    it("reviews moving descendants, supports View all with search and pagination, and sends branchDigest", async () => {
+      const rows = Array.from({ length: 12 }, (_, index) => ({
+        pageId: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        title: `Child ${index + 1}`,
+        oldPath: `/about/child-${index + 1}`,
+        newPath: `/who-we-are/child-${index + 1}`,
+        blocker: null,
+      }));
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/who-we-are",
+          rootBlocker: null,
+          count: 12,
+          matches: 12,
+          blockerCount: 0,
+          tooLarge: false,
+          digest: DIGEST_A,
+          rows,
+        }),
+      );
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = await screen.findByRole("dialog");
+
+      await expect(
+        within(dialog).findByText("12 pages below it move with it"),
+      ).resolves.toBeTruthy();
+
+      expect(within(dialog).getByText("Child 1")).toBeTruthy();
+      expect(within(dialog).getByText("Child 5")).toBeTruthy();
+      expect(within(dialog).queryByText("Child 6")).toBeNull();
+
+      const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+        name: "Publish and change 13 addresses",
+      });
+
+      expect(submit.disabled).toBe(false);
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "View all" }));
+      expect(within(dialog).getByText("Child 12")).toBeTruthy();
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/who-we-are",
+          rootBlocker: null,
+          count: 12,
+          matches: 1,
+          blockerCount: 0,
+          tooLarge: false,
+          digest: DIGEST_A,
+          rows: [rows[11]],
+        }),
+      );
+
+      const search = within(dialog).getByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      search.focus();
+      expect(submit.disabled).toBe(false);
+      expect(fireEvent.keyDown(search, { key: "Enter", code: "Enter" })).toBe(
+        false,
+      );
+      expect(screen.getByRole("dialog")).toBe(dialog);
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          fetchCallUrl(url).includes("/web-studio/publish"),
+        ),
+      ).toBe(false);
+
+      fireEvent.change(search, { target: { value: "Child 12" } });
+
+      await waitFor(() =>
+        expect(within(dialog).queryByText("Child 1")).toBeNull(),
+      );
+      expect(within(dialog).getByText("Child 12")).toBeTruthy();
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          intentId: VER_ID,
+          pageReleaseId: ASSET_ID,
+          alreadyFulfilled: false,
+        }),
+      );
+
+      fireEvent.click(submit);
+
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(([url]) =>
+            fetchCallUrl(url).includes("/web-studio/publish"),
+          ),
+        ).toBe(true),
+      );
+
+      const publishCall = fetchMock.mock.calls.find(([url]) =>
+        fetchCallUrl(url).includes("/web-studio/publish"),
+      );
+
+      expect(
+        JSON.parse(z.string().parse(publishCall?.[1]?.body)),
+      ).toMatchObject({
+        branchDigest: DIGEST_A,
+      });
+    });
+
+    function reviewAnswer({
+      digest = DIGEST_A,
+      title = "Team",
+      path = "/who-we-are",
+      count = 101,
+    } = {}) {
+      return Response.json({
+        path,
+        rootBlocker: null,
+        count,
+        matches: count,
+        blockerCount: 0,
+        tooLarge: false,
+        digest,
+        rows:
+          count === 0
+            ? []
+            : [
+                {
+                  pageId: "88888888-8888-4888-8888-888888888888",
+                  title,
+                  oldPath: "/about/team",
+                  newPath: `${path}/team`,
+                  blocker: null,
+                },
+              ],
+      });
+    }
+
+    it("shows a refused address without offering to check it again", async () => {
+      const message = "This web address is reserved. Publish “Giving” first.";
+
+      render(
+        livePageProps({ plannedPath: null, addressBlockingMessage: message }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      expect(dialog.getByText(message)).toBeTruthy();
+      expect(dialog.queryByText(/couldn’t check/)).toBeNull();
+      expect(
+        dialog.queryByRole("button", { name: /^(Try|Check) again$/ }),
+      ).toBeNull();
+      expect(
+        dialog.getByRole("button", { name: "Publish now" }),
+      ).toHaveProperty("disabled", true);
+    });
+
+    it("keeps focus while checking and announces another failed address check", async () => {
+      const pending = Promise.withResolvers<{ isError: boolean }>();
+      const onCheckAddress = vi.fn(() => pending.promise);
+
+      render(livePageProps({ plannedPath: null, onCheckAddress }));
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const failure = dialog.getByRole("alert");
+      const retry = dialog.getByRole("button", { name: /^(Try|Check) again$/ });
+      retry.focus();
+      fireEvent.click(retry);
+
+      expect(dialog.getByRole("status").textContent).toBe("Checking…");
+      expect(dialog.getByRole("button", { name: "Checking…" })).toBe(retry);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(retry);
+      fireEvent.click(retry);
+      expect(onCheckAddress).toHaveBeenCalledOnce();
+
+      pending.resolve({ isError: false });
+      await dialog.findByRole("button", { name: "Check again" });
+      const repeated = dialog.getByRole("alert");
+      expect(repeated).not.toBe(failure);
+      expect(repeated.textContent).toContain(
+        "We couldn’t check this page’s web address.",
+      );
+      expect(document.activeElement).toBe(retry);
+    });
+
+    it.each(["live", "withdrawn"] as const)(
+      "uses only the server’s parent message for a %s page",
+      async (status) => {
+        const props = {
+          status,
+          plannedPath: null,
+          browserParent: "Publish “Old parent” first.",
+        };
+
+        const view = render(livePageProps(props));
+
+        fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+        const dialog = within(await screen.findByRole("dialog"));
+
+        expect(dialog.queryByText(props.browserParent)).toBeNull();
+        expect(
+          dialog.getByText("We couldn’t check this page’s web address."),
+        ).toBeTruthy();
+        expect(
+          dialog.getByRole("button", { name: "Check again" }),
+        ).toBeTruthy();
+
+        const serverParent = "Publish “Current parent” first.";
+        view.rerender(livePageProps({ ...props, serverParent }));
+        expect(dialog.getByText(serverParent)).toBeTruthy();
+        expect(
+          dialog.queryByRole("button", { name: "Check again" }),
+        ).toBeNull();
+        expect(
+          dialog.getByRole("button", { name: "Publish now" }),
+        ).toHaveProperty("disabled", true);
+      },
+    );
+
+    it.each(["live", "withdrawn"] as const)(
+      "checks the address again before publishing a %s page",
+      async (status) => {
+        const onCheckAddress = vi.fn(async () => ({ isError: false }));
+
+        const view = render(
+          livePageProps({ status, plannedPath: null, onCheckAddress }),
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+        const dialog = within(await screen.findByRole("dialog"));
+        expect(
+          dialog.getByText("We couldn’t check this page’s web address."),
+        ).toBeTruthy();
+        expect(
+          dialog.getByRole("button", { name: "Publish now" }),
+        ).toHaveProperty("disabled", true);
+        const retry = dialog.getByRole("button", { name: "Check again" });
+        retry.focus();
+        fireEvent.click(retry);
+        expect(onCheckAddress).toHaveBeenCalledOnce();
+        expect(fetchMock).not.toHaveBeenCalled();
+        fetchMock.mockResolvedValueOnce(
+          reviewAnswer({ title: "Recovered team", count: 1 }),
+        );
+        view.rerender(livePageProps({ status }));
+        await dialog.findByText("Recovered team");
+        expect(document.activeElement).toBe(
+          dialog.getByRole("heading", { name: "Publish page" }),
+        );
+        expect(
+          dialog.getByRole("button", { name: /^Publish and change/ }),
+        ).toHaveProperty("disabled", false);
+      },
+    );
+
+    async function openBranchList(count = 101) {
+      fetchMock.mockResolvedValueOnce(reviewAnswer({ count }));
+      const view = render(livePageProps());
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      fireEvent.click(await dialog.findByRole("button", { name: "View all" }));
+
+      const search = dialog.getByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      return { view, dialog, search };
+    }
+
+    it("uses the profile for the branch search field and the next batch", async () => {
+      setLimitForTest("publish.branchSearchCharacters", 9);
+      setLimitForTest("publish.branchReviewRows", 40);
+      const { dialog, search } = await openBranchList(75);
+      expect(search).toHaveProperty("maxLength", 9);
+      fetchMock.mockResolvedValueOnce(
+        reviewAnswer({ title: "Next team", count: 75 }),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+      await dialog.findByText("Next team");
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("offset=40");
+    });
+
+    it("keeps typing and focus in one search field, ignores obsolete answers and blocks publishing until the current result arrives", async () => {
+      const { dialog, search } = await openBranchList();
+      const older = Promise.withResolvers<Response>();
+      const latest = Promise.withResolvers<Response>();
+
+      fetchMock
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(latest.promise);
+      expect(document.activeElement).toBe(search);
+
+      fireEvent.change(search, { target: { value: "T" } });
+      fireEvent.change(search, { target: { value: "Te" } });
+      expect(dialog.getByText("Updating list…")).toBeTruthy();
+      expect(dialog.getByText("Team")).toBeTruthy();
+      expect(
+        dialog.getByRole<HTMLButtonElement>("button", {
+          name: "Publish and change 102 addresses",
+        }).disabled,
+      ).toBe(true);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(z.string().parse(fetchMock.mock.calls[1]?.[0])).toContain(
+        "search=Te",
+      );
+
+      fireEvent.change(search, { target: { value: "Tea" } });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      latest.resolve(reviewAnswer({ title: "Team members" }));
+      await dialog.findByText("Team members");
+      await act(async () => {
+        older.resolve(
+          reviewAnswer({ title: "Earlier result", digest: DIGEST_B }),
+        );
+        await older.promise;
+      });
+      expect(
+        dialog.getByRole("textbox", { name: "Search affected pages" }),
+      ).toBe(search);
+      expect(document.activeElement).toBe(search);
+      expect(dialog.getByText("Team members")).toBeTruthy();
+      expect(
+        dialog.getByRole<HTMLButtonElement>("button", {
+          name: "Publish and change 102 addresses",
+        }).disabled,
+      ).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it.each(["Next", "search", "planned path"])(
+      "starts the review again when the list changes during %s",
+      async (action) => {
+        const { view, dialog, search } = await openBranchList();
+        const fresh = Promise.withResolvers<Response>();
+        const path = action === "planned path" ? "/our-story" : "/who-we-are";
+
+        fetchMock
+          .mockResolvedValueOnce(
+            reviewAnswer({ digest: DIGEST_B, title: "Unreviewed", path }),
+          )
+          .mockReturnValueOnce(fresh.promise);
+
+        if (action === "Next") {
+          fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+        } else if (action === "search") {
+          fireEvent.change(search, { target: { value: "Board" } });
+        } else {
+          view.rerender(livePageProps({ plannedPath: path }));
+        }
+
+        await dialog.findByText(
+          "The website changed while you were looking. Check the list again.",
+        );
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+
+        const retry = new URL(
+          z.string().parse(fetchMock.mock.calls[2]?.[0]),
+          "https://hope.example",
+        );
+
+        expect(retry.searchParams.get("offset")).toBe("0");
+        expect(retry.searchParams.has("search")).toBe(false);
+        expect(dialog.queryByText("Unreviewed")).toBeNull();
+        expect(
+          dialog.queryByRole("textbox", { name: "Search affected pages" }),
+        ).toBeNull();
+        expect(
+          dialog.getByRole<HTMLButtonElement>("button", { name: /^Publish/ })
+            .disabled,
+        ).toBe(true);
+        fresh.resolve(
+          reviewAnswer({ digest: DIGEST_B, title: "New start", path }),
+        );
+        await dialog.findByText("New start");
+        expect(
+          dialog.getByRole<HTMLButtonElement>("button", {
+            name: "Publish and change 102 addresses",
+          }).disabled,
+        ).toBe(false);
+        expect(
+          fetchMock.mock.calls.every(([url]) =>
+            fetchCallUrl(url).includes("/web-studio/page-branch?"),
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it("waits for a fresh answer when the search is cleared before the next result", async () => {
+      const { dialog, search } = await openBranchList();
+      const fresh = Promise.withResolvers<Response>();
+
+      fetchMock.mockReturnValueOnce(fresh.promise);
+      fireEvent.change(search, { target: { value: "T" } });
+      fireEvent.change(search, { target: { value: "" } });
+
+      const publish = dialog.getByRole<HTMLButtonElement>("button", {
+        name: /^Publish/,
+      });
+
+      expect(publish.disabled).toBe(true);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      fresh.resolve(reviewAnswer({ title: "All rows" }));
+      await dialog.findByText("All rows");
+      expect(publish.disabled).toBe(false);
+    });
+
+    it("checks the original review after a failed page read and retry", async () => {
+      const { dialog } = await openBranchList();
+
+      fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+      fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+
+      expect(
+        dialog.getByRole<HTMLButtonElement>("button", { name: /^Publish/ })
+          .disabled,
+      ).toBe(true);
+      fetchMock
+        .mockResolvedValueOnce(reviewAnswer({ digest: DIGEST_B }))
+        .mockResolvedValueOnce(
+          reviewAnswer({ digest: DIGEST_B, title: "Updated team" }),
+        );
+      fireEvent.click(retry);
+      await dialog.findByText("Updated team");
+      expect(
+        dialog.getByText(
+          "The website changed while you were looking. Check the list again.",
+        ),
+      ).toBeTruthy();
+      expect(dialog.getByRole("button", { name: "View all" })).toBeTruthy();
+    });
+
+    it("retries an unknown publish with the same request and reviewed addresses even if the planned address changes", async () => {
+      const { dialog, view } = await openBranchList();
+
+      vi.useFakeTimers();
+
+      try {
+        fetchMock.mockRejectedValue(new TypeError("offline"));
+        fireEvent.click(
+          dialog.getByRole("button", {
+            name: "Publish and change 102 addresses",
+          }),
+        );
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5500);
+        });
+        const original = fetchMock.mock.calls[1]?.[1]?.body;
+
+        expect(
+          branchPublishBodySchema.parse(JSON.parse(z.string().parse(original)))
+            .branchDigest,
+        ).toBe(DIGEST_A);
+        view.rerender(livePageProps({ plannedPath: "/our-story" }));
+        const retry = dialog.getByRole("button", { name: "Try again" });
+
+        fireEvent.click(retry);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5500);
+        });
+
+        const attempts = fetchMock.mock.calls.filter(([url]) =>
+          fetchCallUrl(url).endsWith("/publish"),
+        );
+
+        expect(attempts).toHaveLength(8);
+
+        for (const [, init] of attempts) {
+          expect(init?.body).toBe(original);
+        }
+
+        expect(
+          fetchMock.mock.calls.filter(([url]) =>
+            fetchCallUrl(url).endsWith("/publish-result"),
+          ),
+        ).toHaveLength(2);
+        expect(
+          fetchMock.mock.calls.filter(([url]) =>
+            fetchCallUrl(url).includes("/page-branch?"),
+          ),
+        ).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("shows this page’s current and new address even without moving children", async () => {
+      fetchMock.mockResolvedValueOnce(reviewAnswer({ count: 0 }));
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      await dialog.findByText("/who-we-are");
+      expect(dialog.getByText("/about")).toBeTruthy();
+    });
+
+    it("blocks publish when descendants have blockers and links to each blocked page", async () => {
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/who-we-are",
+          rootBlocker: null,
+          count: 2,
+          matches: 2,
+          blockerCount: 1,
+          tooLarge: false,
+          digest: DIGEST_A,
+          rows: [
+            {
+              pageId: "99999999-9999-4999-8999-999999999999",
+              title: "Blocked Team",
+              oldPath: "/about/team",
+              newPath: "/who-we-are/team",
+              blocker: "“/who-we-are/team” is already reserved.",
+            },
+            {
+              pageId: "88888888-8888-4888-8888-888888888888",
+              title: "History",
+              oldPath: "/about/history",
+              newPath: "/who-we-are/history",
+              blocker: null,
+            },
+          ],
+        }),
+      );
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = await screen.findByRole("dialog");
+
+      await expect(
+        within(dialog).findByText("“/who-we-are/team” is already reserved."),
+      ).resolves.toBeTruthy();
+
+      const link = within(dialog).getByRole<HTMLAnchorElement>("link", {
+        name: "Blocked Team",
+      });
+
+      expect(link.getAttribute("href")).toBe(
+        "/web-studio/collections/pages/99999999-9999-4999-8999-999999999999",
+      );
+
+      const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+        name: "Publish and change 3 addresses",
+      });
+
+      expect(submit.disabled).toBe(true);
+    });
+
+    it("re-reads the branch list after 409 branch_changed and lets the user confirm again with a new digest", async () => {
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/who-we-are",
+          rootBlocker: null,
+          count: 1,
+          matches: 1,
+          blockerCount: 0,
+          tooLarge: false,
+          digest: DIGEST_A,
+          rows: [
+            {
+              pageId: "88888888-8888-4888-8888-888888888888",
+              title: "Team",
+              oldPath: "/about/team",
+              newPath: "/who-we-are/team",
+              blocker: null,
+            },
+          ],
+        }),
+      );
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = await screen.findByRole("dialog");
+
+      const firstSubmit = await within(dialog).findByRole<HTMLButtonElement>(
+        "button",
+        { name: "Publish and change 2 addresses" },
+      );
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          {
+            code: "branch_changed",
+            error:
+              "The website changed while you were looking. Check the list again.",
+          },
+          { status: 409 },
+        ),
+      );
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/who-we-are",
+          rootBlocker: null,
+          count: 2,
+          matches: 2,
+          blockerCount: 0,
+          tooLarge: false,
+          digest: DIGEST_B,
+          rows: [
+            {
+              pageId: "88888888-8888-4888-8888-888888888888",
+              title: "Team",
+              oldPath: "/about/team",
+              newPath: "/who-we-are/team",
+              blocker: null,
+            },
+            {
+              pageId: "77777777-7777-4777-8777-777777777777",
+              title: "Board",
+              oldPath: "/about/board",
+              newPath: "/who-we-are/board",
+              blocker: null,
+            },
+          ],
+        }),
+      );
+
+      fireEvent.click(firstSubmit);
+
+      await expect(
+        within(dialog).findByText(
+          "The website changed while you were looking. Check the list again.",
+        ),
+      ).resolves.toBeTruthy();
+
+      const secondSubmit = await within(dialog).findByRole<HTMLButtonElement>(
+        "button",
+        { name: "Publish and change 3 addresses" },
+      );
+
+      expect(secondSubmit.disabled).toBe(false);
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          intentId: VER_ID,
+          pageReleaseId: ASSET_ID,
+          alreadyFulfilled: false,
+        }),
+      );
+
+      fireEvent.click(secondSubmit);
+
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.filter(([url]) =>
+            fetchCallUrl(url).includes("/web-studio/publish"),
+          ),
+        ).toHaveLength(2),
+      );
+
+      const publishCalls = fetchMock.mock.calls.filter(([url]) =>
+        fetchCallUrl(url).includes("/web-studio/publish"),
+      );
+
+      const firstBody = branchPublishBodySchema.parse(
+        JSON.parse(z.string().parse(publishCalls[0]?.[1]?.body)),
+      );
+
+      const secondBody = branchPublishBodySchema.parse(
+        JSON.parse(z.string().parse(publishCalls[1]?.[1]?.body)),
+      );
+
+      expect(firstBody.branchDigest).toBe(DIGEST_A);
+      expect(secondBody.branchDigest).toBe(DIGEST_B);
+      expect(secondBody.requestKey).not.toBe(firstBody.requestKey);
+    });
+
+    it("reviews a withdrawn page returning to live so its live children move with it", async () => {
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/who-we-are",
+          rootBlocker: null,
+          count: 1,
+          matches: 1,
+          blockerCount: 0,
+          tooLarge: false,
+          digest: DIGEST_A,
+          rows: [
+            {
+              pageId: "88888888-8888-4888-8888-888888888888",
+              title: "Team",
+              oldPath: "/about/team",
+              newPath: "/who-we-are/team",
+              blocker: null,
+            },
+          ],
+        }),
+      );
+
+      render(
+        livePageProps({
+          status: "withdrawn",
+          addressChanging: false,
+          plannedPath: "/who-we-are",
+        }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = await screen.findByRole("dialog");
+
+      await expect(
+        within(dialog).findByText("1 page below it moves with it"),
+      ).resolves.toBeTruthy();
+
+      expect(
+        within(dialog).getByRole("button", {
+          name: "Publish and change 2 addresses",
+        }),
+      ).toBeTruthy();
+    });
+
+    it("states a lower bound when the moving branch exceeds the server cap and explains how to fix blocked pages", async () => {
+      fetchMock.mockResolvedValueOnce(
+        Response.json({
+          path: "/who-we-are",
+          rootBlocker: null,
+          count: 1001,
+          matches: 1001,
+          blockerCount: 1,
+          tooLarge: true,
+          digest: DIGEST_A,
+          rows: [
+            {
+              pageId: "99999999-9999-4999-8999-999999999999",
+              title: "Blocked Team",
+              oldPath: "/about/team",
+              newPath: "/who-we-are/team",
+              blocker: "This address is already in use or reserved.",
+            },
+          ],
+        }),
+      );
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      await dialog.findByText("More than 1,000 pages below it move with it");
+      expect(
+        dialog.getByText(
+          "1 page can’t move yet. Open it, fix what its note says, publish it, then check again.",
+        ),
+      ).toBeTruthy();
+      expect(
+        dialog.getByRole<HTMLButtonElement>("button", { name: /^Publish/ })
+          .disabled,
+      ).toBe(true);
+    });
+
+    it("keeps keyboard focus on Next while loading another page of >100 moving rows", async () => {
+      const { dialog } = await openBranchList();
+      const nextPage = Promise.withResolvers<Response>();
+
+      fetchMock.mockReturnValueOnce(nextPage.promise);
+      const nextButton = dialog.getByRole("button", { name: "Next" });
+
+      nextButton.focus();
+      fireEvent.click(nextButton);
+
+      await dialog.findByText("Updating list…");
+      expect(document.activeElement).toBe(nextButton);
+      expect(nextButton.getAttribute("aria-disabled")).toBe("true");
+
+      nextPage.resolve(reviewAnswer({ title: "Row 101" }));
+      await dialog.findByText("Row 101");
+      expect(document.activeElement).toBe(nextButton);
+    });
+
+    it("shows the branch_changed refusal visibly even when no branch review is open", async () => {
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          {
+            code: "branch_changed",
+            error:
+              "The website changed while you were looking. Check the list again.",
+          },
+          { status: 409 },
+        ),
+      );
+
+      render(
+        livePageProps({
+          plannedPath: "/about",
+          addressChanging: false,
+        }),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      fireEvent.click(dialog.getByRole("button", { name: "Publish now" }));
+      await expect(
+        dialog.findByText(
+          "The website changed while you were looking. Check the list again.",
+        ),
+      ).resolves.toBeTruthy();
+    });
+
+    it("aborts a hung branch review at the profile deadline and lets staff check again", async () => {
+      setLimitForTest("publish.branchRequestTime", 8675);
+      const timeoutController = new AbortController();
+
+      const timeoutSpy = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockReturnValueOnce(timeoutController.signal);
+
+      fetchMock.mockImplementationOnce(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new DOMException("Timed out", "TimeoutError"));
+            });
+          }),
+      );
+
+      try {
+        render(livePageProps());
+        fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+        const dialog = within(await screen.findByRole("dialog"));
+
+        expect(timeoutSpy).toHaveBeenCalledWith(8675);
+        await act(async () => {
+          timeoutController.abort(
+            new DOMException("Timed out", "TimeoutError"),
+          );
+        });
+
+        const retry = await dialog.findByRole("button", {
+          name: "Check again",
+        });
+
+        expect(
+          dialog.getByRole<HTMLButtonElement>("button", { name: /^Publish/ })
+            .disabled,
+        ).toBe(true);
+
+        fetchMock.mockResolvedValueOnce(
+          reviewAnswer({ title: "Recovered team", count: 1 }),
+        );
+        fireEvent.click(retry);
+        await dialog.findByText("Recovered team");
+        expect(
+          dialog.getByRole<HTMLButtonElement>("button", {
+            name: "Publish and change 2 addresses",
+          }).disabled,
+        ).toBe(false);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it("blocks publishing with the parent message and hides the link-check warning when the parent is not live", async () => {
+      render(
+        <StandalonePublishControls
+          headAvailable
+          apiRoute="/web-studio/api"
+          docKind="page"
+          docId={DOC_ID}
+          siteId={SITE_ID}
+          locale="en"
+          latestVersionId={VER_ID}
+          navigationUpdatedAt={null}
+          pageUpdatedAt="2026-12-01T07:00:00.000Z"
+          modified={false}
+          parentBlockingMessage="Publish “About” first."
+          headState={{
+            siteHost: "hope.example",
+            canPublish: true,
+            orgDefaultReach: "listed",
+            latestVersionId: VER_ID,
+            latestVersionUpdatedAt: "2026-12-01T07:00:00.000Z",
+            confirmationScope: "branch-scope",
+            missingPagePaths: null,
+            head: null,
+            siteNavigations: [],
+          }}
+          onChanged={vi.fn<() => void>()}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      expect(dialog.getByText("Publish “About” first.")).toBeTruthy();
+      expect(
+        dialog.queryByText(
+          /We couldn’t check whether the pages this page links to are published/,
+        ),
+      ).toBeNull();
+      expect(
+        dialog.getByRole<HTMLButtonElement>("button", { name: "Publish now" })
+          .disabled,
+      ).toBe(true);
     });
   });
 });

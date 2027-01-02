@@ -1,5 +1,6 @@
 import { CLIPBOARD_RESET_COOKIE } from "@asym/auth/clipboard-reset";
 import { loginMailbox, providerAddressOf } from "@asym/auth/login-mailbox";
+import type { MailAddress, ProviderAddress } from "@asym/auth/login-mailbox";
 import {
   keySetWatch,
   readRecoveryWindow,
@@ -43,6 +44,7 @@ import {
 } from "./doorway-session";
 import type { Tokens } from "./doorway-session";
 import { mailboxKey } from "./issuance-keys";
+import type { LandingToken } from "./landing-token";
 import { landingDigest, openWithLanding } from "./link-seal";
 import type { LinkContext } from "./link-seal";
 import { reserveLogin, saveLimit } from "./login-reservation";
@@ -71,8 +73,8 @@ export type VerifiedClient = NonNullable<
 
 export interface LandedPerson {
   id: string;
-  mailbox: string;
-  loginAddress: string;
+  mailbox: MailAddress;
+  loginAddress: ProviderAddress;
 }
 
 interface Landed {
@@ -80,8 +82,8 @@ interface Landed {
   cookies: string[];
 }
 
-export interface PasswordLanding {
-  kind: string;
+export interface PasswordLanding<Kind extends string = string> {
+  kind: Kind;
   tokenKind: ProviderTokenKind;
   title: string;
   message: (context: DoorwayContext) => string | Promise<string | null>;
@@ -95,7 +97,7 @@ export interface PasswordLanding {
     credential: string,
     visitor: string | null,
     replacedFor: string | null,
-  ) => string | null | Promise<string | null>;
+  ) => LandingToken | Promise<LandingToken>;
   afterSave?: (
     context: DoorwayContext,
     client: VerifiedClient,
@@ -354,9 +356,9 @@ async function heldRecoverySession(
   return read.user?.id === recipientUserId ? "held" : "none";
 }
 
-export function passwordLandingProducer(
-  spec: PasswordLanding,
-): DoorwayProducer & {
+export function passwordLandingProducer<Kind extends string>(
+  spec: PasswordLanding<Kind>,
+): DoorwayProducer<Kind> & {
   stillFinishing: (context: DoorwayContext) => Promise<Response>;
 } {
   const home = spec.home ?? defaultHome;
@@ -849,17 +851,13 @@ export function passwordLandingProducer(
           waitingAddress = reset.state === "waiting" ? reset.email : null;
         }
 
-        const tokenHash = await spec.tokenOf(
-          credential,
-          visitor,
-          waitingAddress,
-        );
+        const token = await spec.tokenOf(credential, visitor, waitingAddress);
 
-        if (tokenHash === "unavailable") {
+        if (token.status === "unavailable") {
           return doorwayUnavailable(context.recoveryPath);
         }
 
-        if (!tokenHash) {
+        if (token.status === "refused") {
           return refused(context);
         }
 
@@ -879,7 +877,7 @@ export function passwordLandingProducer(
 
         const redeemed = await redeemProviderToken(
           spec.tokenKind,
-          tokenHash,
+          token.tokenHash,
           visitor,
         );
 

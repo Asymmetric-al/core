@@ -3,13 +3,30 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
+import { SERVICE_COMMANDS } from "../../apps/admin/src/cms/ports/service-commands.ts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const SERVICE_PORT_FILE = "apps/admin/src/cms/ports/service-port.ts";
 
+const ACTOR_PORT_FILE = "apps/admin/src/cms/ports/actor-port.ts";
+
 export const INVENTORY_ALLOWLIST = Object.freeze([
+  Object.freeze({
+    file: "apps/admin/src/cms/document-locks.ts",
+    rule: "payload-local-api",
+    count: 2,
+    reason:
+      "Locks have no tenant field. Read only documents the actor can see and release only their own lock.",
+  }),
+  Object.freeze({
+    file: "scripts/cms/lib/payload-qualification-body.mjs",
+    rule: "payload-local-api",
+    count: 14,
+    reason:
+      "The disposable qualification exercises the installed provider directly, including its access defaults.",
+  }),
   Object.freeze({
     file: "apps/admin/src/cms/document-locks.ts",
     rule: "payload-db",
@@ -57,27 +74,13 @@ const SKIPPED_DIRS = new Set([
 
 const TEST_NAME_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\.d\.ts$/;
 
-export const SERVICE_PORT_CALLERS = Object.freeze([
-  "apps/admin/src/cms/auth/supabase-strategy.ts",
-  "apps/admin/src/cms/document-locks.ts",
-  "apps/admin/src/cms/media-endpoints.ts",
-  "apps/admin/src/cms/publish-endpoints.ts",
-  "apps/admin/src/cms/site-presentation-step.ts",
-  "apps/admin/src/cms/starters/index.ts",
-  "apps/admin/src/cms/tenancy/form-rules.ts",
-  "apps/admin/src/cms/tenancy/navigation-rules.ts",
-  "apps/admin/src/cms/tenancy/page-rules.ts",
-  "apps/admin/src/cms/tenancy/page-tree.ts",
-  "apps/admin/src/cms/tenancy/reference-guard.ts",
-  "apps/admin/src/cms/tenancy/save-receipt.ts",
-  "apps/admin/src/cms/tenancy/stale-save.ts",
-  "apps/admin/src/cms/tenancy/tenant-scoped.ts",
-  "scripts/cms/lib/cms-fixtures.mjs",
-  "scripts/cms/verify-local.mjs",
-]);
+const FIXTURE_PORT_FILE = "apps/admin/src/cms/ports/fixture-port.ts";
 
-const SERVICE_PORT_SPECIFIER =
-  /(?:^|\/)ports\/service-port(?:\.[cm]?[jt]sx?)?$/;
+export const SERVICE_PORT_CALLERS = Object.freeze([
+  ...new Set(
+    Object.values(SERVICE_COMMANDS).flatMap((command) => command.callers),
+  ),
+]);
 
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/;
 const OVERRIDE_KEY = "overrideAccess";
@@ -117,6 +120,14 @@ const LOCAL_API_METHODS = new Set([
 ]);
 
 const RULE_MESSAGES = {
+  "fixture-port-import":
+    "Only offline fixtures, verification and qualification may import the fixture port.",
+  "page-history-port-import":
+    "Only the service port runs the page history SQL. Call its named service command.",
+  "service-context-import":
+    "Only the two internal ports create marked requests.",
+  "payload-local-api":
+    "Call the CMS actor port for an editor or a named service command for system work.",
   "override-access-true":
     "`overrideAccess: true` outside the CMS service port. Staff calls go through the actor port; trusted writes go through apps/admin/src/cms/ports/service-port.ts.",
   "override-access-value":
@@ -266,33 +277,47 @@ function isAssignment(node) {
   );
 }
 
-function resolvesToServicePort(specifier, importer) {
-  if (!specifier.startsWith(".")) {
-    return false;
-  }
-
-  const resolved = path.posix.normalize(
-    path.posix.join(path.posix.dirname(importer), specifier),
-  );
-
-  return (
-    resolved.replace(SOURCE_EXTENSION, "") ===
-    SERVICE_PORT_FILE.replace(SOURCE_EXTENSION, "")
-  );
-}
-
-function isServicePortSpecifier(node, importer) {
-  if (node === undefined) {
-    return false;
+function portImport(node, importer) {
+  if (!node) {
+    return null;
   }
 
   const specifier = foldKey(node);
 
+  if (specifier === null) {
+    return null;
+  }
+
+  const resolved = path.posix
+    .normalize(
+      specifier.startsWith(".")
+        ? path.posix.join(path.posix.dirname(importer), specifier)
+        : specifier,
+    )
+    .replace(SOURCE_EXTENSION, "");
+
   return (
-    specifier !== null &&
-    (SERVICE_PORT_SPECIFIER.test(specifier) ||
-      resolvesToServicePort(specifier, importer))
+    /(?:^|\/)ports\/(service-port|fixture-port|page-history-port|service-context)$/.exec(
+      resolved,
+    )?.[1] ?? null
   );
+}
+
+function importedNames(node) {
+  if (!ts.isImportDeclaration(node)) {
+    return [];
+  }
+
+  const clause = node.importClause;
+  const bindings = clause?.namedBindings;
+
+  if (clause?.name || !bindings || !ts.isNamedImports(bindings)) {
+    return [];
+  }
+
+  return bindings.elements
+    .filter((item) => !item.isTypeOnly)
+    .map((item) => (item.propertyName ?? item.name).text);
 }
 
 function isTypeOnlyImport(node) {
@@ -315,6 +340,33 @@ function isTypeOnlyImport(node) {
     bindings.elements.length > 0 &&
     bindings.elements.every((element) => element.isTypeOnly)
   );
+}
+
+function importedPath(node) {
+  if (
+    (ts.isImportDeclaration(node) && !isTypeOnlyImport(node)) ||
+    (ts.isExportDeclaration(node) && !node.isTypeOnly)
+  ) {
+    return node.moduleSpecifier;
+  }
+
+  if (
+    ts.isImportEqualsDeclaration(node) &&
+    !node.isTypeOnly &&
+    ts.isExternalModuleReference(node.moduleReference)
+  ) {
+    return node.moduleReference.expression;
+  }
+
+  if (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+  ) {
+    return node.arguments[0];
+  }
+
+  return null;
 }
 
 function objectGivesOverride(node) {
@@ -383,6 +435,72 @@ function endsWithPayload(expression) {
   return false;
 }
 
+function localApiCalls(add) {
+  const stores = new Set();
+  const methods = new Set();
+
+  function isStore(node) {
+    const value = unwrap(node);
+
+    return (
+      endsWithPayload(value) ||
+      (ts.isIdentifier(value) && stores.has(value.text))
+    );
+  }
+
+  function isMethod(node) {
+    const value = unwrap(node);
+
+    if (ts.isIdentifier(value)) {
+      return methods.has(value.text);
+    }
+
+    if (
+      !ts.isPropertyAccessExpression(value) &&
+      !ts.isElementAccessExpression(value)
+    ) {
+      return false;
+    }
+
+    const receiver = unwrap(value.expression);
+
+    return (
+      LOCAL_API_METHODS.has(accessedKey(value)) &&
+      (isStore(receiver) ||
+        (accessedKey(receiver) === "jobs" && isStore(receiver.expression)))
+    );
+  }
+
+  return (node) => {
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      const { name, initializer } = node;
+
+      if (ts.isIdentifier(name)) {
+        if (isStore(initializer)) {
+          stores.add(name.text);
+        } else if (isMethod(initializer)) {
+          methods.add(name.text);
+        }
+      } else if (ts.isObjectBindingPattern(name) && isStore(initializer)) {
+        for (const binding of name.elements) {
+          if (
+            ts.isIdentifier(binding.name) &&
+            LOCAL_API_METHODS.has(
+              propertyName(binding.propertyName ?? binding.name),
+            )
+          ) {
+            methods.add(binding.name.text);
+          }
+        }
+      }
+    }
+
+    if (ts.isCallExpression(node) && isMethod(node.expression)) {
+      add("payload-local-api", node);
+    }
+  };
+}
+
 function isDbOfPayload(node) {
   if (ts.isPropertyAccessExpression(node)) {
     return node.name.text === "db" && endsWithPayload(node.expression);
@@ -425,8 +543,11 @@ export function collectOverrideInventoryFindings(relativePath, source) {
   };
 
   const givers = namesGivenOverride(file);
+  const checkCall = localApiCalls(add);
 
   const visit = (node) => {
+    checkCall(node);
+
     if (ts.isPropertyAssignment(node)) {
       const name = keyName(node.name);
 
@@ -473,39 +594,13 @@ export function collectOverrideInventoryFindings(relativePath, source) {
       }
     }
 
-    if (
-      ts.isImportDeclaration(node) &&
-      isServicePortSpecifier(node.moduleSpecifier, relativePath) &&
-      !isTypeOnlyImport(node)
-    ) {
-      add("service-port-import", node);
-    }
+    const port = portImport(importedPath(node), relativePath);
 
-    if (
-      ts.isExportDeclaration(node) &&
-      isServicePortSpecifier(node.moduleSpecifier, relativePath) &&
-      !node.isTypeOnly
-    ) {
-      add("service-port-import", node, { reexport: true });
-    }
-
-    if (
-      ts.isImportEqualsDeclaration(node) &&
-      !node.isTypeOnly &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      isServicePortSpecifier(node.moduleReference.expression, relativePath)
-    ) {
-      add("service-port-import", node);
-    }
-
-    if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) &&
-          node.expression.text === "require")) &&
-      isServicePortSpecifier(node.arguments[0], relativePath)
-    ) {
-      add("service-port-import", node);
+    if (port) {
+      add(`${port}-import`, node, {
+        names: importedNames(node),
+        reexport: ts.isExportDeclaration(node),
+      });
     }
 
     if (
@@ -542,14 +637,55 @@ export function judgeOverrideInventory(
     reportStale = true,
   } = {},
 ) {
-  const listedCaller = (finding) =>
-    finding.rule === "service-port-import" &&
-    !finding.reexport &&
-    callers.includes(finding.file);
+  const listedCaller = (finding) => {
+    if (finding.reexport) {
+      return false;
+    }
 
-  const outside = findings.filter(
-    (finding) => finding.file !== SERVICE_PORT_FILE && !listedCaller(finding),
-  );
+    if (finding.rule === "fixture-port-import") {
+      return [
+        "scripts/cms/lib/cms-fixtures.mjs",
+        "scripts/cms/verify-local.mjs",
+        "scripts/cms/lib/payload-qualification-body.mjs",
+      ].includes(finding.file);
+    }
+
+    if (finding.rule === "service-context-import") {
+      return [SERVICE_PORT_FILE, FIXTURE_PORT_FILE].includes(finding.file);
+    }
+
+    if (finding.rule === "page-history-port-import") {
+      return finding.file === SERVICE_PORT_FILE;
+    }
+
+    return (
+      finding.rule === "service-port-import" &&
+      callers.includes(finding.file) &&
+      finding.names?.length > 0 &&
+      finding.names.every(
+        (name) =>
+          Object.hasOwn(SERVICE_COMMANDS, name) &&
+          SERVICE_COMMANDS[name].callers.includes(finding.file),
+      )
+    );
+  };
+
+  const outside = findings.filter((finding) => {
+    if (finding.rule.endsWith("-import")) {
+      return !listedCaller(finding);
+    }
+
+    if (
+      finding.rule === "payload-local-api" &&
+      finding.file === ACTOR_PORT_FILE
+    ) {
+      return false;
+    }
+
+    return (
+      finding.file !== SERVICE_PORT_FILE && finding.file !== FIXTURE_PORT_FILE
+    );
+  });
 
   const grouped = new Map();
 

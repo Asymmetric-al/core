@@ -202,6 +202,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     const { payload } = store;
 
     const strategy = createSupabaseAuthStrategy({
+      readWebsites: async () => [],
       createSupabaseClient: supabase.createSupabaseClient,
     });
 
@@ -235,6 +236,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     const { payload } = store;
 
     const { user } = await createSupabaseAuthStrategy({
+      readWebsites: async () => [],
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({
       headers: new Headers(),
@@ -266,6 +268,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     const store = payloadFake([null]);
     const { payload } = store;
     await createSupabaseAuthStrategy({
+      readWebsites: async () => [],
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({
       headers: new Headers(),
@@ -301,6 +304,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     const { payload } = store;
 
     const { user } = await createSupabaseAuthStrategy({
+      readWebsites: async () => [],
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({
       headers: new Headers(),
@@ -319,6 +323,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     const { payload } = store;
 
     const { user } = await createSupabaseAuthStrategy({
+      readWebsites: async () => [],
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({
       headers: new Headers(),
@@ -382,6 +387,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
       });
 
       const { user } = await createSupabaseAuthStrategy({
+        readWebsites: async () => [],
         createSupabaseClient: vi.fn(() => signedOut),
       }).authenticate({
         headers: new Headers({
@@ -418,6 +424,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     const { payload } = store;
 
     await createSupabaseAuthStrategy({
+      readWebsites: async () => [],
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({
       headers: new Headers(),

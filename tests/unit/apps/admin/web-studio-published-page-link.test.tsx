@@ -307,7 +307,7 @@ async function refuseWithdrawal(status: number, error: string) {
   fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
 
   const dialog = within(
-    await screen.findByRole("dialog", { name: "Withdraw from site" }),
+    await screen.findByRole("dialog", { name: "Withdraw from the website" }),
   );
 
   fireEvent.change(dialog.getByLabelText("Reason"), {
@@ -379,7 +379,7 @@ describe("Web Studio published page address from Core heads", () => {
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     const withdraw = await screen.findByRole("dialog", {
-      name: /Withdraw from site/i,
+      name: /Withdraw from the website/i,
     });
 
     fireEvent.change(within(withdraw).getByLabelText("Reason"), {
@@ -420,7 +420,12 @@ describe("Web Studio published page address from Core heads", () => {
 
     expect(
       details.getAllByRole("term").map((term) => term.textContent),
-    ).toEqual(["Document ID", "Organization ID", "Versions", "Your access"]);
+    ).toEqual([
+      "Document ID",
+      "Organization ID",
+      "Versions including autosaves",
+      "Your access",
+    ]);
   });
 
   it("warns editors about the live version’s fund even with a newer draft, and clears the warning on recovery", async () => {
@@ -468,6 +473,45 @@ describe("Web Studio published page address from Core heads", () => {
     await expectPublishedLinks("https://site-a.example.org/about");
     expect(screen.queryByText("Not showing to visitors")).toBeNull();
   });
+
+  it.each([
+    [
+      undefined,
+      "Earlier addresses for this page are protected automatically. You can also fix a link from an older website.",
+    ],
+    [
+      "standard",
+      "Earlier addresses for this page are protected automatically. You can also fix a link from an older website.",
+    ],
+    [
+      "article",
+      "Earlier addresses for this page are protected automatically. You can also fix a link from an older website.",
+    ],
+    ["missionary", "You can fix a link from an older website."],
+    ["project", "You can fix a link from an older website."],
+  ])(
+    "says what happens to old addresses on a page of the kind %s",
+    async (family, sentence) => {
+      const read = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: string, init?: RequestInit) =>
+        input.startsWith("/web-studio-api/web-studio/old-addresses?")
+          ? Promise.resolve(Response.json({ rows: [], hidden: 0, more: false }))
+          : read(input, init),
+      );
+      Object.assign(fixture.info, { data: { ...fixture.info.data, family } });
+      fetchMock.mockResolvedValueOnce(headResponse({ canPublish: true }));
+      render(editor());
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Old web addresses" }),
+      );
+
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "Old web addresses" }),
+      );
+
+      expect(dialog.getByText(sentence)).toBeTruthy();
+    },
+  );
 
   it.each([["unchecked"], [undefined], ["a word this screen does not know"]])(
     "never says Public when the answer about visitors is %s",
@@ -744,7 +788,7 @@ describe("Web Studio published page address from Core heads", () => {
         .mockResolvedValueOnce(new Response(null, { status: 503 }));
       render(editor());
       fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
-      await screen.findByRole("dialog", { name: "Withdraw from site" });
+      await screen.findByRole("dialog", { name: "Withdraw from the website" });
       fireEvent(window, new Event("visibilitychange"));
       const [retry] = await screen.findAllByRole("button", { name: "Retry" });
       assert.isDefined(retry);

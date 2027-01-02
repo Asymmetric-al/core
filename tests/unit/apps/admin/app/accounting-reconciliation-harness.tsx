@@ -28,9 +28,11 @@ import type {
   Reconciliation,
   Reconciliations,
 } from "../../../../../packages/api/src/admin/accounting/reconciliation-answer";
+import { CHECKED_BOOKS } from "./accounting-book-check-fixture";
 import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 import {
   ALL,
+  EVIDENCE,
   HELD,
   LINES,
   MATCHES,
@@ -113,11 +115,13 @@ const entries: AccountingEntries = {
 };
 
 const usual = {
+  bookCheck: json({ state: "found", check: CHECKED_BOOKS }) satisfies Answer,
   capabilities: ["accounting.view", "accounting.manage_setup"],
   all: all(),
   one: one(),
   list: lists,
   held: json({ state: "found", found: HELD }) satisfies Answer,
+  evidence: json({ state: "found", found: EVIDENCE }) satisfies Answer,
   write: saved,
   chart: json({ state: "found", chart }) satisfies Answer,
   check: json({
@@ -162,8 +166,16 @@ const answerTo = (path: string): Answer => {
       return answers.held;
     }
 
+    case `${ROUTE}/evidence`: {
+      return answers.evidence;
+    }
+
     case "/api/admin/accounting/chart": {
       return answers.chart;
+    }
+
+    case "/api/admin/accounting/book-check": {
+      return answers.bookCheck;
     }
 
     case "/api/admin/accounting/entries": {

@@ -9,8 +9,13 @@ import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import {
+  createCostRelease,
+  createPayoutRelease,
   createRefundRelease,
   createRelease,
+  evidenceReviewQueryKey,
+  loadCostReview,
+  loadPayoutReview,
   loadRefundReview,
   loadReleaseReview,
   loadReleases,
@@ -24,7 +29,12 @@ import type {
   ReleaseListAnswer,
   ReleaseSummary,
 } from "@asym/api/admin/accounting/releases-answer";
-import type { RefundPlace, ReleaseAsked, ReviewPlace } from "./releases-api";
+import type {
+  EvidenceOf,
+  RefundPlace,
+  Reviewed,
+  ReviewPlace,
+} from "./releases-api";
 import type { ChangeRules } from "./use-change";
 
 function useLastAnswer<Answer extends { state: string }>(
@@ -60,15 +70,20 @@ export function useReleaseReview(place: ReviewPlace) {
   };
 }
 
-export function useRefundReview(place: RefundPlace) {
-  const { data, isError, isPlaceholderData, refetch } = useQuery({
-    queryKey: refundReviewQueryKey(place),
-    queryFn: ({ signal }) => loadRefundReview(place, signal),
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
-
-  const last = useLastAnswer(place.legalEntityId, data);
+function useCheckedAnswer<Answer extends { state: string }>(
+  legalEntityId: string,
+  {
+    data,
+    isError,
+    isPlaceholderData,
+  }: {
+    data: Answer | undefined;
+    isError: boolean;
+    isPlaceholderData: boolean;
+  },
+  retry: () => void,
+) {
+  const last = useLastAnswer(legalEntityId, data);
   const failed = isError || data?.state === "blocked";
   const unread = data === undefined || data.state === "blocked";
 
@@ -77,8 +92,47 @@ export function useRefundReview(place: RefundPlace) {
     checking: isPlaceholderData,
     failed,
     elsewhere: failed && data === undefined && last !== undefined,
-    retry: () => runDetached(refetch()),
+    retry,
   };
+}
+
+export function useRefundReview(place: RefundPlace) {
+  const reading = useQuery({
+    queryKey: refundReviewQueryKey(place),
+    queryFn: ({ signal }) => loadRefundReview(place, signal),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  return useCheckedAnswer(place.legalEntityId, reading, () =>
+    runDetached(reading.refetch()),
+  );
+}
+
+export function useCostReview(place: EvidenceOf) {
+  const reading = useQuery({
+    queryKey: evidenceReviewQueryKey("costs", place),
+    queryFn: ({ signal }) => loadCostReview(place, signal),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  return useCheckedAnswer(place.legalEntityId, reading, () =>
+    runDetached(reading.refetch()),
+  );
+}
+
+export function usePayoutReview(place: EvidenceOf) {
+  const reading = useQuery({
+    queryKey: evidenceReviewQueryKey("payouts", place),
+    queryFn: ({ signal }) => loadPayoutReview(place, signal),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  return useCheckedAnswer(place.legalEntityId, reading, () =>
+    runDetached(reading.refetch()),
+  );
 }
 
 const FIRST: number | null = null;
@@ -109,11 +163,9 @@ export function useReleaseList(legalEntityId: string) {
   };
 }
 
-type Reviewed = Pick<ReleaseAsked, "legalEntityId" | "reviewSha256" | "reason">;
-
 const rulesFor = <Asked extends Reviewed>(
   legalEntityId: string,
-  what: "gifts" | "refunds",
+  what: "gifts" | "refunds and disputes" | "fees" | "payouts",
   send: (change: Asked, commandId: string) => Promise<void>,
 ): ChangeRules<Asked, readonly ReleaseSummary[]> => ({
   send,
@@ -186,7 +238,33 @@ export const useRefundRelease = (
   close: () => void,
 ) =>
   useReleaseOf(
-    rulesFor(legalEntityId, "refunds", createRefundRelease),
+    rulesFor(legalEntityId, "refunds and disputes", createRefundRelease),
+    releases,
+    heading,
+    close,
+  );
+
+export const useCostRelease = (
+  legalEntityId: string,
+  releases: readonly ReleaseSummary[],
+  heading: RefObject<HTMLHeadingElement | null>,
+  close: () => void,
+) =>
+  useReleaseOf(
+    rulesFor(legalEntityId, "fees", createCostRelease),
+    releases,
+    heading,
+    close,
+  );
+
+export const usePayoutRelease = (
+  legalEntityId: string,
+  releases: readonly ReleaseSummary[],
+  heading: RefObject<HTMLHeadingElement | null>,
+  close: () => void,
+) =>
+  useReleaseOf(
+    rulesFor(legalEntityId, "payouts", createPayoutRelease),
     releases,
     heading,
     close,

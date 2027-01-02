@@ -31,12 +31,18 @@ import {
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
+import { pageAddressFromParts } from "../../../cms/page-address";
+import { FOLDER_UUID_PATTERN } from "../../../cms/folders/name-rules";
 import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
+import { usePagePublication } from "../collections/shared/list-workspace/page-publication";
 import { ArticleDateInput } from "../pages/document/ArticleDateField";
+import { ParentPagePicker } from "../pages/shared/ParentPagePicker";
+import { useSitePages } from "../pages/shared/use-site-pages";
 import { useRouter, useSearchParams } from "../routing";
 import { useTemplateRetry } from "../shell/web-studio-document-create";
+import { useWebStudioRefusalNotice } from "../shell/web-studio-refusal-notice";
 import { useStudioSites } from "../sites/studio-sites";
 import { slugFromTitle } from "./slug";
 import {
@@ -50,6 +56,7 @@ import {
   useStudioFieldErrors,
 } from "./studio-flow-frame";
 import { StudioFlowLoading } from "./studio-flow-loading";
+import { NewPageFolderLine, useNewPageFolder } from "./new-page-folder";
 import { fetchStudioFunds } from "./studio-funds";
 import {
   fetchStudioMissionaries,
@@ -71,13 +78,14 @@ const formSchema = z.object({
 const FIELD_IDS = {
   template: "page-template",
   site: "page-site",
+  parentPage: "page-parent",
   reference: "page-reference",
   title: "title",
   slug: "slug",
 } as const;
 
 export const NO_SITE_NOTE =
-  "This organization has no Site in Web Studio yet, so pages cannot be created.";
+  "This organization has no website in Web Studio yet, so pages cannot be created.";
 
 type LoadFailurePair = {
   blocking: Error | null;
@@ -272,7 +280,10 @@ const draftRefusalSchema = z.object({
     .optional()
     .catch(undefined),
   fieldErrors: z
-    .object({ slug: z.array(z.string()) })
+    .object({
+      slug: z.array(z.string()).optional(),
+      parentPage: z.array(z.string()).optional(),
+    })
     .optional()
     .catch(undefined),
 });
@@ -282,13 +293,30 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
+  const rawFolderParam = searchParams.get("folder") ?? "";
+  const rawSiteParam = searchParams.get("site") ?? "";
+
+  const folderParam = FOLDER_UUID_PATTERN.test(rawFolderParam)
+    ? rawFolderParam
+    : null;
+
+  const siteParam = FOLDER_UUID_PATTERN.test(rawSiteParam) ? rawSiteParam : "";
+  const openRefusal = useWebStudioRefusalNotice();
   const retryMessage = useTemplateRetry();
   const retry = Boolean(retryMessage);
   const submitButton = useRef<HTMLButtonElement>(null);
   const submission = useRef("");
+
+  const [submittedReference, setSubmittedReference] = useState<{
+    value: string;
+    label: string;
+  } | null>(null);
+
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
-  const [chosenSite, setChosenSite] = useState("");
+  const [chosenSite, setChosenSite] = useState(siteParam);
+  const [chosenParent, setChosenParent] = useState<string | null>(null);
+  const [parentPickerOpened, setParentPickerOpened] = useState(false);
   const [reference, setReference] = useState(missionaryParam);
   const [slugEdited, setSlugEdited] = useState(false);
   const [isCreated, setIsCreated] = useState(false);
@@ -332,9 +360,57 @@ function StandardPageFromTemplateViewContent() {
 
   const siteId = activeChosenSite || defaultSiteId;
 
+  const folder = useNewPageFolder({
+    noun: article ? "article" : "page",
+    folderId: ordinary ? folderParam : null,
+    folderSiteId: siteParam || siteId,
+    chosenSiteId: siteId,
+  });
+
   const noSite = sitesData !== undefined && sitesData.length === 0;
   const siteDisabled = sitesFailure.blocking !== null || noSite;
   const siteHandoff = useChoiceHandoff(FIELD_IDS.site, siteDisabled);
+
+  const sitePages = useSitePages(
+    ordinary && siteId && (parentPickerOpened || Boolean(chosenParent))
+      ? siteId
+      : null,
+  );
+
+  const activeParentDoc = useMemo(() => {
+    if (!chosenParent) {
+      return null;
+    }
+
+    const target = chosenParent.toLowerCase();
+
+    return (
+      (sitePages.data ?? []).find((page) => page.id.toLowerCase() === target) ??
+      null
+    );
+  }, [chosenParent, sitePages.data]);
+
+  const activeParent = activeParentDoc?.id ?? null;
+
+  const parentPublicationRows = useMemo(
+    () =>
+      activeParent
+        ? [
+            {
+              id: activeParent,
+              updatedAt: activeParentDoc?.updatedAt ?? null,
+            },
+          ]
+        : [],
+    [activeParent, activeParentDoc?.updatedAt],
+  );
+
+  const parentPublication = usePagePublication(parentPublicationRows);
+
+  const parentLivePath =
+    activeParent && parentPublication.status === "ready"
+      ? (parentPublication.paths?.[activeParent.toLowerCase()] ?? null)
+      : null;
 
   const missionaries = useQuery({
     ...useListLoadOptions(["web-studio", "admin-missionaries"]),
@@ -385,11 +461,11 @@ function StandardPageFromTemplateViewContent() {
           label: fund.name?.trim() || fund.id,
         }));
 
-  const activeReference = referenceOptions.some(
+  const currentReference = referenceOptions.find(
     (option) => option.value === reference,
-  )
-    ? reference
-    : "";
+  );
+
+  const activeReference = currentReference?.value ?? "";
 
   const {
     config: { routes },
@@ -423,7 +499,7 @@ function StandardPageFromTemplateViewContent() {
 
     const valid = fieldErrors.report({
       template: template ? undefined : "Choose a template to start from.",
-      site: siteId ? undefined : "Choose a Site for this page.",
+      site: siteId ? undefined : "Choose a website for this page.",
       reference: referenceError,
       title: ordinary ? titleIssue : undefined,
       slug: ordinary ? slugIssue : undefined,
@@ -439,6 +515,8 @@ function StandardPageFromTemplateViewContent() {
           slug: string;
           family: "article" | "standard";
           articleDate?: string | null;
+          parentPage?: string;
+          folderId?: string;
         }
       | { missionaryId: string }
       | { fundId: string };
@@ -449,6 +527,8 @@ function StandardPageFromTemplateViewContent() {
         slug: value.slug,
         family,
         articleDate: article ? value.articleDate || null : undefined,
+        ...(activeParent ? { parentPage: activeParent } : undefined),
+        ...(folder?.idToSend ? { folderId: folder.idToSend } : undefined),
       };
     } else if (family === "missionary") {
       targetPayload = { missionaryId: activeReference };
@@ -477,6 +557,10 @@ function StandardPageFromTemplateViewContent() {
         return;
       }
 
+      if (!retry) {
+        setSubmittedReference(currentReference ?? null);
+      }
+
       submission.current = sent;
 
       const res = await fetch(createUrl, {
@@ -494,16 +578,25 @@ function StandardPageFromTemplateViewContent() {
         return;
       }
 
-      const { ok, body } = await readJsonBody(res);
+      const { ok, status, body } = await readJsonBody(res);
 
       if (!ok) {
+        if (status === 404 && folder?.idToSend) {
+          await folder.checkAgain();
+        }
+
         const refusal = draftRefusalSchema.safeParse(body).data;
-        const slug = refusal?.fieldErrors?.slug[0];
+        const slug = refusal?.fieldErrors?.slug?.[0];
+        const parentError = refusal?.fieldErrors?.parentPage?.[0];
 
-        if (slug && ordinary) {
-          fieldErrors.report({ slug });
+        if ((slug || parentError) && ordinary) {
+          fieldErrors.report({ slug, parentPage: parentError });
 
-          if (refusal?.error && refusal.error !== slug) {
+          if (
+            refusal?.error &&
+            refusal.error !== slug &&
+            refusal.error !== parentError
+          ) {
             setSubmitError(refusal.error);
           }
 
@@ -514,6 +607,7 @@ function StandardPageFromTemplateViewContent() {
           refusal?.error ??
             refusal?.errors?.[0]?.message ??
             slug ??
+            parentError ??
             "Create failed",
         );
 
@@ -538,20 +632,19 @@ function StandardPageFromTemplateViewContent() {
 
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
 
-  useLayoutEffect(
-    () => registerUnsavedWork(() => !isCreated && (isSubmitting || retry)),
-    [isCreated, isSubmitting, retry],
-  );
-
-  useLayoutEffect(() => {
-    if (retry && !isSubmitting) {
-      submitButton.current?.focus();
-    }
-  }, [retry, isSubmitting]);
-
   const hasTypedText = useSelector(form.store, ({ values }) =>
     Boolean(values.title.trim() || values.slug.trim()),
   );
+
+  const isUnsaved = !isCreated && (retry || isSubmitting || hasTypedText);
+
+  useLayoutEffect(() => registerUnsavedWork(() => isUnsaved), [isUnsaved]);
+
+  useLayoutEffect(() => {
+    if (retry && !isSubmitting && openRefusal === null) {
+      submitButton.current?.focus();
+    }
+  }, [retry, isSubmitting, openRefusal]);
 
   let siteFieldNote = null;
 
@@ -565,8 +658,8 @@ function StandardPageFromTemplateViewContent() {
     siteFieldNote = (
       <RefreshChoices
         ref={siteHandoff}
-        message="Couldn't refresh Sites. The choices shown may be out of date."
-        label="Retry sites"
+        message="Couldn't refresh the websites. The choices shown may be out of date."
+        label="Retry websites"
         query={sites}
       />
     );
@@ -584,7 +677,13 @@ function StandardPageFromTemplateViewContent() {
           ? "The date appears above the title when you publish."
           : "A template is copied once. Later changes to it don't change your page."
       }
-      cancelHref="/web-studio/collections/pages"
+      cancelHref={
+        folderParam
+          ? `/web-studio/collections/pages?folder=${encodeURIComponent(folderParam)}${
+              siteParam ? `&site=${encodeURIComponent(siteParam)}` : ""
+            }`
+          : "/web-studio/collections/pages"
+      }
       error={retryMessage ?? submitError ?? unavailable}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
@@ -611,11 +710,7 @@ function StandardPageFromTemplateViewContent() {
         runDetached(form.handleSubmit());
       }}
     >
-      <DocumentLeaveGuard
-        isUnsaved={
-          !isCreated && (retry || isSubmitting || (ordinary && hasTypedText))
-        }
-      />
+      <DocumentLeaveGuard isUnsaved={isUnsaved} />
       {article ? null : (
         <StudioTemplateField
           id={FIELD_IDS.template}
@@ -636,7 +731,7 @@ function StandardPageFromTemplateViewContent() {
         <StudioSelectField
           ref={siteHandoff}
           id={FIELD_IDS.site}
-          label="Site"
+          label="Website"
           items={(sitesData ?? []).map(({ id, label }) => ({
             value: id,
             label,
@@ -644,18 +739,60 @@ function StandardPageFromTemplateViewContent() {
           value={siteId}
           onValueChange={(id) => {
             setChosenSite(id);
+            setChosenParent(null);
             fieldErrors.clear("site");
+            fieldErrors.clear("parentPage");
           }}
           required
           error={fieldErrors.errors.site}
           disabled={siteDisabled || retry || isSubmitting}
-          placeholder="Choose a Site"
+          placeholder="Choose a website"
         >
           {siteFieldNote}
         </StudioSelectField>
       )}
       {ordinary ? (
         <>
+          <Field
+            data-invalid={fieldErrors.errors.parentPage ? true : undefined}
+          >
+            <FieldLabel
+              id={`${FIELD_IDS.parentPage}-label`}
+              htmlFor={FIELD_IDS.parentPage}
+            >
+              Where should this page go?
+            </FieldLabel>
+            <ParentPagePicker
+              id={FIELD_IDS.parentPage}
+              value={activeParent}
+              pages={sitePages.data ?? []}
+              loading={sitePages.isFetching}
+              loadError={
+                sitePages.isError ? "Couldn’t load the website’s pages." : null
+              }
+              onRetryLoad={() => runDetached(sitePages.refetch())}
+              disabled={!siteId || retry || isSubmitting}
+              invalid={Boolean(fieldErrors.errors.parentPage)}
+              aria-labelledby={`${FIELD_IDS.parentPage}-label`}
+              aria-describedby={describedBy(
+                fieldErrors.errors.parentPage &&
+                  studioFieldErrorId(FIELD_IDS.parentPage),
+              )}
+              onOpenChange={(open) => {
+                if (open) {
+                  setParentPickerOpened(true);
+                }
+              }}
+              onChange={(nextParent) => {
+                setChosenParent(nextParent);
+                fieldErrors.clear("parentPage");
+              }}
+            />
+            <StudioFieldError
+              fieldId={FIELD_IDS.parentPage}
+              message={fieldErrors.errors.parentPage}
+            />
+          </Field>
           <form.Field name="title">
             {(field) => (
               <Field data-invalid={fieldErrors.errors.title ? true : undefined}>
@@ -726,12 +863,61 @@ function StandardPageFromTemplateViewContent() {
                 />
                 <FieldDescription id="slug-description">
                   The page address, suggested from the title.
-                  {normalizeWebAddressSegment(field.state.value) ? (
-                    <span className="mt-1 block break-all">
-                      Web address: /
-                      {normalizeWebAddressSegment(field.state.value)}
-                    </span>
-                  ) : null}
+                  {(() => {
+                    const normalized = normalizeWebAddressSegment(
+                      field.state.value,
+                    );
+
+                    if (!activeParent) {
+                      const fullAddress = normalized
+                        ? pageAddressFromParts(normalized, null)
+                        : null;
+
+                      return fullAddress ? (
+                        <span className="mt-1 block break-all">
+                          Web address: {fullAddress}
+                        </span>
+                      ) : null;
+                    }
+
+                    if (parentPublication.status === "loading") {
+                      return (
+                        <span className="mt-1 block">
+                          Checking the full address…
+                        </span>
+                      );
+                    }
+
+                    if (parentPublication.status === "unavailable") {
+                      return (
+                        <span className="mt-1 block">
+                          Couldn’t check the parent page’s live address.
+                        </span>
+                      );
+                    }
+
+                    if (!parentLivePath) {
+                      const label = activeParentDoc?.title.trim()
+                        ? `“${activeParentDoc.title.trim()}”`
+                        : "the parent page";
+
+                      return (
+                        <span className="mt-1 block wrap-anywhere">
+                          Publish {label} first before publishing this page.
+                        </span>
+                      );
+                    }
+
+                    const fullAddress = normalized
+                      ? pageAddressFromParts(normalized, parentLivePath)
+                      : null;
+
+                    return fullAddress ? (
+                      <span className="mt-1 block break-all">
+                        Web address: {fullAddress}
+                      </span>
+                    ) : null;
+                  })()}
                 </FieldDescription>
                 <StudioFieldError
                   fieldId={FIELD_IDS.slug}
@@ -754,13 +940,27 @@ function StandardPageFromTemplateViewContent() {
               )}
             </form.Field>
           ) : null}
+          {folder ? (
+            <NewPageFolderLine
+              folder={folder}
+              disabled={retry || isSubmitting}
+            />
+          ) : null}
         </>
       ) : (
         <StudioSelectField
           id={FIELD_IDS.reference}
           label={family === "missionary" ? "Missionary" : "Fund"}
-          items={referenceOptions}
-          value={activeReference}
+          items={
+            retry && submittedReference
+              ? [submittedReference]
+              : referenceOptions
+          }
+          value={
+            retry && submittedReference
+              ? submittedReference.value
+              : activeReference
+          }
           onValueChange={(id) => {
             setReference(id);
             fieldErrors.clear("reference");

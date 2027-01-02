@@ -70,9 +70,7 @@ export type MoneyCents = number;
 
 export interface Profile {
   id: string;
-  tenant_id: string;
   user_id: string;
-  role: UserRole;
   first_name: string;
   last_name: string;
   display_name: string | null;
@@ -225,6 +223,10 @@ export interface SiteFunctions {
     Args: { p_host: string; p_path: string; p_release_id: string };
     Returns: { body: unknown }[];
   };
+  read_public_page_trail: {
+    Args: { p_host: string; p_path: string };
+    Returns: { path: string; title: string }[];
+  };
   read_public_worker_frame: {
     Args: { p_host: string; p_path: string; p_release_id: string };
     Returns: {
@@ -344,7 +346,6 @@ export interface Missionary {
   id: string;
   legal_entity_id: string;
   tenant_id: string;
-  profile_id: string;
   bio: string | null;
   mission_field: string | null;
   funding_goal: MoneyCents;
@@ -388,7 +389,6 @@ export interface MissionaryWithProfile extends Missionary {
 export interface Donor {
   id: string;
   tenant_id: string;
-  profile_id: string | null;
   ministry_assignment_id: string | null;
   name: string | null;
   email: string | null;

@@ -27,6 +27,7 @@ import {
   readWebStudioRefusalDigest,
   WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER,
   WEB_STUDIO_CLAIM_GENERATION_HEADER,
+  WEB_STUDIO_CLAIM_SITE_HEADER,
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
@@ -48,7 +49,8 @@ import {
   refuseDocumentSave,
   sendDocumentSave,
 } from "./web-studio-document-save";
-import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
+import { endpoint } from "./web-studio-create-command";
+import { followCall } from "./web-studio-refusal-notice";
 
 /**
  * Every call a Web Studio document makes to Payload's REST routes names the
@@ -161,6 +163,17 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
 const KEPT_BY_PAYLOAD =
   /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
 
+const ANSWERS_ANYBODY =
+  /\/(?:access|payload-preferences|principal-links)(?:\/|$)/;
+
+function isCreateAnswer({ ok, status, headers }: Response): boolean {
+  return (
+    ok ||
+    ((status === 400 || status === 409) &&
+      !headers.has(WEB_STUDIO_REFUSAL_HEADER))
+  );
+}
+
 function leavesWithThePage(
   method: string,
   pathname: string,
@@ -203,7 +216,10 @@ async function noteChangeThatMetSessionEnd(
  * Reads a refused server function's answer, from a copy, and asks the person
  * to reload when it names a Web Studio refusal. Next reads the answer itself.
  */
-function noticeRefusedServerFunction(response: Response): void {
+function noticeRefusedServerFunction(
+  response: Response,
+  refused: (refusal: string | null) => boolean,
+): void {
   if (response.ok) {
     return;
   }
@@ -211,7 +227,7 @@ function noticeRefusedServerFunction(response: Response): void {
   void response
     .clone()
     .text()
-    .then((body) => noticeWebStudioRefusal(readWebStudioRefusalDigest(body)))
+    .then((body) => refused(readWebStudioRefusalDigest(body)))
     .catch(() => {
       // An answer that cannot be read names no refusal.
     });
@@ -225,13 +241,15 @@ export function installWebStudioDocumentFetch(
   }
 
   const original = target.fetch.bind(target);
-  const nextEditorCall = countEditorCalls();
+  const editorCalls = countEditorCalls();
+  let isClosing = false;
+
+  target.addEventListener("pagehide", ({ persisted }) => {
+    isClosing = !persisted;
+  });
 
   const refused = () =>
     retiredScopeResponse({ errors: [{ message: "Unauthorized" }] });
-
-  const send = (input: RequestInfo | URL, init?: RequestInit) =>
-    sendAfterSessionCommit(input, init, original, refused);
 
   const sendPreference = createPreferenceSender();
 
@@ -244,21 +262,23 @@ export function installWebStudioDocumentFetch(
     );
 
     const pathname = appPathname(url.pathname);
+    const method = requestMethod(input, init);
+    const pagePath = target.location.pathname;
 
     // A server function of Payload's, posted from a Web Studio page (JC2).
     const serverFunction =
       isWebStudioPagePath(pathname) &&
-      requestMethod(input, init) === "POST" &&
+      method === "POST" &&
       headers.has("next-action");
 
     const isChange =
       isWebStudioApiPath(pathname) &&
-      isPersonsChange(requestMethod(input, init), pathname, headers);
+      isPersonsChange(method, pathname, headers);
 
     const save = isWebStudioApiPath(pathname)
       ? documentSaveOf({
-          method: requestMethod(input, init),
-          pagePath: target.location.pathname,
+          method,
+          pagePath,
           pathname,
           searchParams: url.searchParams,
         })
@@ -271,7 +291,7 @@ export function installWebStudioDocumentFetch(
       }
 
       if (!retired) {
-        return send(input, init);
+        return sendAfterSessionCommit(input, init, original, refused);
       }
 
       if (isChange && isSessionHeld()) {
@@ -285,10 +305,35 @@ export function installWebStudioDocumentFetch(
       return Promise.resolve(refused());
     }
 
+    if (!serverFunction && !isWebStudioApiPath(pathname)) {
+      return original(input, init);
+    }
+
+    const isCreate = isChange && isDocumentCreate(method, pathname);
+
+    const call = followCall({
+      fetch: original,
+      provesChoice: !ANSWERS_ANYBODY.test(pathname),
+      savedKey: save?.key ?? (isCreate ? endpoint(url) : undefined),
+      isSaveAnswer: isCreate ? isCreateAnswer : undefined,
+    });
+
+    const send = (outgoing: RequestInfo | URL, options?: RequestInit) =>
+      sendAfterSessionCommit(outgoing, options, call.send, refused);
+
+    if (scope.webStudioSiteId === undefined) {
+      headers.delete(WEB_STUDIO_CLAIM_SITE_HEADER);
+    } else {
+      headers.set(WEB_STUDIO_CLAIM_SITE_HEADER, scope.webStudioSiteId);
+    }
+
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
       headers.set(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER, scope.assignmentId);
-      headers.set(EDITOR_CALL_HEADER, nextEditorCall());
+      headers.set(
+        EDITOR_CALL_HEADER,
+        isClosing ? editorCalls.sentWhileClosing : editorCalls.next(),
+      );
 
       if (scope.generation !== undefined) {
         headers.set(
@@ -298,14 +343,10 @@ export function installWebStudioDocumentFetch(
       }
 
       return send(input, { ...init, headers }).then((response) => {
-        noticeRefusedServerFunction(response);
+        noticeRefusedServerFunction(response, call.refused);
 
         return response;
       });
-    }
-
-    if (!isWebStudioApiPath(pathname)) {
-      return original(input, init);
     }
 
     headers.set(TENANT_HEADER, scope.tenantId);
@@ -315,14 +356,10 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
-    const isRelease = leavesWithThePage(
-      requestMethod(input, init),
-      pathname,
-      init,
-    );
+    const isRelease = leavesWithThePage(method, pathname, init);
 
     if (isRelease) {
-      headers.set(EDITOR_LEFT_HEADER, nextEditorCall());
+      headers.set(EDITOR_LEFT_HEADER, editorCalls.next());
     }
 
     const request = () =>
@@ -332,10 +369,8 @@ export function installWebStudioDocumentFetch(
       });
 
     const sendOther = () => {
-      const method = requestMethod(input, init);
-
-      if (!isChange || !isDocumentCreate(method, pathname)) {
-        return (isRelease ? original : send)(input, { ...init, headers });
+      if (!isCreate) {
+        return (isRelease ? call.send : send)(input, { ...init, headers });
       }
 
       return sendDocumentCreate({
@@ -353,6 +388,7 @@ export function installWebStudioDocumentFetch(
           sentText: savedText(init),
           scope,
           send: (outgoing) => send(outgoing, { headers: outgoing.headers }),
+          onAccepted: call.accepted,
           withoutMessage,
         })
       : sendOther();
@@ -371,7 +407,7 @@ export function installWebStudioDocumentFetch(
 
     return settled.then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
-      const first = noticeWebStudioRefusal(refusal);
+      const first = call.refused(refusal);
 
       // Payload toasts a refused autosave on every pause; the document's
       // notice already says nothing is saved, so later ones reach Payload

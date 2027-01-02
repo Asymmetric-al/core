@@ -5,6 +5,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
@@ -345,6 +346,64 @@ describe.skipIf(!ADMIN_URL)(
 
       return readColumn(rows[0], "review");
     }
+
+    it("gives the last open confirmation of an organization to one of two people who publish at the same time", async () => {
+      await withFixture(async (f, [first, second, admin]) => {
+        const limit = budgetLimit("publish.openConfirmations");
+
+        await admin.query(
+          `insert into public.publish_intents
+            (tenant_id, site_id, requested_by, assignment_id, resolved_reach, page_doc_id, page_version_id,
+             page_path, subject_kind, expected_page_head_revision, expires_at)
+           select $1, $2, $3, $4, 'listed', gen_random_uuid(), gen_random_uuid(), '/open-' || n, 'standard', 0,
+                  now() + interval '5 minutes'
+             from generate_series(1, $5::int) n`,
+          [f.tenant, f.site, f.publisher, f.devAssignment, limit - 1],
+        );
+
+        const ask = (client: Client, slug: string) =>
+          client.query(
+            `select public.request_site_publish($1, $2, $3, $4, $5, 'standard', null, null, '{}', '{}',
+              null, null, 'listed', 'en')`,
+            [f.tenant, f.site, randomUUID(), randomUUID(), slug],
+          );
+
+        const firstPid = await backendPid(first);
+        const secondPid = await backendPid(second);
+        await beginAsUser(first, f.publisher, f.tenant, f.devAssignment);
+        await beginAsUser(second, f.admin, f.tenant, f.adminAssignment);
+
+        const actor = async (client: Client) =>
+          readColumn(
+            (await client.query("select auth.uid() as actor")).rows[0],
+            "actor",
+          );
+
+        expect([await actor(first), await actor(second)]).toEqual([
+          f.publisher,
+          f.admin,
+        ]);
+
+        await ask(first, "one");
+        const pending = settle(ask(second, "two"));
+        await waitsOn(admin, secondPid, firstPid);
+        await first.query("commit");
+
+        await expect(pending).resolves.toMatchObject({
+          ok: false,
+          code: "55006",
+          hint: "too_many_open_confirmations",
+        });
+        await second.query("rollback");
+
+        const { rows } = await admin.query(
+          "select count(*)::int as open from public.publish_intents where tenant_id = $1",
+          [f.tenant],
+        );
+
+        expect(rows).toEqual([{ open: limit }]);
+      });
+    });
 
     it("shows a visitor only the complete old or new branch, preserves a published menu link and rejects an overlapping move", async () => {
       await withFixture(async (f, [writer, reader, admin]) => {
@@ -1048,6 +1107,142 @@ describe.skipIf(!ADMIN_URL)(
         )[0];
 
         expect(head).toEqual({ status: "withdrawn", release_id: null });
+      });
+    }, 60_000);
+
+    it("serializes a competing repair, a second submission and an older publisher on the same source", async () => {
+      await withFixture(async (f, [first, second, admin]) => {
+        const page = await publishPage(admin, f, "target");
+        const other = await publishPage(admin, f, "other");
+
+        async function release(doc: string) {
+          const answer = await admin.query(
+            "select release_id from public.site_release_heads where doc_id=$1",
+            [doc],
+          );
+
+          return readText(readColumn(answer.rows[0], "release_id"));
+        }
+
+        const destination = await release(page);
+        const alternative = await release(other);
+        const publish = await preparePage(admin, f, randomUUID(), "repair");
+        const firstPid = await backendPid(first);
+        const secondPid = await backendPid(second);
+        const key = randomUUID();
+
+        const repair = (db: Client, target: string, request: string) =>
+          db.query(
+            "select public.repair_site_address($1,$2,'/repair',$3,null,$4) as receipt",
+            [f.tenant, f.site, target, request],
+          );
+
+        await beginAsUser(first, f.publisher, f.tenant, f.devAssignment);
+        await repair(first, destination, key);
+        await beginAsService(second);
+        const pending = settle(fulfilQuery(second, publish));
+        await waitsOn(admin, secondPid, firstPid);
+        await first.query("commit");
+        await expect(pending).resolves.toMatchObject({
+          code: "23505",
+          hint: "address_reserved",
+        });
+        await second.query("rollback");
+        await beginAsUser(first, f.publisher, f.tenant, f.devAssignment);
+        await repair(first, destination, key);
+        await beginAsUser(second, f.publisher, f.tenant, f.devAssignment);
+        const conflict = settle(repair(second, alternative, randomUUID()));
+        await waitsOn(admin, secondPid, firstPid);
+        await first.query("commit");
+        await expect(conflict).resolves.toMatchObject({ code: "23505" });
+        await second.query("rollback");
+
+        const result = await admin.query(
+          "select page_id from private.site_page_addresses where site_id=$1 and path='/repair'",
+          [f.site],
+        );
+
+        expect(result.rows).toEqual([{ page_id: page }]);
+
+        const audit = await admin.query(
+          "select count(*)::int from public.audit_logs where tenant_id=$1 and action='site_address.repaired'",
+          [f.tenant],
+        );
+
+        expect(audit.rows).toEqual([{ count: 1 }]);
+      });
+    }, 60_000);
+
+    it("ends ordinary ownership when the same document is published as a worker, so it cannot go back", async () => {
+      await withFixture(async (f, [writer, , admin]) => {
+        const pageDoc = await publishPage(admin, f, "ordinary");
+        const pageVersion = randomUUID();
+        const pageSlug = "worker-page";
+
+        const intentId = await requestIntent(admin, f, {
+          pageDoc,
+          pageVersion,
+          pageSlug,
+          subjectKind: "missionary",
+          missionary: f.worker,
+        });
+
+        await beginAsService(writer);
+        await fulfilQuery(writer, {
+          intentId,
+          pageDoc,
+          pageVersion,
+          pageSlug,
+          pageBody: { title: "Our worker", blocks: [] },
+          digest: sha256(pageVersion),
+        });
+        await writer.query("commit");
+
+        const previous = await admin.query(
+          "select left_at is not null as retired from private.site_page_addresses where site_id=$1 and page_id=$2",
+          [f.site, pageDoc],
+        );
+
+        expect(previous.rows).toEqual([{ retired: true }]);
+        const back = await preparePage(admin, f, pageDoc, "ordinary");
+        await beginAsService(writer);
+        await expect(settle(fulfilQuery(writer, back))).resolves.toMatchObject({
+          code: "23505",
+          hint: "address_reserved",
+        });
+        await writer.query("rollback");
+      });
+    }, 60_000);
+
+    it("keeps the address of a document that is published as a worker in the same place", async () => {
+      await withFixture(async (f, [writer, , admin]) => {
+        const pageDoc = await publishPage(admin, f, "ordinary");
+
+        for (const pageVersion of [randomUUID(), randomUUID()]) {
+          const page = { pageDoc, pageVersion, pageSlug: "ordinary" };
+
+          const intentId = await requestIntent(admin, f, {
+            ...page,
+            subjectKind: "missionary",
+            missionary: f.worker,
+          });
+
+          await beginAsService(writer);
+          await fulfilQuery(writer, {
+            ...page,
+            intentId,
+            pageBody: { title: "Our worker", blocks: [] },
+            digest: sha256(pageVersion),
+          });
+          await writer.query("commit");
+        }
+
+        const address = await admin.query(
+          "select left_at is null as current from private.site_page_addresses where site_id=$1 and page_id=$2",
+          [f.site, pageDoc],
+        );
+
+        expect(address.rows).toEqual([{ current: true }]);
       });
     }, 60_000);
 

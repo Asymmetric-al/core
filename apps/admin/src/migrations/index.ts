@@ -9,6 +9,10 @@ import * as migration_20261228_212910_al1353_articles from "./20261228_212910_al
 import * as migration_20261229_025838_page_forms from "./20261229_025838_page_forms";
 import * as migration_20261229_030000_page_tree from "./20261229_030000_page_tree";
 import * as migration_20261229_030500_two_menus from "./20261229_030500_two_menus";
+import * as migration_20261229_031000_page_orders from "./20261229_031000_page_orders";
+import * as migration_20261229_031500_al1376_content_library_folders from "./20261229_031500_al1376_content_library_folders";
+import * as migration_20261229_034108_page_history from "./20261229_034108_page_history";
+import * as migration_20261231_100000_save_receipts_limit from "./20261231_100000_save_receipts_limit";
 
 export const migrations = [
   {
@@ -65,5 +69,25 @@ export const migrations = [
     up: migration_20261229_030500_two_menus.up,
     down: migration_20261229_030500_two_menus.down,
     name: "20261229_030500_two_menus",
+  },
+  {
+    up: migration_20261229_031000_page_orders.up,
+    down: migration_20261229_031000_page_orders.down,
+    name: "20261229_031000_page_orders",
+  },
+  {
+    up: migration_20261229_031500_al1376_content_library_folders.up,
+    down: migration_20261229_031500_al1376_content_library_folders.down,
+    name: "20261229_031500_al1376_content_library_folders",
+  },
+  {
+    up: migration_20261229_034108_page_history.up,
+    down: migration_20261229_034108_page_history.down,
+    name: "20261229_034108_page_history",
+  },
+  {
+    up: migration_20261231_100000_save_receipts_limit.up,
+    down: migration_20261231_100000_save_receipts_limit.down,
+    name: "20261231_100000_save_receipts_limit",
   },
 ];

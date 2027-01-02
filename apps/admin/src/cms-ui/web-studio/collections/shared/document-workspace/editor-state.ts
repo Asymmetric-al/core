@@ -187,7 +187,7 @@ function describeLiveRelease(
   if (publicVersion === "newer") {
     return {
       description:
-        "The site can show a version saved after the one open here. Reload to see it.",
+        "The website can show a version saved after the one open here. Reload to see it.",
       label: "Newer version public",
       tone: "warning",
     };
@@ -196,7 +196,7 @@ function describeLiveRelease(
   if (publicVersion === "older") {
     return {
       description:
-        "The site can show the last published version. Publish to share these changes.",
+        "The website can show the last published version. Publish to share these changes.",
       label: "Older version public",
       tone: "warning",
     };
@@ -213,7 +213,7 @@ function describeLiveRelease(
 
   return {
     description:
-      "The organization's site can show this version. Only editors see drafts.",
+      "The organization's website can show this version. Only editors see drafts.",
     label: "Public",
     tone: "success",
   };
@@ -234,7 +234,7 @@ function describeWhatVisitorsGet(
   if (visibility === "not_shown") {
     return {
       description:
-        "This page is published, but visitors get “Page not found”. Check that its site has an active web address and that everyone it names may be published.",
+        "This page is published, but visitors get “Page not found”. Check that its website has an active web address and that everyone it names may be published.",
       label: NOT_SHOWN_LABEL,
       tone: "warning",
     };
@@ -274,14 +274,14 @@ function resolveConfirmedPublicationState(
 
     return {
       description:
-        "This document was withdrawn from the site. Publish again to make it live.",
+        "This document was withdrawn from the website. Publish again to make it live.",
       label: "Withdrawn",
       tone: "info",
     };
   }
 
   return {
-    description: "The site can't show this until it is published.",
+    description: "The website can't show this until it is published.",
     label: "Editors only",
     tone: "info",
   };
@@ -324,7 +324,7 @@ function resolvePublicationDecision(
       kind: "unavailable",
       state: {
         description:
-          "Could not read whether this document is live on the site. Retry to check.",
+          "Could not read whether this document is live on the website. Retry to check.",
         label: "Publication state unavailable",
         tone: "warning",
       },
@@ -335,7 +335,7 @@ function resolvePublicationDecision(
     return {
       kind: "loading",
       state: {
-        description: "Reading whether this document is live on the site.",
+        description: "Reading whether this document is live on the website.",
         label: "Checking publication state",
         tone: "muted",
       },
@@ -366,6 +366,7 @@ const STOP_REASON_TEXT: Record<SaveStopReason, string> = {
   session: "Your session ended before your latest changes were saved.",
   stale: "Autosave stopped because a newer version was saved somewhere else.",
   too_large: "This is too large to save.",
+  website: "This page is for a website that isn't open now.",
 };
 
 type SaveStateInput = Pick<
@@ -651,7 +652,7 @@ export function resolveNativeDocumentPrimaryState(
     }
 
     return {
-      description: "This document has a live release on the site.",
+      description: "This document has a live release on the website.",
       label: "Published",
       tone: "success",
     };

@@ -52,6 +52,7 @@ export const accountingReportRow = z
     ...placeColumns,
     first_month: z.string(),
     last_month: z.string(),
+    period_revision: z.number().optional(),
     mark: z
       .object({ entry_id: z.string().nullable(), entries: z.number() })
       .transform((row) => ({ entryId: row.entry_id, entries: row.entries })),
@@ -133,6 +134,9 @@ export const accountingReportRow = z
     ...placeOf(row),
     firstMonth: row.first_month,
     lastMonth: row.last_month,
+    ...(row.period_revision !== undefined && {
+      periodRevision: row.period_revision,
+    }),
     mark: row.mark,
     cashDefinition: row.cash_definition,
     roles: row.roles,
@@ -147,6 +151,7 @@ export const reportLinesRow = z
   .object({
     outcome: z.literal("found"),
     legal_entity_id: z.string(),
+    period_revision: z.number().optional(),
     newer: z.number(),
     count: z.number(),
     debits: z.number(),
@@ -192,6 +197,9 @@ export const reportLinesRow = z
   })
   .transform((row) => ({
     legalEntityId: row.legal_entity_id,
+    ...(row.period_revision !== undefined && {
+      periodRevision: row.period_revision,
+    }),
     newer: row.newer,
     count: row.count,
     debitCents: row.debits,
@@ -212,6 +220,8 @@ export const reportGapsRow = z
     terms_not_decided: z.number(),
     gifts_without_terms: z.number(),
     shared_cost_months: z.number(),
+    fees_not_released: z.number().optional(),
+    payouts_not_released: z.number().optional(),
     activity_location: z.string(),
   })
   .transform((row) => ({
@@ -223,6 +233,12 @@ export const reportGapsRow = z
     termsNotDecided: row.terms_not_decided,
     giftsWithoutTerms: row.gifts_without_terms,
     sharedCostMonths: row.shared_cost_months,
+    ...(row.fees_not_released !== undefined && {
+      feesNotReleased: row.fees_not_released,
+    }),
+    ...(row.payouts_not_released !== undefined && {
+      payoutsNotReleased: row.payouts_not_released,
+    }),
     activityLocation: row.activity_location,
   }))
   .pipe(reportGapsSchema);

@@ -1,17 +1,24 @@
-import type { Database } from "@asym/database/types";
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
+import type { Database, Json } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { readPictureUses } from "../media/reads";
+import { menuOf } from "../public/menu";
 import type { PictureUse } from "../media/picture-use";
+import { isAddressSource } from "./addresses";
 import { readReleaseStandings } from "./page-publication";
 import type { PageVisibility } from "./page-publication";
+
+export { readMenuPreview } from "./menu-preview";
 
 export type PublishReadClient = SupabaseClient<Database>;
 
 export type WithdrawalCause = "manual" | "worker_restriction";
 
 export type WebStudioReleaseHeadRead = {
+  canReplace?: boolean | undefined;
   head: {
     id: string;
     status: "live" | "withdrawn";
@@ -139,6 +146,7 @@ export async function readWebStudioReleaseHead(
     docKind: "page" | "navigation";
     docId: string;
     locale: string;
+    checkAddressSource?: boolean;
   },
 ): Promise<{ ok: true; value: WebStudioReleaseHeadRead } | { ok: false }> {
   const noLiveHost: SiteLiveHostRead = { ok: true, host: null };
@@ -170,10 +178,20 @@ export async function readWebStudioReleaseHead(
   const rawHead = headRes.data;
   const release = rawHead?.release;
 
-  const checks =
-    rawHead?.status === "live" && rawHead.release_id
-      ? await readLiveReleaseChecks(client, input, rawHead.release_id)
-      : { hasUnavailableFund: false };
+  const live = rawHead?.status === "live" ? rawHead.release_id : null;
+
+  const [checks, canReplace] = await Promise.all([
+    live
+      ? readLiveReleaseChecks(client, input, live)
+      : { hasUnavailableFund: false },
+    live &&
+    input.checkAddressSource &&
+    input.docKind === "page" &&
+    input.locale === "en" &&
+    rawHead?.path !== "/"
+      ? isAddressSource(client, input, live)
+      : false,
+  ]);
 
   const rawDefault = defaultRes.data;
 
@@ -186,6 +204,7 @@ export async function readWebStudioReleaseHead(
   return {
     ok: true,
     value: {
+      ...(input.checkAddressSource ? { canReplace } : undefined),
       orgDefaultReach,
       siteHost: siteHost.host,
       head: rawHead
@@ -249,7 +268,7 @@ export async function readSitePublishResult(
     tenantId: string;
     siteId: string;
     requestKey: string;
-    fingerprint?: string;
+    fingerprint?: string | undefined;
     withdrawal?: boolean;
   },
 ) {
@@ -265,6 +284,8 @@ export async function readSitePublishResult(
 const pageLinks = z.object({
   unchangedParent: z.boolean(),
   links: z.record(z.string(), z.string()),
+  redirects: z.record(z.string(), z.enum(["repair", "replacement"])).optional(),
+  returning: z.record(z.string(), z.enum(["page", "repair"])).optional(),
 });
 
 export async function readSitePageLinks(
@@ -277,15 +298,23 @@ export async function readSitePageLinks(
     parentId?: string;
   },
 ) {
+  const batchSize = budgetLimit("publish.linkPaths");
+
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
+    throw new Error("Could not check the page addresses. Try again.");
+  }
+
   const paths = [...new Set(input.paths)];
   const links: Record<string, string> = {};
+  const redirects = new Map<string, "repair" | "replacement">();
+  const returning = new Map<string, "page" | "repair">();
   let unchangedParent = true;
 
-  for (let start = 0; start < Math.max(1, paths.length); start += 500) {
+  for (let start = 0; start < Math.max(1, paths.length); start += batchSize) {
     const { data, error } = await client.rpc("web_studio_page_links", {
       p_tenant_id: input.tenantId,
       p_site_id: input.siteId,
-      p_paths: paths.slice(start, start + 500),
+      p_paths: paths.slice(start, start + batchSize),
       p_page_doc_id: input.pageId,
       p_parent_page_id: input.parentId,
     });
@@ -298,9 +327,17 @@ export async function readSitePageLinks(
 
     unchangedParent &&= parsed.data.unchangedParent;
     Object.assign(links, parsed.data.links);
+
+    for (const [path, kind] of Object.entries(parsed.data.redirects ?? {})) {
+      redirects.set(path, kind);
+    }
+
+    for (const [path, kind] of Object.entries(parsed.data.returning ?? {})) {
+      returning.set(path, kind);
+    }
   }
 
-  return { links, unchangedParent };
+  return { links, redirects, returning, unchangedParent };
 }
 
 const branchReview = z.object({
@@ -447,17 +484,215 @@ export async function readBlockedPagePictures(
   return problems;
 }
 
-export async function readLiveMenuPlacements(
+const draftLinksAnswer = z.object({
+  data: z.array(z.string()),
+  error: z.null(),
+});
+
+export async function readLinksToPage(
   client: PublishReadClient,
-  input: { tenantId: string; siteId: string; pageId: string },
+  input: { tenantId: string; siteId: string; pageId: string; hrefs: string[] },
+): Promise<ReadonlySet<string> | null> {
+  if (input.hrefs.length > budgetLimit("menu.typedLinks")) {
+    return null;
+  }
+
+  const answer = draftLinksAnswer.safeParse(
+    await client.rpc("web_studio_links_to_page", {
+      p_tenant_id: input.tenantId,
+      p_site_id: input.siteId,
+      p_page_doc_id: input.pageId,
+      p_hrefs: input.hrefs,
+    }),
+  );
+
+  const requested = new Set(input.hrefs);
+
+  return answer.success && answer.data.data.every((href) => requested.has(href))
+    ? new Set(answer.data.data)
+    : null;
+}
+
+export type MenuPlace = { group: string | null; label: string; home?: boolean };
+
+type MenuPage = { tenantId: string; siteId: string; pageId: string };
+
+export async function readMenuPageHead(
+  client: PublishReadClient,
+  input: MenuPage,
 ) {
   const { data, error } = await client
-    .rpc("web_studio_menu_placements", {
+    .from("site_release_heads")
+    .select("status, path, withdrawal_cause")
+    .eq("tenant_id", input.tenantId)
+    .eq("site_id", input.siteId)
+    .eq("doc_kind", "page")
+    .eq("doc_id", input.pageId)
+    .eq("locale", "en")
+    .maybeSingle();
+
+  return error ? undefined : data;
+}
+
+export function opensMenuHome(
+  href: string | null | undefined,
+  hosts: ReadonlySet<string>,
+) {
+  return readLinkedPageAddress(href, hosts) === "/";
+}
+
+const shownLink = z.object({
+  href: z.string(),
+  prominent: z.boolean().default(false),
+  placement: z.boolean().catch(false),
+});
+
+type ShownLink = z.output<typeof shownLink> & { place: MenuPlace };
+
+type LiveMenu = { menuId: string; links: ShownLink[] };
+
+type ReadHosts = (hrefs: string[]) => Promise<ReadonlySet<string>>;
+
+const footerBody = z.object({ footer: z.json() });
+
+function shownLinks(body: Json, purpose: "primary" | "footer") {
+  const links: ShownLink[] = [];
+
+  menuOf(body, "", purpose, (source, place) => {
+    links.push({ ...shownLink.parse(source), place });
+  });
+
+  return links;
+}
+
+async function addHomeLinks(
+  client: PublishReadClient,
+  input: MenuPage,
+  menus: LiveMenu[],
+  readHosts?: ReadHosts,
+) {
+  const host = await readSiteLiveHost(client, input);
+
+  if (!host.ok) {
+    return null;
+  }
+
+  if (!host.host) {
+    return menus;
+  }
+
+  const [heads, site] = await Promise.all([
+    client
+      .from("site_release_heads")
+      .select("doc_id, menu_purpose")
+      .eq("tenant_id", input.tenantId)
+      .eq("site_id", input.siteId)
+      .eq("doc_kind", "navigation")
+      .eq("locale", "en")
+      .eq("status", "live"),
+    client
+      .rpc("read_public_site", { p_host: host.host })
+      .setHeader("x-asym-live-fund-links", "1"),
+  ]);
+
+  const row = site.data?.[0];
+
+  if (heads.error || site.error || (row && row.site_id !== input.siteId)) {
+    return null;
+  }
+
+  if (!row) {
+    return menus;
+  }
+
+  const footer = footerBody.safeParse(row.navigation).data?.footer;
+
+  const candidates = heads.data.map(({ doc_id, menu_purpose }) => {
+    const purpose = menu_purpose === "footer" ? "footer" : "primary";
+    const body = purpose === "footer" ? (footer ?? null) : row.navigation;
+
+    return { menuId: doc_id, links: shownLinks(body, purpose) };
+  });
+
+  const hosts = readHosts
+    ? await readHosts(
+        candidates.flatMap(({ links }) => links.map(({ href }) => href)),
+      )
+    : new Set([host.host]);
+
+  for (const { menuId, links } of candidates) {
+    const existing = menus.find((menu) => menu.menuId === menuId);
+    const menu: LiveMenu = existing ?? { menuId, links: [] };
+
+    for (const link of links) {
+      const known = menu.links.some(
+        ({ href, prominent, place }) =>
+          href === link.href &&
+          prominent === link.prominent &&
+          place.label === link.place.label &&
+          place.group === link.place.group,
+      );
+
+      if (!known && opensMenuHome(link.href, hosts)) {
+        menu.links.push({ ...link, place: { ...link.place, home: true } });
+      }
+    }
+
+    if (!existing && menu.links.length) {
+      menus.push(menu);
+    }
+  }
+
+  return menus;
+}
+
+const liveMenuAnswer = z.array(
+  z.object({
+    menuId: z.guid(),
+    purpose: z.enum(["primary", "footer"]),
+    body: z.json(),
+  }),
+);
+
+export async function readLiveMenuPlacements(
+  client: PublishReadClient,
+  input: MenuPage & { home?: boolean },
+  readHosts?: ReadHosts,
+): Promise<{ menuId: string; places: MenuPlace[] }[] | null> {
+  const { data, error } = await client
+    .rpc("web_studio_menu_placements_v2", {
       p_tenant_id: input.tenantId,
       p_site_id: input.siteId,
       p_page_doc_id: input.pageId,
     })
     .setHeader("x-asym-live-fund-links", "1");
 
-  return error ? null : (z.array(z.guid()).safeParse(data).data ?? null);
+  const answer = liveMenuAnswer.safeParse(data);
+
+  if (error || !answer.success) {
+    return null;
+  }
+
+  const matches = answer.data.map(({ menuId, purpose, body }) => ({
+    menuId,
+    links: shownLinks(body, purpose).filter((link) => link.placement),
+  }));
+
+  const menus = input.home
+    ? await addHomeLinks(client, input, matches, readHosts)
+    : matches;
+
+  return (
+    menus?.map(({ menuId, links }) => ({
+      menuId,
+      places: links.map(({ place }) => place),
+    })) ?? null
+  );
 }
+
+export {
+  readOldAddresses,
+  repairAddress,
+  searchAddressTargets,
+  withdrawToPage,
+} from "./addresses";

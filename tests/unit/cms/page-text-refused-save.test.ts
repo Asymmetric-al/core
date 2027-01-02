@@ -30,7 +30,7 @@ const EDITOR = {
 };
 
 const GONE_PAGE =
-  "A linked page was deleted or is not on this Site. Change the link.";
+  "A linked page was deleted or is not on this website. Change the link.";
 
 const GONE_MEDIA =
   "Media was deleted or is not in this organization. Remove it.";

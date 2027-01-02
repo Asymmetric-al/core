@@ -15,6 +15,17 @@ html:has([data-slot="donor-portal"]) {
  * `@asym/ui/styles/globals.css` (imported above). Do not redeclare it
  * here — see `docs/ai/skills/anim/SKILL.md`. */
 
+/* The temporary footer has no name and no portal link yet. While the address
+ * names the giving list, keep their height, or the page ends too early for
+ * the browser to scroll to the list. */
+@media (scripting: enabled) {
+  #main-content:has(#support-our-ministry:target) + template + footer::after {
+    content: "";
+    display: block;
+    height: --spacing(35);
+  }
+}
+
 @media (scripting: none) {
   body:has(.app-root [data-site-header]) {
     display: flex;
@@ -67,17 +78,32 @@ html:has([data-slot="donor-portal"]) {
       }
     }
 
-    > div[hidden] > #release-section {
+    > div[hidden] > #release-trail {
+      width: 100%;
+      max-width: 64rem;
+      margin: 1.5rem auto 0;
+      padding-inline: 1rem;
+    }
+
+    > div[hidden] > article {
       order: 1;
     }
 
-    > div[hidden] > #release-giving {
+    &:has(> div[hidden] > #release-trail) > div[hidden] > article {
+      padding-block-start: 0;
+    }
+
+    > div[hidden] > #release-section {
       order: 2;
+    }
+
+    > div[hidden] > #release-giving {
+      order: 3;
     }
 
     > div[hidden] > footer,
     > .app-root > footer {
-      order: 3;
+      order: 4;
     }
   }
 
@@ -86,6 +112,7 @@ html:has([data-slot="donor-portal"]) {
       > div[hidden]:has(
         > :is(
           [data-site-header],
+          #release-trail,
           article,
           #release-section,
           #release-giving,

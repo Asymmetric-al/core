@@ -1,33 +1,21 @@
 import { withAppBasePath } from "@asym/database/document-reload";
 
 import { isNumber, isString } from "../../../../lib/value-guards";
+import { pageAddressFromParts } from "../../../cms/page-address";
 
 import type { GeneratePreviewURL } from "payload";
+import type { WebStudioPreviewCollection } from "../../../cms/preview/authenticated-preview";
 
 export { resolveDonorOrigin } from "./resolve-donor-origin";
-
-type PreviewCollectionSlug = "pages";
-
-function normalizeSlugPath(slug: string) {
-  const trimmed = slug.trim();
-
-  if (!trimmed || trimmed === "home") {
-    return "";
-  }
-
-  return trimmed
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-}
 
 /**
  * Resolves the public donor URL for a published CMS page slug (matches `[...cmsSlug]` routing).
  */
-export function buildDonorPreviewPathForPageSlug(slug: string): string {
-  const path = normalizeSlugPath(slug);
-
-  return path ? `/${path}` : "/";
+export function buildDonorPreviewPathForPageSlug(
+  slug: string,
+  parentPath?: string | null,
+): string {
+  return pageAddressFromParts(slug, parentPath) ?? "/";
 }
 
 function readDocumentId(doc: Parameters<GeneratePreviewURL>[0]) {
@@ -42,7 +30,7 @@ export function buildWebStudioAuthenticatedPreviewPath({
   collectionSlug,
   id,
 }: {
-  collectionSlug: PreviewCollectionSlug;
+  collectionSlug: WebStudioPreviewCollection;
   id: string | number;
 }): string {
   return withAppBasePath(
@@ -53,7 +41,7 @@ export function buildWebStudioAuthenticatedPreviewPath({
 }
 
 export function createWebStudioAuthenticatedPreviewURL(
-  collectionSlug: PreviewCollectionSlug,
+  collectionSlug: WebStudioPreviewCollection,
 ): GeneratePreviewURL {
   return (doc) => {
     const id = readDocumentId(doc);

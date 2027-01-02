@@ -11,7 +11,22 @@ import {
   postingSetupSchema,
 } from "./answer";
 import { nativeChoicesSchema } from "./native-choices";
+import { COST_EVENTS } from "./processor-costs";
+import { PAYOUT_EVENTS } from "./processor-payouts";
 import type { PolicyChoices } from "./answer";
+
+const LEFT_OUT_TOGETHER = [
+  {
+    name: "open_dispute",
+    events: new Set<string>([
+      "dispute_opened",
+      "dispute_won",
+      "dispute_called_off",
+    ]),
+  },
+  { name: "processor_fee", events: new Set<string>(COST_EVENTS) },
+  { name: "payout", events: new Set<string>(PAYOUT_EVENTS) },
+] as const;
 
 const choicesRow = z.strictObject({
   refunds: z.enum(POLICY_ANSWERS),
@@ -39,7 +54,14 @@ const rulesRow = z
       .refine(({ events, not_covered_yet: notCovered }) => {
         const known = new Set<string>([...Object.keys(events), ...notCovered]);
 
-        return POLICY_EVENTS.every((event) => known.has(event));
+        return POLICY_EVENTS.every(
+          (event) =>
+            known.has(event) ||
+            LEFT_OUT_TOGETHER.some(
+              ({ name, events: some }) =>
+                some.has(event) && notCovered.includes(name),
+            ),
+        );
       }),
     content_sha256: z.string(),
   })
@@ -70,6 +92,20 @@ const versionRow = z
     confirmedByName: row.confirmed_by_name,
   }));
 
+const costFundRow = z
+  .object({
+    fund_id: z.string(),
+    name: z.string(),
+    usable: z.boolean(),
+    holds_added_fees: z.boolean().default(false),
+  })
+  .transform((row) => ({
+    fundId: row.fund_id,
+    name: row.name,
+    usable: row.usable,
+    holdsAddedFees: row.holds_added_fees,
+  }));
+
 export const postingSetupRow = z
   .object({
     outcome: z.literal("found"),
@@ -77,12 +113,14 @@ export const postingSetupRow = z
     version: z.number(),
     proposed: rulesRow,
     versions: z.array(z.intersection(rulesRow, versionRow)),
+    cost_funds: z.array(costFundRow).optional(),
   })
   .transform((row) => ({
     legalEntityId: row.legal_entity_id,
     version: row.version,
     proposed: row.proposed,
     versions: row.versions,
+    ...(row.cost_funds !== undefined && { costFunds: row.cost_funds }),
   }))
   .pipe(postingSetupSchema);
 

@@ -24,7 +24,7 @@ import { encryptResendApiKey } from "../../../../../packages/api/src/email/crypt
 
 vi.hoisted(() => vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "schedule-fixture"));
 
-const KEPT_MAIL = ["support_mail_due", "expire_support_mail"];
+const KEPT_MAIL = ["support_mail_page", "expire_support_mail"];
 
 const otherPartOf = (url: URL) =>
   KEPT_MAIL.find((name) => url.pathname === `/rest/v1/rpc/${name}`);
@@ -34,7 +34,9 @@ let failingPart: string | undefined;
 const answerOf = (part: string) =>
   part === failingPart
     ? Response.json({ message: "no connection" }, { status: 500 })
-    : Response.json(part === "support_mail_due" ? [] : 0);
+    : Response.json(
+        part === "support_mail_page" ? { next: null, messages: [] } : 0,
+      );
 
 const adminClient = {
   rpc: vi.fn<(fn: string, args: JsonObject) => void>(),
@@ -971,7 +973,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     const procedures = vi.spyOn(SupabaseClient.prototype, "rpc");
     const result = await mailScheduleHandler();
     expect(adminClient.rpc.mock.calls).toEqual([
-      ["support_mail_due", { p_limit: 100, p_asked: [] }],
+      ["support_mail_page", { p_limit: 100, p_asked: [], p_since: null }],
       ["expire_support_mail", { p_limit: 1000 }],
       [
         "mail_delivery_sweep",

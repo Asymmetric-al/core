@@ -26,7 +26,7 @@ import {
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { asGuard } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { BOOKS_TIME_ZONE, month, opensIn } from "./native-books-answers";
+import { BOOKS_TIME_ZONE, CHART, month, opensIn } from "./native-books-answers";
 import {
   confirmNativePolicy,
   prepare,
@@ -38,6 +38,8 @@ import {
 export { month, opensIn } from "./native-books-answers";
 
 export const CHANGES = "private.accounting_period_changes";
+
+export const CLOSES = "private.accounting_closes";
 
 const ARGUMENTS = {
   read_accounting_periods: ["p_tenant_id", "p_legal_entity_id"],
@@ -136,10 +138,12 @@ export async function booksSince(
   const books = org ?? (await startedOrg(db));
   await role(db, null);
 
-  const { tax_time_zone: storedZone } = readRow(
+  const { tax_time_zone: storedZone, transfers } = readRow(
     (
       await db.query(
-        "SELECT tax_time_zone FROM public.legal_entities WHERE id = $1",
+        `SELECT tax_time_zone,
+                to_regprocedure('private.native_moved_restriction(uuid,text,uuid)') IS NOT NULL AS transfers
+           FROM public.legal_entities WHERE id = $1`,
         [books.entity],
       )
     ).rows[0],
@@ -151,7 +155,12 @@ export async function booksSince(
     await setTaxTimeZone(db, books.entity, zone);
   }
 
-  const prepared = await prepare(db, books, opensIn(month(-monthsAgo, zone)));
+  const prepared = await prepare(db, books, {
+    ...opensIn(month(-monthsAgo, zone)),
+    ...(transfers === false && {
+      chart: CHART.filter((line) => line.account_role !== "fund_transfer"),
+    }),
+  });
 
   if (readRow(prepared.data).outcome !== "applied") {
     throw new Error("Expected the preparation to be kept");
@@ -264,6 +273,68 @@ export async function softClose(db: Client, org: Org, ...starts: string[]) {
   }
 }
 
+const VIEW = "private.accounting_close_view(uuid, uuid, bigint, date)";
+
+async function closeSeen(
+  db: Client,
+  org: Pick<Org, "tenant" | "entity">,
+  start_: string,
+  preparation: number,
+) {
+  const { rows } = await db.query(
+    "SELECT to_regprocedure($1) IS NOT NULL AS known",
+    [VIEW],
+  );
+
+  if (readRow(rows[0]).known !== true) {
+    return null;
+  }
+
+  const entered = await db.query(
+    `SELECT COALESCE(current_setting('app.current_tenant_id', true), '') AS before,
+            set_config('app.current_tenant_id', $1, true)`,
+    [org.tenant],
+  );
+
+  const seen = await db.query(
+    "SELECT private.accounting_close_view($1, $2, $3, $4)::text AS view",
+    [org.tenant, org.entity, preparation, start_],
+  );
+
+  await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+    readText(readRow(entered.rows[0]).before),
+  ]);
+
+  const { view } = readRow(seen.rows[0]);
+
+  return view === null ? null : readText(view);
+}
+
+const recordClose = async (
+  db: Client,
+  org: Pick<Org, "tenant" | "entity">,
+  row: { sequence: number; start: string; preparation: number; view: string },
+) =>
+  await attempt(
+    db,
+    `INSERT INTO ${CLOSES}
+       (tenant_id, legal_entity_id, native_preparation, sequence, period_start, entry_count,
+        entries_sha256, chain_sha256, content, content_sha256)
+     SELECT $1, $2, $3, $4, $5, (v.view ->> 'entry_count')::bigint, v.view ->> 'entries_sha256',
+            v.view ->> 'chain_sha256', c.content,
+            encode(sha256(convert_to(c.content, 'UTF8')), 'hex')
+       FROM (SELECT $6::jsonb AS view) AS v
+      CROSS JOIN LATERAL private.accounting_close_content($1, $2, $3, v.view, '{}') AS c(content)`,
+    [
+      org.tenant,
+      org.entity,
+      row.preparation,
+      row.sequence,
+      row.start,
+      row.view,
+    ],
+  );
+
 export async function insertChange(
   db: Client,
   org: Org,
@@ -277,7 +348,14 @@ export async function insertChange(
 ) {
   await role(db, null);
 
-  return await attempt(
+  const preparation = row.preparation ?? 1;
+
+  const view =
+    row.to === "hard_closed"
+      ? await closeSeen(db, org, row.start, preparation)
+      : null;
+
+  const changed = await attempt(
     db,
     `INSERT INTO ${CHANGES}
        (tenant_id, legal_entity_id, native_preparation, sequence, period_start, from_state,
@@ -286,7 +364,7 @@ export async function insertChange(
     [
       org.tenant,
       org.entity,
-      row.preparation ?? 1,
+      preparation,
       row.sequence,
       row.start,
       row.from,
@@ -295,9 +373,36 @@ export async function insertChange(
       org.finance.assignment,
     ],
   );
+
+  if (!changed.ok || view === null) {
+    return changed;
+  }
+
+  const recorded = await recordClose(db, org, {
+    sequence: row.sequence,
+    start: row.start,
+    preparation,
+    view,
+  });
+
+  return recorded.ok ? changed : recorded;
+}
+
+async function preparationOf(db: Client, org: Org) {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    `SELECT b.native_preparation::int AS preparation
+       FROM private.accounting_books_state($1, $2) AS b`,
+    [org.tenant, org.entity],
+  );
+
+  return readInteger(readRow(rows[0]).preparation);
 }
 
 export async function hardClose(db: Client, org: Org, ...starts: string[]) {
+  const preparation = await preparationOf(db, org);
+
   for (const start_ of starts) {
     const sequence = (await revisionOf(db, org)) + 1;
     const { state } = await periodAt(db, org, start_);
@@ -307,11 +412,34 @@ export async function hardClose(db: Client, org: Org, ...starts: string[]) {
       start: start_,
       from: readText(state),
       to: "hard_closed",
+      preparation,
     });
 
     if (!planted.ok) {
       throw new Error(`Expected a hard close: ${planted.message}`);
     }
+
+    await db.query(
+      `INSERT INTO public.audit_logs
+         (tenant_id, user_id, action, resource_type, resource_id, details)
+       SELECT c.tenant_id, c.changed_by, 'accounting_period_hard_closed', 'legal_entity',
+              c.legal_entity_id,
+              jsonb_build_object(
+                'assignment_id', c.changed_by_assignment_id,
+                'native_preparation', c.native_preparation,
+                'period_start', c.period_start,
+                'from_state', c.from_state,
+                'to_state', c.to_state,
+                'revision', c.sequence,
+                'reason', c.reason,
+                'changed_at', to_char(
+                  c.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                'command_id', c.command_id)
+         FROM ${CHANGES} AS c
+        WHERE c.tenant_id = $1 AND c.legal_entity_id = $2
+          AND c.native_preparation = $4 AND c.sequence = $3`,
+      [org.tenant, org.entity, sequence, preparation],
+    );
   }
 }
 

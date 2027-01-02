@@ -16,8 +16,18 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { hasUnsavedWork } from "@asym/database/unsaved-work";
@@ -27,14 +37,18 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView";
+import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { documentCreates } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
+import { createLibraryServer } from "./web-studio-library-server";
+import type { LibraryServer } from "./web-studio-library-server";
 
 const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
 
 const fixture = vi.hoisted(() => ({
   push: vi.fn(),
   search: "",
+  api: "/api/cms",
   getPreference: async () => null,
   setPreference: async () => undefined,
   serverFunction: async () => ({ items: [] }),
@@ -64,7 +78,7 @@ vi.mock(
       config: {
         admin: { routes: { account: "/account", logout: "/logout" } },
         collections: fixture.collections,
-        routes: { api: "/api/cms", admin: "/web-studio" },
+        routes: { api: fixture.api, admin: "/web-studio" },
         serverURL: "",
       },
     }),
@@ -103,6 +117,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   fixture.search = "";
+  fixture.api = "/api/cms";
+  Reflect.deleteProperty(window, Symbol.for("asym.webStudio.documentFetch"));
 
   if (unexpected.length > 0) {
     throw new Error(unexpected.splice(0).join(", "));
@@ -115,6 +131,7 @@ function renderFlow(
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
+  library?: LibraryServer,
 ) {
   const create = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => Response.json({ id: "page-9", collectionSlug: "pages" }),
@@ -130,19 +147,27 @@ function renderFlow(
 
     if (
       (init?.method ?? "GET") === "GET" &&
-      url === "/api/cms/web-studio/sites"
+      url === `${fixture.api}/web-studio/sites`
     ) {
-      return Response.json({ sites: [{ id: SITE, label: "Site 1" }] });
+      return Response.json({
+        sites: library?.sites ?? [{ id: SITE, label: "Site 1" }],
+      });
+    }
+
+    if (library && url.startsWith("/api/cms/web-studio/folders?")) {
+      return await library.respond(new URL(url, "http://localhost"), init);
     }
 
     if (
       (init?.method ?? "GET") === "GET" &&
-      [
-        "/api/admin/missionaries?limit=200&offset=0",
-        "/api/admin/missionaries?limit=200&offset=200",
-        "/api/admin/funds?limit=200&offset=0",
-        "/api/admin/funds?limit=200&offset=200",
-      ].includes(url)
+      (url.startsWith("/api/cms/pages?") ||
+        url.startsWith("/api/cms/web-studio/page-publication?") ||
+        [
+          "/api/admin/missionaries?limit=200&offset=0",
+          "/api/admin/missionaries?limit=200&offset=200",
+          "/api/admin/funds?limit=200&offset=0",
+          "/api/admin/funds?limit=200&offset=200",
+        ].includes(url))
     ) {
       return await directory(url);
     }
@@ -271,7 +296,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
     });
 
-    await screen.findByText(/This organization has no Site/);
+    await screen.findByText(/This organization has no website/);
     fireEvent.click(retry);
     await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
     expect(deliver).toHaveBeenCalledTimes(2);
@@ -366,6 +391,34 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     client.clear();
   });
 
+  it("keeps a typed title unsaved after switching to a project template", async () => {
+    const { client } = renderFlow(() => Response.json(GRACE));
+    const template = screen.getByRole("combobox", { name: "Template" });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "Spring Gala" },
+    });
+    expect(hasUnsavedForm()).toBe(true);
+
+    fireEvent.click(template);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Project page" }),
+    );
+    await screen.findByRole("combobox", { name: "Fund" });
+    expect({ form: hasUnsavedForm(), work: hasUnsavedWork() }).toEqual({
+      form: true,
+      work: true,
+    });
+
+    fireEvent.click(template);
+    fireEvent.click(await screen.findByRole("option", { name: "Page" }));
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveProperty(
+      "value",
+      "Spring Gala",
+    );
+    client.clear();
+  });
+
   it("FR-179: holds a typed title or address until its draft is created, so leaving asks", async () => {
     fixture.search = "template=standard";
     const { create, form, client } = renderFlow();
@@ -440,7 +493,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
       const retry = await screen.findByRole("button", { name: "Try again" });
       await expect(
-        screen.findByText(/Sign in again.*You won't get a second one\./),
+        screen.findByText(/sign in again\. It may already have been created\./),
       ).resolves.toBeTruthy();
       expect(hasUnsavedWork()).toBe(true);
       expect(field.hasAttribute("disabled")).toBe(true);
@@ -493,7 +546,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await act(async () => {
         await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
       });
-      await waitFor(() => expect(field.textContent).not.toContain("Grace"));
+      await screen.findByRole("combobox", { name: "Website" });
+      expect(field.textContent).toContain("Grace");
+      expect(field.hasAttribute("disabled")).toBe(true);
 
       fireEvent.click(retry);
       await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
@@ -508,6 +563,149 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       client.clear();
     },
   );
+
+  it.each([
+    [
+      401,
+      "no_session",
+      /Sign in again.*Check the list before you create it again\./,
+    ],
+    [
+      409,
+      "scope_mismatch",
+      /original organization.*You won't get a second one\./,
+    ],
+    [409, "site_mismatch", /original website.*You won't get a second one\./],
+    [
+      403,
+      "no_selection",
+      /original organization.*You won't get a second one\./,
+    ],
+  ] as const)(
+    "keeps the form open after losing the reply and receiving %i %s",
+    async (status, refusal, instruction) => {
+      fixture.search = "template=project";
+      fixture.api = "/web-studio/api";
+      window.history.replaceState(
+        null,
+        "",
+        "/web-studio/pages/new-from-template",
+      );
+
+      const { form, client, fetchMock } = renderFlow(() =>
+        Response.json(GRACE),
+      );
+
+      await chooseGrace("Fund");
+
+      const sent: {
+        key: string | null;
+        website: string | null;
+        body: string;
+      }[] = [];
+
+      const deliver = async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!(input instanceof Request)) {
+          return await fetchMock(input.toString(), init);
+        }
+
+        sent.push({
+          body: await input.text(),
+          key: input.headers.get("x-asym-web-studio-save-key"),
+          website: input.headers.get("x-asym-web-studio-site"),
+        });
+
+        if (sent.length === 1) {
+          throw new Error("Lost reply");
+        }
+
+        if (sent.length === 2) {
+          return new Response(null, {
+            status,
+            headers: { "x-asym-web-studio-refusal": refusal },
+          });
+        }
+
+        return Response.json({ id: SITE, collectionSlug: "pages" });
+      };
+
+      vi.stubGlobal("fetch", deliver);
+      render(
+        <WebStudioDocument
+          scope={{
+            userId: "editor",
+            tenantId: "tenant",
+            assignmentId: "row",
+            addressPrefix: "",
+            webStudioSiteId: SITE,
+          }}
+          organization={{
+            name: "Alpha",
+            canSwitch: true,
+            missionControlHref: "/",
+          }}
+        >
+          <span />
+        </WebStudioDocument>,
+      );
+      fireEvent.submit(form());
+
+      const dialog = await screen.findByRole(
+        "alertdialog",
+        {},
+        { timeout: 3000 },
+      );
+
+      expect(dialog.textContent).toMatch(instruction);
+      expect(
+        within(dialog).queryByRole("button", { name: "Reload" }),
+      ).toBeNull();
+
+      const keep = within(dialog).getByRole("button", {
+        name: "Keep form open",
+      });
+
+      await waitFor(() => expect(document.activeElement).toBe(keep));
+      fireEvent.click(keep);
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+      const retry = screen.getByRole("button", { name: "Try again" });
+      await waitFor(() => expect(document.activeElement).toBe(retry));
+      fireEvent.click(retry);
+      await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+      expect(sent).toHaveLength(3);
+      expect(sent[0]?.key).toBeTruthy();
+      expect(sent[0]?.website).toBe(SITE);
+      expect(sent[1]).toEqual(sent[0]);
+      expect(sent[2]).toEqual(sent[0]);
+      expect(hasUnsavedWork()).toBe(false);
+      client.clear();
+    },
+  );
+
+  it("releases a locked template after the receipt lookup confirms the website is unavailable", async () => {
+    fixture.search = "template=project";
+    const { create, form, client } = renderFlow(() => Response.json(GRACE));
+    const field = await chooseGrace("Fund");
+
+    const deliver = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "website_unavailable", error: "Choose another website." },
+          { status: 403 },
+        ),
+      );
+
+    create.mockImplementation(rememberedCreate(deliver));
+    fireEvent.submit(form());
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByText("Choose another website.");
+    expect(field.hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+    client.clear();
+  });
 
   it("asks for a new choice once the server has refused the draft that was waiting", async () => {
     fixture.search = "template=project";
@@ -806,7 +1004,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       </QueryClientProvider>,
     );
 
-    const site = await screen.findByRole("combobox", { name: "Site" });
+    const site = await screen.findByRole("combobox", { name: "Website" });
 
     await act(async () => {
       await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
@@ -815,13 +1013,13 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await waitFor(() =>
       expect(
         screen.getByText(
-          "Couldn't refresh Sites. The choices shown may be out of date.",
+          "Couldn't refresh the websites. The choices shown may be out of date.",
         ),
       ).toBeTruthy(),
     );
-    expect(screen.queryByText("Sites didn't load. Try again.")).toBeNull();
+    expect(screen.queryByText("Websites didn't load. Try again.")).toBeNull();
     expect(site.hasAttribute("disabled")).toBe(false);
-    const retry = screen.getByRole("button", { name: "Retry sites" });
+    const retry = screen.getByRole("button", { name: "Retry websites" });
     retry.focus();
     fireEvent.click(retry);
     await waitFor(() => expect(retry.isConnected).toBe(false));
@@ -833,7 +1031,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     ["refuses access", 403],
     ["returns no Sites", 200],
   ] as const)(
-    "returns focus to New page when Retry sites %s",
+    "returns focus to New page when Retry websites %s",
     async (_, status) => {
       const { client, fetchMock } = renderFlow();
       const queryKey = ["web-studio", "sites", "/api/cms"];
@@ -849,12 +1047,16 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await act(async () => {
         await client.refetchQueries({ queryKey });
       });
-      const site = await screen.findByRole("combobox", { name: "Site" });
+      const site = await screen.findByRole("combobox", { name: "Website" });
       fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
       await act(async () => {
         await client.refetchQueries({ queryKey });
       });
-      const retry = await screen.findByRole("button", { name: "Retry sites" });
+
+      const retry = await screen.findByRole("button", {
+        name: "Retry websites",
+      });
+
       fetchMock.mockResolvedValueOnce(Response.json({ sites: [] }, { status }));
       retry.focus();
       fireEvent.click(retry);
@@ -868,9 +1070,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
   );
 
   it.each([
-    ["Site", "refused", "standard", "sites"],
-    ["Site", "empty", "standard", "sites"],
-    ["Site", "single", "standard", "sites"],
+    ["Website", "refused", "standard", "sites"],
+    ["Website", "empty", "standard", "sites"],
+    ["Website", "single", "standard", "sites"],
     ["Fund", "refused", "project", "funds"],
     ["Missionary", "refused", "missionary-giving", "missionaries"],
   ] as const)(
@@ -905,7 +1107,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       });
 
       const retry = await screen.findByRole("button", {
-        name: `Retry ${directory}`,
+        name: `Retry ${directory === "sites" ? "websites" : directory}`,
       });
 
       const picker = screen.getByRole("combobox", { name });
@@ -933,9 +1135,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
   );
 
   it.each([
-    ["Site", "refused", "standard", "sites"],
-    ["Site", "empty", "standard", "sites"],
-    ["Site", "single", "standard", "sites"],
+    ["Website", "refused", "standard", "sites"],
+    ["Website", "empty", "standard", "sites"],
+    ["Website", "single", "standard", "sites"],
     ["Fund", "refused", "project", "funds"],
     ["Missionary", "refused", "missionary-giving", "missionaries"],
   ] as const)(
@@ -970,7 +1172,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       });
 
       const retry = await screen.findByRole("button", {
-        name: `Retry ${directory}`,
+        name: `Retry ${directory === "sites" ? "websites" : directory}`,
       });
 
       const picker = screen.getByRole("combobox", { name });
@@ -1040,7 +1242,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await client.refetchQueries({ queryKey: sitesKey });
     });
 
-    const sitePicker = await screen.findByRole("combobox", { name: "Site" });
+    const sitePicker = await screen.findByRole("combobox", { name: "Website" });
     fireEvent.click(sitePicker);
     fireEvent.click(await screen.findByRole("option", { name: "Site 2" }));
     expect(sitePicker.textContent).toContain("Site 2");
@@ -1050,7 +1252,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await client.refetchQueries({ queryKey: sitesKey });
     });
     await waitFor(() =>
-      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull(),
+      expect(screen.queryByRole("combobox", { name: "Website" })).toBeNull(),
     );
 
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
@@ -1158,7 +1360,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
   });
 
   it.each([
-    ["standard", "sites", "Retry sites", "heading", "New page"],
+    ["standard", "sites", "Retry websites", "heading", "New page"],
     [
       "missionary-giving",
       "admin-missionaries",
@@ -1181,7 +1383,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         expect(client.getQueriesData({ queryKey })[0]?.[1]).toBeDefined(),
       );
       await waitFor(() => expect(client.isFetching()).toBe(0));
-      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+      expect(screen.queryByRole("combobox", { name: "Website" })).toBeNull();
       fetchMock.mockResolvedValueOnce(
         Response.json({ error: "Offline" }, { status: 500 }),
       );
@@ -1381,7 +1583,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         </QueryProvider>,
       );
 
-      const siteCombo = await screen.findByRole("combobox", { name: "Site" });
+      const siteCombo = await screen.findByRole("combobox", {
+        name: "Website",
+      });
 
       const missionaryCombo = await screen.findByRole("combobox", {
         name: "Missionary",
@@ -1428,12 +1632,369 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       ).toBeNull();
       expect(
         screen.queryByText(
-          "Couldn't refresh Sites. The choices shown may be out of date.",
+          "Couldn't refresh the websites. The choices shown may be out of date.",
         ),
       ).toBeNull();
     } finally {
       client.setDefaultOptions(previousDefaults);
       client.clear();
     }
+  });
+
+  it("lets a new ordinary page choose a parent, previews the full address, and posts parentPage", async () => {
+    const aboutId = "7a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f61";
+    fixture.search = "template=standard";
+
+    const { create } = renderFlow((url) => {
+      if (url.startsWith("/api/cms/pages?")) {
+        return Response.json({
+          docs: [
+            {
+              id: aboutId,
+              title: "About",
+              slug: "about",
+              family: "standard",
+              parentPage: null,
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.startsWith("/api/cms/web-studio/page-publication?")) {
+        return Response.json({
+          states: { [aboutId]: "public" },
+          visibility: { [aboutId]: "shown" },
+          paths: { [aboutId]: "/about" },
+        });
+      }
+
+      return Response.json({});
+    });
+
+    const parentTrigger = await screen.findByRole("button", {
+      name: "Where should this page go? Top level",
+    });
+
+    await waitFor(() => {
+      expect(parentTrigger.hasAttribute("disabled")).toBe(false);
+    });
+    expect(parentTrigger.textContent).toContain("Top level");
+    fireEvent.click(parentTrigger);
+
+    const aboutOption = await screen.findByRole("option", { name: /About/ });
+    fireEvent.click(aboutOption);
+    expect(
+      screen.getByRole("button", {
+        name: "Where should this page go? About (/about)",
+      }),
+    ).toBe(parentTrigger);
+
+    fireEvent.change(screen.getByLabelText(/^Title/), {
+      target: { value: "Team" },
+    });
+
+    await expect(
+      screen.findByText("Web address: /about/team"),
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(
+      JSON.parse(z.string().parse(create.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      site: SITE,
+      parentPage: aboutId,
+      title: "Team",
+      slug: "team",
+    });
+  });
+
+  it("plans a new page’s address from the parent’s live path and warns when the parent is unpublished", async () => {
+    const renamedId = "7a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f62";
+    const draftParentId = "7a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f63";
+    fixture.search = "template=standard";
+
+    renderFlow((url) => {
+      if (url.startsWith("/api/cms/pages?")) {
+        return Response.json({
+          docs: [
+            {
+              id: renamedId,
+              title: "About us",
+              slug: "who-we-are",
+              family: "standard",
+              parentPage: null,
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+            {
+              id: draftParentId,
+              title: "Draft section",
+              slug: "draft-section",
+              family: "standard",
+              parentPage: null,
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.startsWith("/api/cms/web-studio/page-publication?")) {
+        return Response.json({
+          states: {
+            [renamedId]: "older_version_public",
+            [draftParentId]: "editors_only",
+          },
+          visibility: { [renamedId]: "shown" },
+          paths: { [renamedId]: "/about" },
+        });
+      }
+
+      return Response.json({});
+    });
+
+    const parentTrigger = await screen.findByRole("button", {
+      name: "Where should this page go? Top level",
+    });
+
+    await waitFor(() => {
+      expect(parentTrigger.hasAttribute("disabled")).toBe(false);
+    });
+
+    fireEvent.click(parentTrigger);
+    fireEvent.click(await screen.findByRole("option", { name: /About us/ }));
+    expect(
+      screen.getByRole("button", {
+        name: "Where should this page go? About us (/who-we-are)",
+      }),
+    ).toBe(parentTrigger);
+
+    fireEvent.change(screen.getByLabelText(/^Title/), {
+      target: { value: "Team" },
+    });
+
+    await expect(
+      screen.findByText("Web address: /about/team"),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText("Web address: /who-we-are/team")).toBeNull();
+
+    fireEvent.click(parentTrigger);
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Draft section/ }),
+    );
+
+    await expect(
+      screen.findByText(
+        "Publish “Draft section” first before publishing this page.",
+      ),
+    ).resolves.toBeTruthy();
+  });
+});
+
+describe("New page from an open folder", () => {
+  const CAMPAIGN = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
+  const YOUTH = "22222222-2222-4222-8222-222222222222";
+
+  const bodySchema = z.object({
+    title: z.string(),
+    site: z.string(),
+    folderId: z.string().optional(),
+  });
+
+  async function openFromFolder() {
+    const library = createLibraryServer({
+      sites: [
+        { id: SITE, label: "Main" },
+        { id: YOUTH, label: "Youth" },
+      ],
+      folders: [{ id: CAMPAIGN, name: "Campaign", parentId: null }],
+      pages: [],
+    });
+
+    fixture.search = `template=standard&folder=${CAMPAIGN}&site=${SITE}`;
+
+    const { create, form, client } = renderFlow(undefined, undefined, library);
+    onTestFinished(() => client.clear());
+
+    const sent = () =>
+      create.mock.calls.map(([, init]) =>
+        bodySchema.parse(JSON.parse(z.string().parse(init?.body))),
+      );
+
+    create.mockImplementation(async () => {
+      const wanted = sent().at(-1)?.folderId;
+
+      return wanted === undefined ||
+        library.folders.some(({ id }) => id === wanted)
+        ? Response.json({ id: "page-9", collectionSlug: "pages" })
+        : Response.json(
+            { error: "That folder isn’t available on this website." },
+            { status: 404 },
+          );
+    });
+    await screen.findByText("This page will be in “Campaign”.");
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "Spring Gala" },
+    });
+
+    const submit = async () => {
+      const before = create.mock.calls.length;
+
+      await act(async () => {
+        fireEvent.submit(form());
+      });
+      await waitFor(() =>
+        expect(create.mock.calls.length).toBeGreaterThan(before),
+      );
+    };
+
+    return { create, library, sent, submit };
+  }
+
+  it("sends the same page to the same folder again after sign-in, even when the folder has gone from the list", async () => {
+    const { create, library, submit } = await openFromFolder();
+
+    const deliver = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json({ id: SITE, collectionSlug: "pages" }),
+      );
+
+    create.mockImplementation(rememberedCreate(deliver));
+    await submit();
+    await screen.findByRole("button", { name: "Try again" });
+
+    const choice = screen.getByRole("button", {
+      name: "Don’t use the folder",
+    });
+
+    expect(choice.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(choice);
+    expect(screen.getByText("This page will be in “Campaign”.")).toBeTruthy();
+    library.folders.length = 0;
+    await submit();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+
+    const [first, again] = deliver.mock.calls.map(([request]) => request);
+    assert(first && again);
+    const original = await first.text();
+
+    expect(JSON.parse(original)).toMatchObject({
+      site: SITE,
+      folderId: CAMPAIGN,
+    });
+    await expect(again.text()).resolves.toBe(original);
+    expect(again.headers.get("x-asym-web-studio-save-key")).toBe(
+      first.headers.get("x-asym-web-studio-save-key"),
+    );
+  });
+
+  it("says that a folder belongs to another website when the selected website is a different one", async () => {
+    const library = createLibraryServer({
+      sites: [{ id: YOUTH, label: "Youth" }],
+      pages: [],
+    });
+
+    fixture.search = `template=standard&folder=${CAMPAIGN}&site=${SITE}`;
+
+    const { create, fetchMock, form, client } = renderFlow(
+      undefined,
+      undefined,
+      library,
+    );
+
+    onTestFinished(() => client.clear());
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          url.startsWith("/api/cms/web-studio/folders?"),
+        ),
+      ).toBe(true),
+    );
+    await screen.findByText(
+      "The folder belongs to another website, so this page won’t be in a folder.",
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "Spring Gala" },
+    });
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(
+      screen.getByText(
+        "The folder belongs to another website, so this page won’t be in a folder.",
+      ),
+    ).toBeTruthy();
+    expect(
+      bodySchema.parse(
+        JSON.parse(z.string().parse(create.mock.calls[0]?.[1]?.body)),
+      ),
+    ).toEqual({ title: "Spring Gala", site: YOUTH });
+  });
+
+  it("names the folder in one line and puts the page there", async () => {
+    const { sent, submit } = await openFromFolder();
+
+    await submit();
+    expect(sent()).toEqual([
+      { title: "Spring Gala", site: SITE, folderId: CAMPAIGN },
+    ]);
+  });
+
+  it("leaves the folder out when somebody asks for that", async () => {
+    const { sent, submit } = await openFromFolder();
+
+    const choice = screen.getByRole("button", {
+      name: "Don’t use the folder",
+    });
+
+    choice.focus();
+    fireEvent.click(choice);
+    expect(screen.getByText("This page won’t be in a folder.")).toBeTruthy();
+    expect(document.activeElement).toBe(choice);
+    expect(choice.textContent).toBe("Use the folder");
+    await submit();
+    expect(sent()).toEqual([{ title: "Spring Gala", site: SITE }]);
+  });
+
+  it("does not send the folder of another website", async () => {
+    const { sent, submit } = await openFromFolder();
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Website" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Youth" }));
+    expect(
+      screen.getByText(
+        "“Campaign” belongs to another website, so this page won’t be in a folder.",
+      ),
+    ).toBeTruthy();
+    await submit();
+    expect(sent()).toEqual([{ title: "Spring Gala", site: YOUTH }]);
+  });
+
+  it("keeps the typed title when the folder is gone, and makes the page without it", async () => {
+    const { library, sent, submit } = await openFromFolder();
+
+    library.folders.length = 0;
+    await submit();
+    await screen.findByText(
+      "The folder is no longer there, so this page won’t be in a folder.",
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>("textbox", { name: "Title" }).value,
+    ).toBe("Spring Gala");
+    expect(fixture.push).not.toHaveBeenCalled();
+    await submit();
+    expect(sent().map(({ folderId }) => folderId)).toEqual([
+      CAMPAIGN,
+      undefined,
+    ]);
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
   });
 });

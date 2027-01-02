@@ -31,9 +31,12 @@ afterAll(() => vi.unstubAllEnvs());
 const collectionContracts = [
   { slug: "site-presentations", versioned: false, authored: true },
   { slug: "pages", versioned: true, authored: true },
+  { slug: "page-orders", versioned: false, authored: true },
   { slug: "navigation", versioned: false, authored: true },
   { slug: "forms", versioned: false, authored: true },
   { slug: "media", versioned: false, authored: true },
+  { slug: "library-folders", versioned: false, authored: false },
+  { slug: "library-placements", versioned: false, authored: false },
   { slug: "principal-links", versioned: false, authored: false },
 ];
 
@@ -347,7 +350,7 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     expect(config.onInit).toBeUndefined();
   });
 
-  it("dispatches form-state and render-document through Web Studio's own rules from the Payload layout", async () => {
+  it("dispatches form-state and render-document through Web Studio's own rules from the Payload layout, and the two functions that open a list through its row limit, since Payload reads as many rows as a drawer asks for or a person has saved (AL-1416)", async () => {
     const { readFileSync } = await import("node:fs");
     const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf-8");
     expect(layout).toContain("serverFunctions: webStudioServerFunctions");
@@ -360,10 +363,11 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     expect(Object.keys(webStudioServerFunctions)).toEqual([
       "form-state",
       "render-document",
+      "render-list",
     ]);
   });
 
-  it("uses every server function of the provider but those for scheduling and a second language", async () => {
+  it("uses every server function of the provider but those for scheduling, a second language and the table of a join field, which no collection has and which reads as many rows as it is asked for (AL-1416)", async () => {
     const { readFileSync } = await import("node:fs");
 
     const { WEB_STUDIO_SERVER_FUNCTIONS } =
@@ -387,7 +391,14 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
       "copy-data-from-locale",
       "get-upcoming-scheduled-publish",
       "schedule-publish",
+      "table-state",
     ]);
+    expect(
+      config.collections.flatMap(({ joins, polymorphicJoins }) => [
+        ...Object.values(joins).flat(),
+        ...polymorphicJoins,
+      ]),
+    ).toEqual([]);
   });
 
   it("schedules no publication: the schedule-publish function queues jobs on publish permission alone", () => {

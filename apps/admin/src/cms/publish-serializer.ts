@@ -20,15 +20,23 @@ import {
   isNumber,
   isString,
 } from "../../lib/value-guards";
+import { budgetLimit, withinBudget } from "@asym/lib/cms/capacity-profile";
 import type { DraftLink } from "@asym/lib/cms/public-menu";
 import {
   checkMenu,
   MAX_MENU_ITEMS,
+  PAGE_DELETED,
   WRITE_VISIBLE_TEXT,
 } from "@asym/lib/cms/public-menu";
 import { FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { articleRefusals, isPageFamily } from "./page-family";
 import type { PageFamily } from "./page-family";
+import {
+  requirePageWithinBudget,
+  requirePicturesWithinBudget,
+  requireSectionsWithinBudget,
+  requireTextWithinBudget,
+} from "./page-capacity";
 import { pageProseRefusals } from "./page-prose";
 import { projectCards, repeaterPublishProblem } from "./page-repeaters";
 import { sectionProblem, unsupportedSection } from "./section-rules";
@@ -130,6 +138,22 @@ function freezeSourceMaps(maps: MutableSourceMaps): ReferenceSourceMap {
   return { workers, funds };
 }
 
+export class PageAddressRefusalError extends Error {
+  readonly reason: string;
+  readonly advice: string;
+
+  constructor(
+    message: string,
+    reason: string,
+    advice = "Choose another address for this page.",
+  ) {
+    super(message);
+    this.name = "PageAddressRefusalError";
+    this.reason = reason;
+    this.advice = advice;
+  }
+}
+
 export function normalizeSitePagePath(
   rawSlug: JsonBodyValue,
   parentPath?: string,
@@ -156,17 +180,30 @@ export function normalizeSitePagePath(
   if (
     (parentPath !== undefined && !parentPath.startsWith("/")) ||
     parentPath === "/" ||
-    parts.length > 10 ||
-    slug.length > 200 ||
-    parts.some((part) => part.length > 80 || !SAFE_SLUG_RE.test(part))
+    !withinBudget("page.addressParts", parts.length).ok ||
+    !withinBudget("page.addressCharacters", slug.length).ok ||
+    parts.some(
+      (part) =>
+        !withinBudget("page.addressPartCharacters", part.length).ok ||
+        !SAFE_SLUG_RE.test(part),
+    )
   ) {
-    throw new Error(
-      "Choose a shorter address with at most 10 parts and 200 characters.",
-    );
+    const message = `Choose a shorter address with at most ${budgetLimit("page.addressParts")} parts and ${budgetLimit("page.addressCharacters")} characters.`;
+
+    throw withinBudget("page.addressParts", parts.length).ok
+      ? new PageAddressRefusalError(message, "This web address is too long.")
+      : new PageAddressRefusalError(
+          message,
+          "This web address has too many parts.",
+          "Choose another parent page.",
+        );
   }
 
   if (isReservedPublicPageSlug(slug) || hasReservedPagePrefix(slug)) {
-    throw new Error(`Page slug "${rawSlug}" is reserved.`);
+    throw new PageAddressRefusalError(
+      `Page slug "${rawSlug}" is reserved.`,
+      "This web address is reserved.",
+    );
   }
 
   return `/${slug}`;
@@ -627,6 +664,8 @@ function serializeBlock(
         ? `Rich-text block "${heading}"`
         : "Rich-text block";
 
+      requireTextWithinBudget(block.body, `The text in section ${index + 1}`);
+
       const body =
         sanitizeRichText(block.body, ctx, label) ??
         missing("Rich Text > Body", "Add content");
@@ -846,19 +885,28 @@ const ADDRESS_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 export function readLinkAddresses(value: JsonBodyValue, field = ""): string[] {
-  if (isString(value)) {
-    return ADDRESS_FIELDS.has(field) ? [value] : [];
+  const pending = [{ value, field }];
+  const addresses: string[] = [];
+
+  while (pending.length > 0) {
+    const entry = pending.pop();
+
+    if (isString(entry?.value)) {
+      if (ADDRESS_FIELDS.has(entry.field)) {
+        addresses.push(entry.value);
+      }
+    } else if (isJsonBodyArray(entry?.value)) {
+      for (const item of entry.value) {
+        pending.push({ value: item, field: "" });
+      }
+    } else if (isJsonBodyRecord(entry?.value)) {
+      for (const [key, item] of Object.entries(entry.value)) {
+        pending.push({ value: item, field: key });
+      }
+    }
   }
 
-  if (isJsonBodyArray(value)) {
-    return value.flatMap((item: JsonBodyValue) => readLinkAddresses(item));
-  }
-
-  return isJsonBodyRecord(value)
-    ? Object.entries(value).flatMap(([key, item]) =>
-        readLinkAddresses(item, key),
-      )
-    : [];
+  return addresses.reverse();
 }
 
 export type SerializedPagePublish = {
@@ -974,17 +1022,45 @@ export function serializePageForPublish(
   };
 
   const rawLayout = isJsonBodyArray(doc.layout) ? doc.layout : [];
+  requireSectionsWithinBudget(rawLayout.length);
 
-  const blocks = rawLayout.map((block, index) =>
-    serializeBlock(block, ctx, index),
-  );
+  const sections = rawLayout.map((value, index) => ({
+    block: serializeBlock(value, ctx, index),
+    index,
+  }));
+
+  const blocks = sections.map(({ block }) => block);
 
   const legacyContentFallback = doc.legacyContentFallback === true;
 
-  const content =
-    blocks.length === 0 && legacyContentFallback
-      ? sanitizeRichText(doc.content, ctx, "Page content")
-      : null;
+  const showsContent = blocks.length === 0 && legacyContentFallback;
+
+  if (showsContent) {
+    requireTextWithinBudget(doc.content, "The body text");
+  }
+
+  const content = showsContent
+    ? sanitizeRichText(doc.content, ctx, "Page content")
+    : null;
+
+  const body = {
+    schemaVersion: 1,
+    family,
+    title,
+    ...(family === "article" && { articleDate: doc.articleDate }),
+    slug,
+    path,
+    summary: optionalText(doc.summary),
+    seoDescription: optionalText(doc.seoDescription),
+    missionaryId: ministryAssignmentId,
+    fundId,
+    blocks,
+    content,
+    legacyContentFallback,
+  };
+
+  requirePicturesWithinBudget(ctx.mediaIds.size);
+  requirePageWithinBudget(body, sections);
 
   return {
     slug,
@@ -992,21 +1068,7 @@ export function serializePageForPublish(
     subjectKind: family,
     ministryAssignmentId,
     fundId,
-    body: {
-      schemaVersion: 1,
-      family,
-      title,
-      ...(family === "article" && { articleDate: doc.articleDate }),
-      slug,
-      path,
-      summary: optionalText(doc.summary),
-      seoDescription: optionalText(doc.seoDescription),
-      missionaryId: ministryAssignmentId,
-      fundId,
-      blocks,
-      content,
-      legacyContentFallback,
-    },
+    body,
     mediaAssetIds: [...ctx.mediaIds].sort(),
     referencedWorkerIds: [...ctx.workerIds].sort(),
     referencedFundIds: [...ctx.fundIds].sort(),
@@ -1023,6 +1085,10 @@ type PublishedMenuLink = {
   prominent?: true;
 };
 
+type PublishedMenuItem =
+  | PublishedMenuLink
+  | { label: string; items: PublishedMenuLink[] };
+
 export function serializeNavigationForPublish(
   doc: JsonBodyObject,
   sitePagePaths: ReadonlyMap<string, string>,
@@ -1030,6 +1096,7 @@ export function serializeNavigationForPublish(
   ownHosts?: ReadonlySet<string>,
   siteHosts: ReadonlySet<string> = ownHosts ?? new Set(),
   oldLinks: ReadonlyMap<string, string> = new Map(),
+  use: "publish" | "preview" = "publish",
 ): SerializedNavigationPublish {
   const label = optionalText(doc.label);
 
@@ -1055,7 +1122,9 @@ export function serializeNavigationForPublish(
     isString(doc.id) ? doc.items : undefined,
   );
 
-  const [problem] = checked.problems;
+  const problem = checked.problems.find(
+    ({ message }) => use === "publish" || message !== PAGE_DELETED,
+  );
 
   if (problem) {
     throw new Error(
@@ -1067,7 +1136,7 @@ export function serializeNavigationForPublish(
 
   const seen = new Set<string>();
 
-  function serializeLink(item: DraftLink) {
+  function serializeLink(item: DraftLink): PublishedMenuLink[] {
     const sourceLabel = `Navigation item "${item.label}"`;
     const moved = item.href ? oldLinks.get(item.href) : undefined;
 
@@ -1076,6 +1145,10 @@ export function serializeNavigationForPublish(
       : (moved ?? item.href);
 
     if (!href) {
+      if (use === "preview") {
+        return [];
+      }
+
       throw new Error(
         `${item.position}: ${sourceLabel} links to a page that is not live.`,
       );
@@ -1083,7 +1156,7 @@ export function serializeNavigationForPublish(
 
     const address = readPublicLinkAddress(href);
 
-    if (!item.prominent && address) {
+    if (use === "publish" && !item.prominent && address) {
       if (seen.has(address)) {
         throw new Error(
           `${sourceLabel} repeats a destination. Remove one link.`,
@@ -1133,12 +1206,12 @@ export function serializeNavigationForPublish(
       link.prominent = true;
     }
 
-    return link;
+    return [link];
   }
 
-  const items = checked.items.map((item) =>
+  const items = checked.items.flatMap<PublishedMenuItem>((item) =>
     "items" in item
-      ? { label: item.label, items: item.items.map(serializeLink) }
+      ? [{ label: item.label, items: item.items.flatMap(serializeLink) }]
       : serializeLink(item),
   );
 

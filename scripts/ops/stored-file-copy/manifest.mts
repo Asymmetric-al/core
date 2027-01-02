@@ -69,7 +69,7 @@ const encode = (value: Manifest | z.infer<typeof pointerSchema>) =>
 const decode = <T,>(schema: z.ZodType<T>, bytes: Uint8Array): T =>
   schema.parse(JSON.parse(new TextDecoder().decode(bytes)));
 
-export async function readLatestManifest(copy: FileStore) {
+export async function readLatestManifest(copy: Pick<FileStore, "read">) {
   const pointerFile = await copy.read(LATEST_KEY);
 
   if (pointerFile === null) {
@@ -101,7 +101,7 @@ export async function readLatestManifest(copy: FileStore) {
   };
 }
 
-export async function requireLatestManifest(copy: FileStore) {
+export async function requireLatestManifest(copy: Pick<FileStore, "read">) {
   const latest = await readLatestManifest(copy);
 
   if (latest === null) {

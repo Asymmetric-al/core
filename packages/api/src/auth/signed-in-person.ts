@@ -1,4 +1,5 @@
 import { isDonorLogin, loginMailbox } from "@asym/auth/login-mailbox";
+import type { MailAddress } from "@asym/auth/login-mailbox";
 import { createClient } from "@asym/database/supabase/server";
 
 import type { Supabase } from "./doorway-password";
@@ -6,7 +7,7 @@ import { providerUnavailable } from "./sign-in-answers";
 
 export interface SignedInPerson {
   id: string;
-  email: string;
+  email: MailAddress;
   separateLogin: boolean;
   supabase: Supabase;
 }

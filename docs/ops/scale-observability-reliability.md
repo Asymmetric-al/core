@@ -138,7 +138,7 @@ The database must be one that `scripts/verify/supabase-migrations.mjs` made on
 the pinned Postgres image. The local Supabase stack has extensions the plain
 image lacks. CI runs the rehearsal on its migrated and seeded database, and
 shows that a missing table, a missing row and a missing migration each fail it
-(`tests/unit/acceptance/issue-2683`, in [`migrate-program-6`](../ci.md#parallel-database-jobs)). CI's replay
+(`tests/unit/acceptance/issue-2683`, in one of the [`migrate-program` jobs](../ci.md#parallel-database-jobs)). CI's replay
 applies the migration files itself and leaves the Supabase ledger empty, so
 that test fills the ledger as a hosted push does.
 
@@ -910,8 +910,9 @@ What does not come back:
   still exists, a comment that is missing on it stays away too.
 - Comments that staff deleted, and comments and reactions of a person whose login is
   gone, with the replies to them. The command says how many.
-- Picture files. A database holds only their names. See
-  [the second copy of stored files](#the-second-copy-of-stored-files).
+- Picture files. A database holds only their names.
+  [The rehearsal below](#rehearsing-the-recovery-of-one-organizations-files) shows
+  whether the second copy has them.
 
 The website's pages (`cms`) and tables without an organization's id are not compared.
 
@@ -922,6 +923,73 @@ The website's pages (`cms`) and tables without an organization's id are not comp
 | `The organization is closed, and it stays closed.`       | Nothing. A closed organization is not repaired                                |
 | `The database login can't read every record.`            | Use a login that row security does not limit, such as `postgres`              |
 | `… exists already.`                                      | Name another file for the plan, so that nobody's choices are overwritten      |
+
+### Rehearsing the recovery of one organization's files
+
+A restored database proves nothing about files. `verify-files` takes the database
+copy and the [second copy of stored files](#the-second-copy-of-stored-files), and
+reads every file that one organization's records need:
+
+- **Media** (`cms-media`): each image and each of its smaller sizes.
+- **Receipts** (`gift-files`): each finished receipt file.
+- **Private files** (`private-files`) and **images in email** (`email-assets`).
+
+Each file must be in the newest manifest and in the second store, with the size and
+SHA-256 digest that the database records. No row holds the digest of an email image,
+so the manifest's counts for those. A file's custom metadata must be the same in the
+manifest and the database copy.
+
+It changes nothing and has no `--apply`. It refuses a database, a store or a proxy on
+another machine. `--confirm-offline-copy` is your word that the database is a restored
+copy that nothing uses. The command can't tell that for itself: a tunnel to the live
+database also has an address on this machine. Nothing schedules it.
+
+1. Run `stored-files:copy copy --apply`, or use the newest copy. Choose a backup **no
+   later than** the manifest's time.
+2. Restore the backup into a database that nothing uses.
+3. Run the command for each organization you rehearse:
+
+   ```bash
+   COPY_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres \
+   FILES_KEY_ID=<key id> FILES_KEY=<key> \
+     node scripts/ops/organization-recovery.mts verify-files \
+     --organization <organization id> --copy-url-env COPY_URL \
+     --files-endpoint http://127.0.0.1:54321/storage/v1/s3 --files-region local \
+     --files-key-id-env FILES_KEY_ID --files-key-env FILES_KEY \
+     --files-bucket second-copy --confirm-offline-copy
+   ```
+
+It passes only when it says `Failures: 0` and ends with status 0. Record the counts,
+such as `Receipts (gift-files): 12 of 12 verified`. `0 of 0` also passes, so compare
+the counts with what the organization should have. A receipt that Core had not
+finished has no file, and is counted on a line of its own.
+
+Each failure names the bucket, the file and one reason. A key that Core made from IDs
+and digests is shown. Any other key can hold a name that a person chose, or belong to
+another organization, so the report shows the start of the key's own SHA-256 digest
+instead. To find that file, compare it with
+`left(encode(sha256(convert_to(name, 'UTF8')), 'hex'), 16)` over `storage.objects`, or
+over the keys in `public.media_assets`. The files of other organizations are not read
+and not named.
+
+| Reason                                     | What it means                                                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing`                                  | The manifest lists the file and the second store lacks it. The next `copy --apply` brings it back from the primary                          |
+| `unreadable`                               | The second store records the file and can't give its bytes                                                                                  |
+| `another size`                             | The file was cut off or replaced. The next `copy --apply` reads it again from the primary                                                   |
+| `other bytes`                              | The size is right and the digest is not. `copy` trusts the size, so remove that object from the second store first, then run `copy --apply` |
+| `other custom metadata`                    | The manifest and the database copy differ. A receipt without its `receiptProjection` is withheld from the donor                             |
+| `not in the manifest`                      | The backup is later than the manifest, or the copy never had the file                                                                       |
+| `the manifest disagrees with the database` | The two record another size or digest for the file                                                                                          |
+| `two rows disagree about it`               | Two records give one file another size or digest                                                                                            |
+| `outside the organization`                 | A record names a file of another organization, or the manifest gives this file to another one. The file is not read                         |
+
+A missing or damaged manifest, and an organization the copy doesn't know, stop the
+command before it reads a file.
+
+This proves the second copy on this machine. It is not the hosted rehearsal of #2683,
+and it does not put a file back: `stored-files:copy restore` does that, for all
+organizations at once.
 
 ## Deployment Cost And Reliability Control
 

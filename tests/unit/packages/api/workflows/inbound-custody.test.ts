@@ -23,6 +23,33 @@ describe("the result of mail that Support settled", () => {
         state: "expired",
         reason: "organization_paused",
       }).reason,
-    ).toBe("Support kept this message for 14 days and then deleted its text.");
+    ).toBe(
+      "The message expired 14 days after first receipt. Support can no longer take it in.",
+    );
   });
+
+  it.each([
+    [
+      "waiting",
+      "delivery_failed",
+      "Support will retry delivery if the message hasn’t expired.",
+    ],
+    [
+      "held",
+      "not_delivered",
+      "Delivery stopped after five failed attempts. The message expires 14 days after first receipt.",
+    ],
+    [
+      "expired",
+      "not_delivered",
+      "The message expired 14 days after first receipt. Support can no longer take it in.",
+    ],
+  ] as const)(
+    "says what a failed delivery means for mail that is %s (%s)",
+    (state, reason, words) => {
+      expect(
+        settledRoute({ outcome: "kept", state, reason, problem: "54000" }),
+      ).toMatchObject({ status: "kept", reason: words, problem: "54000" });
+    },
+  );
 });

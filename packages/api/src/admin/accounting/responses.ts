@@ -8,7 +8,7 @@ import { BALANCE_IS_RECONCILED, reconciledWords } from "./reconciled-balance";
 
 import type { PolicyBlock } from "./answer";
 import type { StepFailed } from "./service";
-import type { ChangeResult } from "./service-answers";
+import type { ChangeResult, NotFound, Unavailable } from "./service-answers";
 
 export const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -105,6 +105,44 @@ export function answerFailure<Block extends string = PolicyBlock>(
         operation,
         result.cause,
         "We couldn’t tell whether this was saved. Check the page before you try again.",
+      );
+    }
+
+    default: {
+      return result satisfies never;
+    }
+  }
+}
+
+export function answerFound<Found, Block extends string>(
+  operation: string,
+  result:
+    | { readonly outcome: "found"; readonly found: Found }
+    | { readonly outcome: "blocked"; readonly reason: Block }
+    | NotFound
+    | Unavailable,
+  unread: string,
+) {
+  switch (result.outcome) {
+    case "not_permitted_or_not_found": {
+      return notFound();
+    }
+
+    case "unavailable": {
+      return failed(operation, result.cause, unread);
+    }
+
+    case "blocked": {
+      return NextResponse.json(
+        { state: "blocked", reason: result.reason },
+        { headers: NO_STORE },
+      );
+    }
+
+    case "found": {
+      return NextResponse.json(
+        { state: "found", found: result.found },
+        { headers: NO_STORE },
       );
     }
 

@@ -149,7 +149,7 @@ describe("Web Studio editor state adapter", () => {
     ).toMatchObject({
       label: "Public",
       description:
-        "The organization's site can show this version. Only editors see drafts.",
+        "The organization's website can show this version. Only editors see drafts.",
     });
     expect(
       state({
@@ -175,7 +175,7 @@ describe("Web Studio editor state adapter", () => {
       label: "Older version public",
       tone: "warning",
       description:
-        "The site can show the last published version. Publish to share these changes.",
+        "The website can show the last published version. Publish to share these changes.",
     });
     expect(
       state({
@@ -196,7 +196,7 @@ describe("Web Studio editor state adapter", () => {
       }),
     ).toMatchObject({
       label: "Editors only",
-      description: "The site can't show this until it is published.",
+      description: "The website can't show this until it is published.",
     });
   });
 

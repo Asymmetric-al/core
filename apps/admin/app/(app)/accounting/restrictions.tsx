@@ -20,6 +20,7 @@ import { useId, useRef, useState } from "react";
 
 import { tellApart } from "../_lib/tell-apart";
 import { inDollars } from "./amounts";
+import { WaitsForCheck } from "./book-check";
 import { EntryPage } from "./entry-page";
 import { Day, Moment, useDayName } from "./moment";
 import { ReadingFailed } from "./reading-failed";
@@ -31,11 +32,17 @@ import {
   SET_ASIDE_WORDS,
   accountWords,
   beyondWords,
+  canMove,
+  canRelease,
+  kindWords,
   restrictionId,
   restrictionLabel,
   setAsideId,
   wordsFor,
 } from "./restrictions-words";
+import { SECTIONS } from "./section-ids";
+import { TransferWriter } from "./transfer-writer";
+import { useBookHold } from "./use-book-check";
 import { ReadingStatus, unansweredPostings } from "./use-entries";
 import {
   useRestrictions,
@@ -46,12 +53,14 @@ import {
 
 import type { ReviewAsked } from "./restriction-review";
 import type { ReleaseToPost } from "./restrictions-api";
+import type { TransferToPost } from "./transfers-api";
 
 type View =
   | { at: "list" }
   | { at: "release"; restriction: Restriction }
+  | { at: "move"; restriction: Restriction }
   | { at: "review"; asked: ReviewAsked }
-  | { at: "entry"; entryId: string; justPosted: boolean };
+  | { at: "entry"; entryId: string; posted: string | null };
 
 const LIST: View = { at: "list" };
 
@@ -213,10 +222,13 @@ export function Restrictions({
   chart: AccountingChart;
   canManage: boolean;
 }) {
-  const headingId = useId();
+  const headingId = SECTIONS.restrictions;
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<View>(LIST);
   const [unanswered] = useState(unansweredPostings<ReleaseToPost>);
+  const [unsureMoves] = useState(unansweredPostings<TransferToPost>);
+  const waitsId = useId();
+  const held = useBookHold() !== null;
   const dayName = useDayName();
   const shownTerms = useTermsShown();
   const { terms } = shownTerms;
@@ -249,7 +261,7 @@ export function Restrictions({
       "fundId" | "fundName" | "restrictionKey" | "purpose"
     >,
   ) =>
-    `${names.get(restriction.fundId) ?? restriction.fundName ?? NAMELESS_FUND}, ${restrictionLabel(restriction, wordsFor(terms, restriction))}`;
+    `${names.get(restriction.fundId) ?? restriction.fundName ?? NAMELESS_FUND}, ${restrictionLabel(restriction, terms)}`;
 
   const lineTitle = (
     line: Pick<DueRelease, "accountNumber" | "accountName" | "entryDate"> &
@@ -329,12 +341,24 @@ export function Restrictions({
     });
 
   const openEntry = (entryId: string) =>
-    show({ at: "entry", entryId, justPosted: false });
+    show({ at: "entry", entryId, posted: null });
+
+  const goesElsewhere = (restriction: Restriction) =>
+    canMove(restriction) &&
+    chart.funds.some(
+      ({ fundId, isActive }) => isActive && fundId !== restriction.fundId,
+    );
 
   const askMore = reading.moreFailed ? "Try again" : "Show more restrictions";
 
   const list = first ? (
     <>
+      {canManage &&
+      restrictions.some(
+        (one) => canRelease(one, first.today) || goesElsewhere(one),
+      ) ? (
+        <WaitsForCheck id={waitsId} />
+      ) : null}
       {first.beyondEvidence.length > 0 ? (
         <Beyond
           lines={first.beyondEvidence}
@@ -361,10 +385,17 @@ export function Restrictions({
               restriction={restriction}
               name={nameOf(restriction)}
               fundName={names.get(restriction.fundId) ?? NAMELESS_FUND}
+              kind={kindWords(restriction.restrictionKey, terms)}
               words={wordsFor(terms, restriction)}
               today={first.today}
               canManage={canManage}
+              waitsId={held ? waitsId : null}
               onRelease={() => setView({ at: "release", restriction })}
+              onMove={
+                goesElsewhere(restriction)
+                  ? () => setView({ at: "move", restriction })
+                  : null
+              }
               onSetAside={(due) => setAside(restriction, due)}
             />
           ))}
@@ -449,7 +480,27 @@ export function Restrictions({
           heading={heading}
           unanswered={unanswered}
           onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, justPosted: true })
+            setView({
+              at: "entry",
+              entryId,
+              posted: "The release was posted",
+            })
+          }
+          onCancel={() => show(LIST)}
+        />
+      ) : null}
+      {view.at === "move" && canManage && first ? (
+        <TransferWriter
+          key={restrictionId(view.restriction)}
+          chart={chart}
+          held={{
+            restriction: view.restriction,
+            name: nameOf(view.restriction),
+          }}
+          heading={heading}
+          unanswered={unsureMoves}
+          onPosted={({ entryId }) =>
+            setView({ at: "entry", entryId, posted: "The money was moved" })
           }
           onCancel={() => show(LIST)}
         />
@@ -469,8 +520,7 @@ export function Restrictions({
           key={view.entryId}
           legalEntityId={legalEntityId}
           entryId={view.entryId}
-          justPosted={view.justPosted}
-          postedTitle="The release was posted"
+          posted={view.posted}
           canManage={canManage}
           onOpen={openEntry}
           onBack={() => show(LIST)}

@@ -5,6 +5,7 @@ import { redirectInTenant } from "@asym/auth/tenant-server";
 import { videoUrls } from "@asym/database/cms-video";
 import { formatArticleDate } from "@asym/lib/cms/public-page";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
+import { PageTrail } from "@asym/ui/components/public/page-trail";
 import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import {
   Alert,
@@ -22,8 +23,17 @@ import { z } from "zod";
 import type { Metadata } from "next";
 import type { PayloadRequest } from "payload";
 
+import { MenuDocument } from "./MenuDocument";
 import { PreviewDocument } from "./PreviewDocument";
+import { LinkedWebsite } from "../../../../../(auth)/web-studio/organization/linked-website";
+import { findLinkedWebsite } from "@/src/cms/website-directory";
+import {
+  actorFind,
+  actorPreviewMenu,
+  actorPreviewPage,
+} from "@/src/cms/ports/actor-port";
 import { getPayloadClient } from "@/src/cms/get-payload";
+import { resolvePageTrail } from "@/src/cms/page-address";
 import { readPagePublication } from "@/src/cms/page-publication";
 import {
   buildWebStudioPreviewModel,
@@ -31,7 +41,13 @@ import {
   isWebStudioPreviewCollection,
 } from "@/src/cms/preview/authenticated-preview";
 import { hideClosedFundButtons } from "@/src/cms/preview/closed-fund-buttons";
+import { previewSavedMenu } from "@/src/cms/preview/saved-menu";
 import { openCoreSession } from "@/src/cms/tenancy/core-session";
+import { idOf } from "@/src/cms/tenancy/reference-id";
+
+import type { PageAddressNode } from "@/src/cms/page-address";
+import type { WebStudioPreviewCollection } from "@/src/cms/preview/authenticated-preview";
+import type { WebStudioAccess } from "@/src/cms/web-studio-access";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
 import { PagePublicationStateBadge } from "@/src/cms-ui/web-studio/collections/shared/page-publication-badge";
 import { WebStudioPageScope } from "@/src/cms-ui/web-studio/shell/web-studio-document";
@@ -42,6 +58,24 @@ type PageProps = {
     id: string;
   }>;
 };
+
+const relationSchema = z
+  .union([
+    z.string(),
+    z.number(),
+    z.object({ id: z.union([z.string(), z.number()]) }),
+  ])
+  .nullable()
+  .optional()
+  .catch(null);
+
+const sitePageRowSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  slug: z.string().nullable().optional().catch(null),
+  title: z.string().nullable().optional().catch(null),
+  parentPage: relationSchema,
+  site: relationSchema,
+});
 
 const optionalNonEmptyString = z
   .string()
@@ -205,6 +239,29 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+async function showMissingDocument(
+  access: WebStudioAccess,
+  collection: WebStudioPreviewCollection,
+  id: string,
+) {
+  const linked = await findLinkedWebsite(access.otherWebsites, collection, id);
+
+  if (!linked) {
+    notFound();
+  }
+
+  return (
+    <WebStudioPageScope scope={access.scope}>
+      <LinkedWebsite
+        {...linked}
+        tenantId={access.scope.tenantId}
+        assignmentId={access.scope.assignmentId}
+        preview
+      />
+    </WebStudioPageScope>
+  );
+}
+
 export default async function WebStudioAuthenticatedPreviewPage({
   params,
 }: PageProps) {
@@ -241,27 +298,92 @@ export default async function WebStudioAuthenticatedPreviewPage({
     user: auth.user,
   });
 
-  const doc = await payload.findByID({
-    collection,
-    depth: 2,
-    disableErrors: true,
-    draft: true,
-    id,
-    overrideAccess: false,
-    req: authedReq,
-    user: auth.user,
-  });
+  if (collection === "navigation") {
+    const menu = await actorPreviewMenu(authedReq, id);
+
+    if (!menu) {
+      return await showMissingDocument(access, collection, id);
+    }
+
+    const preview = await previewSavedMenu(authedReq, menu);
+
+    return (
+      <WebStudioPageScope scope={access.scope}>
+        <MenuDocument id={id} preview={preview} />
+      </WebStudioPageScope>
+    );
+  }
+
+  const doc = await actorPreviewPage(authedReq, id);
 
   if (!doc) {
-    notFound();
+    return await showMissingDocument(access, collection, id);
   }
 
   const page = buildWebStudioPreviewModel({ collection, doc });
+  const { slug, title, parentPage, site } = sitePageRowSchema.parse(doc);
+  const siteId = idOf(site);
+  const docParentId = idOf(parentPage);
+  const hasParent = Boolean(docParentId);
 
-  const [{ layout, fundsChecked }, publication] = await Promise.all([
-    hideClosedFundButtons(page.layout, authedReq),
-    readPreviewPublication(authedReq, id),
-  ]);
+  const readDraftTrail = async () => {
+    if (!siteId || !hasParent) {
+      return [];
+    }
+
+    try {
+      const sitePages = await actorFind(authedReq, {
+        collection: "pages",
+        draft: true,
+        select: { title: true, slug: true, parentPage: true },
+        where: { site: { equals: siteId } },
+      });
+
+      const byId = new Map<string, PageAddressNode>();
+
+      for (const rawItem of sitePages) {
+        const parsedItem = sitePageRowSchema.safeParse(rawItem);
+
+        if (!parsedItem.success) {
+          continue;
+        }
+
+        const item = parsedItem.data;
+
+        byId.set(item.id.toLowerCase(), {
+          id: item.id,
+          slug: item.slug ?? null,
+          title: item.title ?? null,
+          parentPage: idOf(item.parentPage),
+        });
+      }
+
+      const trail = resolvePageTrail(
+        {
+          id: doc.id,
+          slug: slug ?? null,
+          title: title ?? null,
+          parentPage: docParentId,
+        },
+        byId,
+      );
+
+      return trail.map((ancestor) => ({
+        path: `/web-studio/preview/pages/${encodeURIComponent(ancestor.id)}`,
+        title: ancestor.title,
+      }));
+    } catch {
+      return [];
+    }
+  };
+
+  const [{ layout, fundsChecked }, publication, draftTrail] = await Promise.all(
+    [
+      hideClosedFundButtons(page.layout, authedReq),
+      readPreviewPublication(authedReq, id),
+      readDraftTrail(),
+    ],
+  );
 
   const preview = { ...page, layout };
 
@@ -279,6 +401,18 @@ export default async function WebStudioAuthenticatedPreviewPage({
         <header className="border-border border-b bg-card px-4 py-4 sm:px-6">
           <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
+              {draftTrail.length > 0 ? (
+                <PageTrail
+                  items={draftTrail}
+                  currentTitle={preview.title}
+                  className="mb-1"
+                  renderLink={({ href, className, children }) => (
+                    <Link href={href} className={className}>
+                      {children}
+                    </Link>
+                  )}
+                />
+              ) : null}
               {preview.articleDate ? (
                 <time
                   className="text-sm text-muted-foreground"

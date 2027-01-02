@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   afterAll,
   afterEach,
@@ -173,6 +174,7 @@ function headsResponse(): Response {
     latestVersionId: heads.latestVersionId ?? VERSION,
     latestVersionUpdatedAt: heads.latestVersionUpdatedAt ?? null,
     siteHost: "site-a.example.org",
+    plannedPath: "/about",
     head: source
       ? {
           id: HEAD,
@@ -205,6 +207,14 @@ async function network(
 
   if (pathname === "/web-studio/api/web-studio/heads") {
     return headsResponse();
+  }
+
+  if (pathname === "/web-studio/api/web-studio/page-publication") {
+    return Response.json({
+      states: { [DOC]: "public" },
+      visibility: { [DOC]: "shown" },
+      paths: { [DOC]: "/about" },
+    });
   }
 
   if (pathname.startsWith("/web-studio/api/payload-preferences/")) {
@@ -583,6 +593,8 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
   });
 
   it("refreshes the open page’s menu positions after publishing without a reload", async () => {
+    const places = [{ id: "row", group: null, label: "About" }];
+
     const position = (live: boolean) => () =>
       Response.json({
         page: { id: DOC, title: "About" },
@@ -593,6 +605,8 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
             purpose: "primary",
             draft: true,
             live,
+            draftPlaces: places,
+            livePlaces: live ? places : [],
             updatedAt: OPENED,
           },
         ],
@@ -606,7 +620,13 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
           documentSubViewType="default"
           formState={{}}
           viewType="document"
-          documentSummary={<PageMenus siteId={SITE} pageId={DOC} />}
+          documentSummary={
+            <SearchParamsContext
+              value={new URLSearchParams(window.location.search)}
+            >
+              <PageMenus siteId={SITE} pageId={DOC} />
+            </SearchParamsContext>
+          }
         />,
       ),
     );
@@ -617,7 +637,9 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
       }),
     );
 
-    await card.findByText(/In the draft, not published yet/);
+    await card.findByText(
+      "In the draft. Visitors don’t see this link in the menu now.",
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
     const dialog = within(await screen.findByRole("dialog"));
     answers.push(
@@ -625,7 +647,10 @@ describe("AL-2671: what is public is compared with the text that is open", () =>
       position(true),
     );
     fireEvent.click(dialog.getByRole("button", { name: "Publish now" }));
-    await card.findByText(/· Live$/);
+    await card.findByText("Live");
+    expect(
+      card.getByRole("list", { name: "Main menu, live and draft" }).textContent,
+    ).toContain("About");
     expect(
       calls.filter(({ url }) => url.includes("/menu-placements?")),
     ).toHaveLength(2);

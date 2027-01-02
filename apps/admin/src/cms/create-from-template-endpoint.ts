@@ -1,6 +1,12 @@
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
-import { APIError, ValidationError } from "payload";
+import {
+  APIError,
+  ValidationError,
+  commitTransaction,
+  initTransaction,
+  killTransaction,
+} from "payload";
 import { z } from "zod";
 
 import { isJsonBodyArray, isJsonBodyRecord } from "../../lib/value-guards";
@@ -9,6 +15,7 @@ import {
   webStudioUnavailableResponse,
 } from "./auth/web-studio-refusal";
 import { cmsRichTextDocumentSchema } from "./create-from-template-payload-shapes";
+import { placeCreatedPageInFolder } from "./folders/service";
 import { PAGE_FAMILIES, omittedSections } from "./page-family";
 import type { PageFamily } from "./page-family";
 import { parsePayloadJsonBody } from "./payload-request-json";
@@ -29,8 +36,10 @@ import {
   readFund,
   readMissionary,
 } from "./tenancy/core-session";
+import { WEB_STUDIO_SAVE_KEY_HEADER } from "./save-key";
 import { createWithReceipt } from "./tenancy/save-receipt";
 import { CANONICAL_UUID } from "./tenancy/reference-guard";
+import { idOf } from "./tenancy/reference-id";
 import { normalizeWebAddressSegment as slugifySegment } from "./web-address";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
@@ -52,6 +61,7 @@ const bodySchema = z.object({
     })
     .optional(),
   parentPage: z.string().regex(CANONICAL_UUID).nullish(),
+  folderId: z.string().regex(CANONICAL_UUID).nullish(),
   site: z.string().regex(CANONICAL_UUID).optional(),
   title: z.string().min(1).optional(),
   slug: z.string().min(1).optional(),
@@ -62,7 +72,7 @@ const bodySchema = z.object({
 type ParsedBody = z.infer<typeof bodySchema>;
 
 export const NO_PRESENTATION_MESSAGE =
-  "This organization has no Site in Web Studio yet, so pages cannot be created.";
+  "This organization has no website in Web Studio yet, so pages cannot be created.";
 
 const NO_SESSION_MESSAGE =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
@@ -99,7 +109,7 @@ async function chooseSite(
 
     return {
       ok: false,
-      response: jsonResponse({ error: "Choose a Site for this page." }, 400),
+      response: jsonResponse({ error: "Choose a website for this page." }, 400),
     };
   }
 
@@ -107,7 +117,10 @@ async function chooseSite(
     return {
       ok: false,
       response: jsonResponse(
-        { error: "Site is not in your organization" },
+        {
+          code: "website_unavailable",
+          error: "This website is unavailable. Choose another website.",
+        },
         403,
       ),
     };
@@ -228,7 +241,7 @@ async function resolveTarget(
         ok: false,
         response: jsonResponse(
           {
-            error: "A missionary page already exists for this missionary",
+            error: "This missionary already has a page on this website.",
             existingId: duplicate.id,
           },
           409,
@@ -267,7 +280,7 @@ async function resolveTarget(
       ok: false,
       response: jsonResponse(
         {
-          error: "A project page already exists for this fund",
+          error: "This fund already has a page on this website.",
           existingId: duplicate.id,
         },
         409,
@@ -303,7 +316,7 @@ const validationErrorDataSchema = z.object({
 
 type ValidationRefusalPayload = {
   error: string;
-  fieldErrors?: { slug: string[] };
+  fieldErrors?: { slug?: string[]; parentPage?: string[] };
 };
 
 function refusalResponse(cause: unknown): Response | null {
@@ -315,12 +328,19 @@ function refusalResponse(cause: unknown): Response | null {
       .filter((item) => item.path === "slug")
       .map((item) => item.message ?? "");
 
+    const parentPage = errors
+      .filter((item) => item.path === "parentPage")
+      .map((item) => item.message ?? "");
+
     const payload: ValidationRefusalPayload = {
       error: errors[0]?.message ?? cause.message,
     };
 
-    if (slug.length > 0) {
-      payload.fieldErrors = { slug };
+    if (slug.length > 0 || parentPage.length > 0) {
+      payload.fieldErrors = {
+        ...(slug.length > 0 ? { slug } : undefined),
+        ...(parentPage.length > 0 ? { parentPage } : undefined),
+      };
     }
 
     return jsonResponse(payload, 400);
@@ -329,7 +349,33 @@ function refusalResponse(cause: unknown): Response | null {
   return null;
 }
 
-async function saveDraft(req: PayloadRequest, data: JsonBodyObject) {
+async function saveDraft(
+  req: PayloadRequest,
+  data: JsonBodyObject,
+  folderPlacement?: { siteId: string; folderId: string },
+) {
+  if (!folderPlacement) {
+    try {
+      const doc = await actorCreate(req, {
+        collection: "pages",
+        data,
+        draft: true,
+      });
+
+      return jsonResponse({ id: doc.id, collectionSlug: "pages" });
+    } catch (error) {
+      const response = refusalResponse(error);
+
+      if (response) {
+        return response;
+      }
+
+      throw error;
+    }
+  }
+
+  const ownsTx = await initTransaction(req);
+
   try {
     const doc = await actorCreate(req, {
       collection: "pages",
@@ -337,12 +383,31 @@ async function saveDraft(req: PayloadRequest, data: JsonBodyObject) {
       draft: true,
     });
 
+    await placeCreatedPageInFolder(req, {
+      siteId: folderPlacement.siteId,
+      pageId: doc.id,
+      folderId: folderPlacement.folderId,
+      commandKey: req.headers?.get(WEB_STUDIO_SAVE_KEY_HEADER),
+    });
+
+    if (ownsTx) {
+      await commitTransaction(req);
+    }
+
     return jsonResponse({ id: doc.id, collectionSlug: "pages" });
   } catch (error) {
+    if (ownsTx) {
+      await killTransaction(req);
+    }
+
     const response = refusalResponse(error);
 
     if (response) {
       return response;
+    }
+
+    if (error instanceof APIError && error.status === 404) {
+      return jsonResponse({ error: error.message }, 404);
     }
 
     throw error;
@@ -424,8 +489,11 @@ async function copyDraft(
       })
     : [];
 
+  const parentPage = idOf(original.parentPage);
+
   return await saveDraft(req, {
     site,
+    ...(parentPage ? { parentPage } : undefined),
     family,
     slug,
     articleDate: parsed.articleDate,
@@ -504,10 +572,16 @@ async function createFromTemplate(
     legacyContentFallback: true,
   };
 
+  const folderPlacement =
+    parsed.folderId &&
+    (starter.family === "standard" || starter.family === "article")
+      ? { siteId: site.site, folderId: parsed.folderId }
+      : undefined;
+
   startingTemplateByRequest.set(req, starter);
 
   try {
-    return await saveDraft(req, data);
+    return await saveDraft(req, data, folderPlacement);
   } finally {
     startingTemplateByRequest.delete(req);
   }

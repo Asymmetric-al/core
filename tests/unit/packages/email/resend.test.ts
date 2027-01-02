@@ -628,6 +628,7 @@ describe("@asym/email resend service", () => {
       .mockResolvedValueOnce(
         Response.json(
           {
+            has_more: false,
             data: [
               {
                 id: "att_1",
@@ -635,11 +636,6 @@ describe("@asym/email resend service", () => {
                 content_type: "application/pdf",
                 download_url: "https://example.com/receipt.pdf",
                 expires_at: "2026-04-26T12:00:00.000Z",
-              },
-              {
-                id: "",
-                filename: "ignored.txt",
-                download_url: "",
               },
             ],
           },

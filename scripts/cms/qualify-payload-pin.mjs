@@ -330,12 +330,18 @@ import { lexicalEditor } from "@payloadcms/richtext-lexical";
 import { buildConfig } from "payload";
 
 import { Forms } from "../src/cms/collections/forms";
+import { LibraryFolders } from "../src/cms/collections/library-folders";
+import { LibraryPlacements } from "../src/cms/collections/library-placements";
 import { Media } from "../src/cms/collections/media";
 import { Navigation } from "../src/cms/collections/navigation";
+import { PageOrders } from "../src/cms/collections/page-orders";
 import { Pages } from "../src/cms/collections/pages";
 import { PrincipalLinks } from "../src/cms/collections/principal-links";
 import { SitePresentations } from "../src/cms/collections/site-presentations";
-import { addTenantConstraints } from "../src/cms/tenancy/constraints";
+import {
+  addTenantConstraints,
+  configureFolderForeignKeyActions,
+} from "../src/cms/tenancy/constraints";
 
 import type { Block, CollectionConfig, Field } from "payload";
 
@@ -386,13 +392,17 @@ export default buildConfig({
     withVariant(Pages),
     Navigation,
     Forms,
+    PageOrders,
     Media,
+    LibraryFolders,
+    LibraryPlacements,
   ],
   db: postgresAdapter({
     schemaName: "cms",
     idType: "uuid",
     allowIDOnCreate: true,
     blocksAsJSON: true,
+    beforeSchemaInit: [configureFolderForeignKeyActions],
     afterSchemaInit: [addTenantConstraints],
     push: false,
     disableCreateDatabase: true,
@@ -1013,7 +1023,7 @@ async function runChecks(options) {
            AND relkind IN ('r', 'p')) AS tables,
         (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
            AND relkind IN ('r', 'p')
-           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass)
+           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass, 'cms.library_folder_audit'::regclass, 'cms.page_checkpoints'::regclass)
            AND has_table_privilege('cms_runtime', oid, 'SELECT')
            AND has_table_privilege('cms_runtime', oid, 'INSERT')
            AND has_table_privilege('cms_runtime', oid, 'UPDATE')
@@ -1022,6 +1032,14 @@ async function runChecks(options) {
           AND has_table_privilege('cms_runtime', 'cms.save_receipts', 'INSERT')
           AND has_table_privilege('cms_runtime', 'cms.save_receipts', 'DELETE')
           AND NOT has_table_privilege('cms_runtime', 'cms.save_receipts', 'UPDATE')) AS receipt_grants,
+        (has_table_privilege('cms_runtime', 'cms.library_folder_audit', 'SELECT')
+          AND has_table_privilege('cms_runtime', 'cms.library_folder_audit', 'INSERT')
+          AND NOT has_table_privilege('cms_runtime', 'cms.library_folder_audit', 'UPDATE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.library_folder_audit', 'DELETE')) AS folder_audit_grants,
+        (has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'SELECT')
+          AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'INSERT')
+          AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'DELETE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'UPDATE')) AS checkpoint_grants,
         has_table_privilege('cms_runtime', 'cms.payload_migrations', 'SELECT') AS ledger_select,
         (has_table_privilege('cms_runtime', 'cms.payload_migrations', 'INSERT')
           OR has_table_privilege('cms_runtime', 'cms.payload_migrations', 'UPDATE')
@@ -1052,10 +1070,12 @@ async function runChecks(options) {
       own,
     );
     record(
-      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only and receipts cannot be updated",
+      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only and receipts and checkpoints cannot be updated",
       own.tables > 0 &&
-        own.runtime_rw_tables === own.tables - 2 &&
+        own.runtime_rw_tables === own.tables - 4 &&
         own.receipt_grants &&
+        own.folder_audit_grants &&
+        own.checkpoint_grants &&
         own.ledger_select &&
         !own.ledger_write &&
         own.runtime_extra_tables === 0 &&
@@ -1164,6 +1184,7 @@ async function runChecks(options) {
         // pinned release may issue none at all while starting.
         proof.identity?.current_user === "cms_runtime" &&
           proof.identity.receipts &&
+          proof.identity.checkpoints &&
           proof.sentinelRecorded &&
           proof.schemaChangesAtStartup.length === 0 &&
           proof.schemaChanges.length === 0 &&

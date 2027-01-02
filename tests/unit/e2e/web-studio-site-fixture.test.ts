@@ -10,6 +10,7 @@ import { siteOf } from "../../e2e/helpers/web-studio";
 
 test("finds the fixture Site after a single connection reset", async () => {
   let requests = 0;
+  let path: string | undefined;
 
   const server = createServer((incoming, response) => {
     requests++;
@@ -20,8 +21,9 @@ test("finds the fixture Site after a single connection reset", async () => {
       return;
     }
 
+    path = incoming.url;
     response.setHeader("Content-Type", "application/json");
-    response.end(JSON.stringify({ docs: [{ id: "fixture-site" }] }));
+    response.end(JSON.stringify({ sites: [{ id: "fixture-site" }] }));
   });
 
   const context = await request.newContext({ timeout: 5000 });
@@ -41,6 +43,7 @@ test("finds the fixture Site after a single connection reset", async () => {
       "fixture-site",
     );
     expect(requests).toBe(2);
+    expect(path).toBe("/web-studio/api/web-studio/sites");
   } finally {
     await context.dispose();
     await new Promise<void>((resolve, reject) => {

@@ -43,6 +43,8 @@ const ARGUMENTS = {
     "p_command_id",
     "p_correlation_id",
     "p_refunds",
+    "p_costs",
+    "p_payouts",
   ],
   read_accounting_refund_review: [
     "p_tenant_id",
@@ -50,6 +52,20 @@ const ARGUMENTS = {
     "p_period_start",
     "p_after_refund_id",
     "p_refunds",
+  ],
+  read_accounting_cost_review: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_month_start",
+    "p_after_cost_id",
+    "p_treatment",
+  ],
+  read_accounting_payout_review: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_month_start",
+    "p_after_fact_id",
+    "p_treatment",
   ],
   read_accounting_releases: [
     "p_tenant_id",
@@ -65,9 +81,13 @@ export const RELEASE_CALLS = [
   "read_accounting_release_review",
   "create_accounting_release",
   "read_accounting_refund_review",
+  "read_accounting_cost_review",
+  "read_accounting_payout_review",
   "read_accounting_releases",
   "read_accounting_release",
 ] as const satisfies readonly ReleaseCall[];
+
+const OPTIONAL = new Set<string>(["p_refunds", "p_costs", "p_payouts"]);
 
 const isReleaseCall = (name: string): name is ReleaseCall => name in ARGUMENTS;
 
@@ -82,7 +102,7 @@ export async function callReleases(
   }
 
   const named = ARGUMENTS[name].filter(
-    (argument) => argument !== "p_refunds" || argument in args,
+    (argument) => !OPTIONAL.has(argument) || argument in args,
   );
 
   if (Object.keys(args).toSorted().join(",") !== named.toSorted().join(",")) {
@@ -98,7 +118,7 @@ export async function callReleases(
     named.map((argument) => {
       const value = args[argument] ?? null;
 
-      return argument === "p_refunds" && value !== null
+      return OPTIONAL.has(argument) && value !== null
         ? JSON.stringify(value)
         : value;
     }),

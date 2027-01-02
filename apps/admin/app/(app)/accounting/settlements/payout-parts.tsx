@@ -2,13 +2,16 @@
 
 import type {
   Payout,
+  PayoutBalanceWindow,
   PayoutComposition,
 } from "@asym/api/admin/accounting/payouts-answer";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
   TableBody,
   TableCell,
   TableRow,
 } from "@asym/ui/components/shadcn/table";
+import { useId } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -52,6 +55,127 @@ function AmountCell({
         <PayoutAmount minor={minor} currency={currency} />
       </div>
     </TableCell>
+  );
+}
+
+const SECOND: Intl.DateTimeFormatOptions = {
+  timeZone: "UTC",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  hourCycle: "h23",
+  minute: "2-digit",
+  second: "2-digit",
+};
+
+function BalanceTime({ at }: { at: string }) {
+  const { formatDateTime } = useLocaleFormat();
+
+  return <time dateTime={at}>{formatDateTime(at, SECOND)} UTC</time>;
+}
+
+function BalanceRow({
+  label,
+  currency,
+  movements,
+  totals,
+  strong = false,
+}: {
+  label: string;
+  currency: string;
+  movements: number;
+  totals: Pick<PayoutBalanceWindow, "amountMinor" | "feeMinor" | "netMinor">;
+  strong?: boolean;
+}) {
+  return (
+    <TableRow>
+      <RowHead strong={strong}>{label}</RowHead>
+      <TableCell>
+        <div className="px-2 text-right tabular-nums">
+          {movements.toLocaleString("en-US")}
+        </div>
+      </TableCell>
+      <AmountCell
+        minor={totals.amountMinor}
+        currency={currency}
+        strong={strong}
+      />
+      <AmountCell minor={totals.feeMinor} currency={currency} strong={strong} />
+      <AmountCell minor={totals.netMinor} currency={currency} strong={strong} />
+    </TableRow>
+  );
+}
+
+export function BalanceActivity({
+  activity,
+}: {
+  activity: PayoutBalanceWindow;
+}) {
+  const headingId = useId();
+
+  const { currency, balanceType, classifications, fromAt, untilAt, readAt } =
+    activity;
+
+  const name = balanceType === "payments" ? "Payments" : balanceType;
+
+  const example = classifications.find(
+    (group) => group.class === null,
+  )?.example;
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h3 id={headingId} className="font-semibold tracking-tight">
+        Balance activity
+      </h3>
+      <p className="text-sm wrap-anywhere">
+        {name} balance in {currency.toUpperCase()} from{" "}
+        <BalanceTime at={fromAt} /> to just before <BalanceTime at={untilAt} />.
+        This includes the transfer. It doesn’t identify which transactions
+        funded this payout.
+      </p>
+      <ReportTable
+        caption="Activity in the processor balance"
+        first="Kind"
+        columns={["Count", "Amount", "Fees", "Net"]}
+      >
+        <TableBody>
+          {classifications.map((group) => (
+            <BalanceRow
+              key={group.class ?? "unknown"}
+              label={
+                group.class === "payout"
+                  ? "Payout transfer"
+                  : classInWords(group.class)
+              }
+              movements={group.count}
+              totals={group}
+              currency={currency}
+            />
+          ))}
+        </TableBody>
+        <TableBody>
+          <BalanceRow
+            label="Change in balance"
+            movements={activity.movementCount}
+            totals={activity}
+            currency={currency}
+            strong
+          />
+        </TableBody>
+      </ReportTable>
+      <TableNote>
+        Fees are already included in the net change. Asym finished reading{" "}
+        {counted(activity.pages, "page")} on <BalanceTime at={readAt} />.
+      </TableNote>
+      {example ? (
+        <p className="text-sm wrap-anywhere">
+          Asym couldn’t classify {counted(activity.unclassified, "transaction")}
+          . Contact support with this example from the processor ({example.type}
+          , {example.reportingCategory}).
+        </p>
+      ) : null}
+    </section>
   );
 }
 

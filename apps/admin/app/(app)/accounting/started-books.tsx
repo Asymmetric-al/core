@@ -8,10 +8,13 @@ import {
 import { Hourglass } from "lucide-react";
 
 import { Accounts } from "./accounts";
+import { EarlierBookChecks } from "./book-check";
 import { BooksFunds } from "./books-funds";
+import { CostReleases } from "./cost-releases";
 import { Designations } from "./designations";
 import { Entries } from "./entries";
 import { NATIVE_WORDS } from "./native-words";
+import { PayoutReleases } from "./payout-releases";
 import { Periods } from "./periods";
 import { RefundReleases } from "./refund-releases";
 import { Releases } from "./releases";
@@ -53,12 +56,15 @@ export function StartedBooks({ canManage }: { canManage: boolean }) {
           <StillToDecide policy={chart.policy} />
           <Releases legalEntityId={chart.legalEntityId} />
           <RefundReleases legalEntityId={chart.legalEntityId} />
+          <CostReleases legalEntityId={chart.legalEntityId} />
+          <PayoutReleases legalEntityId={chart.legalEntityId} />
           <Periods canManage={canManage} />
           <Entries chart={chart} canManage={canManage} />
           <Restrictions chart={chart} canManage={canManage} />
           <Accounts chart={chart} canManage={canManage} />
           <BooksFunds funds={chart.funds} />
           <Designations chart={chart} canManage={canManage} />
+          <EarlierBookChecks />
         </>
       ) : null}
     </>

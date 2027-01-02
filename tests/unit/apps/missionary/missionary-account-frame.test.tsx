@@ -91,6 +91,13 @@ beforeEach(() => {
       const request = `${init?.method ?? "GET"} ${path}`;
 
       if (
+        request === "GET /api/missionary/expenses" &&
+        new Headers(init?.headers).get("x-asym-expense-view") === "entry"
+      ) {
+        return Response.json({ state: "not_found" });
+      }
+
+      if (
         [
           "GET /api/auth/session?profile=1",
           "GET /api/missionary/check-in/entry",

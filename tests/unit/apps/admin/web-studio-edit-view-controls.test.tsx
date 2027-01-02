@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -8,6 +14,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -15,6 +22,8 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { LexicalExtensionComposer } from "../../../../node_modules/.bun/node_modules/@lexical/react/dist/LexicalExtensionComposer.js";
+import { loadWithLimits } from "../../../fixtures/cms-capacity";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
@@ -202,7 +211,61 @@ function editorElement() {
 
 const editor = () => render(editorElement());
 
+test("names the profile limits for an invalid video title and start time", async () => {
+  const { PageVideo } = await loadWithLimits(
+    [
+      ["video.titleCharacters", 40],
+      ["video.startSeconds", 3600],
+    ],
+    () =>
+      import("../../../../apps/admin/src/cms-ui/web-studio/pages/document/PageVideo"),
+  );
+
+  const { feature } = PageVideo({ featureKey: "pageVideo", order: 1 });
+
+  const plugin =
+    "plugins" in feature
+      ? feature.plugins?.find((entry) => entry.position === "aboveContainer")
+      : undefined;
+
+  if (!plugin) {
+    throw new Error("Missing video controls");
+  }
+
+  const VideoTools = plugin.Component;
+
+  render(
+    <LexicalExtensionComposer
+      extension={{ name: "page" }}
+      contentEditable={null}
+    >
+      <VideoTools clientProps={undefined} />
+    </LexicalExtensionComposer>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Add video" }));
+  fireEvent.change(await screen.findByRole("spinbutton"), {
+    target: { value: "-1" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Insert video" }));
+
+  expect(
+    screen.getAllByRole("alert").map((alert) => alert.textContent),
+  ).toEqual(
+    expect.arrayContaining([
+      "Write a visible title of up to 40 characters.",
+      "Use a whole number from 0 to 3,600.",
+    ]),
+  );
+});
+
 describe("the edit view offers nothing the server refuses (WP6 rest, pull request 2, invariant 7)", () => {
+  it("names the publication language beside the page address", () => {
+    editor();
+    const subtitle = screen.getByText("/about").closest("p");
+    expect(subtitle?.textContent).toContain("English");
+    expect(screen.queryByRole("combobox", { name: /language/i })).toBeNull();
+  });
+
   it("shows no Publish and no Unpublish, even to a person Payload would let publish, and keeps Save draft", () => {
     editor();
     expect(screen.queryAllByRole("button", { name: /publish/i })).toEqual([]);
@@ -473,4 +536,28 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
       ),
     ).toEqual(["42"]);
   });
+});
+
+test("Back recovers only the most recent texts allowed by the profile", async () => {
+  const { WebStudioSavedTexts, useSavedTexts } = await loadWithLimits(
+    [["save.cachedTexts", 2]],
+    () =>
+      import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-saved-texts"),
+  );
+
+  const { result } = renderHook(useSavedTexts, {
+    wrapper: WebStudioSavedTexts,
+  });
+
+  const text = { fields: {}, isSending: false, savedAt: null };
+
+  for (const id of ["first", "second", "third"]) {
+    result.current.remember(id, text);
+  }
+
+  expect(["first", "second", "third"].map(result.current.read)).toEqual([
+    null,
+    text,
+    text,
+  ]);
 });
