@@ -556,7 +556,7 @@ async function history(
   }
 }
 
-test.skipIf(!ADMIN_URL).concurrent.each([0, 1, 2, 3, 4])(
+test.skipIf(!ADMIN_URL).concurrent.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])(
   "matches live gifts and closes 200 histories, batch %i",
   async (batch) => {
     expect.hasAssertions();
@@ -571,8 +571,8 @@ test.skipIf(!ADMIN_URL).concurrent.each([0, 1, 2, 3, 4])(
         );
         const org = await prepare(db);
 
-        for (let offset = 0; offset < 8; offset++) {
-          const seed = offset * 5 + batch;
+        for (let offset = 0; offset < 4; offset++) {
+          const seed = offset * 10 + batch;
 
           await db.query("SAVEPOINT twins");
 
