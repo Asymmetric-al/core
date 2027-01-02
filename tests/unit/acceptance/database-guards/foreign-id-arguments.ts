@@ -61,6 +61,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "repair_site_address.revision": "private.site_address_receipts:request_key",
     "read_site_publish_result.request_key":
       "public.publish_intents:request_key",
+    export_id: "public.tenant_offboarding_exports",
     external_id: "public.external_identifiers:external_id",
     fund_id: "public.funds",
     gift_id: "public.posted_gifts",
@@ -188,6 +189,10 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_assignments",
     "save_field_support_updates.support_id":
       "private.field_support_assignments",
+    "start_tenant_offboarding_export.recipient_user_id":
+      "staff membership:user_id",
+    "finish_tenant_offboarding_step.claim_id":
+      "private.tenant_offboarding_export_steps:claim_id",
     "confirm_reply_mailbox_check.check_id": "private.reply_mailbox_checks",
     "accept_reply_route_check.check_id": "private.reply_route_checks",
     "accept_reply_route_check.monitored_by": "staff membership:user_id",

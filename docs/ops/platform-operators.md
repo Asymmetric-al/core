@@ -110,13 +110,14 @@ Without `OPERATIONS_NAMES` the area answers `404` everywhere (`403` to a request
 
 No screen lists organizations or changes an organization's status yet, and none provisions an organization or issues its first administrator's invitation. Until one is built, an operator uses the paths in this section.
 
-| Step                          | Path                                                                        | Session it needs |
-| ----------------------------- | --------------------------------------------------------------------------- | ---------------- |
-| Provision                     | `POST /rest/v1/rpc/provision_tenant` on the project's Supabase origin       | API session      |
-| Reissue the first invitation  | `POST /rest/v1/rpc/issue_admin_invitation` on the project's Supabase origin | API session      |
-| Hand the invitation over      | `POST /api/operator/core-handoff` on the operations address                 | Operator area    |
-| Suspend, reactivate, close    | `POST /api/operator/tenants/{tenantId}/status` on the operations address    | Operator area    |
-| The same, without the browser | `POST /rest/v1/rpc/set_tenant_status` on the project's Supabase origin      | API session      |
+| Step                         | Path                                                                        | Session it needs |
+| ---------------------------- | --------------------------------------------------------------------------- | ---------------- |
+| Provision                    | `POST /rest/v1/rpc/provision_tenant` on the project's Supabase origin       | API session      |
+| Reissue the first invitation | `POST /rest/v1/rpc/issue_admin_invitation` on the project's Supabase origin | API session      |
+| Hand the invitation over     | `POST /api/operator/core-handoff` on the operations address                 | Operator area    |
+| Suspend, reactivate, close   | `POST /api/operator/tenants/{tenantId}/status` on the operations address    | Operator area    |
+| Export after closing         | `POST /api/operator/offboarding-exports` on the operations address          | Operator area    |
+| Change the status by API     | `POST /rest/v1/rpc/set_tenant_status` on the project's Supabase origin      | API session      |
 
 ### Before you start
 
@@ -461,6 +462,26 @@ SELECT 'event cases', count(*)
 ROLLBACK;
 ```
 
+### Export a closed organization
+
+An export copies a closed organization's records and files into one archive, for one person who was its administrator when it closed. It deletes nothing, and no command purges an organization.
+
+There is no screen or background worker yet: call the routes from the operations address's own page, with `content-type: application/json`.
+
+1. Start it. `POST /api/operator/offboarding-exports` with `tenantId`, `recipientUserId`, `reason` (1 to 500 characters) and `idempotencyKey`. The same key with the same recipient and reason answers the same export.
+2. Run it. `POST /api/operator/offboarding-exports/{exportId}/step` with `{}` does one step. Repeat while `status` is `running`, including when `step` is `null`. A repeated or interrupted call is safe. The last step builds the archive and needs the longest time.
+3. Read the progress. `GET /api/operator/offboarding-exports?tenantId={tenantId}` gives the steps done, the counts, and `missingFileCount`: files that a record or Storage names but that could not be read. The archive's `manifest.json` lists each one.
+4. When `status` is `ready`, tell the recipient to sign in on Core's own admin address with their password and to open `/api/offboarding-exports/{exportId}/download` within ten minutes. Nobody else can download it, operators included. Each download is recorded.
+
+| Status   | Meaning                                                                                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paused` | The operator it ran for left the list. Another operator sends `POST /api/operator/offboarding-exports/{exportId}/resume` with a `reason` and carries on. Finished steps are not repeated |
+| `failed` | A file changed or vanished after it was read, so the archive would not match its manifest. `failureReason` names it. Start a new export with a new key                                   |
+
+The archive is a `.tar` file: `manifest.json` with every digest, `rows/<table>/<page>.ndjson` and `files/<bucket>/<key>`. It holds the tables of `public` and `cms`. It leaves out the tables of `private`, `authz` and `platform` (accounting, field accounts, expenses and sealed Member Care among them), the files of sealed Member Care cases, and the secret columns the manifest names. It does hold ordinary Member Care records, so the recipient must be someone who may read them.
+
+Check Storage's upload limit for the project before a large export. An archive above it can't be stored, and the step answers `500`.
+
 ### Check the result
 
 Use a read-only database query to verify status or resolve an ambiguous response — never resend `closed` (or another status mutation) as a status check, because if the earlier request never reached the database a repeated `closed` call irreversibly closes the organization. Connect as [the release job does](release-job.md#connecting-as-the-job-does) and read only. The first query finds an organization, the second its first-administrator invitations, the third the audit rows these steps write:
@@ -505,6 +526,7 @@ ROLLBACK;
 
 - `tests/unit/acceptance/issue-2676/`: `tenant-provisioning.realstack.acceptance.test.ts` and `tenant-provisioning.localstack.test.ts` (provisioning), `operator-admin-invite.localstack.test.ts` (the invitation), `wp3a2b-set-tenant-status.realstack.acceptance.test.ts`, `set-tenant-status.localstack.test.ts` and `a4-tenant-close-guards.realstack.acceptance.test.ts` (status and closing).
 - `tests/unit/packages/api/operator-tenant-status-route.test.ts` and `operator-core-handoff.test.ts` (the two operator area paths).
+- `tests/unit/acceptance/issue-2683/offboarding-export.realstack.acceptance.test.ts` (the export and its download).
 - `tests/unit/acceptance/issue-2685/wp12-suspended-stop.realstack.acceptance.test.ts` (a donor of a suspended organization stops a monthly gift).
 
 ## Import switches

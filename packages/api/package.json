@@ -43,6 +43,8 @@
     "./operator/core-handoff": "./src/operator/core-handoff.ts",
     "./operator/history": "./src/operator/history.ts",
     "./operator/mfa": "./src/operator/mfa.ts",
+    "./operator/offboarding-export/download": "./src/operator/offboarding-export/download.ts",
+    "./operator/offboarding-export/routes": "./src/operator/offboarding-export/routes.ts",
     "./operator/tenant-status": "./src/operator/tenant-status.ts",
     "./auth/sign-in": "./src/auth/sign-in.ts",
     "./auth/sign-in-code": "./src/auth/sign-in-code.ts",

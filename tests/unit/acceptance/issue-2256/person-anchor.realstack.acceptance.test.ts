@@ -49,6 +49,7 @@ const NOT_A_TENANT_READER = new Set([
   "crm_duplicate_donors true",
   "crm_note_author_names false",
   "transfer_donor_rights true",
+  "offboarding_files_page false",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {
@@ -613,6 +614,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(profilesTenantIdReads(String(deriveRunSummaryTenantSrc))).toEqual(
         [],
       );
+
+      const exportedFilesSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='private.offboarding_files_page(uuid,jsonb)'::regprocedure",
+      );
+
+      expect(String(exportedFilesSrc)).toMatch(/\('profiles', 'avatars\/'/);
+      expect(String(exportedFilesSrc)).not.toMatch(/public\.profiles/);
       await db.query("SAVEPOINT t26_drop_profiles_tenant_id");
 
       try {

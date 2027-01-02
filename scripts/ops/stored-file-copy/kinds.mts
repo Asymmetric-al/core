@@ -116,6 +116,12 @@ export const STORED_FILE_KINDS: readonly StoredFileKind[] = [
     reason: "Operators' own debugging files, kept for a limited time.",
   },
   {
+    bucket: "tenant-exports",
+    action: "leave out",
+    reason:
+      "Exports of closed organizations. Core keeps every row and file an export was built from, so an operator can build it again.",
+  },
+  {
     bucket: "profiles",
     action: "leave out",
     reason:

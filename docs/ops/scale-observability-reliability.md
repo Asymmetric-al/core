@@ -175,6 +175,7 @@ project is lost with it. The tests use such a bucket only to prove the script.
 | `email-assets`         | Copied       | Images in templates and sent mail. No row holds their digest, so this kind rests on the bucket's listing          |
 | `core-imports`         | Left out     | People's data with a promised removal. A second copy would outlive that promise, and the file can be loaded again |
 | `eve-replay-artifacts` | Left out     | Operators' own files, kept for a limited time                                                                     |
+| `tenant-exports`       | Left out     | Exports of closed organizations. Core keeps the rows and files an export was built from, so it can be built again |
 | `profiles`             | Left out     | Closed; its pictures moved to `cms-media`                                                                         |
 | `document-uploads`     | Left out     | Closed; its images moved to `cms-media`                                                                           |
 

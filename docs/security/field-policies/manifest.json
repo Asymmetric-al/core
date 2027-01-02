@@ -21503,6 +21503,7 @@
     "support_teams": "Support Hub: teams of agents. Staff-only read.",
     "support_tickets": "Support Hub: tickets with subject, status and requester. Staff-only read.",
     "tenant_email_settings": "An organization's email provider settings with its encrypted API key. Administrators read the non-secret columns only; no other surface shows them.",
+    "tenant_offboarding_exports": "Exports of closed organizations: who started one, for whom and why, and the archive's digest. Operators read it through platform commands; the named recipient gets one archive through a function that checks the record. No signed-in grant.",
     "tenants": "Left unclassified by D-110 ruling 5 until a surface reads it through the projection resolver; that package classifies it. No client role holds a grant on it: the functions a donor, a missionary or a visitor can call answer only an organization's id, name and slug, never its settings or keys.",
     "workflow_dispatch_requests": "Hand-off ledger of background work, with status and recovery state. Server-only, no signed-in grant.",
     "workflow_notification_policies": "An organization's overrides for workflow alerts. Staff-only read.",

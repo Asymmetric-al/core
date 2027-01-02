@@ -136,7 +136,7 @@ export async function runStartPrivateFile(
   return { fileId: file.file_id, uploadUrl: data.signedUrl };
 }
 
-async function openBytes(
+export async function openBytes(
   admin: AdminSupabaseClient,
   { bucket, object_key: key }: Location,
 ): Promise<ReadableStream<Uint8Array> | null> {
@@ -320,7 +320,7 @@ export async function runReadUploadedPrivateFile(
   return found;
 }
 
-function onlyTheRecordedBytes(byteSize: number, sha256: string) {
+export function onlyTheRecordedBytes(byteSize: number, sha256: string) {
   const hash = createHash("sha256");
   let received = 0;
   let held: Uint8Array | null = null;

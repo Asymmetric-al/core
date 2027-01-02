@@ -157,6 +157,12 @@ const disconnectImpact: JsonArgument = {
   }),
 };
 
+const exportedFiles: JsonArgument = {
+  namesNoRow:
+    "Digests and sizes, matched by position to the files the step already holds",
+  value: [],
+};
+
 const jsonArguments = {
   "activate_accounting_fund_mapping.changes": {
     names: (organization) => [
@@ -248,6 +254,7 @@ const jsonArguments = {
   },
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
+  "finish_tenant_offboarding_step.files": exportedFiles,
   "resume_data_import.left_out_fields": importFields,
   "confirm_data_import.omitted_rows": {
     namesNoRow:
