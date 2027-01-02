@@ -1,3 +1,5 @@
+import { stored } from "./accounting-entries-harness";
+import { lostPosting } from "./lost-posting-harness";
 import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
@@ -12,6 +14,7 @@ import {
   it,
 } from "vitest";
 
+import { addEntity } from "../issue-1041/accounting-doorway-harness";
 import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
 import { listOf } from "../issue-1041/accounting-release-harness";
 import { dayIn, giftOn } from "../issue-1091/refunds-harness";
@@ -22,6 +25,7 @@ import {
   feeFund,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { hardClose, month, softClose } from "./accounting-periods-harness";
+import { addFund } from "./chart-of-accounts-harness";
 import { workerFund } from "./openings-harness";
 import {
   digestOf,
@@ -147,6 +151,26 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
     });
 
+    it("keeps one payout and one take-back if the form is filled in again after each went through", async () => {
+      const books = await payoutBooks(db);
+      const { org } = books;
+      const { fact, shares } = await withUnknownMoney(db, books);
+
+      for (const ask of [sharing(fact, shares), takingBack(fact)]) {
+        const command = settling(org, ask, await previewed(db, org, ask));
+        const lost = lostPosting(command);
+        const first = await sendSettled(db, org, lost.first);
+        expect(first).toMatchObject({ outcome: "applied" });
+        const once = await stored(db, org);
+        const newer = await previewed(db, org, ask);
+        expect(newer.review_sha256).not.toBe(command.p_review_sha256);
+        await expect(
+          sendSettled(db, org, lost.retryOriginal()),
+        ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+        await expect(stored(db, org)).resolves.toEqual(once);
+      }
+    });
+
     it("keeps Core's release off what a person booked, and a person off what Core booked or can book", async () => {
       const books = await payoutBooks(db);
       const { org, water, operating } = books;
@@ -207,6 +231,44 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       expect(digestOf(preview)).toBeNull();
       expect(preview).toMatchObject({
         payout: { waits: [{ reason: "cost_not_released" }], by_hand: null },
+      });
+    });
+
+    it("refuses an earlier review after booking and taking back the same payout", async () => {
+      const books = await payoutBooks(db);
+      const { org } = books;
+      const { fact, shares } = await withUnknownMoney(db, books);
+      const payout = sharing(fact, shares);
+      const earlier = settling(org, payout, await previewed(db, org, payout));
+      await settledPayout(db, org, payout);
+      await settledPayout(db, org, takingBack(fact));
+      await expect(sendSettled(db, org, earlier)).resolves.toStrictEqual({
+        outcome: "stale",
+      });
+      await settledPayout(db, org, payout);
+      await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
+    });
+
+    it("refuses another legal entity’s Fund in the same organization", async () => {
+      const books = await payoutBooks(db);
+      const { org } = books;
+      const { fact } = await withUnknownMoney(db, books);
+      const entity = await addEntity(db, org.tenant);
+      const another = await addFund(db, { tenant: org.tenant, entity });
+      const payout = sharing(fact, { [another]: 11_700 });
+      await expect(previewed(db, org, payout)).resolves.toMatchObject({
+        outcome: "found",
+        refusals: [{ reason: "fund_unknown", fund_id: another }],
+      });
+      await expect(
+        sendSettled(
+          db,
+          org,
+          settling(org, payout, await previewed(db, org, payout)),
+        ),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        reason: "fund_unknown",
       });
     });
 
@@ -448,6 +510,18 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         ...answer,
         outcome: "exact_replay",
       });
+      await expect(
+        sendSettled(db, org, {
+          ...sent,
+          p_payout: sharing(fact, { [water]: 11_700 }),
+        }),
+      ).resolves.toStrictEqual({ outcome: "semantic_conflict" });
+      await expect(
+        sendSettled(db, org, {
+          ...sent,
+          p_payout: { ...asked, treatment: "first_open_month" },
+        }),
+      ).resolves.toStrictEqual({ outcome: "semantic_conflict" });
       await expect(
         sendSettled(db, org, { ...sent, p_reason: "Another reason." }),
       ).resolves.toStrictEqual({ outcome: "semantic_conflict" });

@@ -128,35 +128,6 @@ function isPostingRefusedForGood(error: Error) {
   );
 }
 
-export function unansweredPostings<Body = unknown>(): Attempts<Body> {
-  const kept = new Map<string, { commandId: string; unsure: boolean }>();
-
-  const keyOf = (change: Body) => JSON.stringify(change);
-
-  const attemptOf = (change: Body) => {
-    const key = keyOf(change);
-
-    const attempt = kept.get(key) ?? {
-      commandId: crypto.randomUUID(),
-      unsure: false,
-    };
-
-    kept.set(key, attempt);
-
-    return attempt;
-  };
-
-  return {
-    next: attemptOf,
-    lose: (change) => {
-      kept.set(keyOf(change), { ...attemptOf(change), unsure: true });
-    },
-    forget: (change) => {
-      kept.delete(keyOf(change));
-    },
-  };
-}
-
 export interface PostingRules<Body, Posted = EntryPosted> {
   send: (body: Body, commandId: string) => Promise<Posted>;
   titles: ChangeTitles;

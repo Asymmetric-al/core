@@ -106,6 +106,7 @@ describe("AL-2898: what the asym command line says about itself", () => {
       giftsNotReleased: /gifts/i,
       giftsChanged: /posted gifts/i,
       termsNotDecided: /sets of donor terms/i,
+      placedGiftsNotDecided: /gifts placed by staff.*decision by fund/i,
       giftsWithoutTerms: /gifts.*included in giftsNotReleased/i,
       currency: /currency of these books/i,
       sharedCostMonths: /months/i,

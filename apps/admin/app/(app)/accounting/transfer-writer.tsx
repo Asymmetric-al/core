@@ -28,7 +28,7 @@ import { LoadingChoice } from "./use-entries";
 import { useTermsShown } from "./use-restrictions";
 
 import type { TransferToPost } from "./transfers-api";
-import type { Sending } from "./use-change";
+import type { Attempts, Sending } from "./use-change";
 
 const WORDS = {
   checked: "Check this move",
@@ -336,12 +336,14 @@ export function TransferWriter({
   chart,
   held = null,
   heading,
+  unanswered,
   onPosted,
   onCancel,
 }: {
   chart: AccountingChart;
   held?: MoneyHeld | null;
   heading: RefObject<HTMLHeadingElement | null>;
+  unanswered: Attempts<TransferToPost>;
   onPosted: (posted: EntryPosted) => void;
   onCancel: () => void;
 }) {
@@ -360,6 +362,7 @@ export function TransferWriter({
       })}
       rules={TRANSFER}
       heading={heading}
+      unanswered={unanswered}
       onPosted={onPosted}
       renderForm={(sending, problem) => (
         <TransferForm

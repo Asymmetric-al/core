@@ -16,8 +16,8 @@
 --    and for none that was over by then or began later.
 -- 2. private.accounting_opening_disputes(...) says what the approved opening holds for each
 --    dispute, by Fund: the lines on processor_dispute_receivable that name its gift. More than
---    one dispute of a gift share them, each what it took of the gift, and the last one the
---    exact rest, so no cent is left behind.
+--    one dispute of a gift can share them. Disputes known at approval come first, then
+--    the provider’s date and dispute reference. The last one gets the exact rest.
 -- 3. The step after what the opening holds is booked like any other (the refunds page, the
 --    same command, right, fence and locks):
 --      dispute_lost            D the liability of the Fund first, then its revenue, as for a
@@ -54,8 +54,7 @@
 --    until the end of the month that has no entry, and a dispute whose end is booked while
 --    processor_dispute_receivable still holds money for it. It says clear only because it
 --    looked. An end that is booked in a later month doesn't hold the month before it up.
---    private.close_gift_changes(...) lists by the rule that its count has
---    (private.accounting_gift_changes_not_booked), for disputes and for refunds.
+--    private.close_gift_changes(...) still looks up refund changes separately.
 --
 -- Not here: money that no gift explains, such as what a lost dispute took above its gift
 -- (20270357366807), and a lost dispute of a gift that was never posted, which that settles too.
@@ -363,6 +362,8 @@ DECLARE
   v_restricted UUID[];
   v_total BIGINT;
   v_takes BIGINT[];
+  v_first INTEGER;
+  v_last INTEGER;
   v_more BIGINT;
   v_left BIGINT[];
   v_shares BIGINT[];
@@ -413,26 +414,39 @@ BEGIN
       SELECT n.line, n.fund_id, n.balance, g.donation_id
         FROM named AS n
         JOIN public.posted_gifts AS g ON g.tenant_id = p_tenant_id AND g.id = n.id
-    ), dispute AS (
-      SELECT c.donation_id,
-             pg_catalog.array_agg(c.id ORDER BY c.id) AS ids,
-             pg_catalog.array_agg(o.step ORDER BY c.id) AS steps,
-             pg_catalog.array_agg(o.gift_cents ORDER BY c.id) AS of_gift,
-             pg_catalog.array_agg(c.amount_cents ORDER BY c.id) AS amounts
+    ), ranked AS (
+      SELECT c.donation_id, c.id, c.amount_cents, o.step, o.gift_cents,
+             COALESCE(s.recorded_at, c.observed_at) < v_books.decided_at AS known,
+             o.opened_on, c.dispute_id, c.provider_account_ref
         FROM (SELECT DISTINCT g.donation_id FROM given AS g) AS w
         JOIN public.gift_disputes AS c
           ON c.tenant_id = p_tenant_id AND c.donation_id = w.donation_id
        CROSS JOIN LATERAL private.gift_dispute_open_at(
          c, v_books.opening_date, v_books.zone, v_books.decided_at) AS o
+        LEFT JOIN private.gift_dispute_steps AS s
+          ON s.tenant_id = c.tenant_id AND s.gift_dispute_id = c.id AND s.step = o.step
        WHERE c.currency = 'usd'
          AND c.status <> 'warning'
-       GROUP BY c.donation_id
+    ), dispute AS (
+      SELECT r.donation_id, pg_catalog.count(*) FILTER (WHERE r.known)::INTEGER AS known,
+             pg_catalog.array_agg(r.id ORDER BY r.place) AS ids,
+             pg_catalog.array_agg(r.step ORDER BY r.place) AS steps,
+             pg_catalog.array_agg(r.gift_cents ORDER BY r.place) AS of_gift,
+             pg_catalog.array_agg(r.amount_cents ORDER BY r.place) AS amounts
+        FROM (
+          SELECT d.*, pg_catalog.row_number() OVER (
+            PARTITION BY d.donation_id ORDER BY d.known DESC, d.opened_on,
+            d.dispute_id COLLATE "C", d.provider_account_ref COLLATE "C") AS place
+            FROM ranked AS d
+        ) AS r
+       GROUP BY r.donation_id
     ), owed AS (
       SELECT o.donation_id,
-             pg_catalog.array_agg(o.fund_id ORDER BY o.fund_id) AS funds,
-             pg_catalog.array_agg(o.cents ORDER BY o.fund_id) AS cents
+             pg_catalog.array_agg(o.fund_id ORDER BY o.first_line) AS funds,
+             pg_catalog.array_agg(o.cents ORDER BY o.first_line) AS cents
         FROM (
-          SELECT g.donation_id, g.fund_id, pg_catalog.sum(g.balance)::BIGINT AS cents
+          SELECT g.donation_id, g.fund_id, pg_catalog.min(g.line) AS first_line,
+                 pg_catalog.sum(g.balance)::BIGINT AS cents
             FROM (
               -- One amount can't say how much of it is for which gift. No approval let one pass.
               SELECT n.*, pg_catalog.count(*) OVER (PARTITION BY n.line) AS gifts
@@ -444,7 +458,7 @@ BEGIN
         ) AS o
        GROUP BY o.donation_id
     )
-    SELECT d.ids, d.steps, d.of_gift, d.amounts, o.funds, o.cents
+    SELECT d.ids, d.steps, d.known, d.of_gift, d.amounts, o.funds, o.cents
       FROM dispute AS d
       JOIN owed AS o ON o.donation_id = d.donation_id
      WHERE p_donation_id IS NULL OR d.donation_id = p_donation_id
@@ -459,18 +473,21 @@ BEGIN
 
     SELECT pg_catalog.sum(c.cents)::BIGINT INTO v_total FROM pg_catalog.unnest(v_left) AS c(cents);
 
-    -- First what each dispute took of the gift, in the order in which Giving books them. A
-    -- dispute from before the gift was posted, or above what was left of it, can hold more of
-    -- the line than that.
-    FOR v_at IN 1 .. pg_catalog.cardinality(v_gift.ids) LOOP
-      v_takes[v_at] := LEAST(v_gift.of_gift[v_at], v_total);
-      v_total := v_total - v_takes[v_at];
-    END LOOP;
+    -- Finish allocating the holds known at approval, including any excess, before
+    -- considering late messages. Within each group the gift’s own money goes first.
+    v_first := 1;
+    FOREACH v_last IN ARRAY ARRAY[v_gift.known, pg_catalog.cardinality(v_gift.ids)] LOOP
+      FOR v_at IN v_first .. v_last LOOP
+        v_takes[v_at] := LEAST(v_gift.of_gift[v_at], v_total);
+        v_total := v_total - v_takes[v_at];
+      END LOOP;
 
-    FOR v_at IN 1 .. pg_catalog.cardinality(v_gift.ids) LOOP
-      v_more := LEAST(v_gift.amounts[v_at] - v_takes[v_at], v_total);
-      v_takes[v_at] := v_takes[v_at] + v_more;
-      v_total := v_total - v_more;
+      FOR v_at IN v_first .. v_last LOOP
+        v_more := LEAST(v_gift.amounts[v_at] - v_takes[v_at], v_total);
+        v_takes[v_at] := v_takes[v_at] + v_more;
+        v_total := v_total - v_more;
+      END LOOP;
+      v_first := v_last + 1;
     END LOOP;
 
     -- The last of them takes the exact rest of every Fund, so no cent stays behind.

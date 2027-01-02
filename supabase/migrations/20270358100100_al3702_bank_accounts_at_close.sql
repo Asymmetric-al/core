@@ -533,6 +533,18 @@ $old$,
          COALESCE(k.changes, '[]'::JSONB),
          k.bank_account_id, k.open_items, k.taken_back, k.unexplained, k.total
 $new$),
+      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 10,
+       $old$p_native_preparation bigint, p_month date)$old$,
+       $new$p_native_preparation bigint, p_month date, p_details boolean DEFAULT true)$new$),
+      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 11,
+       $old$           (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object($old$,
+       $new$           CASE WHEN p_details THEN (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object($new$),
+      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 12,
+       $old$AND r.counts = (r.group_id IS NULL)) AS changes,$old$,
+       $new$AND r.counts = (r.group_id IS NULL)) END AS changes,$new$),
+      ('private.close_bank_accounts(uuid,uuid,bigint,date)', 3,
+       $old$p_tenant_id, p_legal_entity_id, p_native_preparation, p_month) AS s$old$,
+       $new$p_tenant_id, p_legal_entity_id, p_native_preparation, p_month, FALSE) AS s$new$),
       ('private.close_bank_accounts(uuid,uuid,bigint,date)', 1,
        $old$         CASE WHEN pg_catalog.bool_and(o.difference IS NOT NULL)
               THEN pg_catalog.sum(o.difference) END::BIGINT,
@@ -768,13 +780,13 @@ END;
 $patch$;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-REVOKE ALL ON FUNCTION private.close_bank_account_states(UUID, UUID, BIGINT, DATE)
+REVOKE ALL ON FUNCTION private.close_bank_account_states(UUID, UUID, BIGINT, DATE, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.close_bank_account_states(UUID, UUID, BIGINT, DATE)
+GRANT EXECUTE ON FUNCTION private.close_bank_account_states(UUID, UUID, BIGINT, DATE, BOOLEAN)
   TO tenant_guard;
 
-COMMENT ON FUNCTION private.close_bank_account_states(UUID, UUID, BIGINT, DATE) IS
-  'How far each bank account of the books is reconciled for the close of a month: its status, the last day that is right, the first reconciliation to put right, how far it is off (NULL when nobody knows) and whether a person may accept that. An account that belongs to no bank account is off by what each Fund holds in it, added up without signs, and isn''t asked for when no Fund holds anything. difference is what the account itself is off by, with open_items: the items of its first statement that nothing explains and, in the last month of a fiscal year, taken_back, what is open of entries that correct one the bank confirmed. unexplained lists what private.close_bank_unexplained finds for the account, and total is both together, NULL when nobody knows (AL-3702).';
+COMMENT ON FUNCTION private.close_bank_account_states(UUID, UUID, BIGINT, DATE, BOOLEAN) IS
+  'With p_details false, only the summary, without the individual changes or their digest. How far each bank account of the books is reconciled for the close of a month: its status, the last day that is right, the first reconciliation to put right, how far it is off (NULL when nobody knows) and whether a person may accept that. An account that belongs to no bank account is off by what each Fund holds in it, added up without signs, and isn''t asked for when no Fund holds anything. difference is what the account itself is off by, with open_items: the items of its first statement that nothing explains and, in the last month of a fiscal year, taken_back, what is open of entries that correct one the bank confirmed. unexplained lists what private.close_bank_unexplained finds for the account, and total is both together, NULL when nobody knows (AL-3702).';
 COMMENT ON FUNCTION private.close_bank_accounts(UUID, UUID, BIGINT, DATE) IS
   'The bank accounts of the books that are not reconciled to 0.00 through the last day of a month, or belong to no bank account and hold money, or have something unexplained from before. A person can accept that for the month, or at the end of a fiscal year only within the amount of the accounting policy (AL-3702).';
 

@@ -615,6 +615,45 @@ describe("AL-3702: moving money to another fund", () => {
     },
   );
 
+  it("recognizes the first move after Cancel and a new check", async () => {
+    const view = await movingWells();
+
+    for (const repeat of [false, true]) {
+      if (repeat) {
+        fireEvent.click(await view.findByRole("button", { name: MOVE_WELLS }));
+        await view.findByLabelText("To fund");
+        type(view, REASON, WHY);
+      }
+
+      await pick(view, "To fund", "Relief");
+      fireEvent.click(await view.findByRole("checkbox", { name: TICK }));
+      click(view, "Check move");
+      await view.findByRole("heading", { name: "Check this move" });
+      answers.post = repeat
+        ? json({
+            outcome: "exact_replay",
+            legalEntityId: ENTITY,
+            entryId: MOVE,
+          })
+        : lost;
+      click(view, "Move the money");
+
+      if (!repeat) {
+        await view.findByText("The move isn’t confirmed");
+        click(view, "Cancel");
+      }
+    }
+
+    await view.findByText("The money was already moved");
+
+    const commands = sent.mock.calls.flatMap(([path, { commandId }]) =>
+      path === "" ? [commandId] : [],
+    );
+
+    expect(commands).toHaveLength(2);
+    expect(new Set(commands).size).toBe(1);
+  });
+
   it("sends a move whose answer was lost again as the same command", async () => {
     const view = await movingWells();
     await pick(view, "To fund", "Relief");

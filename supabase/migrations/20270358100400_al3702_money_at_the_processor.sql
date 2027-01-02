@@ -231,25 +231,28 @@ BEGIN
       ) AS o
      CROSS JOIN LATERAL private.accounting_costs_to_release(p_tenant_id, o.account_id, o.ids) AS r
      WHERE r.amount IS NULL
+  ), reasons AS (
+    -- One movement can have a separate cost. Keep both answers in one lookup.
+    SELECT j.account_id, j.id,
+           pg_catalog.max(j.reason) FILTER (WHERE j.posting_intent_ids IS NOT NULL) AS reason,
+           pg_catalog.bool_or(j.posting_intent_ids IS NOT NULL) AS has_movement,
+           pg_catalog.bool_or(j.posting_intent_ids IS NULL) AS has_cost
+      FROM judged AS j
+     GROUP BY j.account_id, j.id
   ), found AS (
-    -- What came and went before it was a gift needs no entry, so its amount isn't missing. A
-    -- cost that can be released before the rest is a second reason of its movement (a).
     SELECT 'there' AS place, p.reason, p.amount
       FROM compared AS c
-      LEFT JOIN judged AS j
-        ON j.account_id = c.account_id AND j.id = c.id AND j.posting_intent_ids IS NOT NULL
-      LEFT JOIN judged AS a
-        ON a.account_id = c.account_id AND a.id = c.id AND a.posting_intent_ids IS NULL
+      LEFT JOIN reasons AS j ON j.account_id = c.account_id AND j.id = c.id
       LEFT JOIN unready AS u ON u.account_id = c.account_id AND u.id = c.id
      CROSS JOIN LATERAL (VALUES
        (CASE WHEN c.of_a_payout THEN 'payout_not_released'
-             WHEN j.id IS NULL THEN 'left_behind' ELSE j.reason END,
-        CASE WHEN j.id IS NULL OR a.id IS NOT NULL THEN c.amount
+             WHEN j.has_movement IS NOT TRUE THEN 'left_behind' ELSE j.reason END,
+        CASE WHEN j.has_movement IS NOT TRUE OR j.has_cost THEN c.amount
              WHEN j.reason NOT IN ('cost_not_released', 'cost_not_ready')
                THEN c.amount + c.cost ELSE 0 END),
        (CASE WHEN j.reason = 'cost_not_ready' OR u.id IS NOT NULL THEN 'cost_not_ready'
              ELSE 'cost_not_released' END,
-        CASE WHEN a.id IS NULL AND j.reason NOT IN ('cost_not_released', 'cost_not_ready') THEN 0
+        CASE WHEN j.has_cost IS NOT TRUE AND j.reason NOT IN ('cost_not_released', 'cost_not_ready') THEN 0
           ELSE c.cost END)) AS p(reason, amount)
     UNION ALL
     SELECT 'there', 'not_at_the_processor', -b.there

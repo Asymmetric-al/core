@@ -266,6 +266,12 @@ const ofABalance = (reason: PayoutWait, held: number | null) => {
 };
 
 const BY_HAND_WHO: Partial<Record<PayoutWait, string>> = {
+  opening_holds_less:
+    "Check which Funds held this money when your books opened.",
+  amount_differs:
+    "Check how much belongs to each Fund against the payout record.",
+  balance_differs: "Check each Fund’s share against the processor’s records.",
+  payout_differs: "Check each Fund’s share against the payout record.",
   payout_crosses_the_opening:
     "Asym can’t tell which funds its money came from.",
   payout_unknown_kind:
@@ -369,11 +375,11 @@ const MOVEMENTS: Record<
     title: some(
       (what) => `${what} part of a dispute above what its gift had left`,
     ),
-    who: NOT_RECORDED_YET,
+    who: "Asym can’t record this transaction yet.",
   },
   before_the_opening: {
     title: some((what) => `${what} only partly in your opening balances`),
-    who: NOT_RECORDED_YET,
+    who: "Asym can’t record this transaction yet.",
   },
   opening_gift_unknown: {
     title: (count) =>
@@ -384,7 +390,7 @@ const MOVEMENTS: Record<
   },
   movement_not_ready: {
     title: some((what) => `${what} of a kind Asym can’t record yet`),
-    who: "Nothing for your team to do.",
+    who: "Asym can’t record this transaction yet.",
   },
   already_taken: {
     title: some((what) => `${what} already in another payout in your books`),
@@ -392,7 +398,7 @@ const MOVEMENTS: Record<
   },
   other_currency: {
     title: some((what) => `${what} in another currency`),
-    who: NOT_RECORDED_YET,
+    who: "Asym can’t record this transaction yet.",
   },
   gift_given_back: {
     title: some(

@@ -105,7 +105,12 @@ function FundGifts({
         onRetry={reading.retry}
       />
     ) : (
-      <Skeleton className="h-24 rounded-lg" />
+      <div
+        role="status"
+        aria-label={`Loading gifts in ${nameInWords(fund, name)}`}
+      >
+        <Skeleton className="h-24 rounded-lg" />
+      </div>
     );
   }
 

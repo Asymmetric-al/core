@@ -1,3 +1,4 @@
+import { lostPosting } from "./lost-posting-harness";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
@@ -1528,6 +1529,43 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         await expect(
           auditsOf(db, org.tenant, "accounting_entry_%"),
         ).resolves.toHaveLength(1);
+      });
+    });
+
+    it("keeps one bank charge if the form is filled in again after the bank was renamed", async () => {
+      await inBooks(db, async (books) => {
+        const { org, bank, general } = books;
+
+        const rent = entryOf(books, {
+          lines: spending(books, general, 50_003),
+        });
+
+        const command = await posting(db, org, rent);
+        const lost = lostPosting(command);
+        const first = readRow(await send(db, org, lost.first));
+        expect(first).toMatchObject(APPLIED);
+        await expect(
+          change(db, org, changing(org, bank, { p_name: "Main bank" })),
+        ).resolves.toMatchObject(APPLIED);
+        const newer = await posting(db, org, rent);
+        expect(newer.p_preview_sha256).not.toBe(command.p_preview_sha256);
+        await expect(send(db, org, lost.retry(newer))).resolves.toEqual({
+          ...first,
+          outcome: "exact_replay",
+        });
+        await expect(stored(db, org)).resolves.toEqual({
+          entries: 1,
+          lines: 2,
+        });
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `SELECT sum(COALESCE(debit_amount, -credit_amount))::int AS bank
+             FROM private.accounting_entry_lines WHERE tenant_id=$1 AND account_id=$2`,
+          [org.tenant, bank.id],
+        );
+
+        expect(rows).toEqual([{ bank: -50_003 }]);
       });
     });
 

@@ -921,15 +921,12 @@ describe("AL-3702: an entry by hand", () => {
 
   const NEWER = "b".repeat(64);
 
-  const lose = async (view: View, nextCheck?: Answer) => {
+  const lose = async (view: View) => {
     answers.post = lost;
     click(view, "Post entry");
     await view.findByText("The entry isn’t confirmed");
     answers.post = applied;
-
-    if (nextCheck) {
-      answers.check = nextCheck;
-    }
+    answers.check = checked({ previewSha256: NEWER });
   };
 
   const checkAgain = async (view: View) => {
@@ -938,17 +935,16 @@ describe("AL-3702: an entry by hand", () => {
     await view.findByText("The entry was posted");
   };
 
-  it("sends a new command after a lost entry when a newer check gives another result", async () => {
+  it("sends a lost entry under its first command after a newer check", async () => {
     const view = await checking();
-    await lose(view, checked({ previewSha256: NEWER }));
+    await lose(view);
     click(view, "Change it");
     await checkAgain(view);
     const [first, second] = posts();
-    expect(second).toMatchObject({ previewSha256: NEWER });
-    expect(second?.commandId).not.toBe(first?.commandId);
+    expect(second).toEqual({ ...first, previewSha256: NEWER });
   });
 
-  it("keeps the first command after another entry was tried and refused when the check result is unchanged", async () => {
+  it("sends it under its first command after another entry was tried and refused", async () => {
     const view = await checking();
     await lose(view);
     click(view, "Change it");
@@ -969,14 +965,14 @@ describe("AL-3702: an entry by hand", () => {
     expect(last?.commandId).toBe(first?.commandId);
   });
 
-  it("sends a new command when the form was closed and filled in again after a lost try", async () => {
+  it("sends it under its first command when the form was closed and filled in again", async () => {
     const view = await checking();
     await lose(view);
     click(view, "Cancel");
     await filling(view);
     await checkAgain(view);
     const [first, second] = posts();
-    expect(second?.commandId).not.toBe(first?.commandId);
+    expect(second).toEqual({ ...first, previewSha256: NEWER });
   });
 
   const turnAway = async (view: View, status: number) => {
@@ -987,34 +983,54 @@ describe("AL-3702: an entry by hand", () => {
   };
 
   it.each([401, 403, 429])(
-    "keeps the first command of a lost entry when the next try is turned away with %i and the check result is unchanged",
+    "keeps the first command of a lost entry when the next try is turned away with %i",
     async (status) => {
       const view = await checking();
       await lose(view);
       await turnAway(view, status);
-      expect(view.getByText("The entry isn’t confirmed")).toBeTruthy();
-      expect(
-        view.getByText("An earlier try may still have gone through."),
-      ).toBeTruthy();
       click(view, "Check again");
       await focused("Check this entry");
       fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
       await view.findByText("The entry was posted");
       const [first, second, third] = posts();
       expect(second).toEqual(first);
-      expect(third).toEqual(first);
+      expect(third).toEqual({ ...first, previewSha256: NEWER });
     },
   );
 
-  it("sends a new command after a turn-away when the form is closed and opened again", async () => {
+  it("keeps it through a closed form and another entry in between", async () => {
     const view = await checking();
     await lose(view);
     await turnAway(view, 403);
     click(view, "Cancel");
     await filling(view);
+    type(view, REASON, "Another.");
+    click(view, "Check entry");
+    await view.findByRole("button", { name: "Post entry" });
+    await turnAway(view, 429);
+    click(view, "Change it");
+    type(view, REASON, "Rent for the office.");
     await checkAgain(view);
-    const [first, , last] = posts();
-    expect(last?.commandId).not.toBe(first?.commandId);
+    const [first, , other, last] = posts();
+    expect(other?.commandId).not.toBe(first?.commandId);
+    expect(last).toEqual({ ...first, previewSha256: NEWER });
+  });
+
+  it("says when the entry was already posted after losing its answer", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    answers.post = json({
+      outcome: "exact_replay",
+      legalEntityId: ENTITY,
+      entryId: SECOND,
+    });
+    click(view, "Check entry");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was already posted");
+    expect(view.queryByText("The entry was posted")).toBeNull();
+    expect(posts()[1]).toEqual({ ...posts()[0], previewSha256: NEWER });
   });
 
   it.each([
