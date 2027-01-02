@@ -460,7 +460,7 @@ describe("AL-2683: the download of an archive stored in parts", () => {
       parts.map(({ key }) => `tenant-exports/${key}`),
     );
     expect(Object.fromEntries(response.headers)).toMatchObject({
-      "cache-control": "no-store",
+      "cache-control": "no-store, no-transform",
       "x-content-type-options": "nosniff",
       "content-disposition": `attachment; filename="organization-export-${EXPORT_ID}.tar"`,
       "content-length": String(archive.byteLength),

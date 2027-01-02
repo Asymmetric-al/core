@@ -623,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(response.status).toBe(200);
       expect(Object.fromEntries(response.headers)).toMatchObject({
-        "cache-control": "no-store",
+        "cache-control": "no-store, no-transform",
         "x-content-type-options": "nosniff",
         "content-disposition": `attachment; filename="organization-export-${exportId}.tar"`,
         "content-length": String(bytes.byteLength),

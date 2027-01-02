@@ -54,8 +54,15 @@ interface PartSlice {
   to: number;
 }
 
-const wholeParts = (parts: readonly ArchivePart[]): PartSlice[] =>
-  parts.map((part) => ({ part, from: 0, to: part.bytes }));
+function wholeParts(parts: readonly ArchivePart[], size: number): PartSlice[] {
+  const total = parts.reduce((sum, part) => sum + part.bytes, 0);
+
+  if (total !== size) {
+    throw new Error("The parts of an archive do not add up to its size.");
+  }
+
+  return parts.map((part) => ({ part, from: 0, to: part.bytes }));
+}
 
 function partsOfRange(
   parts: readonly ArchivePart[],
@@ -185,11 +192,15 @@ async function download(
 
   const size = file.archive_size_bytes;
   const etag = `"${file.archive_sha256}"`;
-  const range = requestedRange(request.headers, etag, size);
+
+  const range =
+    request.method === "GET"
+      ? requestedRange(request.headers, etag, size)
+      : null;
 
   const headers = {
     "accept-ranges": "bytes",
-    "cache-control": "no-store",
+    "cache-control": "no-store, no-transform",
     "content-disposition": `attachment; filename="organization-export-${file.export_id}.tar"`,
     "content-security-policy": "default-src 'none'; sandbox",
     "cross-origin-resource-policy": "same-origin",
@@ -206,7 +217,7 @@ async function download(
 
   const slices = range
     ? partsOfRange(file.archive_parts, size, range)
-    : wholeParts(file.archive_parts);
+    : wholeParts(file.archive_parts, size);
 
   const body = await openArchive(
     await openStorage(session),

@@ -101,11 +101,13 @@ let loginAnswer: () => Response = () => Response.json({ id: USER });
 const download = async (
   storage: MemoryExportStorage,
   headers: Record<string, string> = {},
+  method = "GET",
 ) =>
   await createOffboardingDownloadRoute(async () => storage)(
     new NextRequest(
       `https://admin.asymmetric.al/api/offboarding-exports/${EXPORT_ID}/download`,
       {
+        method,
         headers: {
           host: "admin.asymmetric.al",
           authorization: "Bearer a-session",
@@ -122,7 +124,7 @@ const bytesOf = async (response: Response) =>
 const SAFE_HEADERS = {
   "accept-ranges": "bytes",
   etag: ETAG,
-  "cache-control": "no-store",
+  "cache-control": "no-store, no-transform",
   "x-content-type-options": "nosniff",
   "content-disposition": `attachment; filename="organization-export-${EXPORT_ID}.tar"`,
 };
@@ -449,4 +451,33 @@ describe("AL-2683: resuming the download of an organization export", () => {
       expect(storage.reads).toEqual([]);
     },
   );
+
+  it("ignores Range on HEAD requests", async () => {
+    const storage = storedArchive();
+    const response = await download(storage, { range: "bytes=0-10" }, "HEAD");
+
+    expectWhole(response);
+    expect(response.headers.get("cache-control")).toBe(
+      "no-store, no-transform",
+    );
+    await response.body?.cancel();
+  });
+
+  it("refuses full downloads with 503 before reading storage when recorded part sizes disagree", async () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    const storage = storedArchive();
+    databaseAnswer = () =>
+      Response.json({
+        export_id: EXPORT_ID,
+        tenant_id: TENANT,
+        archive_parts: PARTS.slice(1),
+        archive_sha256: DIGEST,
+        archive_size_bytes: TOTAL,
+      });
+
+    const response = await download(storage);
+
+    expect(response.status).toBe(503);
+    expect(storage.reads).toEqual([]);
+  });
 });
