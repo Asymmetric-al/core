@@ -8,16 +8,25 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runCli } from "../../../scripts/ops/operational-alerts.mts";
+import type { Channel } from "../../../scripts/ops/operational-alerts/channel.mts";
 import type {
   AlertDatabase,
   DatabaseCheck,
 } from "../../../scripts/ops/operational-alerts/database.mts";
-import { dropSupersededMail } from "../../../scripts/ops/operational-alerts/deliver.mts";
+import { contactFinding } from "../../../scripts/ops/operational-alerts/decide.mts";
+import {
+  dropSupersededMail,
+  readDeliveries,
+} from "../../../scripts/ops/operational-alerts/deliver.mts";
 import {
   addressDigest,
   readState,
+  writeState,
 } from "../../../scripts/ops/operational-alerts/state.mts";
-import type { State } from "../../../scripts/ops/operational-alerts/state.mts";
+import type {
+  Message,
+  State,
+} from "../../../scripts/ops/operational-alerts/state.mts";
 import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 import {
   BACKUP,
@@ -86,6 +95,8 @@ describe("AL-2683: operations alerts", () => {
   let heads = { expected: "20270101000000", applied: "20270101000000" };
   let connection: Error | null = null;
   let paused: () => void = () => undefined;
+  let clock: () => number = () => 0;
+  let connecting: () => Promise<void> = () => Promise.resolve();
   let config: ReturnType<typeof alertConfig>;
 
   const connect = (): Promise<AlertDatabase> =>
@@ -123,7 +134,12 @@ describe("AL-2683: operations alerts", () => {
 
         return Promise.resolve();
       },
-      connect,
+      clock: () => clock(),
+      connect: async () => {
+        await connecting();
+
+        return await connect();
+      },
     });
   };
 
@@ -159,6 +175,8 @@ describe("AL-2683: operations alerts", () => {
     heads = { expected: "20270101000000", applied: "20270101000000" };
     connection = null;
     paused = () => undefined;
+    clock = () => 0;
+    connecting = () => Promise.resolve();
     later(0);
     await recordJobs();
     confirmed = await run("confirm");
@@ -1181,6 +1199,220 @@ describe("AL-2683: operations alerts", () => {
     await reopenJobsAndClearRefund();
     expect(refundTexts(RESPONSIBLE, "RECOVERED")).toHaveLength(1);
     expect(refundTexts(BACKUP, "RECOVERED")).toHaveLength(1);
+  });
+
+  describe("with many messages still waiting for a delivery answer", () => {
+    const LOOKUP = 10_000;
+    const BACKLOG = 66;
+
+    const ADDRESSES = {
+      responsible: addressDigest(RESPONSIBLE),
+      backup: addressDigest(BACKUP),
+    };
+
+    const idOf = (index: number) =>
+      `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+
+    const accepted = (
+      index: number,
+      changes: Partial<Message> = {},
+    ): Message => ({
+      id: idOf(index),
+      role: "responsible",
+      address: ADDRESSES.responsible,
+      subject: "",
+      text: "",
+      codes: [],
+      queuedAt: new Date(START.getTime() + index * 1000).toISOString(),
+      providerId: `lost-${index}`,
+      attempted: true,
+      ...changes,
+    });
+
+    const stateWith = (messages: Message[]): State => ({
+      version: 1,
+      environment: "rehearsal",
+      incidents: {},
+      recoveries: {},
+      messages,
+      contacts: {},
+      lastRun: null,
+    });
+
+    const saved = () => readState(path.join(folder, "state"), "rehearsal");
+
+    const backlog = async (messages: Message[]) => {
+      await writeState(path.join(folder, "state"), {
+        ...(await saved()),
+        messages,
+      });
+      capture.lookups.splice(0);
+      clock = () => capture.lookups.length * LOOKUP;
+    };
+
+    const slowChannel = (answers: Record<string, "delivered" | "failed">) => {
+      const asked: string[] = [];
+
+      const channel: Channel = {
+        send: () => Promise.reject(new Error("Nothing is sent here.")),
+        delivery: (providerId) => {
+          asked.push(providerId);
+
+          const answer: "delivered" | "failed" | "pending" =
+            answers[providerId] ?? "pending";
+
+          return Promise.resolve(answer);
+        },
+      };
+
+      return { asked, channel, clock: () => asked.length * LOOKUP };
+    };
+
+    it("stops asking in time, saves what it learned, and still tells a new problem", async () => {
+      await backlog([
+        accepted(0, { providerId: "mail-1" }),
+        ...Array.from({ length: BACKLOG - 1 }, (_, at) => accepted(at + 1)),
+      ]);
+      later(2 * MINUTE);
+      found.jobs_failed = { count: 1, organizations: 1, since: START };
+      let beforeChecks: State | undefined;
+      connecting = async () => {
+        beforeChecks = await saved();
+      };
+
+      await expect(check()).resolves.toBe(1);
+
+      expect(capture.lookups).toEqual([
+        "mail-1",
+        ...Array.from({ length: 11 }, (_, at) => `lost-${at + 1}`),
+      ]);
+      expect(beforeChecks?.messages.map(({ id }) => id).sort()).toEqual(
+        Array.from({ length: BACKLOG - 1 }, (_, at) => idOf(at + 1)),
+      );
+      expect(beforeChecks?.contacts.responsible?.deliveredAt).toBe(
+        START.toISOString(),
+      );
+      expect(textsTo(RESPONSIBLE)[0]).toContain("jobs_failed");
+      expect(textsTo(BACKUP)[0]).toContain("jobs_failed");
+    });
+
+    it("asks about every message before it asks about one again", async () => {
+      await backlog([
+        ...Array.from({ length: BACKLOG - 1 }, (_, at) => accepted(at)),
+        accepted(BACKLOG - 1, { providerId: "mail-1" }),
+      ]);
+
+      for (let runs = 0; runs < 6; runs += 1) {
+        const before = capture.lookups.length;
+        later(MINUTE);
+        await check();
+        expect(capture.lookups.length - before).toBe(12);
+      }
+
+      expect(capture.lookups).toEqual([
+        ...Array.from({ length: BACKLOG - 1 }, (_, at) => `lost-${at}`),
+        "mail-1",
+        ...Array.from({ length: 6 }, (_, at) => `lost-${at}`),
+      ]);
+      const { messages } = await saved();
+      expect(messages).toHaveLength(BACKLOG - 1);
+      expect(messages.map(({ id }) => id)).not.toContain(idOf(BACKLOG - 1));
+    });
+
+    it("settles nothing that it did not ask about, and handles unsent mail without asking", async () => {
+      const old = new Date(START.getTime() - 73 * HOUR).toISOString();
+      const { asked, channel, clock: spent } = slowChannel({});
+
+      const state = stateWith([
+        accepted(1),
+        accepted(2, { queuedAt: old }),
+        accepted(3, { address: "f".repeat(64) }),
+        accepted(4, { providerId: null, queuedAt: old }),
+        accepted(5, { providerId: null }),
+        accepted(6),
+      ]);
+
+      const outcomes = await readDeliveries(state, channel, ADDRESSES, START, {
+        budget: LOOKUP,
+        clock: spent,
+      });
+
+      expect(asked).toEqual(["lost-1"]);
+      expect([...outcomes]).toEqual([[idOf(4), "failed"]]);
+      expect(state.messages.map(({ id }) => id)).toEqual(
+        [2, 6, 1, 5].map((index) => idOf(index)),
+      );
+    });
+
+    it("names the oldest unconfirmed mail, whatever is asked about next", () => {
+      const state = stateWith([accepted(9), accepted(1), accepted(5)]);
+
+      expect(
+        contactFinding(
+          state,
+          "responsible",
+          ADDRESSES.responsible,
+          new Date(START.getTime() + HOUR),
+        ),
+      ).toMatchObject({ state: "failing", since: accepted(1).queuedAt });
+    });
+
+    it("keeps the order and settles every answer when the time is enough", async () => {
+      const old = new Date(START.getTime() - 73 * HOUR).toISOString();
+
+      const {
+        asked,
+        channel,
+        clock: spent,
+      } = slowChannel({ "lost-2": "delivered", "lost-3": "failed" });
+
+      const state = stateWith([
+        accepted(1),
+        accepted(2),
+        accepted(3, { role: "backup", address: ADDRESSES.backup }),
+        accepted(4, { address: "f".repeat(64) }),
+        accepted(5, { queuedAt: old, codes: ["jobs_failed"] }),
+        accepted(6, { providerId: null, queuedAt: old, attempted: false }),
+        accepted(7, { providerId: null }),
+        accepted(8),
+      ]);
+
+      state.recoveries = {
+        jobs_failed: {
+          responsible: {
+            address: ADDRESSES.responsible,
+            queuedAt: null,
+            awaiting: [idOf(5)],
+          },
+        },
+      };
+
+      const outcomes = await readDeliveries(state, channel, ADDRESSES, START, {
+        budget: 5 * LOOKUP,
+        clock: spent,
+      });
+
+      expect(asked).toEqual(["lost-1", "lost-2", "lost-3", "lost-5", "lost-8"]);
+      expect([...outcomes]).toEqual([
+        [idOf(2), "delivered"],
+        [idOf(3), "failed"],
+        [idOf(5), "failed"],
+        [idOf(6), "failed"],
+      ]);
+      expect(state.messages.map(({ id }) => id)).toEqual(
+        [1, 7, 8].map((index) => idOf(index)),
+      );
+      expect(state.contacts.responsible).toEqual({
+        address: ADDRESSES.responsible,
+        deliveredAt: accepted(2).queuedAt,
+        failedAt: old,
+      });
+      expect(state.contacts.backup?.failedAt).toBe(accepted(3).queuedAt);
+      expect(state.recoveries.jobs_failed?.responsible).toEqual({
+        address: ADDRESSES.responsible,
+        queuedAt: null,
+      });
+    });
   });
 
   it("takes unsent mail of an older state file for possibly accepted", async () => {

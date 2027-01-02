@@ -169,6 +169,10 @@ After three days without confirmation, the monitor starts another attempt.
 An opening with an uncertain outcome still gets a recovery.
 Check again after delivery. A new send alone cannot restore contact health.
 
+Each run stops starting delivery lookups after two minutes, so a slow mail
+service cannot hold back the checks and new alerts. Messages it did not reach
+stay pending and come first in the next run.
+
 `list` prints organization and record IDs for the person at the keyboard. Do not
 paste them into a public issue.
 

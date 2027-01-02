@@ -7,6 +7,7 @@ import { makeRecovery, recoveryDue } from "./state.mts";
 import type { Message, State } from "./state.mts";
 
 const GIVE_UP_AFTER = 3 * 24 * 3_600_000;
+const LOOKUP_BUDGET = 2 * 60_000;
 
 type Outcome = "delivered" | "failed";
 
@@ -179,12 +180,23 @@ export async function readDeliveries(
   channel: Channel,
   addresses: Addresses,
   now: Date,
+  {
+    budget = LOOKUP_BUDGET,
+    clock = () => performance.now(),
+  }: { budget?: number; clock?: () => number } = {},
 ) {
+  const startedAt = clock();
+  const unchecked: Message[] = [];
   const waiting: Message[] = [];
   const outcomes = new Map<string, Outcome>();
 
   for (const message of state.messages) {
     if (message.address !== addresses[message.role]) {
+      continue;
+    }
+
+    if (message.providerId !== null && clock() - startedAt >= budget) {
+      unchecked.push(message);
       continue;
     }
 
@@ -222,7 +234,7 @@ export async function readDeliveries(
     }
   }
 
-  state.messages = waiting;
+  state.messages = [...unchecked, ...waiting];
 
   return outcomes;
 }

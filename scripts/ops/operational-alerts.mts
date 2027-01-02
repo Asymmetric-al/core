@@ -122,6 +122,7 @@ interface Tools {
   log: (text: string) => void;
   now: () => Date;
   pause: (ms: number) => Promise<void>;
+  clock: () => number;
   connect: Connect;
 }
 
@@ -173,7 +174,9 @@ async function check(config: AlertConfig, apply: boolean, tools: Tools) {
   const now = tools.now();
 
   if (apply) {
-    await readDeliveries(state, channel, addresses, now);
+    await readDeliveries(state, channel, addresses, now, {
+      clock: tools.clock,
+    });
     await writeState(directory, state);
   }
 
@@ -277,7 +280,10 @@ async function confirm(config: AlertConfig, tools: Tools) {
   const outcomes: Awaited<ReturnType<typeof readDeliveries>> = new Map();
 
   for (let tries = 0; ; tries += 1) {
-    const read = await readDeliveries(state, channel, addresses, tools.now());
+    const read = await readDeliveries(state, channel, addresses, tools.now(), {
+      clock: tools.clock,
+    });
+
     await save();
 
     for (const [id, outcome] of read) {
@@ -374,11 +380,12 @@ export async function runCli(
     pause = async (ms) => {
       await sleep(ms);
     },
+    clock = () => performance.now(),
     connect = connectAlertDatabase,
   }: Partial<Tools> = {},
 ) {
   const { command, apply, required, oneOf } = readOptions(argv);
-  const tools = { env, log, now, pause, connect };
+  const tools = { env, log, now, pause, clock, connect };
   const file = required("config");
 
   if (command === "record") {

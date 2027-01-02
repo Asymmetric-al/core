@@ -28,6 +28,7 @@ export async function startCapture() {
   const accepted: CapturedMail[] = [];
   const files = new Map<string, string>();
   const attempts: string[] = [];
+  const lookups: string[] = [];
 
   const answers = {
     send: "accept" as
@@ -119,9 +120,9 @@ export async function startCapture() {
       }
 
       if (url.pathname.startsWith("/emails/")) {
-        const mail = accepted.find(
-          ({ id }) => id === url.pathname.slice("/emails/".length),
-        );
+        const wanted = url.pathname.slice("/emails/".length);
+        lookups.push(wanted);
+        const mail = accepted.find(({ id }) => id === wanted);
 
         reply(
           mail ? 200 : 404,
@@ -179,6 +180,7 @@ export async function startCapture() {
     origin,
     mails,
     attempts,
+    lookups,
     answers,
     healthy,
     takeMails: () => mails.splice(0),

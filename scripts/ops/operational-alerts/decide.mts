@@ -46,15 +46,18 @@ export function contactFinding(
 ): Finding {
   const contact = state.contacts[role];
 
-  const waiting = state.messages.find(
-    (message) =>
-      message.role === role &&
-      message.address === address &&
-      now.getTime() - Date.parse(message.queuedAt) > UNCONFIRMED_AFTER,
-  );
+  const [oldest] = state.messages
+    .filter(
+      (message) =>
+        message.role === role &&
+        message.address === address &&
+        now.getTime() - Date.parse(message.queuedAt) > UNCONFIRMED_AFTER,
+    )
+    .map(({ queuedAt }) => queuedAt)
+    .sort();
 
-  if (waiting) {
-    return failing(waiting.queuedAt);
+  if (oldest !== undefined) {
+    return failing(oldest);
   }
 
   if (contact?.address !== address) {
