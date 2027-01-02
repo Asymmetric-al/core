@@ -3949,7 +3949,7 @@ const useAs = (page: Page, field: string) =>
 
 const saysSaved = (page: Page) =>
   page
-    .locator("[data-ui-sdk-announcer]")
+    .locator('[data-ui-sdk-announcer=""]')
     .filter({ hasText: "Your choices are saved." });
 
 const doneBy = (page: Page) =>

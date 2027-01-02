@@ -371,7 +371,7 @@ test("@cms a lost reply cannot publish twice or replace another publisher's work
     ).toBeVisible();
     await expect(
       page
-        .locator("[data-ui-sdk-announcer]")
+        .locator('[data-ui-sdk-announcer=""]')
         .filter({ hasText: /somebody else published a newer one/ }),
     ).toHaveCount(1);
     expect(await releases(id, keys)).toBe(4);
