@@ -182,6 +182,8 @@ describe("the large-table list", () => {
     "public.donor_merge_redirects": "one row per merged-away donor",
     "public.legacy_account_invitations":
       "the invitations sent once to legacy donors, single use",
+    "private.field_account_integrity_cases":
+      "one row per fault found in the Field Accounts; posted_gift_id names a gift that was not counted, which Core repairs itself",
     "private.party_kind_donor_exclusions":
       "at most one row per donor whose type or party changed after creation; never written on ordinary donor inserts",
     "private.field_account_integrity_cases":
