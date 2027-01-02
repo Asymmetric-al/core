@@ -306,6 +306,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
     "read_public_old_address.path": "former address:path",
     "read_public_page_trail.path": "nested page:path",
+    "web_studio_links_to_page.hrefs": "former address:path",
     "web_studio_page_links.paths": "former address:path",
     "read_public_project_frame.path": "project page:path",
     "read_public_project_frame.release_id": "project page",
@@ -381,6 +382,12 @@ const NAMED_ROW = new Map<string, string | null>(
     "change_bank_matches.reconciliation_id": "private.bank_reconciliations",
     "change_bank_matches.undo": "private.bank_reconciliation_members:group_id",
     "link_bank_ledger.bank_account_id": "private.tenant_bank_accounts:id",
+    "link_payout_destination.bank_account_id":
+      "private.tenant_bank_accounts:id",
+    "link_payout_destination.destination_id":
+      "private.payout_destination_links:destination_id",
+    "link_payout_destination.settlement_account_id":
+      "private.settlement_accounts:id",
     "link_bank_ledger.chart_entry_id": "private.accounting_accounts:account_id",
     "read_bank_reconciliation.reconciliation_id":
       "private.bank_reconciliations",
@@ -412,6 +419,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "create_accounting_release.review_sha256":
       "private.accounting_releases:review_sha256",
     "read_accounting_cost_review.after_cost_id": "cost of the processor",
+    "read_accounting_payout_review.after_fact_id": "payout that left",
     "read_accounting_refund_review.after_refund_id": "recorded refund",
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
@@ -496,6 +504,8 @@ const NEW_ROW_ID = new Map(
     "import_bank_statement.command_id": "private.bank_statements:statement_id",
     "change_bank_matches.command_id": "private.bank_reconciliations:command_id",
     "link_bank_ledger.command_id": "private.bank_ledger_links:command_id",
+    "link_payout_destination.command_id":
+      "private.payout_destination_links:command_id",
     "save_bank_reconciliation.command_id":
       "private.bank_reconciliations:command_id",
     "settle_bank_reconciliation.command_id":
@@ -938,6 +948,7 @@ const VALUES = new Map<string, Json>(
       "authenticated_admin",
     "read_accounting_entries.origin": null,
     "read_accounting_cost_review.treatment": null,
+    "read_accounting_payout_review.treatment": null,
     "read_accounting_refund_review.period_start": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,

@@ -8,6 +8,8 @@ import {
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 import { beforeValidate } from "../../../apps/admin/node_modules/payload/dist/fields/hooks/beforeValidate/index.js";
+import { requireEditingActor } from "../../../apps/admin/src/cms/ports/actor-port";
+import { withFolderCommandContext } from "../../../apps/admin/src/cms/folders/command-token";
 
 const tenantId = randomUUID();
 const first = randomUUID();
@@ -110,6 +112,64 @@ describe.each(["pages", "navigation", "forms"])(
       await expect(create()).rejects.toMatchObject({
         data: { errors: [{ path: "site" }] },
       });
+    });
+  },
+);
+
+describe.each(["library-folders", "library-placements"])(
+  "website access for %s",
+  (slug) => {
+    it.each(["read", "update", "delete"] as const)(
+      "limits %s in a folder command to the selected website",
+      async (operation) => {
+        const access = collectionOf(slug).access[operation];
+
+        const inCommand = async (siteId: string | null) => {
+          const req = await asEditor(siteId);
+
+          return await withFolderCommandContext(
+            req,
+            requireEditingActor(req),
+            async () => await access({ req, slug }),
+          );
+        };
+
+        await expect(inCommand(second)).resolves.toEqual({
+          and: [{ tenant: { equals: tenantId } }, { site: { equals: second } }],
+        });
+        await expect(inCommand(null)).resolves.toEqual({
+          and: [{ tenant: { equals: tenantId } }, { site: { exists: false } }],
+        });
+
+        const outsideCommand = async () =>
+          await access({ req: await asEditor(second), slug });
+
+        await expect(outsideCommand()).resolves.toBe(false);
+      },
+    );
+
+    it("rejects a new record for a different website before writing", async () => {
+      const req = await asEditor(first);
+      const collection = collectionOf(slug);
+      const protect = collection.hooks.beforeValidate[0];
+      assert.isDefined(protect);
+
+      const create = async (site: string) => {
+        const data = { tenant: tenantId, site };
+
+        await protect({
+          collection,
+          context: req.context,
+          data,
+          operation: "create",
+          req,
+        });
+      };
+
+      await expect(create(second)).rejects.toMatchObject({
+        data: { errors: [{ path: "site" }] },
+      });
+      await expect(create(first)).resolves.toBeUndefined();
     });
   },
 );

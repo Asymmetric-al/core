@@ -5,6 +5,8 @@ path that deploys production. It implements section 7.4 and 7.5 of
 [the target architecture](../audits/core-crm-cms-database-target-architecture.md)
 and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 
+The [WP11 production bootstrap proposal](production-bootstrap.md) describes a separate, disabled path for an empty candidate. It has no hosted job or authority to move the marker.
+
 **State.** Release 14 serves all three domains (28 December 2026, `40e7203b72`, run 52399606808). It follows release 12 on 17 December and release 13 on 21 December. The [implementation record](../audits/core-crm-cms-database-implementation-record.md#release-14) lists its open checks. See the [release history](#what-still-needs-a-hosted-run). Production still reads development until WP11. Its marker changed to `shared` on 28 December 2026 (run 50877000460). Use ordinary releases only. The separate [preview database rehearsal](#pull-requests-that-carry-a-migration) is active. The Vercel preview for migration pull requests remains deferred. Inngest registration is on.
 
 The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/design.md) reserves sign-in, callbacks, session cookies, dashboards and signed-in checkout for Core domains. Active organization domains can serve public pages and hand visitors to Core. Public guest giving has a separate opening gate.
@@ -5111,7 +5113,9 @@ release environment to refuse `btewedpsxwsjczvmegby` (which serves as the
 disposable preview database) and `preview` to refuse `pnmlrbgjiqzzsthsoikm`
 (development, production's database until WP11). That `forbiddenRefs` line in
 `scripts/release/lib/release-environment.mjs` is the one WP11 changes when
-switching production to its own database.
+switching production to its own database. Naming a production candidate
+(`PRODUCTION_CANDIDATE_PROJECT_REF`) makes both environments refuse that
+project too, until WP11's reviewed promotion change admits it to `production`.
 
 The cms_owner login is derived from `RELEASE_DATABASE_URL` (same host,
 `cms_owner.<ref>`, `sslmode=verify-full`), so the job holds one connection

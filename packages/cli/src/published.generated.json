@@ -545,6 +545,7 @@
                 "gaps.giftsWithoutTerms",
                 "gaps.sharedCostMonths",
                 "gaps.feesNotReleased",
+                "gaps.payoutsNotReleased",
                 "gaps.activityLocation"
               ]
             }
@@ -609,6 +610,12 @@
                   },
                   "feesNotReleased": {
                     "description": "Processing fees still waiting for release to these books. Absent when the confirmed rules don't record fees.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "payoutsNotReleased": {
+                    "description": "Payout steps waiting for release to these books.",
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991

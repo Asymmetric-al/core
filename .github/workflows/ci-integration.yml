@@ -159,8 +159,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-migration-database
+      # Needs the unseeded database, so it runs first. It rolls every change
+      # back, so a failure turns the job red without hiding the proofs below.
+      - name: Rehearse a seed-free production bootstrap and roll it back
+        id: bootstrap
+        run: node scripts/verify/production-bootstrap.mjs
       - name: Apply demo seed
         id: seed
+        if: ${{ !cancelled() && (steps.bootstrap.outcome == 'success' || steps.bootstrap.outcome == 'failure') }}
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
       - name: Verify release job database steps, schema fingerprint and CMS roles (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}

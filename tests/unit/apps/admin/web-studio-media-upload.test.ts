@@ -4,6 +4,7 @@ import { File as NodeFile } from "node:buffer";
 import { webcrypto } from "node:crypto";
 import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 import { DocumentScopeProvider } from "@asym/database/document-scope";
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { cleanup, render } from "@testing-library/react";
 import { createElement } from "react";
 import {
@@ -27,6 +28,7 @@ import {
   registerUploadedMedia,
   uploadMediaFile,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
+import { boundedLists } from "../../../../apps/admin/src/cms/web-studio-api-route";
 
 const scope = {
   userId: "00000000-0000-4000-8000-0000000000a1",
@@ -494,6 +496,56 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     await expect(readUploads([], seen)).resolves.toEqual([]);
     await expect(readUploads([], seen)).resolves.toEqual([]);
     expect(mediaRequests).toHaveBeenCalledTimes(3);
+    expect(documentFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks more pictures than one library list may show", async () => {
+    const most = budgetLimit("studio.listRows");
+
+    const upload = (operationId: string) => ({
+      operationId,
+      assetId: crypto.randomUUID(),
+      details,
+      byteSize: 4096,
+      mimeType: "image/jpeg",
+      startedAt: new Date().toISOString(),
+      resumeUntil: null,
+      registered: false,
+      status: "ready" as const,
+      next: "library" as const,
+      reason: null,
+    });
+
+    const recent = Array.from({ length: most }, () =>
+      upload(crypto.randomUUID()),
+    );
+
+    const older = upload(crypto.randomUUID());
+
+    mediaRequests.mockImplementation(async (path) =>
+      json(200, { uploads: path.includes("?") ? [older] : recent }),
+    );
+
+    const library = boundedLists(async (sent: Request) => {
+      const ids = new URL(sent.url).searchParams.get("where[id][in]") ?? "";
+
+      return json(200, {
+        docs: ids.split(",").map((id) => ({ id, ...details })),
+      });
+    });
+
+    documentFetch.mockImplementation((address, init) =>
+      library(new Request(new URL(address, "http://localhost"), init), {}),
+    );
+
+    const entries = await readUploads([older]);
+
+    expect(entries.map(({ assetId }) => assetId)).toEqual(
+      [...recent, older].map(({ assetId }) => assetId),
+    );
+    expect(new Set(entries.map(({ status }) => status))).toEqual(
+      new Set(["added"]),
+    );
     expect(documentFetch).toHaveBeenCalledTimes(2);
   });
 

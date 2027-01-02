@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { z } from "zod";
 
 const pictureId = z.guid();
@@ -54,7 +55,7 @@ export type PictureAnswer = z.infer<typeof pictureAnswer>;
 export const pictureLookup = z
   .strictObject({
     siteId: pictureId.nullable(),
-    assetIds: z.array(pictureId).min(1).max(100),
+    assetIds: z.array(pictureId).min(1).max(budgetLimit("picture.lookupRows")),
   })
   .refine((query) => query.siteId !== null || query.assetIds.length === 1);
 

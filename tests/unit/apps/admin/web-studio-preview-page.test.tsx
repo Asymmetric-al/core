@@ -25,6 +25,7 @@ import { z } from "zod";
 
 import PreviewPage, * as previewPage from "../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page";
 import { PreviewDocument } from "../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/PreviewDocument";
+import { LinkedWebsite } from "../../../../apps/admin/app/(auth)/web-studio/organization/linked-website";
 import { WebStudioPageScope } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { createPageLayoutField } from "../../../../apps/admin/src/cms/collections/page-builders";
 import {
@@ -38,6 +39,9 @@ const fixture = {
     async () => ({
       docs: [],
     }),
+  ),
+  findMenus: vi.fn<(options?: unknown) => Promise<{ docs: unknown[] }>>(
+    async () => ({ docs: [] }),
   ),
 };
 
@@ -73,6 +77,8 @@ const SAVED_AT = "2026-12-01T08:00:00.000Z";
 
 let headRead: () => Response = () => Response.json([]);
 let standingRead: () => Response = () => Response.json([]);
+let menuRead: (request: Request) => Promise<Response>;
+let websites = [ROW];
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Preview resolves the editor assignment and Payload headers from one Next request. The unit render has no request cookie store.
 vi.mock("next/headers", () => ({
@@ -111,6 +117,8 @@ async function installSession() {
   hostsAvailable = true;
   headRead = () => Response.json([]);
   standingRead = () => Response.json([]);
+  menuRead = async () => Response.json(null);
+  websites = [ROW];
   const unexpected: string[] = [];
   onTestFinished(() => expect(unexpected).toEqual([]));
   vi.stubGlobal(
@@ -173,7 +181,28 @@ async function installSession() {
         if (pathname === "/rest/v1/rpc/web_studio_active_sites") {
           await expect(request.json()).resolves.toEqual({ p_tenant_id: TA });
 
-          return Response.json([{ id: ROW, host: "give.alpha.example" }]);
+          return Response.json(
+            websites.map((id) => ({ id, host: "give.alpha.example" })),
+          );
+        }
+
+        if (pathname === "/rest/v1/rpc/web_studio_live_site_pages") {
+          await expect(request.json()).resolves.toEqual({
+            p_tenant_id: TA,
+            p_site_id: ROW,
+            p_locale: "en",
+          });
+
+          return Response.json([
+            { doc_id: LIVE_PAGE, path: "/training/teachers" },
+          ]);
+        }
+
+        if (
+          call ===
+          "POST https://studio.example.test/rest/v1/rpc/web_studio_menu_preview"
+        ) {
+          return await menuRead(request);
         }
 
         if (pathname === "/rest/v1/site_release_heads") {
@@ -274,8 +303,14 @@ function installDraftStore() {
             return await fixture.findPages(options);
           }
 
+          if (options.collection === "navigation") {
+            return await fixture.findMenus(options);
+          }
+
           if (options.collection === "site-presentations") {
-            return { docs: [{ id: ROW, createdAt: SAVED_AT }] };
+            return {
+              docs: websites.map((id) => ({ id, createdAt: SAVED_AT })),
+            };
           }
 
           principalQuery.parse(options);
@@ -486,6 +521,243 @@ async function renderPreview(
     </WebStudioPageScope>,
   );
 }
+
+const previewMenu = () =>
+  PreviewPage({
+    params: Promise.resolve({ collection: "navigation", id: RELEASE }),
+  });
+
+const savedMenu = {
+  id: RELEASE,
+  site: ROW,
+  tenant: TA,
+  purpose: "footer",
+  label: "Further reading",
+  items: [
+    {
+      kind: "group",
+      label: "Our work",
+      links: [{ kind: "link", label: "Teach with us", page: LIVE_PAGE }],
+    },
+  ],
+};
+
+describe("Web Studio private menu preview", () => {
+  it("gives the main menu the full preview width outside the editor instructions", async () => {
+    fixture.findByID.mockResolvedValue({ ...savedMenu, purpose: "primary" });
+    menuRead = async () =>
+      Response.json({
+        name: "Alpha Mission",
+        host: "give.alpha.example",
+        menu: {
+          purpose: "primary",
+          items: [{ label: "Our work", href: "/schools" }],
+        },
+      });
+
+    render(await previewMenu());
+    const bar = screen.getByRole("navigation", { name: "Main navigation" });
+    expect(bar.closest("header")?.parentElement).toBe(screen.getByRole("main"));
+    expect(bar.querySelector("ul")?.classList.contains("p-0")).toBe(true);
+  });
+
+  it("shows the screened footer from the editor’s website, including a page moved since the draft was read", async () => {
+    fixture.findByID.mockResolvedValue(savedMenu);
+
+    const projected = {
+      label: "Teach with us",
+      href: "/schools/teachers",
+    };
+
+    const requests: unknown[] = [];
+    menuRead = async (request) => {
+      requests.push(await request.json());
+
+      return Response.json({
+        name: "Alpha Mission",
+        host: "give.alpha.example",
+        menu: {
+          purpose: "footer",
+          items: [{ label: "Our work", items: [projected] }],
+        },
+      });
+    };
+
+    render(await previewMenu());
+    expect(requests).toEqual([
+      {
+        p_tenant_id: TA,
+        p_site_id: ROW,
+        p_body: {
+          schemaVersion: 2,
+          purpose: "footer",
+          label: "Further reading",
+          items: [
+            {
+              label: "Our work",
+              items: [
+                {
+                  label: "Teach with us",
+                  href: "/training/teachers",
+                  pageId: LIVE_PAGE,
+                  openInNewTab: false,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+    expect(hostReads).toBe(1);
+    expect(
+      screen.getByRole("heading", { name: "Footer menu preview" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: projected.label,
+        description: projected.href,
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("/training/teachers")).toBeNull();
+    expect(
+      screen.getByText("Our work › Teach with us").nextElementSibling
+        ?.textContent,
+    ).toBe(projected.href);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("distinguishes a confirmed empty menu from a later failed check without showing draft links", async () => {
+    fixture.findByID.mockResolvedValue(savedMenu);
+    menuRead = async () =>
+      Response.json({
+        name: "Alpha Mission",
+        host: "give.alpha.example",
+        menu: { purpose: "footer", items: [] },
+      });
+
+    const { rerender } = render(await previewMenu());
+    expect(screen.getByText(/won’t see any links/)).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toMatch(/left out\.$/);
+    expect(screen.queryByText("Teach with us")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    menuRead = async () => Response.json(null);
+    rerender(await previewMenu());
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn’t check/i);
+    expect(screen.getByRole("note").textContent).toMatch(
+      /^Private preview.*not public.*last saved menu\.$/,
+    );
+    expect(screen.queryByText(/won’t see any links/)).toBeNull();
+    expect(screen.queryByText("Teach with us")).toBeNull();
+  });
+
+  it("reads a saved menu without populating page drafts and withholds it on a tenant mismatch", async () => {
+    fixture.findByID.mockResolvedValue({ ...savedMenu, tenant: USER });
+    await expect(previewMenu()).rejects.toMatchObject({
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
+    expect(fixture.findByID.mock.calls[0]?.[0]).toMatchObject({
+      collection: "navigation",
+      id: RELEASE,
+      overrideAccess: false,
+      depth: 0,
+      user: { id: USER, tenantId: TA, assignmentId: ROW },
+    });
+    expect(hostReads).toBe(0);
+  });
+
+  it("never previews a menu of a website that is not selected", async () => {
+    fixture.findByID.mockResolvedValue({ ...savedMenu, site: LIVE_PAGE });
+    await expect(previewMenu()).rejects.toMatchObject({
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
+    expect(hostReads).toBe(0);
+  });
+
+  it("offers to switch the website for a menu of the other website, and shows nothing of the menu", async () => {
+    websites = [ROW, LIVE_PAGE];
+    state.cookies.set(
+      WEB_STUDIO_TENANT_COOKIE,
+      await signWebStudioSelection(
+        { tenantId: TA, assignmentId: ROW, siteId: ROW },
+        SECRET,
+      ),
+    );
+    menuRead = vi.fn(async () => Response.json(null));
+    fixture.findByID.mockResolvedValue(null);
+    fixture.findMenus.mockResolvedValue({
+      docs: [{ id: RELEASE, site: LIVE_PAGE, tenant: TA }],
+    });
+
+    await expect(previewMenu()).resolves.toMatchObject({
+      props: {
+        children: {
+          type: LinkedWebsite,
+          props: {
+            tenantId: TA,
+            assignmentId: ROW,
+            website: { id: LIVE_PAGE },
+            documentId: RELEASE,
+            collection: "navigation",
+            preview: true,
+          },
+        },
+      },
+    });
+    expect(menuRead).not.toHaveBeenCalled();
+    expect(hostReads).toBe(0);
+  });
+
+  it("does not label an unconfirmed preview as a menu with no visible links", async () => {
+    hostsAvailable = false;
+    fixture.findByID.mockResolvedValue(savedMenu);
+    render(await previewMenu());
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn’t check/i);
+    expect(screen.queryByText("Teach with us")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Back to editor" }).getAttribute("href"),
+    ).toBe(`/web-studio/collections/navigation/${RELEASE}`);
+  });
+
+  it("shows the other links when a managed page is no longer live", async () => {
+    fixture.findByID.mockResolvedValue({
+      ...savedMenu,
+      items: [
+        { kind: "link", label: "Gone", page: USER },
+        { id: "deleted", kind: "link", label: "Deleted", page: null },
+        ...savedMenu.items,
+      ],
+    });
+    menuRead = async (request) => {
+      const { p_body: menu } = z
+        .object({ p_body: z.json() })
+        .parse(await request.json());
+
+      return Response.json({
+        name: "Alpha Mission",
+        host: "give.alpha.example",
+        menu,
+      });
+    };
+
+    render(await previewMenu());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("note").textContent).toMatch(
+      /pages visitors can’t see are left out.*below/,
+    );
+    expect(screen.getByText("Our work › Teach with us")).toBeTruthy();
+    expect(screen.queryByText("Gone")).toBeNull();
+  });
+
+  it("prompts the editor to check a draft with an unfinished link", async () => {
+    fixture.findByID.mockResolvedValue({
+      ...savedMenu,
+      items: [...savedMenu.items, { kind: "link", label: "Unfinished" }],
+    });
+    render(await previewMenu());
+    expect(screen.getByRole("alert").textContent).toMatch(/check the links/i);
+    expect(screen.queryByText("Unfinished")).toBeNull();
+  });
+});
 
 describe("Web Studio private preview page", () => {
   it("previews only a valid form belonging to this website and organization", async () => {

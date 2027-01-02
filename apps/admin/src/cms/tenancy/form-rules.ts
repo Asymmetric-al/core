@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import {
   MISSING_FORM,
   formPreview,
@@ -17,7 +18,41 @@ import { isServicePortRequest, lockWebsiteForm } from "../ports/service-port";
 import { idOf } from "./reference-id";
 
 import type { DocumentRule } from "./tenant-scoped";
-import type { CollectionBeforeDeleteHook, PayloadRequest } from "payload";
+import type {
+  CollectionBeforeDeleteHook,
+  PayloadRequest,
+  Where,
+} from "payload";
+
+async function* everyPage(req: PayloadRequest, site: string) {
+  const limit = budgetLimit("studio.listRows");
+
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new APIError(
+      "We couldn’t check where this form is used. Try again.",
+      503,
+    );
+  }
+
+  const onSite: Where = { site: { equals: site } };
+  let after: string | undefined;
+
+  do {
+    const pages = await actorFind(req, {
+      collection: "pages",
+      draft: true,
+      limit,
+      sort: "id",
+      where: after
+        ? { and: [onSite, { id: { greater_than: after } }] }
+        : onSite,
+      select: { title: true, layout: true, createdAt: true },
+    });
+
+    yield* pages;
+    after = pages.length < limit ? undefined : pages.at(-1)?.id;
+  } while (after);
+}
 
 export async function pagesWithForm(req: PayloadRequest, id: string) {
   const form = await actorFindOne(req, {
@@ -31,29 +66,29 @@ export async function pagesWithForm(req: PayloadRequest, id: string) {
     throw new APIError("This form is unavailable.", 404);
   }
 
-  const pages = await actorFind(req, {
-    collection: "pages",
-    draft: true,
-    where: { site: { equals: site } },
-    select: { title: true, layout: true },
-  });
+  const placed: { id: string; title: string; createdAt: string }[] = [];
 
-  return pages.flatMap((page) =>
-    isJsonBodyArray(page.layout) &&
-    page.layout.some(
-      (block) =>
-        isJsonBodyRecord(block) &&
-        block.blockType === "form" &&
-        idOf(block.form) === form.id,
-    )
-      ? [
-          {
-            id: page.id,
-            title: isString(page.title) ? page.title : "Untitled page",
-          },
-        ]
-      : [],
-  );
+  for await (const page of everyPage(req, site)) {
+    if (
+      isJsonBodyArray(page.layout) &&
+      page.layout.some(
+        (block) =>
+          isJsonBodyRecord(block) &&
+          block.blockType === "form" &&
+          idOf(block.form) === form.id,
+      )
+    ) {
+      placed.push({
+        id: page.id,
+        title: isString(page.title) ? page.title : "Untitled page",
+        createdAt: isString(page.createdAt) ? page.createdAt : "",
+      });
+    }
+  }
+
+  return placed
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .map((page) => ({ id: page.id, title: page.title }));
 }
 
 export const protectPlacedForm: CollectionBeforeDeleteHook = async ({

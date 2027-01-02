@@ -98,7 +98,9 @@ export function DocumentLeaveGuard({
   const status = useSaveStatus(key);
 
   const isPreviewHeld =
-    holdsPreview && collectionSlug === "pages" && isAnswerMissing(status);
+    holdsPreview &&
+    (collectionSlug === "pages" || collectionSlug === "navigation") &&
+    isAnswerMissing(status);
 
   const shouldAsk = isUnsaved || isSaveUnsettled(status);
   const guardsLinks = shouldAsk && !(isUnsaved && payloadAsksOnLinks);
@@ -109,7 +111,7 @@ export function DocumentLeaveGuard({
     }
 
     const preview = buildWebStudioAuthenticatedPreviewPath({
-      collectionSlug: "pages",
+      collectionSlug,
       id,
     });
 
@@ -128,12 +130,15 @@ export function DocumentLeaveGuard({
 
       if (
         link.pathname === preview ||
-        link.pathname.includes(`/collections/pages/${id}/versions`)
+        (collectionSlug === "pages" &&
+          link.pathname.includes(`/collections/pages/${id}/versions`))
       ) {
         event.preventDefault();
         event.stopImmediatePropagation();
         toast.warning(
-          `We need to confirm the save before ${link.pathname === preview ? "previewing" : "restoring"} this page.`,
+          collectionSlug === "navigation"
+            ? "We need to confirm the save before previewing this menu."
+            : `We need to confirm the save before ${link.pathname === preview ? "previewing" : "restoring"} this page.`,
           { id: "web-studio-unconfirmed-save" },
         );
       }
@@ -146,7 +151,7 @@ export function DocumentLeaveGuard({
       window.removeEventListener("click", hold, true);
       window.removeEventListener("auxclick", hold, true);
     };
-  }, [isPreviewHeld, id]);
+  }, [isPreviewHeld, id, collectionSlug]);
 
   useEffect(
     () => (shouldAsk ? holdUnsavedForm() : () => undefined),

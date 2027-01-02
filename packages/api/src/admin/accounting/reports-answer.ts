@@ -259,6 +259,9 @@ export const reportGapsSchema = z.object({
     .describe(
       "Processing fees still waiting for release to these books. Absent when the confirmed rules don't record fees.",
     ),
+  payoutsNotReleased: count
+    .optional()
+    .describe("Payout steps waiting for release to these books."),
   activityLocation:
     nativeChoicesSchema.shape.foreign_activity_location.describe(
       "Which place counts for activity abroad, where the work happened or where the money went. The organization may still need to decide.",

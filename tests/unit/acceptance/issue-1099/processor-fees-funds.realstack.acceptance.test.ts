@@ -128,16 +128,27 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       const content = readRow(readRow(named.proposed).content);
       expect(content).toMatchObject({
-        rules_version: 6,
-        account_roles: { processor_fee: "expense", dispute_fee: "expense" },
+        rules_version: 7,
+        account_roles: {
+          processor_fee: "expense",
+          dispute_fee: "expense",
+          payout_in_transit: "asset",
+          bank: "asset",
+        },
         events: {
           processor_cost: {
             debit: "processor_fee",
             credit: "processor_clearing",
           },
+          payout_left: {
+            debit: "payout_in_transit",
+            credit: "processor_clearing",
+          },
+          payout_arrived: { debit: "bank", credit: "payout_in_transit" },
+          payout_returned: { undoes: "payout_left" },
         },
       });
-      expect(content.not_covered_yet).toContain("payout");
+      expect(content.not_covered_yet).not.toContain("payout");
       expect(content.not_covered_yet).not.toContain("processor_fee");
       expect(content.not_covered_yet).not.toContain("dispute_fee");
     });

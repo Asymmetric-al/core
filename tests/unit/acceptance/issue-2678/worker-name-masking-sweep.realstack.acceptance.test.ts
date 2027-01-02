@@ -1083,8 +1083,14 @@ const SERVES_NO_WORKER_NAME = {
   "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":
     "document ids, a date and whether worker safety still holds the document back",
+  "public.web_studio_links_to_page(uuid,uuid,uuid,text[])":
+    "the editor's own links to one page, with matching stored former paths screened for withheld names, covered by issue-2680/menu-preview.realstack",
   "public.web_studio_menu_placements(uuid,uuid,uuid)":
     "only the IDs of menus that link to the page",
+  "public.web_studio_menu_placements_v2(uuid,uuid,uuid)":
+    "the visitor menus that link to the page, with every link to a withheld or unlisted page removed, covered by issue-2680/menu-placements.realstack",
+  "public.web_studio_menu_preview(uuid,uuid,jsonb)":
+    "a Site's name and address and the menu it was given, with only links the public site would show, covered by issue-2680/menu-preview.realstack",
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
@@ -1236,6 +1242,8 @@ const SERVES_NO_WORKER_NAME = {
     "months, refunds by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1091)",
   "tenant_guard.read_accounting_cost_review(uuid,uuid,date,uuid,text)":
     "months, processor costs by date, amount and ID, accounts, and the name of the fund bearing the costs. A worker's fund cannot bear those costs (AL-3702).",
+  "tenant_guard.read_accounting_payout_review(uuid,uuid,date,uuid,text)":
+    "Payout events, bank accounts and Fund shares. A worker's Fund comes back without its name (AL-3702).",
   "tenant_guard.read_accounting_releases(uuid,uuid,bigint)":
     "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
   "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
@@ -1251,7 +1259,7 @@ const SERVES_NO_WORKER_NAME = {
     "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
   "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
     "for an agent, what read_accounting_report_gaps answers its owner: counts",
-  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid,jsonb,jsonb)":
+  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid,jsonb,jsonb,jsonb)":
     "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",

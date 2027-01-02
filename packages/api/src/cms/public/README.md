@@ -14,9 +14,10 @@ PR #962 — and epic #520).
 | `checkout-handoff.ts` | Checkout-handoff types, reserved attribution fields, Phase 7 pass-through seams, wire parameter names                                                                                                        |
 | `release.ts`          | `readPublicRelease`: a live release's page by host, path and release ID through `read_public_release`; `use cache`, kept for good because a release is never changed, nothing kept for no answer or an error |
 | `frames.ts`           | `readPublicWorkerFrame`, `readPublicProjectFrame`: the admitted release's worker or project frame, read on every request and never cached; an update's text as plain paragraphs; nothing for a failure       |
+| `menu.ts`             | `menuOf`: one menu of a release as visitors get it: the links and groups that may be shown, their labels and which links open a new tab; Web Studio's menu preview reads through it as well                  |
 | `site.ts`             | Public site identity, navigation, generation and authorized host lookups                                                                                                                                     |
 
-`site.ts` takes the menu limits (12 links, 60 characters in a label) from
+`menu.ts` takes the menu limits (12 links, 60 characters in a label) from
 `@asym/lib/cms/public-menu`. Web Studio refuses a menu past them on save and on
 publish; the reader still cuts a longer menu that is already live.
 
