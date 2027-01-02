@@ -163,8 +163,28 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "reconciled_receipt_parent_accepted",
         "reissued_receipt_owed",
         "reissued_receipt_still_due",
+        "request_support_grant",
         "staff_pending_support_mail",
       ].sort(),
+    );
+  });
+
+  it("limits authz.request_support_grant() to authenticated and service_role only in AL-2683's support-context migration", () => {
+    const migration = forwardMigrations().find(
+      ({ filename }) =>
+        filename === "20270357366949_al2683_support_context.sql",
+    );
+
+    assert.isDefined(migration);
+    const sql = statements(migration.sql);
+    expect(sql).toContain(
+      "ALTER FUNCTION authz.request_support_grant() OWNER TO postgres",
+    );
+    expect(sql).toContain(
+      "REVOKE ALL ON FUNCTION authz.request_support_grant(), authz.support_grant_selected(), authz.support_read(), public.current_support_access() FROM PUBLIC, anon, authenticated, service_role, tenant_guard",
+    );
+    expect(sql).toContain(
+      "GRANT EXECUTE ON FUNCTION authz.request_support_grant(), authz.support_grant_selected(), authz.support_read() TO authenticated, service_role",
     );
   });
 
