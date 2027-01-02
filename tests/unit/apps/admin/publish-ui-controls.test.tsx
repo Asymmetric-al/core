@@ -33,7 +33,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
-import { setLimitForTest } from "../../../fixtures/cms-capacity";
+import { BROKEN_LIMITS, setLimitForTest } from "../../../fixtures/cms-capacity";
 import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { OldAddresses } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/old-addresses";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
@@ -2181,6 +2181,46 @@ describe("Web Studio publish recovery", () => {
       ).toBeTruthy();
       expect(window.sessionStorage).toHaveLength(0);
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(
+    BROKEN_LIMITS.flatMap((limit) => [
+      { action: "publish" as const, status: "not_published", limit },
+      { action: "withdraw" as const, status: "not_withdrawn", limit },
+    ]),
+  )(
+    "keeps asking about an unanswered $action for five minutes while the limit for that time is $limit",
+    async ({ action, status, limit }) => {
+      setLimitForTest("publish.confirmationTime", limit);
+
+      const button =
+        action === "withdraw"
+          ? await startWithdrawal()
+          : (await start()).button;
+
+      await cancelUnanswered(button);
+      fetchMock.mockImplementation(async () => Response.json({ status }));
+
+      const nothingFound = () =>
+        screen.queryByText(
+          /we found no (?:completed publication|withdrawal)/i,
+          {
+            selector: "span",
+          },
+        );
+
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await tick(1);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(nothingFound()).toBeNull();
+      expect(window.sessionStorage).toHaveLength(1);
+
+      await tick(300_000);
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await tick(1);
+      expect(nothingFound()).toBeTruthy();
+      expect(window.sessionStorage).toHaveLength(0);
     },
   );
 

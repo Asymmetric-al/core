@@ -1188,6 +1188,7 @@ export const SAFE_LIMITS = {
   "public.projectNameCharacters": 160,
   "publish.confirmationRequestTime": 10_000,
   "publish.confirmationRetryTime": 15_000,
+  "publish.confirmationTime": 300_000,
   "publish.reasonCharacters": 500,
 } as const satisfies Partial<Record<BudgetName, number>>;
 

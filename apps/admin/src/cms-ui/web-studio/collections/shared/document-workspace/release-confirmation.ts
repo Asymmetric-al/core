@@ -172,7 +172,7 @@ function accessRefusal(
 }
 
 export function withinConfirmationWindow(saved: Question) {
-  return Date.now() - saved.time < budgetLimit("publish.confirmationTime");
+  return Date.now() - saved.time < safeLimit("publish.confirmationTime");
 }
 
 export async function checkConfirmation(
