@@ -127,9 +127,68 @@ REVOKE ALL ON FUNCTION tenant_guard.reversal_changes(public.imports_migration_im
 GRANT EXECUTE ON FUNCTION tenant_guard.reversal_changes(public.imports_migration_import_reversals, public.imports_migration_reversal_items[], uuid, bigint)
   TO tenant_guard;
 
--- The households that this import created for the people of this page, as far as they wait for their outcome
--- and don't belong to the page themselves. The households of the page lead, and every other table is read by
--- its key, one row at a time: without statistics the planner otherwise starts from all items of the attempt.
+-- Everybody whom the import put into the household, at least one person, is archived by this attempt or belongs
+-- to these corrections. People are corrected in the order of their IDs, so the last one is looked at first: as
+-- long as anybody of a large household waits, that is mostly one look. Each table is read by its key, one row
+-- at a time. With enable_sort off, only the index with the order of ORDER BY can answer. Without that and
+-- without statistics, a household of 5,000 people took 18 seconds.
+CREATE FUNCTION tenant_guard.household_is_emptied(p_attempt public.imports_migration_import_reversals, p_household uuid, p_with bigint[])
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+ SET enable_sort TO 'off'
+ SET jit TO 'off'
+AS $function$
+  SELECT EXISTS (
+           SELECT FROM (
+             SELECT FROM public.imports_migration_import_effects AS k
+              WHERE k.tenant_id = p_attempt.tenant_id AND k.environment = p_attempt.environment
+                AND k.import_id = p_attempt.import_id AND k.kind = 'household_linked'
+                AND k.parent_id BETWEEN p_household AND p_household AND k.write_order <= p_attempt.through_write
+              ORDER BY k.parent_id LIMIT 1) AS k)
+     AND NOT EXISTS (
+           SELECT FROM (
+             SELECT k.record_id
+               FROM public.imports_migration_import_effects AS k
+              WHERE k.tenant_id = p_attempt.tenant_id AND k.environment = p_attempt.environment
+                AND k.import_id = p_attempt.import_id AND k.kind = 'household_linked'
+                AND k.parent_id BETWEEN p_household AND p_household AND k.write_order <= p_attempt.through_write
+              ORDER BY k.parent_id DESC, k.record_id DESC
+             OFFSET 0) AS k
+             LEFT JOIN LATERAL (
+               SELECT e.row_number, e.ordinal
+                 FROM public.imports_migration_import_effects AS e
+                WHERE e.tenant_id = p_attempt.tenant_id AND e.environment = p_attempt.environment
+                  AND e.import_id = p_attempt.import_id AND e.record_id BETWEEN k.record_id AND k.record_id
+                  AND e.kind IN ('person_created', 'person_unarchived') AND e.write_order <= p_attempt.through_write
+                ORDER BY e.record_id, e.write_order DESC
+                LIMIT 1) AS e ON true
+             LEFT JOIN LATERAL (
+               SELECT i.item_no
+                 FROM public.imports_migration_reversal_items AS i
+                WHERE i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
+                  AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
+                  AND i.row_number BETWEEN e.row_number AND e.row_number AND i.ordinal = e.ordinal
+                ORDER BY i.row_number LIMIT 1) AS i ON true
+             LEFT JOIN LATERAL (
+               SELECT true AS archived
+                 FROM public.imports_migration_reversal_outcomes AS o
+                WHERE o.tenant_id = p_attempt.tenant_id AND o.environment = p_attempt.environment
+                  AND o.import_id = p_attempt.import_id AND o.reversal_id = p_attempt.reversal_id
+                  AND o.item_no BETWEEN i.item_no AND i.item_no AND o.code = 'person_archived'
+                ORDER BY o.item_no LIMIT 1) AS a ON true
+            WHERE NOT coalesce(a.archived, i.item_no = ANY (p_with), false));
+$function$;
+REVOKE ALL ON FUNCTION tenant_guard.household_is_emptied(public.imports_migration_import_reversals, uuid, bigint[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.household_is_emptied(public.imports_migration_import_reversals, uuid, bigint[])
+  TO tenant_guard;
+
+-- The households that this import created and that are empty once this page is done, as far as they wait for
+-- their outcome and don't belong to the page themselves. The households of the page lead, and every other
+-- table is read by its key, one row at a time: without statistics the planner otherwise starts from all items
+-- of the attempt.
 CREATE FUNCTION tenant_guard.waiting_households(p_attempt public.imports_migration_import_reversals, p_items public.imports_migration_reversal_items[])
  RETURNS public.imports_migration_reversal_items[]
  LANGUAGE sql
@@ -182,56 +241,17 @@ AS $function$
         AND i.row_number BETWEEN c.row_number AND c.row_number AND i.ordinal = c.ordinal AND i.bucket = 'now'
       ORDER BY i.row_number LIMIT 1) AS w
    WHERE NOT w.done
-     AND (w.i).item_no <> ALL (ARRAY(SELECT n.item_no FROM pg_catalog.unnest(p_items) AS n));
+     AND (w.i).item_no <> ALL (ARRAY(SELECT n.item_no FROM pg_catalog.unnest(p_items) AS n))
+     AND tenant_guard.household_is_emptied(
+           p_attempt, h.parent_id, ARRAY(SELECT n.item_no FROM pg_catalog.unnest(p_items) AS n));
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.waiting_households(public.imports_migration_import_reversals, public.imports_migration_reversal_items[])
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.waiting_households(public.imports_migration_import_reversals, public.imports_migration_reversal_items[])
   TO tenant_guard;
 
--- This attempt has archived everybody whom the import put into the household, at least one person. Each table
--- is read by its key, one row at a time. With enable_sort off, only the index with the order of ORDER BY can
--- answer. Without that and without statistics, a household of 5,000 people took 18 seconds.
-CREATE FUNCTION tenant_guard.household_is_emptied(p_attempt public.imports_migration_import_reversals, p_members jsonb)
- RETURNS boolean
- LANGUAGE sql
- STABLE
- SET search_path TO ''
- SET enable_sort TO 'off'
- SET jit TO 'off'
-AS $function$
-  SELECT coalesce(pg_catalog.bool_and(coalesce(a.archived, false)), false)
-    FROM pg_catalog.jsonb_array_elements(p_members) AS m (line)
-    LEFT JOIN LATERAL (
-      SELECT e.row_number, e.ordinal
-        FROM public.imports_migration_import_effects AS e
-       WHERE e.tenant_id = p_attempt.tenant_id AND e.environment = p_attempt.environment
-         AND e.import_id = p_attempt.import_id
-         AND e.record_id BETWEEN (m.line ->> 'record_id')::uuid AND (m.line ->> 'record_id')::uuid
-         AND e.kind IN ('person_created', 'person_unarchived') AND e.write_order <= p_attempt.through_write
-       ORDER BY e.record_id, e.write_order DESC
-       LIMIT 1) AS e ON true
-    LEFT JOIN LATERAL (
-      SELECT i.item_no
-        FROM public.imports_migration_reversal_items AS i
-       WHERE i.tenant_id = p_attempt.tenant_id AND i.environment = p_attempt.environment
-         AND i.import_id = p_attempt.import_id AND i.reversal_id = p_attempt.reversal_id
-         AND i.row_number BETWEEN e.row_number AND e.row_number AND i.ordinal = e.ordinal
-       ORDER BY i.row_number LIMIT 1) AS i ON true
-    LEFT JOIN LATERAL (
-      SELECT true AS archived
-        FROM public.imports_migration_reversal_outcomes AS o
-       WHERE o.tenant_id = p_attempt.tenant_id AND o.environment = p_attempt.environment
-         AND o.import_id = p_attempt.import_id AND o.reversal_id = p_attempt.reversal_id
-         AND o.item_no BETWEEN i.item_no AND i.item_no AND o.code = 'person_archived'
-       ORDER BY o.item_no LIMIT 1) AS a ON true;
-$function$;
-REVOKE ALL ON FUNCTION tenant_guard.household_is_emptied(public.imports_migration_import_reversals, jsonb)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.household_is_emptied(public.imports_migration_import_reversals, jsonb) TO tenant_guard;
-
--- Makes one correction, or learns why it stays, and stores that once. IMR01 carries the answer of an owner
--- who can't go on, and the caller takes the whole page back.
+-- Makes one correction, or learns why it stays, and stores that once. A household stays as long as one of its
+-- members does. IMR01 carries the answer of an owner who can't go on, and the caller takes the whole page back.
 CREATE FUNCTION tenant_guard.correct_reversal_item(p_attempt public.imports_migration_import_reversals, p_item_no bigint, p_action text, p_complete boolean, p_change jsonb)
  RETURNS void
  LANGUAGE plpgsql
@@ -242,7 +262,8 @@ DECLARE
   v_code text;
   v_fits boolean;
 BEGIN
-  IF p_action = 'archive_household' AND NOT tenant_guard.household_is_emptied(p_attempt, p_change -> 'members') THEN
+  IF p_action = 'archive_household'
+     AND NOT tenant_guard.household_is_emptied(p_attempt, (p_change ->> 'item_id')::uuid, '{}') THEN
     v_code := 'member_remains';
   ELSE
     v_answer := tenant_guard.correct_people_record(p_attempt.tenant_id, p_change);
@@ -359,9 +380,6 @@ BEGIN
           item_no bigint, work_rank smallint, action text, complete boolean, change jsonb)
        ORDER BY c.work_rank, c.item_no
     LOOP
-      -- A household beyond this page waits here for its other members, or for its own place.
-      CONTINUE WHEN (v_line.work_rank, v_line.item_no) > (last_rank, last_no)
-        AND NOT tenant_guard.household_is_emptied(p_attempt, v_line.change -> 'members');
       PERFORM tenant_guard.correct_reversal_item(
         p_attempt, v_line.item_no, v_line.action, v_line.complete, v_line.change);
     END LOOP;

@@ -122,7 +122,8 @@ const STATISTICS_BODIES = {
   analyze_import_rows_once: `
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
-                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_staged_rows' AND s.attname = 'import_id') THEN
+                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_staged_rows'
+                    AND s.attname = 'import_id' AND s.n_distinct > 0) THEN
     ANALYZE (SKIP_LOCKED) public.imports_migration_staged_rows
       (tenant_id, environment, import_id, plan_revision, row_number, position, planned, content_key, file_source_id, address_key, household_key);
   END IF;

@@ -29,6 +29,8 @@
 --    what a row asks for that they matched to somebody by hand holds for nobody else in Asym.
 -- 8. read_import_people_restrictions tells the page these restrictions, and after the import the rows that
 --    restored somebody. A colleague can restore a person between the check and the import, and then no row did.
+-- 9. private.analyze_import_rows_once collects the statistics of the table of rows also while there are only misleading
+--    ones, and a decision about 1,000 rows or more calls it too.
 --
 -- Lock order: as before. One table gets one column and three indexes.
 --
@@ -214,6 +216,20 @@ $function$;
 
 -- The functions below follow the rule for reading this table in 20270357366905: with enable_sort off, ORDER BY
 -- picks the index. Otherwise a file that has just been checked could be read once for each of its rows.
+
+-- As in 20270357366905, and once more while the statistics come from a handful of rows. They mislead PostgreSQL as much as none:
+-- the number of imports is then stored as a share of the rows, below zero, and grows with the table. A few rows of several imports
+-- are also what is left when old plans were deleted.
+CREATE OR REPLACE FUNCTION private.analyze_import_rows_once()
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $f$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
+                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_staged_rows'
+                    AND s.attname = 'import_id' AND s.n_distinct > 0) THEN
+    ANALYZE (SKIP_LOCKED) public.imports_migration_staged_rows
+      (tenant_id, environment, import_id, plan_revision, row_number, position, planned, content_key, file_source_id, address_key, household_key);
+  END IF;
+END $f$;
 
 -- As in 20270357366905, and person_row with the first row of somebody under this source ID. There a row that was left out counts too:
 -- the decision can still change, and the file still says whose row it is.
@@ -602,6 +618,20 @@ AS $function$
        AND r.planned IN ('new', 'fill_in', 'no_change', 'kept')
        AND (r.content -> 'restrictions') IS DISTINCT FROM '[]'::jsonb
        AND tenant_guard.import_row_restrictions(r.content, plan.restrictions) ?| p_left_out_fields
+  ), shared_households AS MATERIALIZED (
+    -- More than one person of the file belongs to each of these. A new person counts by the row, anybody else once.
+    SELECT h.household_key
+      FROM public.imports_migration_staged_rows AS h
+     WHERE pg_catalog.cardinality(p_left_out_fields) > 0
+       AND h.tenant_id = p_import.tenant_id
+       AND h.environment = p_import.environment
+       AND h.import_id = p_import.id
+       AND h.plan_revision = p_import.plan_revision
+       AND h.household_key IS NOT NULL
+       AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')
+     GROUP BY h.household_key
+    HAVING pg_catalog.count(DISTINCT coalesce(
+             CASE WHEN h.planned <> 'new' THEN h.record_id::text END, h.row_number::text)) > 1
   ), every_row AS MATERIALIZED (
     SELECT r.row_number, r.planned, r.record_id, r.address_role, r.address_basis, r.relation, r.related_row,
            CASE WHEN plan.emails <> '[]'::jsonb THEN (
@@ -676,16 +706,7 @@ AS $function$
             SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
              WHERE plan.seconds ? (e.item ->> 'field')
                AND NOT (e.item ->> 'field' = ANY (p_left_out_fields)))
-          AND NOT EXISTS (
-            SELECT FROM public.imports_migration_staged_rows AS h
-             WHERE h.tenant_id = r.tenant_id
-               AND h.environment = r.environment
-               AND h.import_id = r.import_id
-               AND h.plan_revision = r.plan_revision
-               AND h.household_key = r.household_key
-               AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')
-               AND h.row_number <> r.row_number
-               AND (h.planned = 'new' OR r.planned = 'new' OR h.record_id IS DISTINCT FROM r.record_id))
+          AND r.household_key NOT IN (SELECT h.household_key FROM shared_households AS h)
      ) AS family (alone)
      WHERE r.tenant_id = p_import.tenant_id
        AND r.environment = p_import.environment
@@ -1063,6 +1084,7 @@ DECLARE
   v_rows integer[];
   v_fit integer[];
   v_pick jsonb;
+  v_ids text[];
   v_keys text[];
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -1211,6 +1233,11 @@ BEGIN
       'tenant_id', v_import.tenant_id, 'decided', 0);
   END IF;
 
+  -- Every line of the decision is checked against its row. Without statistics each check can read the whole file.
+  IF pg_catalog.cardinality(v_fit) >= 1000 THEN
+    PERFORM private.analyze_import_rows_once();
+  END IF;
+
   UPDATE public.imports_migration_staged_rows AS s
      SET decision = p_choice, address_role = NULL, address_revision = NULL, address_basis = NULL,
          record_id = coalesce((v_pick ->> 'record_id')::uuid, s.record_id),
@@ -1226,18 +1253,22 @@ BEGIN
      AND s.plan_revision = v_import.plan_revision
      AND s.row_number = ANY (v_fit);
 
-  WITH changed AS MATERIALIZED (
-    SELECT s.address_key, s.file_source_id FROM public.imports_migration_staged_rows AS s
-     WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
-       AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision AND s.row_number = ANY (v_fit)
-  )
-  SELECT ARRAY(
-    SELECT c.address_key FROM changed AS c WHERE c.address_key IS NOT NULL
+  SELECT pg_catalog.array_agg(DISTINCT s.file_source_id) FILTER (WHERE s.file_source_id IS NOT NULL),
+         pg_catalog.array_agg(DISTINCT s.address_key) FILTER (WHERE s.address_key IS NOT NULL)
+    INTO v_ids, v_keys
+    FROM public.imports_migration_staged_rows AS s
+   WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
+     AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision AND s.row_number = ANY (v_fit);
+
+  -- The source IDs are a list and no join: as long as little is known about a new file, a join reads all decided rows
+  -- once for each row of the file.
+  v_keys := ARRAY(
+    SELECT k.address_key FROM pg_catalog.unnest(v_keys) AS k (address_key)
     UNION
     SELECT s.address_key FROM public.imports_migration_staged_rows AS s
      WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
        AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision AND s.address_key IS NOT NULL
-       AND s.file_source_id IN (SELECT c.file_source_id FROM changed AS c)) INTO v_keys;
+       AND s.file_source_id = ANY (v_ids));
   IF pg_catalog.cardinality(v_keys) > 0 THEN
     PERFORM tenant_guard.set_address_roles(v_import.tenant_id, v_import.environment, v_import.id,
       v_import.plan_revision, v_keys, v_import.revision + 1, true);
@@ -1566,6 +1597,7 @@ DECLARE
   v_left_out text[];
   v_restrictions jsonb;
   v_asked_for jsonb;
+  v_households jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -1655,6 +1687,29 @@ BEGIN
          AND s.position <= v_from + v_lease.chunk_size
          AND s.planned = 'new')) AS w;
 
+  -- How many people of the file belong to each household of the batch. All rows of a file can name one household.
+  SELECT pg_catalog.jsonb_object_agg(k.household_key, (
+           SELECT pg_catalog.count(DISTINCT coalesce(
+                    CASE WHEN h.planned <> 'new' THEN h.record_id::text END, h.row_number::text))
+             FROM public.imports_migration_staged_rows AS h
+            WHERE h.tenant_id = v_import.tenant_id
+              AND h.environment = v_import.environment
+              AND h.import_id = v_import.id
+              AND h.plan_revision = v_import.plan_revision
+              AND h.household_key = k.household_key
+              AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')))
+    INTO v_households
+    FROM (
+      SELECT DISTINCT s.household_key
+        FROM public.imports_migration_staged_rows AS s
+       WHERE s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.position > v_from
+         AND s.position <= v_from + v_lease.chunk_size
+         AND s.household_key IS NOT NULL) AS k;
+
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
@@ -1724,16 +1779,7 @@ BEGIN
                             tenant_guard.import_row_restrictions(s.content, v_restrictions)
                             || pg_catalog.to_jsonb(others.fields)) AS w (field_key)
                     WHERE w.field_key = ANY (v_left_out)),
-                 'household_rows', CASE WHEN s.household_key IS NULL THEN 0 ELSE (
-                                     SELECT pg_catalog.count(DISTINCT coalesce(
-                                              CASE WHEN h.planned <> 'new' THEN h.record_id::text END, h.row_number::text))
-                                       FROM public.imports_migration_staged_rows AS h
-                                      WHERE h.tenant_id = s.tenant_id
-                                        AND h.environment = s.environment
-                                        AND h.import_id = s.import_id
-                                        AND h.plan_revision = s.plan_revision
-                                        AND h.household_key = s.household_key
-                                        AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')) END)
+                 'household_rows', coalesce(v_households -> s.household_key, '0'::jsonb))
                || CASE WHEN s.planned = 'new' THEN '{}'::jsonb
                        ELSE pg_catalog.jsonb_build_object(
                               'record_id', s.record_id,

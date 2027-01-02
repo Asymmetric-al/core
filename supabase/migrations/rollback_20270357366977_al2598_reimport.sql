@@ -155,6 +155,16 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION private.analyze_import_rows_once()
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $f$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
+                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_staged_rows' AND s.attname = 'import_id') THEN
+    ANALYZE (SKIP_LOCKED) public.imports_migration_staged_rows
+      (tenant_id, environment, import_id, plan_revision, row_number, position, planned, content_key, file_source_id, address_key, household_key);
+  END IF;
+END $f$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.relate_source_rows(p_tenant uuid, p_env text, p_import uuid, p_plan integer, p_rows integer[])
  RETURNS integer LANGUAGE sql SET search_path TO '' SET jit TO 'off' SET plan_cache_mode TO 'force_generic_plan' SET enable_sort TO 'off' AS $f$
   WITH found AS MATERIALIZED (

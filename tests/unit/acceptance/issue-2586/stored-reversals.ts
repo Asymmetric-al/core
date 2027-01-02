@@ -22,6 +22,30 @@ export const STEPS = T("reversal_steps");
 export const TURNS = T("job_turns");
 export const REVERSAL_TABLES = [REVERSALS, ITEMS, RESULTS, STEPS, TURNS];
 
+const CHOOSE_AS_FOR_A_LARGE_TABLE = "set local enable_seqscan = off";
+
+export const withReads = async <Answer>(
+  db: Client,
+  table: string,
+  task: () => Promise<Answer>,
+): Promise<readonly [Answer, number]> => {
+  const readSoFar = async () => {
+    const { rows } = await db.query(
+      `select (seq_tup_read + idx_tup_fetch)::int as n
+         from pg_stat_xact_user_tables where relid = $1::regclass`,
+      [table],
+    );
+
+    return z.object({ n: z.number() }).parse(rows[0]).n;
+  };
+
+  await db.query(CHOOSE_AS_FOR_A_LARGE_TABLE);
+  const before = await readSoFar();
+  const answer = await task();
+
+  return [answer, (await readSoFar()) - before];
+};
+
 export const personAt = (index: number) =>
   `00000000-0000-4000-8000-${index.toString().padStart(12, "0")}`;
 

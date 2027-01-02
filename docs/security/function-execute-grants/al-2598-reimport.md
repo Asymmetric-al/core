@@ -2,6 +2,7 @@
 
 | Function                                                                                                             | Security | EXECUTE grantees (exact)               |
 | -------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `private.analyze_import_rows_once()`                                                                                 | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `private.check_crm_people(uuid, jsonb)`                                                                              | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `private.guard_imports_migration_staged_row()`                                                                       | INVOKER  | `postgres` (owner)                     |
 | `public.decide_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean)`             | INVOKER  | `postgres` (owner), `service_role`     |
@@ -17,7 +18,7 @@
 | `tenant_guard.record_import_plan_rows(uuid, uuid, bigint, jsonb)`                                                    | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.relate_source_rows(uuid, text, uuid, integer, integer[])`                                              | INVOKER  | `postgres` (owner), `tenant_guard`     |
 
-Migration `20270357366977_al2598_reimport.sql` adds `read_import_people_restrictions` with its wrapper and the helpers `import_person_restrictions`, `import_new_person_restrictions` and `join_address_people`. It replaces the nine others with their signatures, owners and grants unchanged, so an import can restore people whom an Import reversal archived.
+Migration `20270357366977_al2598_reimport.sql` adds `read_import_people_restrictions` with its wrapper and the helpers `import_person_restrictions`, `import_new_person_restrictions` and `join_address_people`. It replaces the ten others with their signatures, owners and grants unchanged, so an import can restore people whom an Import reversal archived.
 
 The check of a file finds these people by their source ID and gives each of their rows the reason `archived_by_import`. `record_import_plan_rows` accepts such a row only as one that needs a decision, for a person who is known and whom nobody can add as new, and it never takes an earlier decision over. `decide_import_review_rows` takes one decision for all of them. The server sends the number of rows it has read, and any other number, a list of rows, a single row or "add as new" changes nothing. The server sends that number only if the person who decides can open every one of these people. The assignment of that person is checked as for every other decision, under `imports.prepare`.
 
@@ -28,3 +29,5 @@ Nobody is added or restored without the restrictions that any of their rows asks
 `read_import_people_restrictions` tells the page the same restrictions, for the named people and for the named rows, and after the import the rows that restored a person. It takes the organization from the assignment, checks that assignment, and needs `imports.prepare` or `imports.view`, as the other reads of the review do. It answers only for the current plan of the named import, for at most 1,000 people and 1,000 rows at once, and leaves out everybody about whom there is nothing to tell. Another organization's person is such a person. `authenticated` can't execute it, because its answer also names people whom the reader may not see: only the server knows whom this person may open.
 
 `public.decide_import_review_rows` and `public.finish_import_plan` carry `SET statement_timeout TO '60s'`. One decision can be about each of the 100,000 rows a file may have, and so can one address, for example a placeholder that stands in every row. That can take longer than the 8 seconds of an ordinary call.
+
+`private.analyze_import_rows_once` still takes no argument, returns nothing and only collects statistics about `public.imports_migration_staged_rows`. It now does so while there are no usable ones: those of a handful of rows mislead PostgreSQL as much as none. A decision about 1,000 rows or more calls it too.

@@ -259,6 +259,15 @@ export function peopleOf(db: Client, tenant: string) {
     return lifeSchema.parse(rows[0]);
   };
 
+  const isHeld = async (id: string) => {
+    const { rows } = await db.query(
+      `select coalesce($1 = any (current_setting('people_owner.held', true)::uuid[]), false) as is_held`,
+      [id],
+    );
+
+    return z.object({ is_held: z.boolean() }).parse(rows[0]).is_held;
+  };
+
   const history = async (id: string) => {
     const { rows } = await db.query(
       `select what, origin, actor_id, confirmed_by from people_owner.history
@@ -301,6 +310,7 @@ export function peopleOf(db: Client, tenant: string) {
     field,
     detail,
     life,
+    isHeld,
     history,
     erase,
     snapshot,

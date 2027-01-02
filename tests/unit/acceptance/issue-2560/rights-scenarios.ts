@@ -1313,6 +1313,26 @@ export function describeRights(
         ).toHaveLength(2);
       });
 
+      it("does not promise a household for two rows of one person when Person 2 is left out", async () => {
+        people.know("Ana");
+        const ana = { first_name: "Ana", household: "H1", second: "Bo" };
+        const { id } = await plan([ana, ana, { first_name: "Ben" }]);
+
+        s.answers.mayEdit = locking("second");
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+          confirmNote:
+            "2 rows won't be written, because you can't edit a field they need.",
+        });
+        await run(id, ["second"]);
+        expect(s.crm.asked).toEqual([]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "fields_not_editable"],
+          [3, "not_filled_in", "fields_not_editable"],
+          [4, "added", null],
+        ]);
+      });
+
       it("confirms nothing the page didn't show", async () => {
         const { id } = await plan(TWO);
         s.answers.mayEdit = locking("employer");

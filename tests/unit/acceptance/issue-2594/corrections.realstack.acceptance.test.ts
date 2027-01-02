@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import {
@@ -10,20 +12,24 @@ import {
   it,
   test,
 } from "vitest";
+import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { turnOn } from "../issue-2557/harness";
 import { realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import {
+  EFFECTS,
+  ITEMS,
   personAt,
   recordOf,
   RESULTS,
   REVERSALS,
+  withReads,
 } from "../issue-2586/stored-reversals";
 import { importedBy, preparedThen, undone } from "./correction-world";
 import type { Imported } from "./correction-world";
-import { connectOwner, peopleOf, tagSet, text } from "./people-owner";
+import { connectOwner, peopleOf, tagSet, tell, text } from "./people-owner";
 import type { People } from "./people-owner";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -725,6 +731,34 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
       },
     );
 
+    it("is read and held only with its last members, however many it has", async () => {
+      const members = Array.from({ length: 40 }, (_, index) =>
+        personAt(index + 1),
+      );
+
+      const { id } = await familyOf(...members);
+      const reversalId = await newer.prepared(newer.revision);
+      await newer.confirm(reversalId);
+      await newer.page(reversalId, members.length);
+
+      const [held, reads] = await withReads(db, EFFECTS, async () => {
+        const after: boolean[] = [];
+
+        while ((await newer.left(reversalId)) > 0) {
+          await newer.page(reversalId, 4);
+          after.push(await people.isHeld(id));
+        }
+
+        return after;
+      });
+
+      expect(held).toEqual([...Array.from({ length: 10 }, () => false), true]);
+      expect(reads).toBeLessThan(members.length * 30);
+      await expect(people.life(id)).resolves.toMatchObject({
+        is_archived: true,
+      });
+    });
+
     it("stays while one of its members stays", async () => {
       const { id } = await familyOf(ANA, BEN);
 
@@ -749,6 +783,30 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
 
       await expect((await undone(newer)).planned(ANA)).resolves.toMatchObject({
         [`household_created/${again.id}`]: "stays member_remains",
+      });
+    });
+
+    it("stays while one of its members stays, even if the owner would archive it", async () => {
+      const { id } = await familyOf(ANA, BEN);
+
+      const late = await preparedThen(people, newer, async () => {
+        await people.happened(BEN, "gift");
+
+        const { rows } = await db.query(
+          `select item_no::int as item from ${ITEMS} where import_id = $1 and action = 'archive_household'`,
+          [newer.id],
+        );
+
+        await tell(db, z.object({ item: z.number() }).parse(rows[0]).item, {
+          answer: "applied",
+          action: "household_archived",
+          receipt_id: randomUUID(),
+        });
+      });
+
+      await expect(late.outcomes(ANA)).resolves.toMatchObject({
+        person: "person_archived",
+        [`household_created/${id}`]: "member_remains",
       });
     });
 
@@ -814,8 +872,8 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
       });
 
       const { rows } = await db.query(
-        `select tenant_guard.household_is_emptied(a, '[]') as emptied from ${REVERSALS} a where a.import_id = $1`,
-        [newer.id],
+        `select tenant_guard.household_is_emptied(a, $2, '{}') as emptied from ${REVERSALS} a where a.import_id = $1`,
+        [newer.id, household.id],
       );
 
       expect(rows).toEqual([{ emptied: false }]);

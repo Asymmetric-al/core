@@ -50,7 +50,7 @@ CREATE INDEX imports_migration_import_effects_person_idx
 CREATE INDEX imports_migration_import_effects_order_idx
   ON public.imports_migration_import_effects (tenant_id, environment, import_id, write_order);
 CREATE INDEX imports_migration_import_effects_members_idx
-  ON public.imports_migration_import_effects (tenant_id, environment, import_id, parent_id)
+  ON public.imports_migration_import_effects (tenant_id, environment, import_id, parent_id, record_id)
   WHERE kind = 'household_linked';
 CREATE INDEX imports_migration_import_effects_household_idx
   ON public.imports_migration_import_effects (tenant_id, environment, import_id, item_id)
@@ -1076,15 +1076,14 @@ BEGIN
         FROM (
           SELECT k.record_id, k.item_id, k.write_order, EXISTS (
                    SELECT FROM (
-                     SELECT c.kind
+                     SELECT
                        FROM public.imports_migration_import_effects AS c
                       WHERE c.tenant_id = p_attempt.tenant_id AND c.environment = p_attempt.environment
-                        AND c.import_id = p_attempt.import_id AND c.record_id = k.record_id
+                        AND c.import_id = p_attempt.import_id AND c.record_id BETWEEN k.record_id AND k.record_id
+                        AND c.kind IN ('person_created', 'person_unarchived')
                         AND c.write_order <= p_attempt.through_write
-                      ORDER BY tenant_guard.reversal_target(c.kind, c.field_key, c.item_id, c.parent_id) COLLATE "C",
-                               c.write_order DESC
-                     OFFSET 0) AS c
-                    WHERE c.kind IN ('person_created', 'person_unarchived')) AS created
+                      ORDER BY c.record_id, c.write_order DESC
+                     OFFSET 0) AS c) AS created
             FROM (
               SELECT k.record_id, k.item_id, k.write_order
                 FROM public.imports_migration_import_effects AS k

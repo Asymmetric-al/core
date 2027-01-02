@@ -24,10 +24,12 @@ import {
   committedRows,
   realWorld,
   removeWorld,
+  withoutTriggers,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { committed, service } from "../issue-2571/steps";
-import { IMPORTS, recordOf } from "../issue-2586/stored-reversals";
+import { IMPORTS, recordOf, withReads } from "../issue-2586/stored-reversals";
+import { claimImport, handOut } from "../issue-620/harness";
 import { migrationBody, stepsAfter } from "../issue-2674/harness";
 import {
   ANA,
@@ -56,6 +58,7 @@ const REPLACED = [
 ];
 
 const CHANGED = { data: { outcome: "changed_elsewhere" } };
+const PLANS = T("plan_revisions");
 const ROWS = T("staged_rows");
 
 const WRONG_DECISIONS: readonly (readonly [string, JsonObject])[] = [
@@ -121,6 +124,14 @@ const chunk = z.object({
   }),
 });
 
+const batch = z.object({
+  data: z.object({
+    rows: z.array(
+      z.object({ ordinal: z.number(), household_rows: z.number() }),
+    ),
+  }),
+});
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2598: the migrate job supplies the admin database URL",
   () => {
@@ -140,6 +151,40 @@ describe.skipIf(!ADMIN_URL)(
       worlds.push(world);
 
       return world;
+    };
+
+    const withCopies = async (
+      importId: string,
+      row: number,
+      copies: number,
+      task: () => Promise<void>,
+      own = "'{}'::jsonb",
+    ) => {
+      await db.query("begin");
+
+      try {
+        await db.query(
+          `insert into ${ROWS}
+           select copied.*
+             from ${ROWS} s
+            cross join (select count(*)::int as rows, max(row_number) as last from ${ROWS} where import_id = $1) a
+            cross join generate_series(1, $3::int) n
+            cross join lateral jsonb_populate_record(s, ${own} || jsonb_build_object(
+                    'row_number', a.last + n, 'position', a.rows + n,
+                    'content', s.content || jsonb_build_object('ordinal', a.last + n))) as copied
+            where s.import_id = $1 and s.row_number = $2`,
+          [importId, row, copies],
+        );
+        await withoutTriggers(db, [PLANS], async () => {
+          await db.query(
+            `update ${PLANS} set row_count = row_count + $2 where import_id = $1`,
+            [importId, copies],
+          );
+        });
+        await task();
+      } finally {
+        await db.query("rollback");
+      }
     };
 
     beforeAll(async () => {
@@ -479,6 +524,75 @@ describe.skipIf(!ADMIN_URL)(
         await expect(peopleIn()).resolves.toEqual(people);
       });
 
+      it("decides on 20,000 people within the time of one request, without statistics", async () => {
+        const { world, file } = await opened();
+        const { id } = await file.again();
+        const { assignmentId, userId } = world.assignmentOf(world.A);
+        const more = 20_000;
+
+        await withCopies(
+          id,
+          2,
+          more,
+          async () => {
+            await db.query(
+              `delete from pg_statistic where starelid = '${ROWS}'::regclass`,
+            );
+            await db.query("set local statement_timeout = '12s'");
+
+            await expect(
+              service("decide_import_review_rows", {
+                p_membership_id: assignmentId,
+                p_actor_user_id: userId,
+                p_operation_id: randomUUID(),
+                p_import_id: id,
+                p_plan_revision: 1,
+                p_choice: "use_match",
+                p_reason_code: ARCHIVED,
+                p_rows: more + 2,
+                p_seen_decision: null,
+                p_skip_changed: false,
+              })(db),
+            ).resolves.toMatchObject({
+              data: { outcome: "recorded", decided: more + 2 },
+            });
+          },
+          `jsonb_build_object('file_source_id', 'D-9' || n,
+             'address_key', encode(sha256(n::text::bytea), 'hex'))`,
+        );
+      });
+
+      it("sees to it that the database knows how many files there are, also after a tiny first one", async () => {
+        const { file } = await importsAgain(await makeWorld());
+
+        const known = async () => {
+          const { rows } = await db.query(
+            `select max(n_distinct) as files from pg_stats
+              where schemaname = 'public' and tablename = 'imports_migration_staged_rows' and attname = 'import_id'`,
+          );
+
+          return z.object({ files: z.number() }).parse(rows[0]).files;
+        };
+
+        const couple = ["Ana", "Ben"].map((name) => ({
+          first_name: name,
+          email: "home@example.org",
+        }));
+
+        await db.query(
+          `delete from pg_statistic where starelid = '${ROWS}'::regclass`,
+        );
+        await file.plan(couple);
+        await expect(known()).resolves.toBeLessThan(0);
+        await file.plan([
+          ...couple,
+          ...Array.from({ length: 60 }, (_, index) => ({
+            first_name: `Cara ${index}`,
+          })),
+        ]);
+        await expect(known()).resolves.toBeGreaterThan(0);
+      });
+
       it("counts somebody who is only restored as somebody the import writes to", async () => {
         const { file } = await opened();
         file.inAsym.know("Dora", { phone: DORA.phone });
@@ -536,6 +650,72 @@ describe.skipIf(!ADMIN_URL)(
           not_writable: 2,
           new: 0,
           updates: 0,
+        });
+      });
+    });
+
+    describe("a household with many rows in the file", () => {
+      const COPIES = 400;
+
+      it("is counted once for each batch", async () => {
+        const world = await makeWorld();
+        const { file } = await importsAgain(world);
+
+        const { id } = await file.plan([
+          { first_name: "Ana", employer: "North", household: "H1" },
+          { first_name: "Ben", employer: "North", household: "H2" },
+        ]);
+
+        await file.start(id);
+        const held = await claimImport(world, id);
+        await handOut(world, held);
+
+        await withCopies(id, 2, COPIES, async () => {
+          const [answer, reads] = await withReads(
+            db,
+            ROWS,
+            async () =>
+              await service("read_import_chunk", {
+                p_dispatch_request_id: held.request,
+                p_fencing_token: held.token,
+              })(db),
+          );
+
+          const { data } = batch.parse(answer);
+
+          expect(data.rows).toHaveLength(100);
+          expect(
+            data.rows.map((row) => [row.ordinal, row.household_rows]),
+          ).toEqual(
+            data.rows.map((_, index) => [index + 2, index === 1 ? 1 : 401]),
+          );
+          expect(reads).toBeLessThan(COPIES * 10);
+        });
+      });
+
+      it("is looked through once when a field may not be saved", async () => {
+        const { file } = await importsAgain(await makeWorld());
+        file.inAsym.know("Kim");
+
+        const { id } = await file.plan([
+          { first_name: "Kim", employer: "North", phone: "1", household: "H1" },
+        ]);
+
+        await withCopies(id, 2, COPIES, async () => {
+          const [{ rows }, reads] = await withReads(
+            db,
+            ROWS,
+            async () =>
+              await db.query(
+                `select tenant_guard.count_writable_import_people(i, '{employer}') as counts from ${IMPORTS} i where i.id = $1`,
+                [id],
+              ),
+          );
+
+          expect(rows).toMatchObject([
+            { counts: { not_writable: 0, new: 0, updates: 1 } },
+          ]);
+          expect(reads).toBeLessThan(COPIES * 6);
         });
       });
     });
@@ -860,22 +1040,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const asked = Array.from({ length: 100 }, (_, index) => index + 2);
 
-        const rowsRead = async () => {
-          const { rows } = await db.query(
-            `select (seq_tup_read + idx_tup_fetch)::int as n
-               from pg_stat_xact_user_tables where relid = $1::regclass`,
-            [ROWS],
-          );
-
-          return z.object({ n: z.number() }).parse(rows[0]).n;
-        };
-
         const cost = async () => {
-          const before = await rowsRead();
-
-          const { data } = z
-            .object({ data: z.object({ rows: z.array(z.json()) }) })
-            .parse(
+          const [answer, read] = await withReads(
+            db,
+            ROWS,
+            async () =>
               await service("read_import_people_restrictions", {
                 p_membership_id: assignmentId,
                 p_actor_user_id: userId,
@@ -884,28 +1053,16 @@ describe.skipIf(!ADMIN_URL)(
                 p_people: [],
                 p_row_numbers: asked,
               })(db),
-            );
+          );
 
-          return {
-            answers: data.rows.length,
-            read: (await rowsRead()) - before,
-          };
+          const { data } = z
+            .object({ data: z.object({ rows: z.array(z.json()) }) })
+            .parse(answer);
+
+          return { answers: data.rows.length, read };
         };
 
-        await db.query("begin");
-
-        try {
-          await db.query(
-            `insert into ${ROWS}
-             select copied.*
-               from ${ROWS} s
-              cross join generate_series(1, 400) n
-              cross join lateral jsonb_populate_record(s, jsonb_build_object(
-                      'row_number', s.row_number + n, 'position', s.position + n,
-                      'content', s.content || jsonb_build_object('ordinal', s.row_number + n))) as copied
-              where s.import_id = $1`,
-            [id],
-          );
+        await withCopies(id, 2, 400, async () => {
           const unknown = await cost();
           await db.query(`analyze ${ROWS}`);
           const known = await cost();
@@ -913,9 +1070,7 @@ describe.skipIf(!ADMIN_URL)(
           expect([unknown.answers, known.answers]).toEqual([100, 100]);
           expect(unknown.read).toBeLessThan(500);
           expect(known.read).toBeLessThan(500);
-        } finally {
-          await db.query("rollback");
-        }
+        });
       });
 
       it("takes up to 1000 people and 1000 rows at once", async () => {

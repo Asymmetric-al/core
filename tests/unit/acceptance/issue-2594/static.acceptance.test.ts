@@ -16,8 +16,8 @@ const FUNCTIONS = [
   "correct_people_record",
   "earlier_value",
   "reversal_changes",
-  "waiting_households",
   "household_is_emptied",
+  "waiting_households",
   "correct_reversal_item",
   "correct_reversal_page",
 ] as const;
