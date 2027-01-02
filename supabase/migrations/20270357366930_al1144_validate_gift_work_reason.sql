@@ -1,4 +1,4 @@
--- AL-1144. Validate the reasons of a waiting gift that 20270357366917 changed,
+-- AL-1144. Validate the reasons of a waiting gift that 20270357366929 changed,
 -- once its exclusive lock has been released. The scan permits reads and writes.
 -- Every row already meets the check: the older one allowed fewer reasons.
 --
@@ -11,8 +11,8 @@
 --      AND conname = 'field_account_gift_work_reason_check'
 --      AND convalidated) AS committed;
 -- Check ends
--- Version: 20270357366918.
--- Down: rollback_20270357366917_al1144_gifts_at_the_start.sql puts back the older check.
+-- Version: 20270357366930.
+-- Down: rollback_20270357366929_al1144_gifts_at_the_start.sql puts back the older check.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

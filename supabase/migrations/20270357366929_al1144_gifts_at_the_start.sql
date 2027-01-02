@@ -40,13 +40,13 @@
 -- close a circle. No table is locked and no other scope notices.
 --
 -- Locks of this file. The check and the new column on private.field_account_gift_work
--- take a short exclusive lock without a scan. 20270357366918 validates the check. The
+-- take a short exclusive lock without a scan. 20270357366930 validates the check. The
 -- table is empty wherever no entity has started. No replaced function changes its grants.
 --
 -- Recovery. One transaction. A second run stops at the first CREATE FUNCTION (42723)
 -- and changes nothing. This check is true when the file has committed.
 -- SELECT to_regprocedure('private.hold_field_account_gifts(uuid,uuid,text)') IS NOT NULL;
--- Down: rollback_20270357366917_al1144_gifts_at_the_start.sql
+-- Down: rollback_20270357366929_al1144_gifts_at_the_start.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -64,7 +64,7 @@ const EXPENSES_MIGRATION =
   "supabase/migrations/20270357366768_al1184_expense_program.sql";
 
 const CLOSE_MIGRATION =
-  "supabase/migrations/20270357366916_al1148_support_cycle_close.sql";
+  "supabase/migrations/20270357366928_al1148_support_cycle_close.sql";
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 

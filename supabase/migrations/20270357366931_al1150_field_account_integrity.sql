@@ -44,7 +44,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes nothing. This
 -- file has committed when this read-only check is true:
 --   SELECT to_regclass('private.field_account_integrity_cases') IS NOT NULL;
--- Down: rollback_20270357366919_al1150_field_account_integrity.sql, which refuses once a
+-- Down: rollback_20270357366931_al1150_field_account_integrity.sql, which refuses once a
 -- case exists.
 -- Grants: docs/security/function-execute-grants/al-1150-field-account-integrity.md.
 

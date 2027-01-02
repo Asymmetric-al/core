@@ -58,7 +58,7 @@
 -- Recovery. A second run stops at ADD CONSTRAINT (42P07) and changes nothing. This file
 -- has committed when this read-only check is true:
 --   SELECT to_regclass('private.field_account_closes') IS NOT NULL;
--- Down: rollback_20270357366916_al1148_support_cycle_close.sql, which refuses once a
+-- Down: rollback_20270357366928_al1148_support_cycle_close.sql, which refuses once a
 -- place, a cadence or a close exists.
 -- Grants: docs/security/function-execute-grants/al-1148-support-cycle-close.md.
 
