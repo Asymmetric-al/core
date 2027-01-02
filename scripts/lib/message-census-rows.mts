@@ -1448,4 +1448,21 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         "Keep delivery local until both people have been named, the channel has been qualified and a message key assigned.",
     },
   },
+  {
+    id: "RUN-054",
+    place:
+      "What an Asym operator may read under a support grant: for receipt mail, its purpose, state, error code and times.",
+    anchors: [
+      {
+        file: "packages/api/src/admin/operator-support/support-context.ts",
+        symbol: "SUPPORT_RESOURCES",
+      },
+    ],
+    owner: "Platform",
+    disposition: "not_a_message",
+    closure: {
+      state: "open",
+      action: "Keep it. It reads delivery records and sends nothing.",
+    },
+  },
 ];

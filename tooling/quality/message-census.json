@@ -48,7 +48,8 @@
     "RUN-050",
     "RUN-051",
     "RUN-052",
-    "RUN-053"
+    "RUN-053",
+    "RUN-054"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -1343,6 +1344,22 @@
       "commit": null,
       "evidence": "specified",
       "places": []
+    },
+    {
+      "id": "RUN-054",
+      "place": "What an Asym operator may read under a support grant: for receipt mail, its purpose, state, error code and times.",
+      "owner": "Platform",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/admin/operator-support/support-context.ts",
+          "symbol": "SUPPORT_RESOURCES",
+          "kinds": ["table"]
+        }
+      ]
     }
   ],
   "nonproduction": [
