@@ -31,6 +31,7 @@ const oldestFirst = [
   "20270357366953_al2683_journal_identity_replay.sql",
   "20270357366956_al2687_erased_staff_names.sql",
   "20270357366957_al2687_retained_author_names.sql",
+  "20270357366958_al2687_erased_publication.sql",
 ];
 
 const fingerprintRows = z

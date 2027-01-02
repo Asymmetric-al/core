@@ -75,6 +75,7 @@ export const filesFrom = (first: FieldFile): readonly string[] =>
 export const PROTECTED_NAME_JOINERS = [
   "20270357366915_al2671_protected_name_joiners.sql",
   "20270357366916_al2671_legal_name_joiners.sql",
+  "20270357366958_al2687_erased_publication.sql",
 ] as const;
 
 export const DONOR_MOVE_DEPENDENTS = [

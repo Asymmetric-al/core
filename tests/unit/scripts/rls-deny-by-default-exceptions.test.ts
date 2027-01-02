@@ -86,6 +86,11 @@ const AL_2683_IDENTITY_TABLES = new Set([
   "private.person_erasures",
 ]);
 
+const AL_2687_PUBLICATION_TABLES = new Set([
+  "private.erased_name_keys",
+  "private.erased_name_marks",
+]);
+
 const AL_2266_TABLES = new Set([
   "platform.tenant_provisioning",
   "private.crm_donor_giving",
@@ -173,6 +178,10 @@ function reviewer(table: string) {
 
   if (AL_1390_TABLES.has(table)) {
     return /^AL-1390 picture permission review, 2026-12-30$/;
+  }
+
+  if (AL_2687_PUBLICATION_TABLES.has(table)) {
+    return /^AL-2687 erased publication, 2027-01-02$/;
   }
 
   if (AL_2683_IDENTITY_TABLES.has(table)) {
