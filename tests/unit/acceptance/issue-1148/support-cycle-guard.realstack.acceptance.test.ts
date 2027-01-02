@@ -37,6 +37,7 @@ import {
 import type { CycleOrg } from "./support-cycle-harness";
 
 const NOT_FOUND = { outcome: "not_permitted_or_not_found" };
+const SHA256 = /^[0-9a-f]{64}$/u;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
@@ -144,7 +145,14 @@ describe.skipIf(!ADMIN_URL)("AL-1149 closes a cycle once, for finance", () => {
         outcome: "found",
         answer: {
           close: {
-            review: { ...reviewed.review },
+            review: {
+              ...reviewed.review,
+              audit: {
+                ...reviewed.review?.audit,
+                linesSha256: expect.stringMatching(SHA256) as unknown,
+                itemsSha256: expect.stringMatching(SHA256) as unknown,
+              },
+            },
             reviewedSha256: command.reviewedSha256,
             capturedCursor: 1,
           },
@@ -171,7 +179,7 @@ describe.skipIf(!ADMIN_URL)("AL-1149 closes a cycle once, for finance", () => {
             number: 1,
             through: "2026-01-31",
             captured_cursor: 1,
-            content_sha256: expect.stringMatching(/^[0-9a-f]{64}$/u) as unknown,
+            content_sha256: expect.stringMatching(SHA256) as unknown,
           },
         },
       ]);
