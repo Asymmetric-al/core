@@ -397,6 +397,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/starting-guide`                                       | Node.js (no `runtime` segment export) | Caller-session starting guide: draft, publish, disable                      |
 | admin      | `/api/admin/staff-session/password`                               | Node.js (no `runtime` segment export) | Current-password proof for a live staff session in its organization         |
 | admin      | `/api/admin/source-codes`                                         | Node.js (no `runtime` segment export) | Caller-token giving source codes (`withOperation`)                          |
+| admin      | `/api/admin/support-access`                                       | Node.js (no `runtime` segment export) | Asym support access to the organization, for its administrators             |
+| admin      | `/api/admin/support-access/[grantId]/end`                         | Node.js (no `runtime` segment export) | An administrator ends one Asym support access early                         |
 | admin      | `/api/admin/support`                                              | Node.js (no `runtime` segment export) | Admin client                                                                |
 | admin      | `/api/admin/support/address-setups`                               | Node.js (no `runtime` segment export) | Caller-session setups of Support addresses: the list, and save              |
 | admin      | `/api/admin/support/address-setups/[id]`                          | Node.js (no `runtime` segment export) | Caller-session setup of a Support address: what its page shows              |
@@ -543,6 +545,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/media/[assetId]`                                            | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                              |
 | admin      | `/api/missionaries/[id]/metrics`                                  | Node.js (no `runtime` segment export) | Admin client                                                                |
 | admin      | `/api/monitoring`                                                 | Node.js (no `runtime` segment export) | Error tunnel to the one configured Sentry project, at most 2 MiB            |
+| admin      | `/api/operator/support-access`                                    | Node.js (no `runtime` segment export) | AAL2 operator open support grants and opening one (`OPERATIONS_NAMES`)      |
+| admin      | `/api/operator/support-access/[grantId]/[resource]`               | Node.js (no `runtime` segment export) | AAL2 operator read of one allowed resource under a grant                    |
+| admin      | `/api/operator/support-access/[grantId]/end`                      | Node.js (no `runtime` segment export) | AAL2 operator early end of a support grant (`OPERATIONS_NAMES`)             |
 | admin      | `/api/operator/core-handoff`                                      | Node.js (no `runtime` segment export) | AAL2 operator Core-host first-admin and recovery handoff links              |
 | admin      | `/api/operator/domains`                                           | Node.js (no `runtime` segment export) | AAL2 operator domain onboarding read and first TXT (`OPERATIONS_NAMES`)     |
 | admin      | `/api/operator/domains/attach`                                    | Node.js (no `runtime` segment export) | AAL2 operator manual attachment record (`OPERATIONS_NAMES`)                 |

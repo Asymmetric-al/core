@@ -23,6 +23,7 @@ import {
   Landmark,
   LockKeyhole,
   LayoutTemplate,
+  LifeBuoy,
   Mail,
   Receipt,
   ShieldCheck,
@@ -73,6 +74,14 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
         href: "/settings/resource-library",
         icon: Library,
         requiredCapability: "workspace_resources.manage",
+      },
+      {
+        title: "Asym support access",
+        description:
+          "Who from Asym can look into your organization now, why and until when, and how to end it.",
+        href: "/settings/support-access",
+        icon: LifeBuoy,
+        requiredCapability: "people.manage_members",
       },
     ],
   },

@@ -190,6 +190,15 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
 
 const UNREACHED_BY_REASON: [string, string[]][] = [
   [
+    "Answers only a request that names its own caller's open operator support grant; these callers name a membership",
+    [
+      "authz.request_support_grant()",
+      "authz.support_grant_selected()",
+      "authz.support_read()",
+      "public.current_support_access()",
+    ],
+  ],
+  [
     "Integrity reads and repairs require a started scope and the one-time start is not installed yet",
     [
       "public.read_field_account_integrity(uuid, text, uuid)",
@@ -306,6 +315,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.close_eve_launch_canary(uuid, uuid, text, jsonb, text)",
       "platform.create_eve_model_policy_draft(uuid, jsonb, text, uuid)",
       "platform.designate_first_home(uuid, text, text)",
+      "platform.end_support_access(uuid)",
       "platform.evaluate_eve_model_policy_draft(uuid, uuid, text, text, jsonb, uuid)",
       "platform.eve_history(integer)",
       "platform.eve_retention_claim_artifact(uuid)",
@@ -327,6 +337,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
       "platform.lock_login(uuid, text)",
       "public.lock_login(uuid, text)",
+      "platform.open_support_access(uuid, text, integer)",
+      "platform.open_support_grants()",
       "platform.operator_handoff_target(uuid, uuid, text, text)",
       "platform.operator_session()",
       "platform.provision_tenant(text, text, text, text, text, text)",
@@ -350,11 +362,14 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.change_imports_switch(uuid, text, boolean, integer, jsonb, boolean)",
       "public.close_eve_launch_canary(uuid, text, jsonb, text)",
       "public.designate_first_home(uuid, text, text)",
+      "public.end_support_access(uuid)",
       "public.grant_eve_launch_permission(uuid, text, boolean, text)",
       "public.imports_sweep_settings()",
       "public.imports_switches(uuid)",
       "public.issue_admin_invitation(uuid, text, text, text)",
       "public.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
+      "public.open_support_access(uuid, text, integer)",
+      "public.open_support_grants()",
       "public.operator_handoff_target(uuid, uuid, text, text)",
       "public.platform_activate_eve_model_policy(uuid, uuid, uuid, uuid)",
       "public.platform_apply_eve_model_budget_override(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",

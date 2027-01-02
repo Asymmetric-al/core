@@ -49,6 +49,7 @@ const NOT_A_TENANT_READER = new Set([
   "crm_duplicate_donors true",
   "crm_note_author_names false",
   "transfer_donor_rights true",
+  "tenant_support_access true",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {
@@ -617,6 +618,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(profilesTenantIdReads(String(deriveRunSummaryTenantSrc))).toEqual(
         [],
       );
+
+      const supportAccessSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='public.tenant_support_access(uuid)'::regprocedure",
+      );
+
+      expect(String(supportAccessSrc)).toMatch(/\bg\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(supportAccessSrc))).toEqual([]);
       await db.query("SAVEPOINT t26_drop_profiles_tenant_id");
 
       try {

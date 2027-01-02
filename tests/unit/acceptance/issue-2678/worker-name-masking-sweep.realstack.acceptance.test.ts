@@ -1033,6 +1033,8 @@ const NOT_CALLED = {
 const SERVES_NO_WORKER_NAME = {
   "tenant_guard.erase_person(uuid,uuid,uuid,text)":
     "Erasure returns status, counts and IDs. The household names to check are identified by the household Party IDs.",
+  "public.tenant_support_access(uuid)":
+    "names the Asym operator who opened support access, to the organization's administrators only; an operator acts for Asym and not as a worker of the organization (AL-2683)",
   "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
     "returns only the payment state for an individual checkout, with no names",
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":

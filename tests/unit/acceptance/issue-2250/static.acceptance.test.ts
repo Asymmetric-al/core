@@ -97,6 +97,7 @@ describe("#2250 migration text (static)", () => {
     expect([...defs].sort()).toEqual([
       AUTHZ_FOUNDATION,
       "20261119135300_request_tenant_policies.sql",
+      "20270357366949_al2683_support_context.sql",
     ]);
   });
 });

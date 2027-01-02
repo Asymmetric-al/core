@@ -129,6 +129,7 @@ test("links only to administration pages that exist", () => {
     "/settings/security",
     "/settings/starting-guide",
     "/settings/resource-library",
+    "/settings/support-access",
     "/settings/integrations/resend",
     "/settings/payments",
     "/settings/funds",
@@ -175,6 +176,7 @@ test("lists Eve for nobody and offers Members, read-only there, to all live staf
   ).toBe("/settings/teams");
   expect(screen.queryByRole("link", { name: /email delivery/i })).toBeNull();
   expect(screen.queryByRole("link", { name: /payment accounts/i })).toBeNull();
+  expect(screen.queryByRole("link", { name: /support access/i })).toBeNull();
 });
 
 test("lists Sites under Public identity only for an assignment that holds sites.manage (AL-2676 WP3b part 3)", () => {

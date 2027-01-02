@@ -1542,6 +1542,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         status: "pending",
       };
     },
+    "authz.support_grants": ({ operator, marker }) => ({
+      operator_id: operator.user,
+      granted_by: operator.user,
+      reason: `${marker} asked about a receipt`,
+      opened_at: minutesFromNow(0),
+      expires_at: minutesFromNow(30),
+      ended_at: null,
+      ended_by: null,
+    }),
     "public.workflow_chunk_leases": () => ({
       status: "leased",
       lease_expires_at: minutesFromNow(5),
