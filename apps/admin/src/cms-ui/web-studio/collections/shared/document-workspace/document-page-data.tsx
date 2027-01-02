@@ -29,7 +29,6 @@ export type DocumentText = {
     ReturnType<typeof useForm>,
     "dispatchFields" | "setModified"
   > | null;
-  readonly hasAgreedToReload: boolean;
   readonly hasLeft: boolean;
   readonly isModified: boolean;
   readonly saveKey: string | null;
@@ -40,7 +39,6 @@ export type DocumentText = {
 export const NO_DOCUMENT_TEXT: DocumentText = {
   documentId: undefined,
   form: null,
-  hasAgreedToReload: false,
   hasLeft: false,
   isModified: false,
   saveKey: null,
@@ -125,15 +123,8 @@ export function DocumentPageData({
 }: {
   textRef: RefObject<DocumentText>;
 }): null {
-  const {
-    collectionSlug,
-    id,
-    initialData,
-    initialState,
-    isInitializing,
-    isStale,
-    setIsStale,
-  } = useDocumentInfo();
+  const { collectionSlug, id, initialData, initialState, isInitializing } =
+    useDocumentInfo();
 
   const savedTexts = useSavedTexts();
   const [, runEffectsNow] = useReducer((runs: number) => runs + 1, 0);
@@ -141,8 +132,7 @@ export function DocumentPageData({
   const pageData = isInitializing ? undefined : initialState;
 
   const settle = useEffectEvent(() => {
-    const { form, hasAgreedToReload, hasLeft, saveKey, ...last } =
-      textRef.current;
+    const { form, hasLeft, saveKey, ...last } = textRef.current;
 
     const pageSavedAt = pageSavedAtSchema.parse(initialData);
     const isSameDocument = last.documentId === id;
@@ -154,9 +144,7 @@ export function DocumentPageData({
       isAnswerAwaited(saveKey, pageSavedAt);
 
     const typed =
-      isSameDocument &&
-      !hasAgreedToReload &&
-      (!hasLeft || last.typed?.isSending || isAwaited)
+      isSameDocument && (!hasLeft || last.typed?.isSending || isAwaited)
         ? last.typed
         : null;
 
@@ -179,7 +167,6 @@ export function DocumentPageData({
     textRef.current = {
       ...textRef.current,
       documentId: id,
-      hasAgreedToReload: false,
       hasLeft: false,
       stored,
       typed,
@@ -209,8 +196,6 @@ export function DocumentPageData({
 
     if (saveKey && pageSavedAt) {
       passOverPageData(saveKey, received ?? kept.savedAt, pageSavedAt);
-    } else if (!kept.isSending && isSavedLater(pageSavedAt, kept.savedAt)) {
-      setIsStale(true);
     }
   });
 
@@ -237,16 +222,6 @@ export function DocumentPageData({
       settle();
     }
   }, [pageData]);
-
-  useEffect(() => {
-    if (!isStale) {
-      return () => undefined;
-    }
-
-    return () => {
-      textRef.current = { ...textRef.current, hasAgreedToReload: true };
-    };
-  }, [isStale, textRef]);
 
   return null;
 }

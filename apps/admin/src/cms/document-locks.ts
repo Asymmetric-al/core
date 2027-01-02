@@ -297,6 +297,7 @@ export const answerHeldDocument: AfterErrorHook = ({ collection, error }) =>
 const noLockWrite: Access = () => false;
 
 type FormStateLockArgs = {
+  checkForStaleData?: boolean;
   req?: PayloadRequest;
   collectionSlug?: string;
   globalSlug?: string;
@@ -313,7 +314,12 @@ type FormStateLockArgs = {
 export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
   handler: (args: Args) => Promise<Result>,
 ): (args: Args) => Promise<Result> {
-  return async (args) => {
+  return async (asked) => {
+    const args =
+      asked.checkForStaleData && isSaveCheckedCollection(asked.collectionSlug)
+        ? { ...asked, checkForStaleData: false }
+        : asked;
+
     if (!args.returnLockStatus && !args.updateLastEdited) {
       return await handler(args);
     }

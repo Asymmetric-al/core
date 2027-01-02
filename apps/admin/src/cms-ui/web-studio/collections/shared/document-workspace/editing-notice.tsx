@@ -19,6 +19,7 @@ import { runDetached } from "../../../../../../lib/detached";
 import {
   DOCUMENT_NAMES,
   isSavedLater,
+  STALE_DOCUMENT_CODE,
 } from "../../../../../cms/stale-document";
 import { PageConflict } from "../../../pages/document/PageConflict";
 import { ViewerDate } from "../../../shell/viewer-date";
@@ -32,6 +33,7 @@ import {
   hasTaken,
   isElsewhere,
   loadedSaveKey,
+  noteNewerVersion,
   readLoadedSave,
   resumeEditing,
 } from "../../../shell/web-studio-loaded-save";
@@ -111,12 +113,14 @@ function whatIsUnsaved(hasWords: boolean, mustReload: boolean) {
 
 export function EditingNotice({
   edited,
+  isSending,
   loaded,
   place,
   savesByItself,
   textRef,
 }: {
   edited: EditedDocument;
+  isSending: boolean;
   loaded: LoadedSave | null;
   place: HTMLElement | null;
   savesByItself: boolean;
@@ -156,9 +160,16 @@ export function EditingNotice({
   const isSettled = editing !== null || hasFailed;
   const isFree = editing !== null && !isElsewhere(editing);
 
-  const mustReload =
-    (hasWords || isInDrawer) &&
-    isNewerDraft(editing?.savedAt, loaded, hasWords);
+  const isNewer = isNewerDraft(editing?.savedAt, loaded, hasWords);
+  const mustReload = (hasWords || isInDrawer) && isNewer;
+
+  const mustSayNewer =
+    isNewer &&
+    hasWords &&
+    !isHeld &&
+    !isSending &&
+    !savesByItself &&
+    !loaded?.conflict;
 
   const canTakeOver = Boolean(hasSavePermission) && !mustReload;
   const who = whoEdits(editing, name);
@@ -201,6 +212,17 @@ export function EditingNotice({
   }, [formRef]);
 
   useEffect(() => {
+    if (mustSayNewer && editing) {
+      noteNewerVersion(key, {
+        ...edited,
+        code: STALE_DOCUMENT_CODE,
+        loadedAt: loaded?.loadedAt ?? null,
+        savedAt: editing.savedAt,
+      });
+    }
+  }, [edited, editing, key, loaded?.loadedAt, mustSayNewer]);
+
+  useEffect(() => {
     if (!isHeld) {
       said.current = "";
 
@@ -234,7 +256,7 @@ export function EditingNotice({
       const now = await lookAtEditing(edited, signal);
       const hasOwnWords = textRef.current.isModified;
 
-      const isNewer = (savedAt: string) =>
+      const isNewerNow = (savedAt: string) =>
         isNewerDraft(savedAt, readLoadedSave(key), hasOwnWords);
 
       if (!now) {
@@ -242,7 +264,7 @@ export function EditingNotice({
       }
 
       if (
-        (isNewer(now.savedAt) && (hasOwnWords || isInDrawer)) ||
+        (isNewerNow(now.savedAt) && (hasOwnWords || isInDrawer)) ||
         (editing && isElsewhere(now) && !isSameEditor(now, editing))
       ) {
         return "";
@@ -260,7 +282,7 @@ export function EditingNotice({
           setMostRecentVersionIsAutosaved(false);
         }
 
-        if (isNewer(mine.savedAt)) {
+        if (isNewerNow(mine.savedAt)) {
           router.refresh();
 
           if (!(await hasTaken(key, mine.savedAt, signal))) {

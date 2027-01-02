@@ -1044,6 +1044,9 @@ function NativeDocumentFormBridge({
     holder: user && (documentIsLocked || modified) ? user.id : null,
   });
 
+  const isSending =
+    processing || backgroundProcessing || (saveStatus?.inFlight.size ?? 0) > 0;
+
   const openVersionId = useOpenVersionId(releaseHead, updatedAt);
 
   const saveState = {
@@ -1127,6 +1130,7 @@ function NativeDocumentFormBridge({
         <EditingNotice
           key={documentId}
           edited={{ collection: saveCheckedSlug, id: documentId }}
+          isSending={isSending}
           loaded={loadedSave}
           place={editingTarget}
           savesByItself={studioConfig.hasDrafts}
@@ -1135,11 +1139,7 @@ function NativeDocumentFormBridge({
       ) : null}
       <DocumentTextRecord
         deletion={deletion}
-        isSending={
-          processing ||
-          backgroundProcessing ||
-          (saveStatus?.inFlight.size ?? 0) > 0
-        }
+        isSending={isSending}
         savedAt={updatedAt}
         saveKey={saveKey}
         textRef={documentTextRef}
@@ -1181,11 +1181,7 @@ function NativeDocumentFormBridge({
               isHeld={isHeld}
               formDisabled={formDisabled}
               modified={modified}
-              saving={
-                processing ||
-                backgroundProcessing ||
-                (saveStatus?.inFlight.size ?? 0) > 0
-              }
+              saving={isSending}
             />,
             publishTarget,
           )

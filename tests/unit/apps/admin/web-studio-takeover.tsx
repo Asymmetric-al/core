@@ -20,7 +20,7 @@ import {
   SITE,
 } from "./web-studio-payload-editor";
 import {
-  answerFormState,
+  answerOpenEditor,
   realConfig,
   realFields,
   richText,
@@ -100,7 +100,7 @@ export function connectEditing(): Connected {
   const editing = startEditingServer(ME);
   network.otherwise = async (request) =>
     (await editing.answer(request)) ?? (await saved(request));
-  formStateServer.answer = answerFormState;
+  formStateServer.answer = answerOpenEditor(editing.hasNewer);
   formStateServer.config = realConfig;
   formStateServer.editing = editing;
   formStateServer.load = async (collection, id) => {

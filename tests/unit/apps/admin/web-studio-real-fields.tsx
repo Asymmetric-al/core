@@ -30,6 +30,7 @@ import { Forms } from "../../../../apps/admin/src/cms/collections/forms";
 import { Media } from "../../../../apps/admin/src/cms/collections/media";
 import { Navigation } from "../../../../apps/admin/src/cms/collections/navigation";
 import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
+import { withOrganizationLocks } from "../../../../apps/admin/src/cms/document-locks";
 import { pageEditor } from "../../../../apps/admin/src/cms/page-editor";
 
 import type {
@@ -112,6 +113,27 @@ for (const config of payload.config.collections) {
 
 const req = await createPayloadRequest({ payload, user: null });
 
+const askedIds = z.object({
+  and: z.tuple(
+    [z.object({ id: z.object({ in: z.array(z.string()) }) })],
+    z.unknown(),
+  ),
+});
+
+Object.assign(payload, {
+  find: async ({ where }: { where?: unknown }) => ({
+    docs: askedIds.parse(where).and[0].id.in.map((id) => ({ id })),
+  }),
+});
+
+const editor = {
+  id: "00000000-0000-4000-8000-0000000000c1",
+  collection: "principal-links" as const,
+  tenantId: "44444444-4444-4444-8444-444444444444",
+};
+
+const editorRequest = await createPayloadRequest({ payload, user: editor });
+
 export const realConfig = createClientConfig({
   config: payload.config,
   i18n: req.i18n,
@@ -178,6 +200,49 @@ export async function answerFormState(
 
   return { state };
 }
+
+const editorStateSchema = requestSchema
+  .pick({ id: true, collectionSlug: true })
+  .extend({
+    checkForStaleData: z.boolean().optional(),
+    originalUpdatedAt: z.string().optional(),
+    returnLockStatus: z.boolean().optional(),
+    updateLastEdited: z.boolean().optional(),
+  });
+
+type EditorStateArgs = z.infer<typeof editorStateSchema> & {
+  req: typeof editorRequest;
+};
+
+type HasNewer = (
+  collection: EditedCollection,
+  id: string,
+  loadedAt: string,
+) => boolean;
+
+export const answerOpenEditor =
+  (hasNewer: HasNewer) =>
+  async (
+    args: unknown,
+  ): Promise<{ staleDataState: { isStale: boolean }; state: FormState }> => {
+    const answer = withOrganizationLocks(async (asked: EditorStateArgs) => {
+      const { id, checkForStaleData, collectionSlug, originalUpdatedAt } =
+        asked;
+
+      const isStale =
+        id !== undefined &&
+        originalUpdatedAt !== undefined &&
+        checkForStaleData === true &&
+        hasNewer(collectionSlug, id, originalUpdatedAt);
+
+      return { ...(await answerFormState(args)), staleDataState: { isStale } };
+    });
+
+    return await answer({
+      ...editorStateSchema.parse(args),
+      req: editorRequest,
+    });
+  };
 
 export async function realFields(
   collectionSlug: EditedCollection,

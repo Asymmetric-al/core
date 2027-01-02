@@ -17,6 +17,7 @@ import {
   lockAccessInOrganization,
   withOrganizationLocks,
 } from "../../../apps/admin/src/cms/document-locks";
+import { SAVE_CHECKED_COLLECTIONS } from "../../../apps/admin/src/cms/stale-document";
 
 function page<T>(docs: T[]) {
   return {
@@ -164,4 +165,43 @@ describe("Web Studio document lock IDs", () => {
       });
     },
   );
+});
+
+describe("Payload's own question for a newer version", () => {
+  const isAsked = async (collectionSlug: string, returnLockStatus: boolean) => {
+    vi.spyOn(payload, "find").mockResolvedValue(page([{ id: "17" }]));
+
+    const readState = withOrganizationLocks(
+      async (args: {
+        req: Awaited<ReturnType<typeof editorRequest>>;
+        checkForStaleData: boolean;
+        collectionSlug: string;
+        id: string;
+        returnLockStatus: boolean;
+      }) => ({ asks: args.checkForStaleData }),
+    );
+
+    const { asks } = await readState({
+      req: await editorRequest(),
+      checkForStaleData: true,
+      collectionSlug,
+      id: "17",
+      returnLockStatus,
+    });
+
+    return asks;
+  };
+
+  it.each(SAVE_CHECKED_COLLECTIONS)(
+    "is never asked for %s, where the Studio names a newer version itself",
+    async (collection) => {
+      await expect(isAsked(collection, true)).resolves.toBe(false);
+      await expect(isAsked(collection, false)).resolves.toBe(false);
+    },
+  );
+
+  it("is still asked everywhere else", async () => {
+    await expect(isAsked("site-presentations", true)).resolves.toBe(true);
+    await expect(isAsked("site-presentations", false)).resolves.toBe(true);
+  });
 });

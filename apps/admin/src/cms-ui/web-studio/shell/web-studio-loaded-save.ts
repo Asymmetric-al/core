@@ -354,6 +354,14 @@ export function passOverPageData(
   }
 }
 
+export function noteNewerVersion(key: string, conflict: StaleDocument): void {
+  const current = readLoadedSave(key);
+
+  if (current) {
+    publish(key, { ...current, conflict });
+  }
+}
+
 export function refuseLoadedSave(key: string, conflict: StaleDocument): void {
   const current = readLoadedSave(key) ?? NEVER_LOADED;
   publish(key, { ...current, conflict, refusals: current.refusals + 1 });

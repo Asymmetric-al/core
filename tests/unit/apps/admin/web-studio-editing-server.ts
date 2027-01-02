@@ -534,6 +534,15 @@ export function startEditingServer(me: Person) {
         { person: me, session: THIS_TAB },
         renews,
       ),
+    hasNewer: (
+      collection: EditedCollection,
+      id: string,
+      loadedAt: string,
+    ): boolean => {
+      const stored = documents.get(keyOf(collection, id));
+
+      return stored !== undefined && instant(stored.savedAt) !== loadedAt;
+    },
     holder: (collection: EditedCollection, id: string) =>
       activeRow(keyOf(collection, id))?.holder,
     meet: (method: string, path: string, meeting: Meeting) => {

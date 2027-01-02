@@ -48,6 +48,7 @@ export function useEditingLook({
   savesByItself: boolean;
 }) {
   const isHeld = loaded?.isHeld ?? false;
+  const loadedAt = loaded?.loadedAt ?? null;
 
   const { errorUpdateCount, refetch } = useQuery({
     ...editingQuery(edited, loaded),
@@ -60,7 +61,14 @@ export function useEditingLook({
   const [fields] = useAllFormFields();
   const modified = useFormModified();
 
-  const last = useRef({ fields, modified, lookedAt: 0, typedAt: 0 });
+  const last = useRef({
+    fields,
+    loadedAt,
+    lookedAt: 0,
+    modified,
+    typedAt: 0,
+  });
+
   const second = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
@@ -72,7 +80,8 @@ export function useEditingLook({
       !isHeld &&
       (!before.modified || holdsOtherValues(before.fields, fields));
 
-    const isFirst = hasTyped && now - before.typedAt > PAUSE_MS;
+    const hasSaved = !savesByItself && before.loadedAt !== loadedAt;
+    const isFirst = hasTyped && (hasSaved || now - before.typedAt > PAUSE_MS);
 
     const isDue =
       isFirst ||
@@ -80,8 +89,9 @@ export function useEditingLook({
 
     last.current = {
       fields,
-      modified,
+      loadedAt: hasTyped ? loadedAt : before.loadedAt,
       lookedAt: isDue ? now : before.lookedAt,
+      modified,
       typedAt: hasTyped ? now : before.typedAt,
     };
 
@@ -96,7 +106,7 @@ export function useEditingLook({
         AFTER_FIRST_CHANGE_MS,
       );
     }
-  }, [fields, isHeld, modified, refetch, savesByItself]);
+  }, [fields, isHeld, loadedAt, modified, refetch, savesByItself]);
 
   useEffect(() => () => clearTimeout(second.current), []);
 
