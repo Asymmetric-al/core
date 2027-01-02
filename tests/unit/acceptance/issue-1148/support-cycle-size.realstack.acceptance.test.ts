@@ -2,14 +2,22 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { copyOfDatabase } from "../issue-1041/accounting-effects-harness";
+import { addFund } from "../issue-1055/fund-mapping-harness";
 import { readRow } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   inTx,
+  role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { CLOSED_ITEMS, monthOfCardGifts } from "./support-cycle-many-harness";
-import { checkedAgainFrom, flush, give, readBy } from "./support-cycle-harness";
+import {
+  checkedAgainFrom,
+  flush,
+  give,
+  readBy,
+  startedOrg,
+} from "./support-cycle-harness";
 import { behindTheGuards, dayIn } from "./support-cycle-gifts";
 import type { Started } from "./support-cycle-harness";
 
@@ -61,6 +69,52 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
       await copy.drop();
     }, 60_000);
+
+    it("shows balances after 51 general gifts and hides them only after 51 gifts wait", () =>
+      inTx(db, async () => {
+        const { org, ana, cycles } = await startedOrg(db, "2026-11-01");
+        await give(db, org, ana.fund, 5000, "2026-11-05");
+        const general = await addFund(db, org, "General");
+
+        for (let i = 0; i < 51; i++) {
+          await give(db, org, general, 100, "2026-11-06");
+        }
+
+        await cycles.closeNext();
+
+        const live = async (balanceNow: string | null) => {
+          await expect(
+            cycles.service.readSupportCycleStatements({
+              ...cycles.scope,
+              number: "1",
+            }),
+          ).resolves.toMatchObject({
+            answer: {
+              statements: [
+                { label: "Ana and Bo", closing: "5000", balanceNow },
+                { label: "Clean water" },
+              ],
+            },
+          });
+          await role(db, null);
+        };
+
+        await live("5000");
+        await flush(db);
+        await db.query(
+          "ALTER TABLE private.field_account_occurrences ADD CONSTRAINT refuse_new CHECK (false) NOT VALID",
+        );
+
+        for (let i = 0; i < 50; i++) {
+          await give(db, org, ana.fund, 100, "2026-12-05");
+        }
+
+        await flush(db);
+        await live("5000");
+        await give(db, org, ana.fund, 100, "2026-12-05");
+        await flush(db);
+        await live(null);
+      }));
 
     it(
       "opens the closed statements within two seconds with ten thousand gifts waiting",

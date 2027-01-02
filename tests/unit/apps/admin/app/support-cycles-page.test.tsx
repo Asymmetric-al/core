@@ -1023,7 +1023,7 @@ describe("closed support cycles", () => {
     expect(factsOf(ana)["At the end"]).toBe("$1,200.00");
     expect(
       ana.getByText(
-        "Today's balance isn't shown while gifts wait to be counted.",
+        "Today’s balance isn’t shown while gifts wait to be counted.",
       ),
     ).toBeTruthy();
   });

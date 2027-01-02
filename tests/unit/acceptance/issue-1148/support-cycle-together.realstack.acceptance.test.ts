@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { setScope } from "../issue-3581/assignment-legal-entities-harness";
 import { committed } from "../issue-1144/support-sources-harness";
 import {
   leftovers,
@@ -11,6 +12,8 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asCaller,
+  staff,
   blockedBy,
   pidOf,
   role,
@@ -90,25 +93,47 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    it("allows withdrawal of a grant during an open review transaction", () =>
-      together(async ({ org, s1, s2 }) => {
-        await s1.query("BEGIN");
-        await s2.query("BEGIN");
+    it.each(["grant", "membership"])(
+      "withdraws the %s during review but serializes it with close",
+      (right) =>
+        together(async ({ org, s1, s2 }) => {
+          for (const closing of [true, false]) {
+            await s1.query("BEGIN");
+            await s2.query("BEGIN");
 
-        try {
-          await cyclesFor(s1, org).review();
+            try {
+              const admin = await staff(s2, org, "admin");
+              const cycles = cyclesFor(s1, org);
 
-          const locked = await s2.query(
-            "SELECT id FROM authz.assignment_legal_entity_grants WHERE assignment_id=$1 AND withdrawn_at IS NULL FOR UPDATE NOWAIT",
-            [org.finance.assignment],
-          );
+              await (closing ? cycles.closeNext() : cycles.review());
 
-          expect(locked.rowCount).toBeGreaterThan(0);
-        } finally {
-          await s1.query("ROLLBACK");
-          await s2.query("ROLLBACK");
-        }
-      }));
+              await s2.query("SET LOCAL lock_timeout='500ms'");
+              const membership = org.finance.assignment;
+
+              const result =
+                right === "grant"
+                  ? await setScope(s2, admin, {
+                      membership,
+                      scope: "all_legal_entities",
+                      granted: false,
+                    })
+                  : await asCaller(
+                      s2,
+                      admin,
+                      "SELECT public.revoke_membership($1,$2,'Staff member left')",
+                      [org.tenant, membership],
+                    );
+
+              expect(result).toMatchObject(
+                closing ? { ok: false, code: "55P03" } : { ok: true },
+              );
+            } finally {
+              await s1.query("ROLLBACK");
+              await s2.query("ROLLBACK");
+            }
+          }
+        }),
+    );
 
     it("closes beside a gift that is still being posted, and covers it once in the next cycle", () =>
       together(async ({ org, ana, s1, s2 }) => {

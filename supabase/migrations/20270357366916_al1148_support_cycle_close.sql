@@ -757,7 +757,9 @@ $$;
 -- The gifts that break the rule that the posting applies to its own work: each line stands
 -- whole on the account it is for now, and nowhere else. Asked for all of them at once: one
 -- by one, a changed account with twenty thousand gifts took longer than a check may.
-CREATE FUNCTION private.field_account_misplaced_gifts(p_tenant_id UUID, p_gift_ids UUID[])
+CREATE FUNCTION private.field_account_misplaced_gifts(
+  p_tenant_id UUID, p_gift_ids UUID[], p_pending UUID[]
+)
 RETURNS SETOF UUID LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
 SET enable_seqscan = off SET enable_nestloop = on SET enable_sort = off SET jit = off
 AS $$
@@ -816,16 +818,24 @@ AS $$
                pg_catalog.count(*) FILTER (WHERE k.account IS NOT NULL
                  AND k.account IS DISTINCT FROM t.account_id AND k.minor <> 0) AS elsewhere
           FROM (
-            SELECT e.field_account_id AS account, pg_catalog.sum(e.amount_minor) AS minor
+            SELECT placed.field_account_id AS account, pg_catalog.sum(placed.amount_minor) AS minor
               FROM (
-                SELECT o.id, o.tenant_id FROM private.field_account_occurrences AS o
-                 WHERE o.tenant_id = g.tenant_id AND o.posted_gift_id = g.id
-                 ORDER BY o.legal_entity_id, o.currency, o.id OFFSET 0) AS o
-             CROSS JOIN LATERAL (
-               SELECT e.field_account_id, e.amount_minor FROM private.field_account_entries AS e
-                WHERE e.tenant_id = o.tenant_id AND e.occurrence_id = o.id
-                  AND e.posted_gift_line_id = t.line_id OFFSET 0) AS e
-             GROUP BY e.field_account_id
+                SELECT e.field_account_id, e.amount_minor
+                  FROM (
+                    SELECT o.id, o.tenant_id FROM private.field_account_occurrences AS o
+                     WHERE o.tenant_id = g.tenant_id AND o.posted_gift_id = g.id
+                     ORDER BY o.legal_entity_id, o.currency, o.id OFFSET 0) AS o
+                 CROSS JOIN LATERAL (
+                   SELECT e.field_account_id, e.amount_minor FROM private.field_account_entries AS e
+                    WHERE e.tenant_id = o.tenant_id AND e.occurrence_id = o.id
+                      AND e.posted_gift_line_id = t.line_id OFFSET 0) AS e
+                UNION ALL
+                SELECT side.account, side.minor
+                  FROM private.field_account_line_changes(g.tenant_id, g.id) AS c
+                 CROSS JOIN LATERAL (VALUES (c.account_id, c.minor), (NULL, -c.minor)) AS side(account, minor)
+                 WHERE g.id = ANY (p_pending) AND c.line_id = t.line_id
+              ) AS placed
+             GROUP BY placed.field_account_id
           ) AS k
       ) AS h
    ) IS NOT TRUE;
@@ -1711,16 +1721,14 @@ BEGIN
   v_unlinked := private.field_account_cycle_unlinked(
     p_tenant_id, p_legal_entity_id, p_currency, v_from, v_to, v_start.cutover_zone);
 
-  -- A queued change can legitimately leave today's placement incomplete. Its own
-  -- first day decides which cycle waits. Compare only gifts with complete coverage.
+  -- Project only the missing legs onto the recorded placement for comparison.
+  -- A future gap must neither hide an earlier mistake nor hold an earlier cycle.
   WITH gaps AS MATERIALIZED (
     SELECT * FROM private.field_account_gift_gaps(
       p_tenant_id, p_legal_entity_id, p_currency, v_start.started_at, v_start.cutover_zone)
   ), moved AS MATERIALIZED (
-    SELECT m.id FROM private.field_account_misplaced_gifts(p_tenant_id, ARRAY(
-      SELECT g.id FROM pg_catalog.unnest(v_gifts) AS g(id)
-       WHERE NOT EXISTS (SELECT 1 FROM gaps AS q WHERE q.posted_gift_id = g.id)
-    )) AS m(id)
+    SELECT m.id FROM private.field_account_misplaced_gifts(
+      p_tenant_id, v_gifts, ARRAY(SELECT posted_gift_id FROM gaps)) AS m(id)
   )
   SELECT COALESCE(pg_catalog.jsonb_object_agg(k.reason, pg_catalog.jsonb_build_object(
            'count', k.gifts, 'gifts', k.named)), '{}'::JSONB),
@@ -2246,6 +2254,7 @@ BEGIN
     SELECT 1 FROM private.field_account_gift_work AS w
       JOIN public.posted_gifts AS g ON g.tenant_id = w.tenant_id AND g.id = w.posted_gift_id
      WHERE w.tenant_id = p_tenant_id AND g.legal_entity_id = p_legal_entity_id AND g.currency = p_currency
+       AND w.reason NOT IN ('no_link', 'no_account_in_currency')
      OFFSET 50) INTO v_show_live;
 
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
@@ -2298,7 +2307,7 @@ BEGIN
     'private.field_account_opening_sha256(uuid, uuid, text)',
     'private.field_account_opening_history(uuid, uuid, text, timestamptz)',
     'private.field_account_opening_faults(uuid, uuid, text, boolean)',
-    'private.field_account_misplaced_gifts(uuid, uuid[])',
+    'private.field_account_misplaced_gifts(uuid, uuid[], uuid[])',
     'private.field_account_late_sources(uuid, uuid)',
     'private.field_account_uncounted_gifts(uuid, uuid, text, timestamptz, text)',
     'private.field_account_gift_gaps(uuid, uuid, text, timestamptz, text)',
@@ -2346,7 +2355,6 @@ BEGIN
   IF (p_legal_entity_id IS NULL) <> (p_currency IS NULL) THEN
     RAISE EXCEPTION 'invalid_support_cycle' USING ERRCODE = '22023';
   END IF;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'field_accounts.close_cycles');
   v_allowed := authz.assignment_legal_entities(v_ctx.assignment_id);
   IF COALESCE(pg_catalog.cardinality(v_allowed), 0) = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
@@ -2365,11 +2373,6 @@ DECLARE
   v_ctx tenant_guard.command_context;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'field_accounts.close_cycles');
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'field_accounts.close_cycles');
-  PERFORM 1 FROM authz.assignment_legal_entity_grants AS g
-   WHERE g.tenant_id = v_ctx.tenant_id AND g.assignment_id = v_ctx.assignment_id
-     AND g.withdrawn_at IS NULL AND (g.scope = 'all_legal_entities' OR g.legal_entity_id = p_legal_entity_id)
-   ORDER BY g.id FOR SHARE;
   IF (p_legal_entity_id = ANY (authz.assignment_legal_entities(v_ctx.assignment_id))) IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
