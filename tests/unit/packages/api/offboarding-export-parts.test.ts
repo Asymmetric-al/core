@@ -4,20 +4,14 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import {
-  archiveBytes,
-  planArchive,
-} from "../../../../packages/api/src/operator/offboarding-export/archive";
 import type { OffboardingEntry } from "../../../../packages/api/src/operator/offboarding-export/contract";
 import { createOffboardingDownloadRoute } from "../../../../packages/api/src/operator/offboarding-export/download";
 import { runOffboardingStep } from "../../../../packages/api/src/operator/offboarding-export/run-step";
-import {
-  collectBytes,
-  MemoryExportStorage,
-} from "../../acceptance/issue-2683/memory-export-storage";
+import { MemoryExportStorage } from "../../acceptance/issue-2683/memory-export-storage";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const LIMIT = 4096;
+const WHOLE = 1024 * 1024;
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const EXPORT_ID = "00000000-0000-4000-8000-0000000000e1";
 const CLAIM = "00000000-0000-4000-8000-0000000000f1";
@@ -50,6 +44,11 @@ const finishSchema = z.object({
 
 type Finish = z.infer<typeof finishSchema>;
 
+const saveSchema = z.object({
+  p_plan: z.json().nullable(),
+  p_progress: z.looseObject({ nextPartIndex: z.number() }).nullable(),
+});
+
 function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
   const storage = new MemoryExportStorage(limit);
 
@@ -70,6 +69,9 @@ function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
   } satisfies OffboardingEntry;
 
   const finishes: Finish[] = [];
+  const saves: string[] = [];
+  let plan: z.infer<typeof saveSchema>["p_plan"] = null;
+  let progress: z.infer<typeof saveSchema>["p_progress"] = null;
 
   const rpc = async (name: string, args: unknown) => {
     if (name === "claim_tenant_offboarding_step") {
@@ -82,10 +84,22 @@ function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
             claimId: CLAIM,
             name: "archive:tar:000001",
             manifest: MANIFEST,
+            plan,
+            progress,
           },
         },
         error: null,
       };
+    }
+
+    if (name === "save_tenant_offboarding_archive") {
+      const sent = JSON.stringify(args);
+      const saved = saveSchema.parse(JSON.parse(sent));
+      plan ??= saved.p_plan;
+      progress = saved.p_progress;
+      saves.push(progress ? `part ${progress.nextPartIndex - 1}` : "plan");
+
+      return { data: { status: "running", saved: true }, error: null };
     }
 
     if (name === "tenant_offboarding_entries") {
@@ -101,7 +115,7 @@ function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
     };
   };
 
-  const run = async () => {
+  const step = async () => {
     const outcome = await runOffboardingStep({
       // @ts-expect-error -- the step calls nothing but rpc
       client: { rpc },
@@ -113,16 +127,28 @@ function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
     return { outcome, finish: finishes.at(-1) };
   };
 
-  const whole = async () =>
-    await collectBytes(
-      archiveBytes(
-        storage,
-        planArchive(MANIFEST, [entry]),
-        Date.parse(MANIFEST.startedAt) / 1000,
-      ),
-    );
+  const run = async () => {
+    let answer = await step();
 
-  return { storage, run, whole };
+    while (answer.outcome.status === "running") {
+      answer = await step();
+    }
+
+    return answer;
+  };
+
+  const whole = async (): Promise<Buffer> => {
+    const other = exportOf(files, WHOLE);
+    await other.step();
+
+    return (
+      other.storage.objects.get(
+        `tenant-exports/${FOLDER}archive.part-00001.bin`,
+      ) ?? Buffer.alloc(0)
+    );
+  };
+
+  return { storage, step, run, whole, saves };
 }
 
 const picture = (name: string, size: number) => ({
@@ -187,6 +213,35 @@ async function download(storage: MemoryExportStorage, finish: Finish) {
   );
 }
 
+function stalledStream() {
+  const pulled = vi.fn();
+  const cancelled = vi.fn();
+
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      async pull() {
+        pulled();
+        await new Promise(() => {});
+      },
+      cancel: cancelled,
+    },
+    { highWaterMark: 0 },
+  );
+
+  return { stream, pulled, cancelled };
+}
+
+async function readToEnd(
+  reader: ReadableStreamDefaultReader<Uint8Array> | undefined,
+) {
+  let ended = !reader;
+
+  while (!ended) {
+    const next = await reader?.read();
+    ended = next?.done ?? true;
+  }
+}
+
 beforeEach(() =>
   stubSupabasePublicEnv("https://example.supabase.co", "anon-key"),
 );
@@ -232,6 +287,118 @@ describe("AL-2683: an archive larger than one Storage object may be", () => {
     expect(Buffer.concat(stored).equals(archive)).toBe(true);
   });
 
+  it("writes one part in each call, and never asks again for what it has read", async () => {
+    const { storage, step, whole, saves } = exportOf([
+      picture("one.png", 600),
+      picture("two.png", 700),
+      picture("long.png", 9000),
+      picture("empty.png", 0),
+    ]);
+
+    const parts = Math.ceil((await whole()).byteLength / LIMIT);
+    expect(parts).toBeGreaterThan(3);
+
+    for (let n = 1; n < parts; n += 1) {
+      await expect(step()).resolves.toMatchObject({
+        outcome: { status: "running", step: { recorded: true } },
+      });
+      expect(partsIn(storage)).toHaveLength(n);
+    }
+
+    const { outcome, finish } = await step();
+    expect(outcome.status).toBe("ready");
+    expect(finish?.p_sha256).toBe(sha256(await whole()));
+    expect(saves).toEqual([
+      "plan",
+      ...Array.from({ length: parts - 1 }, (_part, n) => `part ${n + 1}`),
+    ]);
+
+    const readOf = (name: string) =>
+      storage.ranges
+        .filter((range) => range.name === `cms-media/${TENANT}/${name}`)
+        .map(({ from, to }) => [from, to]);
+
+    expect(readOf("one.png")).toEqual([[0, 600]]);
+    expect(readOf("two.png")).toEqual([[0, 700]]);
+    expect(readOf("empty.png")).toEqual([[0, 0]]);
+
+    const long = readOf("long.png");
+    expect(long.length).toBeGreaterThan(1);
+    expect(long.map(([from]) => from)).toEqual([
+      0,
+      ...long.slice(0, -1).map(([, to]) => to),
+    ]);
+    expect(long.at(-1)?.[1]).toBe(9000);
+    expect(storage.reads.join("\n")).not.toContain("archive.part-");
+  });
+
+  it.each([512, 513, 1000, 1024, 1536, 4096, 5000])(
+    "makes the same archive from parts of %i bytes",
+    async (limit) => {
+      const { storage, run, whole } = exportOf(
+        [
+          picture("a.png", 511),
+          picture("b.png", 512),
+          picture("c.png", 513),
+          picture("d.png", 0),
+          picture("e.png", 3000),
+        ],
+        limit,
+      );
+
+      const { finish } = await run();
+      const archive = await whole();
+
+      const joined = Buffer.concat(
+        (finish?.p_parts ?? []).map(
+          ({ key }) =>
+            storage.objects.get(`tenant-exports/${key}`) ?? Buffer.alloc(0),
+        ),
+      );
+
+      expect(joined.equals(archive)).toBe(true);
+      expect(finish?.p_sha256).toBe(sha256(archive));
+    },
+  );
+
+  it.each<[string, (bytes: Buffer) => Buffer | null]>([
+    ["changed", (bytes) => Buffer.from(bytes).fill("x", 8999)],
+    ["became shorter", (bytes) => bytes.subarray(0, 4000)],
+    ["became longer", (bytes) => Buffer.concat([bytes, Buffer.from("x")])],
+    ["vanished", () => null],
+  ])(
+    "fails when a file that spans parts %s between two calls",
+    async (_case, change) => {
+      const { storage, step, run } = exportOf([picture("one.png", 9000)]);
+      await step();
+      const name = `cms-media/${TENANT}/one.png`;
+      const changed = change(storage.objects.get(name) ?? Buffer.alloc(0));
+
+      if (changed) {
+        storage.objects.set(name, changed);
+      } else {
+        storage.objects.delete(name);
+      }
+
+      const { outcome, finish } = await run();
+      expect(outcome.status).toBe("failed");
+      expect(finish?.p_problem).toMatch(
+        /one\.png (?:changed after it was read|is no longer stored)$/,
+      );
+    },
+  );
+
+  it("does not blame the file when Storage ignores the range it was asked for", async () => {
+    const { storage, step } = exportOf([picture("one.png", 9000)]);
+    const read = storage.read.bind(storage);
+
+    vi.spyOn(storage, "read").mockImplementation(
+      async (bucket, key, tenantId) => await read(bucket, key, tenantId),
+    );
+
+    await expect(step()).rejects.toThrow("more than the bytes");
+  });
+
   it("uses one part, recorded the same way, when the archive fits", async () => {
     const { storage, run, whole } = exportOf([picture("one.png", 10)]);
     const archive = await whole();
@@ -261,7 +428,9 @@ describe("AL-2683: an archive larger than one Storage object may be", () => {
     expect(partsIn(storage)).toHaveLength(2);
 
     storage.beforeWrite = null;
+    const read = storage.ranges.length;
     const { outcome, finish } = await run();
+    expect(storage.ranges[read]?.from).toBeGreaterThan(0);
 
     expect(outcome).toMatchObject({ status: "ready" });
     expect(finish?.p_sha256).toBe(sha256(await whole()));
@@ -321,6 +490,59 @@ describe("AL-2683: the download of an archive stored in parts", () => {
     expect(storage.reads.length).toBeLessThanOrEqual(2);
     await response.body?.cancel();
     expect(storage.reads.length).toBeLessThanOrEqual(2);
+  });
+
+  it.each([1, 2])(
+    "stops reading part %i at once when the recipient cancels while Storage is stalled",
+    async (stalledPart) => {
+      const { storage, finish, parts } = await finished();
+      const stalled = stalledStream();
+      const key = parts[stalledPart - 1]?.key;
+
+      vi.spyOn(storage, "readArchivePart").mockImplementation(async (asked) =>
+        asked === key
+          ? stalled.stream
+          : await storage.read("tenant-exports", asked),
+      );
+
+      const response = await download(storage, finish);
+      const reader = response.body?.getReader();
+      const received = readToEnd(reader);
+      await vi.waitFor(() => expect(stalled.pulled).toHaveBeenCalledOnce());
+      expect(stalled.cancelled).not.toHaveBeenCalled();
+
+      await reader?.cancel("the recipient left");
+      await vi.waitFor(() => expect(stalled.cancelled).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(stalled.stream.locked).toBe(false));
+      await received;
+    },
+  );
+
+  it("drops a part that Storage opens only after the recipient cancelled", async () => {
+    const { storage, finish, parts } = await finished();
+    const stalled = stalledStream();
+    const opening = Promise.withResolvers<ReadableStream<Uint8Array>>();
+    const asked = vi.fn();
+
+    vi.spyOn(storage, "readArchivePart").mockImplementation(async (key) => {
+      if (key !== parts[1]?.key) {
+        return await storage.read("tenant-exports", key);
+      }
+
+      asked();
+
+      return await opening.promise;
+    });
+
+    const response = await download(storage, finish);
+    const reader = response.body?.getReader();
+    const received = readToEnd(reader);
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce());
+    await reader?.cancel("the recipient left");
+    opening.resolve(stalled.stream);
+
+    await vi.waitFor(() => expect(stalled.cancelled).toHaveBeenCalledOnce());
+    await received;
   });
 
   it.each<[string, string, (bytes: Buffer) => Buffer | null]>([

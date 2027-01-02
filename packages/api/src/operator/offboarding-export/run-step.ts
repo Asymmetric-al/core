@@ -14,23 +14,26 @@ import type {
 import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
 import {
-  archiveByteSize,
-  archiveBytes,
   ArchiveSourceChangedError,
+  beginArchive,
+  buildNextPart,
   measureBytes,
-  partsOf,
   planArchive,
 } from "./archive";
 import {
   claimAnswerSchema,
   entriesAnswerSchema,
   finishAnswerSchema,
+  savedAnswerSchema,
 } from "./contract";
 import type {
   ArchivePart,
+  ArchivePlan,
+  ArchiveProgress,
   OffboardingEntry,
   OffboardingStep,
 } from "./contract";
+import { ResumableSha256 } from "./resumable-sha256";
 
 export const MAX_ARCHIVE_PART_BYTES = 32 * 1024 * 1024;
 
@@ -53,6 +56,7 @@ interface StepResult {
   )[];
   parts?: ArchivePart[];
   problem?: string;
+  progress?: ArchiveProgress;
 }
 
 export interface StepRun {
@@ -188,39 +192,51 @@ async function storePart(
   return found?.sha256 === part.sha256 ? part : null;
 }
 
-async function storeArchive(
+async function saveArchive(
+  { client, exportId }: StepRun,
+  claimId: string,
+  saved: { plan: ArchivePlan } | { progress: ArchiveProgress },
+) {
+  return commandAnswer(
+    await client.rpc("save_tenant_offboarding_archive", {
+      p_export_id: exportId,
+      p_claim_id: claimId,
+      p_plan: "plan" in saved ? saved.plan : null,
+      p_progress: "progress" in saved ? saved.progress : null,
+    }),
+    savedAnswerSchema,
+  );
+}
+
+async function fixPlan(
   run: StepRun,
   step: StepOf<"archive">,
-  tenantId: string,
-): Promise<StepResult | null> {
+): Promise<ArchivePlan | null> {
   const entries = await readEntries(run);
 
   if (!entries) {
     return null;
   }
 
-  const members = planArchive(step.manifest, entries);
-  const writtenAt = Math.floor(Date.parse(step.manifest.startedAt) / 1000);
-  const byteSize = archiveByteSize(members);
-  const owner = { tenantId, exportId: run.exportId };
-  const whole = createHash("sha256");
-  const parts: ArchivePart[] = [];
+  const plan = planArchive(
+    step.manifest,
+    entries,
+    run.maxPartBytes ?? MAX_ARCHIVE_PART_BYTES,
+  );
 
+  const { saved } = await saveArchive(run, step.claimId, { plan });
+
+  return saved ? plan : null;
+}
+
+async function buildPart(
+  run: StepRun,
+  tenantId: string,
+  plan: ArchivePlan,
+  progress: ArchiveProgress,
+) {
   try {
-    for await (const bytes of partsOf(
-      archiveBytes(run.storage, members, writtenAt),
-      byteSize,
-      run.maxPartBytes ?? MAX_ARCHIVE_PART_BYTES,
-    )) {
-      whole.update(bytes);
-      const part = await storePart(run, owner, parts.length + 1, bytes);
-
-      if (!part) {
-        return { problem: "another archive is stored under this export" };
-      }
-
-      parts.push(part);
-    }
+    return await buildNextPart(run.storage, tenantId, plan, progress);
   } catch (error) {
     if (error instanceof ArchiveSourceChangedError) {
       return { problem: error.message };
@@ -228,8 +244,54 @@ async function storeArchive(
 
     throw error;
   }
+}
 
-  return { sha256: whole.digest("hex"), byteSize, parts };
+async function storeNextPart(
+  run: StepRun,
+  step: StepOf<"archive">,
+  tenantId: string,
+): Promise<StepResult | null> {
+  const plan = step.plan ?? (await fixPlan(run, step));
+
+  if (!plan) {
+    return null;
+  }
+
+  const progress = step.progress ?? beginArchive();
+  const built = await buildPart(run, tenantId, plan, progress);
+
+  if ("problem" in built) {
+    return built;
+  }
+
+  const part = await storePart(
+    run,
+    { tenantId, exportId: run.exportId },
+    progress.nextPartIndex,
+    built.bytes,
+  );
+
+  if (!part) {
+    return { problem: "another archive is stored under this export" };
+  }
+
+  const parts = [...progress.completedParts, part];
+
+  if (built.next.totalBytesWritten < plan.byteSize) {
+    return {
+      progress: {
+        ...built.next,
+        completedParts: parts,
+        nextPartIndex: progress.nextPartIndex + 1,
+      },
+    };
+  }
+
+  return {
+    sha256: new ResumableSha256(built.next.sha256State).digestHex(),
+    byteSize: plan.byteSize,
+    parts,
+  };
 }
 
 async function carryOut(
@@ -247,7 +309,7 @@ async function carryOut(
     }
 
     case "archive": {
-      return await storeArchive(run, step, tenantId);
+      return await storeNextPart(run, step, tenantId);
     }
 
     default: {
@@ -276,6 +338,14 @@ export async function runOffboardingStep(run: StepRun) {
 
   if (!result) {
     return await runOffboardingStep(run);
+  }
+
+  if (result.progress) {
+    const { status: now, saved } = await saveArchive(run, step.claimId, {
+      progress: result.progress,
+    });
+
+    return { status: now, step: { name: step.name, recorded: saved } };
   }
 
   const finished = commandAnswer(

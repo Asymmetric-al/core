@@ -53,6 +53,7 @@ export const KEPT_THOUGH_NAMED_LIKE_A_SECRET = {
 
 export const KEPT_CMS_DIGESTS_ONCE_PAYLOAD_IS_MIGRATED = [
   "cms._pages_v.version_template_digest",
+  "cms.library_folder_audit.consequence_digest",
   "cms.pages.template_digest",
   "cms.save_receipts.content_digest",
 ];

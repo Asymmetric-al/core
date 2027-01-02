@@ -3,19 +3,24 @@ import { createHash } from "node:crypto";
 import { TENANT_EXPORT_BUCKET } from "../../storage/tenant-export-key";
 import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
-import type { OffboardingEntry, OffboardingManifest } from "./contract";
+import type {
+  ArchiveMember,
+  ArchivePlan,
+  ArchiveProgress,
+  OffboardingEntry,
+  OffboardingManifest,
+} from "./contract";
+import { ResumableSha256 } from "./resumable-sha256";
+import type { Sha256State } from "./resumable-sha256";
 
 const BLOCK = 512;
 const NAME_BYTES = 100;
 const PREFIX_BYTES = 155;
 const PLAIN_SEGMENT = /^(?!\.{1,2}$)[\w .@+=-]+$/;
 
-interface ArchiveMember {
-  path: string;
-  byteSize: number;
-  sha256: string;
-  source: Uint8Array | { bucket: string; key: string; tenantId: string };
-}
+type PlannedMember =
+  | Omit<Extract<ArchiveMember, { content: string }>, "offset">
+  | Omit<Extract<ArchiveMember, { key: string }>, "offset">;
 
 export class ArchiveSourceChangedError extends Error {
   override name = "ArchiveSourceChangedError";
@@ -81,7 +86,8 @@ function tarHeader(path: string, byteSize: number, writtenAt: number) {
   return header;
 }
 
-const padding = (byteSize: number) => (BLOCK - (byteSize % BLOCK)) % BLOCK;
+const recordSize = (byteSize: number) =>
+  BLOCK + Math.ceil(byteSize / BLOCK) * BLOCK;
 
 function sha256Of(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -90,12 +96,12 @@ function sha256Of(bytes: Uint8Array): string {
 export function planArchive(
   manifest: OffboardingManifest,
   entries: readonly OffboardingEntry[],
-): ArchiveMember[] {
-  const members = new Map<string, ArchiveMember>();
+  partBytes: number,
+): ArchivePlan {
+  const members = new Map<string, PlannedMember>();
   const rows: object[] = [];
   const files: object[] = [];
   const refusedFiles: object[] = [];
-  const { tenantId } = manifest;
 
   for (const entry of entries) {
     if (entry.kind === "rows") {
@@ -106,11 +112,8 @@ export function planArchive(
         path,
         byteSize,
         sha256,
-        source: {
-          bucket: TENANT_EXPORT_BUCKET,
-          key: entry.storageKey,
-          tenantId,
-        },
+        bucket: TENANT_EXPORT_BUCKET,
+        key: entry.storageKey,
       });
       continue;
     }
@@ -129,129 +132,211 @@ export function planArchive(
       const { bucket, key, sha256, byteSize } = file;
       const path = memberPath(bucket, key, sha256);
       files.push({ path, ...file });
-      members.set(path, {
-        path,
-        byteSize,
-        sha256,
-        source: { bucket, key, tenantId },
-      });
+      members.set(path, { path, byteSize, sha256, bucket, key });
     }
   }
 
-  const contents = Buffer.from(
-    `${JSON.stringify({ ...manifest, rows, files, refusedFiles }, null, 2)}\n`,
-  );
+  const content = `${JSON.stringify({ ...manifest, rows, files, refusedFiles }, null, 2)}\n`;
+  const contentBytes = Buffer.from(content);
+  let offset = 0;
 
-  return [
+  const placed = [
     {
       path: "manifest.json",
-      byteSize: contents.byteLength,
-      sha256: sha256Of(contents),
-      source: contents,
+      byteSize: contentBytes.byteLength,
+      sha256: sha256Of(contentBytes),
+      content,
     },
     ...members.values(),
-  ];
+  ].map((member) => {
+    const at = offset;
+    offset += recordSize(member.byteSize);
+
+    return { ...member, offset: at };
+  });
+
+  return {
+    partBytes,
+    writtenAt: Math.floor(Date.parse(manifest.startedAt) / 1000),
+    byteSize: offset + BLOCK * 2,
+    members: placed,
+  };
 }
 
-async function* memberBytes(
+export const beginArchive = (): ArchiveProgress => ({
+  completedParts: [],
+  nextEntryIndex: 0,
+  nextEntryOffset: 0,
+  nextPartIndex: 1,
+  totalBytesWritten: 0,
+  sha256State: new ResumableSha256().state(),
+  entrySha256State: null,
+});
+
+interface Slice {
+  from: number;
+  to: number;
+  into: Uint8Array;
+}
+
+async function copySource(
   storage: TenantExportStorage,
-  member: ArchiveMember,
-): AsyncGenerator<Uint8Array> {
-  if (member.source instanceof Uint8Array) {
-    yield member.source;
+  tenantId: string,
+  member: Extract<ArchiveMember, { key: string }>,
+  { from, to, into }: Slice,
+  saved: Sha256State | null,
+): Promise<Sha256State> {
+  const last = to === member.byteSize;
 
-    return;
-  }
-
-  const { bucket, key, tenantId } = member.source;
-  const body = await storage.read(bucket, key, tenantId);
+  const body = await storage.read(
+    member.bucket,
+    member.key,
+    tenantId,
+    from === 0 && last ? undefined : { from, to: last ? to + 1 : to },
+  );
 
   if (!body) {
     throw new ArchiveSourceChangedError(`${member.path} is no longer stored`);
   }
 
-  const hash = createHash("sha256");
+  const hash = new ResumableSha256(saved ?? undefined);
   let received = 0;
 
   for await (const chunk of body) {
+    const room = into.subarray(received);
     received += chunk.byteLength;
 
-    if (received > member.byteSize) {
+    if (chunk.byteLength > room.byteLength) {
       break;
     }
 
+    room.set(chunk);
     hash.update(chunk);
-    yield chunk;
   }
 
-  if (received !== member.byteSize || hash.digest("hex") !== member.sha256) {
+  if (received > to - from && !last) {
+    throw new Error("Storage sent more than the bytes that were asked for.");
+  }
+
+  if (received !== to - from || (last && hash.digestHex() !== member.sha256)) {
     throw new ArchiveSourceChangedError(
       `${member.path} changed after it was read`,
     );
   }
+
+  return hash.state();
 }
 
-export async function* archiveBytes(
+async function copyRecord(
   storage: TenantExportStorage,
-  members: readonly ArchiveMember[],
-  writtenAt: number,
-): AsyncGenerator<Uint8Array> {
-  for (const member of members) {
-    yield tarHeader(member.path, member.byteSize, writtenAt);
-    yield* memberBytes(storage, member);
-
-    if (padding(member.byteSize) > 0) {
-      yield new Uint8Array(padding(member.byteSize));
-    }
+  tenantId: string,
+  plan: ArchivePlan,
+  member: ArchiveMember,
+  { from, to, into }: Slice,
+  saved: Sha256State | null,
+): Promise<Sha256State | null> {
+  if (from < BLOCK) {
+    into.set(
+      tarHeader(member.path, member.byteSize, plan.writtenAt).subarray(
+        from,
+        to,
+      ),
+    );
   }
 
-  yield new Uint8Array(BLOCK * 2);
+  const dataEnd = BLOCK + member.byteSize;
+  const start = Math.max(from, BLOCK);
+  const end = Math.min(to, dataEnd);
+  const reachesEnd = from < dataEnd && to >= dataEnd;
+
+  if (end <= start && !reachesEnd) {
+    return null;
+  }
+
+  const data = {
+    from: start - BLOCK,
+    to: end - BLOCK,
+    into: into.subarray(start - from, end - from),
+  };
+
+  if ("content" in member) {
+    data.into.set(Buffer.from(member.content).subarray(data.from, data.to));
+
+    return null;
+  }
+
+  const state = await copySource(storage, tenantId, member, data, saved);
+
+  return reachesEnd ? null : state;
 }
 
-export function archiveByteSize(members: readonly ArchiveMember[]): number {
-  return members.reduce(
-    (total, { byteSize }) => total + BLOCK + byteSize + padding(byteSize),
-    BLOCK * 2,
-  );
-}
+export async function buildNextPart(
+  storage: TenantExportStorage,
+  tenantId: string,
+  plan: ArchivePlan,
+  progress: ArchiveProgress,
+): Promise<{
+  bytes: Uint8Array;
+  next: Omit<ArchiveProgress, "completedParts" | "nextPartIndex">;
+}> {
+  const begin = progress.totalBytesWritten;
+  const end = Math.min(begin + plan.partBytes, plan.byteSize);
+  const bytes = new Uint8Array(end - begin);
 
-export async function* partsOf(
-  source: AsyncIterable<Uint8Array>,
-  byteSize: number,
-  maxPartBytes: number,
-): AsyncGenerator<Uint8Array> {
-  let unplanned = byteSize;
-  let part = new Uint8Array(0);
-  let filled = 0;
+  let {
+    nextEntryIndex: index,
+    nextEntryOffset: from,
+    entrySha256State: saved,
+  } = progress;
 
-  for await (const chunk of source) {
-    let rest = chunk;
+  let member = plan.members[index];
 
-    while (rest.byteLength > 0) {
-      if (filled === part.byteLength) {
-        part = new Uint8Array(Math.min(maxPartBytes, unplanned));
-        unplanned -= part.byteLength;
-        filled = 0;
-      }
+  if (member && member.offset + from !== begin) {
+    throw new Error("The saved position does not fit the archive's plan.");
+  }
 
-      if (part.byteLength === 0) {
-        throw new Error("An archive is longer than its plan.");
-      }
+  while (member && member.offset + from < end) {
+    const length = recordSize(member.byteSize);
+    const to = Math.min(length, end - member.offset);
 
-      const taken = rest.subarray(0, part.byteLength - filled);
-      part.set(taken, filled);
-      filled += taken.byteLength;
-      rest = rest.subarray(taken.byteLength);
+    saved = await copyRecord(
+      storage,
+      tenantId,
+      plan,
+      member,
+      {
+        from,
+        to,
+        into: bytes.subarray(
+          member.offset + from - begin,
+          member.offset + to - begin,
+        ),
+      },
+      saved,
+    );
 
-      if (filled === part.byteLength) {
-        yield part;
-      }
+    if (to < length) {
+      from = to;
+      break;
     }
+
+    from = 0;
+    index += 1;
+    member = plan.members[index];
   }
 
-  if (unplanned > 0 || filled < part.byteLength) {
-    throw new Error("An archive is shorter than its plan.");
-  }
+  return {
+    bytes,
+    next: {
+      nextEntryIndex: index,
+      nextEntryOffset: from,
+      totalBytesWritten: end,
+      sha256State: new ResumableSha256(progress.sha256State)
+        .update(bytes)
+        .state(),
+      entrySha256State: saved,
+    },
+  };
 }
 
 export async function measureBytes(

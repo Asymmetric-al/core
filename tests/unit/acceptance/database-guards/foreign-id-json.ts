@@ -169,6 +169,18 @@ const exportedFiles: JsonArgument = {
   value: [],
 };
 
+const archivePlan: JsonArgument = {
+  namesNoRow:
+    "The plan an operator's server made from the export's own finished steps, kept as it was sent",
+  value: {},
+};
+
+const archiveProgress: JsonArgument = {
+  namesNoRow:
+    "Names stored parts only, each at the key the database works out from the export itself",
+  value: { completedParts: [], totalBytesWritten: 0 },
+};
+
 const jsonArguments = {
   "activate_accounting_fund_mapping.changes": {
     names: (organization) => [
@@ -260,6 +272,8 @@ const jsonArguments = {
   },
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
+  "save_tenant_offboarding_archive.plan": archivePlan,
+  "save_tenant_offboarding_archive.progress": archiveProgress,
   "finish_tenant_offboarding_step.files": exportedFiles,
   "finish_tenant_offboarding_step.parts": archiveParts,
   "resume_data_import.left_out_fields": importFields,

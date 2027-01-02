@@ -136,14 +136,23 @@ export async function runStartPrivateFile(
   return { fileId: file.file_id, uploadUrl: data.signedUrl };
 }
 
+export interface ByteRange {
+  readonly from: number;
+  readonly to: number;
+}
+
 export async function openBytes(
   admin: AdminSupabaseClient,
   { bucket, object_key: key }: Location,
+  range?: ByteRange,
 ): Promise<ReadableStream<Uint8Array> | null> {
-  const { data, error } = await admin.storage
-    .from(bucket)
-    .download(key)
-    .asStream();
+  const files = admin.storage.from(bucket);
+
+  if (range) {
+    files.setHeader("range", `bytes=${range.from}-${range.to - 1}`);
+  }
+
+  const { data, error } = await files.download(key).asStream();
 
   if (!error) {
     return data;
@@ -151,6 +160,10 @@ export async function openBytes(
 
   if (MISSING_OBJECT.test(error.message)) {
     return null;
+  }
+
+  if (range && (error.status === 416 || error.statusCode === "416")) {
+    return new Blob([]).stream();
   }
 
   throw storageUnavailable(error.status);

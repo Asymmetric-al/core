@@ -191,6 +191,8 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_assignments",
     "start_tenant_offboarding_export.recipient_user_id":
       "staff membership:user_id",
+    "save_tenant_offboarding_archive.claim_id":
+      "private.tenant_offboarding_export_steps:claim_id",
     "finish_tenant_offboarding_step.claim_id":
       "private.tenant_offboarding_export_steps:claim_id",
     "confirm_reply_mailbox_check.check_id": "private.reply_mailbox_checks",

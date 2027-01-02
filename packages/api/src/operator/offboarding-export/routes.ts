@@ -34,6 +34,10 @@ const REFUSALS = new Map([
     "An export of this organization is not finished. Continue that one.",
   ],
   ["EXPORT_NOT_PAUSED", "Only a paused export can be resumed."],
+  [
+    "STEPS_UNFINISHED",
+    "Another step of this export is not finished. Continue the export.",
+  ],
   ["STEP_RECLAIMED", "Another run took over this step. Continue the export."],
 ]);
 

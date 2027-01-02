@@ -4,15 +4,13 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
-  archiveBytes,
   ArchiveSourceChangedError,
+  beginArchive,
+  buildNextPart,
   planArchive,
 } from "../../../../packages/api/src/operator/offboarding-export/archive";
 import type { OffboardingEntry } from "../../../../packages/api/src/operator/offboarding-export/contract";
-import {
-  collectBytes,
-  MemoryExportStorage,
-} from "../../acceptance/issue-2683/memory-export-storage";
+import { MemoryExportStorage } from "../../acceptance/issue-2683/memory-export-storage";
 
 const MANIFEST = {
   exportId: "00000000-0000-4000-8000-0000000000e1",
@@ -20,7 +18,7 @@ const MANIFEST = {
   startedAt: "2027-01-02T03:04:05+00:00",
 };
 
-const WRITTEN_AT = Date.parse(MANIFEST.startedAt) / 1000;
+const PART_BYTES = 1024 * 1024;
 
 const sha256 = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -48,9 +46,14 @@ async function build(
   storage: MemoryExportStorage,
   entries: OffboardingEntry[],
 ) {
-  return await collectBytes(
-    archiveBytes(storage, planArchive(MANIFEST, entries), WRITTEN_AT),
+  const { bytes } = await buildNextPart(
+    storage,
+    MANIFEST.tenantId,
+    planArchive(MANIFEST, entries, PART_BYTES),
+    beginArchive(),
   );
+
+  return Buffer.from(bytes);
 }
 
 describe("AL-2683: the archive of an organization export", () => {
@@ -74,7 +77,12 @@ describe("AL-2683: the archive of an organization export", () => {
     "stores %j under its digest, so unpacking writes inside the folder",
     (key) => {
       const storage = new MemoryExportStorage();
-      const members = planArchive(MANIFEST, [fileEntry(storage, [key])]);
+
+      const { members } = planArchive(
+        MANIFEST,
+        [fileEntry(storage, [key])],
+        PART_BYTES,
+      );
 
       expect(members.map(({ path }) => path)).toEqual([
         "manifest.json",
@@ -112,23 +120,27 @@ describe("AL-2683: the archive of an organization export", () => {
   });
 
   it("names a file it could not find, and holds no bytes for it", () => {
-    const members = planArchive(MANIFEST, [
-      {
-        kind: "files",
-        files: [
-          {
-            bucket: "gift-files",
-            key: "a/lost.pdf",
-            recordedSha256: null,
-            missing: true,
-          },
-        ],
-      },
-    ]);
+    const { members } = planArchive(
+      MANIFEST,
+      [
+        {
+          kind: "files",
+          files: [
+            {
+              bucket: "gift-files",
+              key: "a/lost.pdf",
+              recordedSha256: null,
+              missing: true,
+            },
+          ],
+        },
+      ],
+      PART_BYTES,
+    );
 
     expect(members).toHaveLength(1);
-    const manifest = members[0]?.source;
-    assert.ok(manifest instanceof Uint8Array);
-    expect(Buffer.from(manifest).toString()).toContain("a/lost.pdf");
+    const [manifest] = members;
+    assert.ok(manifest && "content" in manifest);
+    expect(manifest.content).toContain("a/lost.pdf");
   });
 });

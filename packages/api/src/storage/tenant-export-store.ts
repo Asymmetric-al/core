@@ -1,6 +1,7 @@
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 import { openBytes } from "./private-file-store";
+import type { ByteRange } from "./private-file-store";
 import { isAlreadyStored } from "./receipt-file-store";
 import {
   encodedExportKey,
@@ -16,6 +17,7 @@ export interface TenantExportStorage {
     bucket: string,
     key: string,
     tenantId: string,
+    range?: ByteRange,
   ) => Promise<ReadableStream<Uint8Array> | null>;
   readArchivePart: (
     key: string,
@@ -32,15 +34,21 @@ export interface TenantExportStorage {
 export function createTenantExportStorage(
   admin: AdminSupabaseClient,
 ): TenantExportStorage {
-  const read: TenantExportStorage["read"] = async (bucket, key, tenantId) => {
+  const read: TenantExportStorage["read"] = async (
+    bucket,
+    key,
+    tenantId,
+    range,
+  ) => {
     if (exportKeyRefusal(tenantId, bucket, key)) {
       throw new Error("An export reads only its organization's own files.");
     }
 
-    return await openBytes(admin, {
-      bucket,
-      object_key: encodedExportKey(key),
-    });
+    return await openBytes(
+      admin,
+      { bucket, object_key: encodedExportKey(key) },
+      range,
+    );
   };
 
   return {

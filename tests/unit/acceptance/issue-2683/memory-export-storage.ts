@@ -1,3 +1,4 @@
+import type { ByteRange } from "../../../../packages/api/src/storage/private-file-store";
 import type { TenantExportStorage } from "../../../../packages/api/src/storage/tenant-export-store";
 
 interface StoredObject {
@@ -20,6 +21,7 @@ export class MemoryExportStorage implements TenantExportStorage {
   readonly objects = new Map<string, Buffer>();
   readonly writes: string[] = [];
   readonly reads: string[] = [];
+  readonly ranges: (ByteRange & { name: string })[] = [];
   beforeWrite: ((key: string) => Promise<void>) | null = null;
   objectLimit: number;
 
@@ -31,11 +33,25 @@ export class MemoryExportStorage implements TenantExportStorage {
     this.objects.set(`${bucket}/${key}`, bytes);
   }
 
-  async read(bucket: string, key: string) {
-    this.reads.push(`${bucket}/${key}`);
-    const bytes = this.objects.get(`${bucket}/${key}`);
+  async read(
+    bucket: string,
+    key: string,
+    _tenantId?: string,
+    range?: ByteRange,
+  ): Promise<ReadableStream<Uint8Array> | null> {
+    const name = `${bucket}/${key}`;
+    this.reads.push(name);
+    const bytes = this.objects.get(name);
 
-    return bytes ? new Blob([new Uint8Array(bytes)]).stream() : null;
+    if (!bytes) {
+      return null;
+    }
+
+    const { from, to } = range ?? { from: 0, to: bytes.byteLength };
+    const sent = bytes.subarray(from, to);
+    this.ranges.push({ name, from, to: from + sent.byteLength });
+
+    return new Blob([new Uint8Array(sent)]).stream();
   }
 
   async readArchivePart(key: string) {

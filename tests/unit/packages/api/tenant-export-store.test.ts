@@ -144,6 +144,57 @@ describe("AL-2683: the storage of organization exports", () => {
     ).resolves.toBeNull();
   });
 
+  it("asks for only the bytes of a range, and for the whole object without one", async () => {
+    const ranges: (string | null)[] = [];
+
+    const client = createClient<Database>(
+      "https://storage.example.test",
+      "service-key",
+      {
+        global: {
+          fetch: async (input, init) => {
+            ranges.push(new Request(input, init).headers.get("range"));
+
+            return new Response("bytes", { status: 206 });
+          },
+        },
+      },
+    );
+
+    const store = createTenantExportStorage(client);
+    const key = `${TENANT}/b.pdf`;
+    await store.read("gift-files", key, TENANT, { from: 100, to: 250 });
+    await store.read("gift-files", key, TENANT);
+
+    expect(ranges).toEqual(["bytes=100-249", null]);
+  });
+
+  it.each([400, 416])(
+    "answers no bytes for a range past the end of a shorter object (HTTP %i)",
+    async (status) => {
+      const { store } = storeThatAnswers(() =>
+        Response.json(
+          {
+            statusCode: "416",
+            error: "invalid_range",
+            message: "invalid range provided",
+          },
+          { status },
+        ),
+      );
+
+      const body = await store.read("gift-files", `${TENANT}/b.pdf`, TENANT, {
+        from: 100,
+        to: 250,
+      });
+
+      await expect(new Response(body).text()).resolves.toBe("");
+      await expect(
+        store.read("gift-files", `${TENANT}/b.pdf`, TENANT),
+      ).rejects.toThrow("File storage is unavailable");
+    },
+  );
+
   it("has no way to remove an object", () => {
     const { store } = storeThatAnswers(() => Response.json({}));
 

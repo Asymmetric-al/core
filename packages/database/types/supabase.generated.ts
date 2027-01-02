@@ -28629,6 +28629,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      save_tenant_offboarding_archive: {
+        Args: {
+          p_claim_id: string | null;
+          p_export_id: string | null;
+          p_plan: Json | null;
+          p_progress: Json | null;
+        };
+        Returns: Json;
+      };
       save_workspace_guide_draft: {
         Args: {
           p_command_id: string | null;

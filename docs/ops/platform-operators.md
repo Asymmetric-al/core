@@ -469,7 +469,7 @@ An export copies a closed organization's records and files into one archive, for
 There is no screen or background worker yet: call the routes from the operations address's own page, with `content-type: application/json`.
 
 1. Start it. `POST /api/operator/offboarding-exports` with `tenantId`, `recipientUserId`, `reason` (1 to 500 characters) and `idempotencyKey`. The same key with the same recipient and reason answers the same export.
-2. Run it. `POST /api/operator/offboarding-exports/{exportId}/step` with `{}` does one step. Repeat while `status` is `running`, including when `step` is `null`. A repeated or interrupted call is safe. The last step builds the archive and needs the longest time.
+2. Run it. `POST /api/operator/offboarding-exports/{exportId}/step` with `{}` does one step. Repeat while `status` is `running`, including when `step` is `null`. A repeated or interrupted call is safe. The last step builds the archive over many calls: each writes at most one part of 32 MiB, saves its progress and answers `running` with the same step name, `archive:tar:000001`, until the last part makes the export `ready`.
 3. Read the progress. `GET /api/operator/offboarding-exports?tenantId={tenantId}` gives the steps done, the counts, `missingFileCount` and `refusedFileCount`. A missing file is one that a record or Storage names but that could not be read. A refused file was not asked for, because its name is not plain (`unsafe_key`) or lies outside the organization's own folder (`outside_organization`). The archive's `manifest.json` lists both: a missing file by its name, and a refused one under `refusedFiles` by its bucket, the reason and the SHA-256 digest of its name, since the name may point at another organization.
 4. When `status` is `ready`, tell the recipient to sign in with their password on Core's own admin address and to open the download there within ten minutes. Nobody else can download it, operators included. Each download is recorded. The paths depend on `CORE_SERVE_UNDER_PATHS`:
 
@@ -478,10 +478,10 @@ There is no screen or background worker yet: call the routes from the operations
    | Off (the default)        | `/login`       | `/api/offboarding-exports/{exportId}/download`       |
    | `1`                      | `/admin/login` | `/admin/api/offboarding-exports/{exportId}/download` |
 
-| Status   | Meaning                                                                                                                                                                                  |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `paused` | The operator it ran for left the list. Another operator sends `POST /api/operator/offboarding-exports/{exportId}/resume` with a `reason` and carries on. Finished steps are not repeated |
-| `failed` | A file changed or vanished after it was read, so the archive would not match its manifest. `failureReason` names it. Start a new export with a new key                                   |
+| Status   | Meaning                                                                                                                                                                                                                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paused` | The operator it ran for left the list. Another operator sends `POST /api/operator/offboarding-exports/{exportId}/resume` with a `reason` and carries on. Finished steps are not repeated                                                                                                                         |
+| `failed` | A file changed or vanished after it was read, so the archive would not match its manifest, and `failureReason` names the file. Or `failureReason` is `another archive is stored under this export`: an object that this export did not write lies where its next part belongs. Start a new export with a new key |
 
 The archive is a `.tar` file: `manifest.json` with every digest, `rows/<table>/<page>.ndjson` and `files/<bucket>/<key>`. It holds the tables of `public` and `cms`. It leaves out the tables of `private`, `authz` and `platform` (accounting, field accounts, expenses and sealed Member Care among them), and the columns the manifest names: secrets, raw provider requests and answers, and what Member Care notes on a missionary. Raw webhook events of the payment provider are left out whole.
 
@@ -500,8 +500,10 @@ The manifest's `notIncluded` says so in the same words for every organization. I
 **Large archives are stored in parts.** Supabase Storage takes no object above the project's upload limit, 50 MiB by default (`file_size_limit` in `supabase/config.toml`). Core therefore stores the archive in the private bucket `tenant-exports` as `{tenantId}/{exportId}/archive.part-00001.bin`, `archive.part-00002.bin` and so on, each at most 32 MiB. The export's record lists the parts in order, each with its size and SHA-256 digest, next to the size and digest of the whole archive.
 
 - The recipient still downloads one `.tar` file. The server sends the parts one after another, without a Storage address, and checks each part and then the whole archive against the record. If a part is missing or differs, the download breaks off before its last bytes: the file is incomplete, so tell the recipient not to use it.
-- If the last step is interrupted, run it again. It keeps the parts that are already stored.
-- Keep the project's upload limit at 32 MiB or more. Below that, a full part can't be stored and the step answers `500`. Raise the limit, then run the step again.
+- The first call of the last step fixes what the archive holds: the tables, the exact `manifest.json` and every row page and file with its size and digest. A table that a migration adds after that is not in this export. Start a new export if the recipient needs it.
+- Each call stores one part and saves where the next one starts. An interrupted call, a pause or a change of operator repeats no saved part and reads none of its sources again. Only the part that was being written is built again, and if it was already stored, its bytes are checked and kept.
+- `409 STEPS_UNFINISHED` means another step was not finished when the archive was about to be completed. Run the next step.
+- Keep the project's upload limit at 32 MiB or more. Below that, a full part can't be stored and the step answers `500`. Raise the limit, then run the step again. An export keeps the part size it began with.
 
 ### Check the result
 

@@ -60,25 +60,6 @@ async function openPart(
   return body.pipeThrough(onlyTheRecordedBytes(part.bytes, part.sha256));
 }
 
-function streamOf(
-  chunks: AsyncGenerator<Uint8Array>,
-): ReadableStream<Uint8Array> {
-  return new ReadableStream({
-    async pull(controller) {
-      const next = await chunks.next();
-
-      if (next.done) {
-        controller.close();
-      } else {
-        controller.enqueue(next.value);
-      }
-    },
-    async cancel() {
-      await chunks.return(undefined);
-    },
-  });
-}
-
 async function openArchive(
   storage: TenantExportStorage,
   owner: ExportOwner,
@@ -88,17 +69,46 @@ async function openArchive(
     throw new Error("A finished export has no archive.");
   }
 
-  const opened = await openPart(storage, owner, first);
+  let active = (await openPart(storage, owner, first)).getReader();
+  let cancelled = false;
 
-  async function* chunks() {
-    yield* opened;
+  return new ReadableStream({
+    async pull(controller) {
+      let next = await active.read();
 
-    for (const part of others) {
-      yield* await openPart(storage, owner, part);
-    }
-  }
+      while (next.done) {
+        const part = others.shift();
 
-  return streamOf(chunks());
+        if (cancelled || !part) {
+          break;
+        }
+
+        active = (await openPart(storage, owner, part)).getReader();
+
+        if (cancelled) {
+          await active.cancel();
+
+          return;
+        }
+
+        next = await active.read();
+      }
+
+      if (cancelled) {
+        return;
+      }
+
+      if (next.done) {
+        controller.close();
+      } else {
+        controller.enqueue(next.value);
+      }
+    },
+    async cancel(reason) {
+      cancelled = true;
+      await active.cancel(reason);
+    },
+  });
 }
 
 async function download(

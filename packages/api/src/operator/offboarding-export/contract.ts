@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { exportKeyRefusals } from "../../storage/tenant-export-key";
 
+import { sha256StateSchema } from "./resumable-sha256";
+
 const sha256 = z.string().regex(/^[\da-f]{64}$/);
 const count = z.number().int().nonnegative();
 
@@ -70,6 +72,54 @@ const manifestSchema = z.looseObject({
 
 export type OffboardingManifest = z.infer<typeof manifestSchema>;
 
+const archivePartSchema = z.object({
+  index: z.number().int().positive(),
+  key: z.string().min(1),
+  bytes: z.number().int().positive(),
+  sha256,
+});
+
+export type ArchivePart = z.infer<typeof archivePartSchema>;
+
+const plannedMember = {
+  path: z.string().min(1),
+  byteSize: count,
+  sha256,
+  offset: count,
+};
+
+const archiveMemberSchema = z.union([
+  z.object({ ...plannedMember, content: z.string() }),
+  z.object({
+    ...plannedMember,
+    bucket: z.string().min(1),
+    key: z.string().min(1),
+  }),
+]);
+
+export type ArchiveMember = z.infer<typeof archiveMemberSchema>;
+
+const archivePlanSchema = z.object({
+  partBytes: z.number().int().positive(),
+  writtenAt: count,
+  byteSize: z.number().int().positive(),
+  members: z.array(archiveMemberSchema).min(1),
+});
+
+export type ArchivePlan = z.infer<typeof archivePlanSchema>;
+
+const archiveProgressSchema = z.object({
+  completedParts: z.array(archivePartSchema),
+  nextEntryIndex: count,
+  nextEntryOffset: count,
+  nextPartIndex: z.number().int().positive(),
+  totalBytesWritten: count,
+  sha256State: sha256StateSchema,
+  entrySha256State: sha256StateSchema.nullable(),
+});
+
+export type ArchiveProgress = z.infer<typeof archiveProgressSchema>;
+
 const stepSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("rows"),
@@ -88,6 +138,8 @@ const stepSchema = z.discriminatedUnion("kind", [
     kind: z.literal("archive"),
     ...claimed,
     manifest: manifestSchema,
+    plan: archivePlanSchema.nullable(),
+    progress: archiveProgressSchema.nullable(),
   }),
 ]);
 
@@ -102,6 +154,11 @@ export const claimAnswerSchema = z.object({
 export const finishAnswerSchema = z.object({
   status: exportStatus,
   recorded: z.boolean(),
+});
+
+export const savedAnswerSchema = z.object({
+  status: exportStatus,
+  saved: z.boolean(),
 });
 
 const entrySchema = z.discriminatedUnion("kind", [
@@ -126,15 +183,6 @@ export const entriesAnswerSchema = z.object({
   status: exportStatus,
   entries: z.array(entrySchema),
 });
-
-const archivePartSchema = z.object({
-  index: z.number().int().positive(),
-  key: z.string().min(1),
-  bytes: z.number().int().positive(),
-  sha256,
-});
-
-export type ArchivePart = z.infer<typeof archivePartSchema>;
 
 export const downloadAnswerSchema = z
   .object({
