@@ -30,7 +30,13 @@ import {
   withholdLogin,
 } from "./remaining-staff-readers-harness";
 import type { Protection } from "./remaining-staff-readers-harness";
-import { inCommand } from "./retained-author-names-harness";
+import {
+  AGENT_NAME,
+  inCommand,
+  leavesRecords,
+  runRemainingStaffReaders,
+  supportReply,
+} from "./retained-author-names-harness";
 import { q } from "./staff-names-harness";
 import type { StaffNames } from "./staff-names-harness";
 
@@ -254,6 +260,86 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    describe("who signs a Support reply", () => {
+      async function agent(f: StaffNames) {
+        const { tenant, staff } = f.ids.A;
+        const { user } = staff.development;
+        await leavesRecords(db, f, "A", user);
+        const before = await supportReply(db, tenant, user);
+        expect(before).toEqual({
+          name: AGENT_NAME,
+          email: `agent-${user}@example.test`,
+          avatar_url: "https://photos.example.test/agent.png",
+          mark: null,
+        });
+
+        return { tenant, user, before };
+      }
+
+      const marked: unknown = expect.stringMatching(/^worker_[0-9a-f]{64}$/);
+
+      it.each(UNPUBLISHED)(
+        "is the alias or no name, without address or picture, for an agent at level $level who must not be published (alias $alias)",
+        async ({ level, alias, unpublished }) => {
+          const { tenant, user } = await agent(await erasureWorld(db));
+          await protectedPerson(db, tenant, user, {
+            level,
+            alias,
+            unpublished,
+          });
+          await expect(supportReply(db, tenant, user)).resolves.toEqual({
+            name: alias,
+            email: null,
+            avatar_url: null,
+            mark: marked,
+          });
+        },
+      );
+
+      it("stays as it was for an agent who may be published", async () => {
+        const { tenant, user, before } = await agent(await erasureWorld(db));
+        await protectedPerson(db, tenant, user, {
+          level: "standard",
+          alias: "Birch",
+          unpublished: false,
+        });
+        await expect(supportReply(db, tenant, user)).resolves.toEqual(before);
+      });
+
+      it.each(LEVELS)(
+        "stays as it was before this migration for a %s field worker, published or not",
+        async (level) => {
+          const f = await erasureWorld(db);
+          const { tenant, workers } = f.ids.A;
+          const { user, party } = workers[level];
+          await leavesRecords(db, f, "A", user);
+
+          const both = async () => {
+            const answers = [];
+
+            for (const hidden of [false, true]) {
+              await db.query(
+                "update public.parties set do_not_publish = $2 where id = $1",
+                [party, hidden],
+              );
+              answers.push(await supportReply(db, tenant, user));
+            }
+
+            return answers;
+          };
+
+          const now = await both();
+          expect(now[1]).toMatchObject({
+            email: null,
+            avatar_url: null,
+            mark: marked,
+          });
+          await runRemainingStaffReaders(db, true);
+          await expect(both()).resolves.toEqual(now);
+        },
+      );
+    });
+
     describe("the photo in the Member Care directory", () => {
       const photos = async (f: StaffNames) => {
         const { rows, code, message } = await f.ask(
@@ -287,6 +373,26 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "update public.parties set do_not_publish = true where id = $1",
           [f.ids.A.workers.standard.party],
+        );
+        await expect(photos(f)).resolves.toMatchObject({
+          standard: null,
+          sensitive: photoOf(f, "sensitive"),
+        });
+      });
+
+      it("is left out when a record merged into the worker's must not be published", async () => {
+        const f = await erasureWorld(db);
+        const { tenant, staff, workers } = f.ids.A;
+
+        const other = await protectedPerson(db, tenant, staff.hr.user, {
+          level: "standard",
+          alias: null,
+          unpublished: true,
+        });
+
+        await db.query(
+          "update public.parties set merged_into_party_id = $2 where id = $1",
+          [other, workers.standard.party],
         );
         await expect(photos(f)).resolves.toMatchObject({
           standard: null,

@@ -5,12 +5,13 @@
 | `private.shown_staff_name(uuid,uuid,text)` | INVOKER  | `postgres` (owner), `tenant_guard` |
 | `private.unpublished_login(uuid,uuid)`     | INVOKER  | `postgres` (owner), `tenant_guard` |
 
-`20270357366963_al2687_remaining_staff_readers.sql` adds both functions. `private.shown_staff_name` gives a name back, or the public alias or "Name withheld" when `private.withheld_login` says that the organization withholds the login. `private.unpublished_login` says whether a person must not be published, for Support. Both run with the rights of their caller: for `tenant_guard`, row security limits what they read to the organization of the command. No request or service role can run them.
+`20270357366963_al2687_remaining_staff_readers.sql` adds both functions. `private.shown_staff_name` gives a name back, or the public alias or "Name withheld" when `private.withheld_login` says that the organization withholds the login. `private.unpublished_login` says whether a person must not be published, for Support and the Member Care directory. Both run with the rights of their caller: for `tenant_guard`, row security limits what they read to the organization of the command. No request or service role can run them.
 
-The migration also changes the text of seventeen functions. Their signatures, owners, security modes and grants stay as they were:
+The migration also changes the text of eighteen functions. Their signatures, owners, security modes and grants stay as they were:
 
 - `private.posted_gift_change_history(uuid,uuid)`
 - `private.support_person_name(uuid,uuid)` and `private.support_staff(uuid,uuid)`
+- `private.support_reply_author(uuid,uuid)`
 - `public.member_care_directory_rows(uuid,uuid,integer)`
 - `platform.tenant_operators(uuid)`
 - `tenant_guard.sealed_care_case(uuid,uuid,integer)`

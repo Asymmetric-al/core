@@ -463,7 +463,8 @@ cannot store a reply that looks sent, and a reply goes out like this
 
 Staff can be field workers too. One who goes by another name in public, or must
 not be shown there, signs a reply with that public name or with none, and without
-their own address or picture (`private.support_reply_author`). A reply that still
+their own address or picture (`private.support_reply_author`). The same holds for
+staff who are no field workers but must not be published. A reply that still
 waits does not go out when that name changes.
 
 Before the database takes a reply, and before each call to the provider, it checks

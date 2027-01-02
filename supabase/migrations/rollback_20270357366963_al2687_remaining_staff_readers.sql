@@ -26,8 +26,9 @@ BEGIN
       ('platform.tenant_operators(uuid)', '3e8dae701287751bfe2bf0a67f637032'),
       ('private.posted_gift_change_history(uuid,uuid)', '634342658a5815271f5fbb57a3ea3a84'),
       ('private.support_person_name(uuid,uuid)', '138f9fe98ba2bbdda07074a33d6b7c5c'),
+      ('private.support_reply_author(uuid,uuid)', 'd52a3d18e6316de848f86f1121a34fd9'),
       ('private.support_staff(uuid,uuid)', '90f96f98262015d396ab6a3189311489'),
-      ('public.member_care_directory_rows(uuid,uuid,integer)', '7f2987dcd4f2e1f364cb8e17c246b227'),
+      ('public.member_care_directory_rows(uuid,uuid,integer)', '2e1556d3f78b7114ca02d6b5d0e80d20'),
       ('tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)', 'ea86a2a730f31322a8735050689cc5e8'),
       ('tenant_guard.add_sealed_care_file(uuid,uuid,uuid,text)', 'bec609712cc4d6c13cc43f5c940f6371'),
       ('tenant_guard.create_care_private_note(uuid,uuid,text)', '9fbde9ac5cd2d45efd26e60a1e3cdd80'),
@@ -81,6 +82,7 @@ $q$),
         WHEN pa.security_level IN ('standard', 'sensitive') AND NOT pa.do_not_publish
          AND p.avatar_url IS NOT NULL
          AND NOT EXISTS (SELECT FROM private.withheld_login(m.tenant_id, p.user_id))
+         AND NOT EXISTS (SELECT FROM private.unpublished_login(m.tenant_id, p.user_id))
         THEN p.avatar_url
       END,
 $q$,
@@ -96,6 +98,30 @@ $q$,
                JOIN public.parties AS p ON p.tenant_id = w.tenant_id AND p.id = w.party_id
               WHERE l.tenant_id = p_tenant_id AND l.user_id = ANY (private.person_logins(live.id))
                 AND (p.security_level IN ('standard', 'sensitive') AND NOT p.do_not_publish) IS NOT TRUE)
+$q$),
+    ('private.support_reply_author(uuid,uuid)',
+     $q$'withheld' || COALESCE(h.user_id, u.user_id)::text$q$,
+     $q$'withheld' || h.user_id::text$q$),
+    ('private.support_reply_author(uuid,uuid)',
+     $q$         CASE WHEN w.id IS NULL AND h.user_id IS NULL AND u.user_id IS NULL THEN a.email END,
+         CASE WHEN w.id IS NULL AND h.user_id IS NULL AND u.user_id IS NULL THEN a.avatar_url END,
+$q$,
+     $q$         CASE WHEN w.id IS NULL AND h.user_id IS NULL THEN a.email END,
+         CASE WHEN w.id IS NULL AND h.user_id IS NULL THEN a.avatar_url END,
+$q$),
+    ('private.support_reply_author(uuid,uuid)',
+     $q$                  WHEN w.id IS NOT NULL THEN w.name
+                  WHEN u.user_id IS NOT NULL THEN private.normalize_safety_text(u.public_alias)
+                  ELSE a.name END AS name) AS n
+$q$,
+     $q$                  WHEN w.id IS NOT NULL THEN w.name
+                  ELSE a.name END AS name) AS n
+$q$),
+    ('private.support_reply_author(uuid,uuid)',
+     $q$    LEFT JOIN LATERAL private.withheld_login(a.tenant_id, a.user_id) AS h ON true
+    LEFT JOIN LATERAL private.unpublished_login(a.tenant_id, a.user_id) AS u ON true
+$q$,
+     $q$    LEFT JOIN LATERAL private.withheld_login(a.tenant_id, a.user_id) AS h ON true
 $q$),
     ('private.support_person_name(uuid,uuid)',
      $q$           WHEN u.user_id IS NOT NULL THEN COALESCE(private.normalize_safety_text(u.public_alias),
