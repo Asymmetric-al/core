@@ -1,4 +1,9 @@
 import { isText } from "../../shared/json-coerce";
+import {
+  WITHHELD_WORKER_FUND_NAME,
+  toPublicFundProjection,
+  toPublicProjection,
+} from "../../projection/public-firewall";
 import { resolveSharedFundDisplayName } from "../contribution-shared/row-contract";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -45,10 +50,6 @@ export async function loadWorkerPublicNames(
   return names;
 }
 
-const HIDDEN_WORKER_LEVELS = new Set(["restricted", "high_risk"]);
-
-export const HIDDEN_WORKER_FUND_NAME = "Project";
-
 export interface ReceiptFundRow {
   id: string;
   name: string | null;
@@ -70,10 +71,6 @@ async function rowsOf<Row>(
   }
 
   return Array.isArray(data) ? data : [];
-}
-
-function allowsPublication(party: { do_not_publish?: boolean | null }) {
-  return party.do_not_publish === false;
 }
 
 export async function loadWorkerReceiptNames(
@@ -110,37 +107,33 @@ export async function loadWorkerReceiptNames(
       ? await rowsOf(
           supabaseAdmin
             .from("parties")
-            .select("id, do_not_publish")
+            .select("id, security_level, do_not_publish")
             .eq("tenant_id", tenantId)
             .in("id", partyIds),
           "Failed to load whether the workers a receipt names may be published.",
         )
       : [];
 
-  const publishable = new Set(
-    parties.flatMap((row) =>
-      isText(row.id) && allowsPublication(row) ? [row.id] : [],
-    ),
+  const partyById = new Map(
+    parties.flatMap((row) => (isText(row.id) ? [[row.id, row] as const] : [])),
   );
 
   const names = new Map<string, string>();
 
   for (const row of workers) {
-    const name = isText(row.worker_public_name)
-      ? row.worker_public_name.trim()
-      : "";
+    const party = isText(row.party_id) ? partyById.get(row.party_id) : null;
 
-    if (
-      isText(row.id) &&
-      isText(row.party_id) &&
-      publishable.has(row.party_id) &&
-      name
-    ) {
-      names.set(row.id, name);
+    const shown = toPublicProjection({
+      ...party,
+      public_name: row.worker_public_name,
+    });
+
+    if (isText(row.id) && shown.publishable) {
+      names.set(row.id, shown.name);
     }
   }
 
-  return (workerId) => names.get(workerId) ?? HIDDEN_WORKER_FUND_NAME;
+  return (workerId) => names.get(workerId) ?? WITHHELD_WORKER_FUND_NAME;
 }
 
 export async function loadFundPublicNames(
@@ -205,29 +198,18 @@ export async function loadFundPublicNames(
       system_purpose: fund.systemPurpose,
     });
 
-    if (!fund.missionaryId) {
-      names.set(fund.id, shown);
-      continue;
-    }
+    const partyId = fund.missionaryId
+      ? partyOf.get(fund.missionaryId)
+      : undefined;
 
-    const partyId = partyOf.get(fund.missionaryId);
-    const party = partyId ? partyById.get(partyId) : undefined;
+    const owner = fund.missionaryId
+      ? {
+          ...(partyId ? partyById.get(partyId) : undefined),
+          public_name: workerNames.get(fund.missionaryId),
+        }
+      : "organization";
 
-    if (
-      party &&
-      isText(party.security_level) &&
-      !HIDDEN_WORKER_LEVELS.has(party.security_level)
-    ) {
-      names.set(fund.id, shown);
-      continue;
-    }
-
-    const published =
-      party && allowsPublication(party)
-        ? workerNames.get(fund.missionaryId)?.trim()
-        : undefined;
-
-    names.set(fund.id, published || HIDDEN_WORKER_FUND_NAME);
+    names.set(fund.id, toPublicFundProjection({ name: shown }, owner).name);
   }
 
   return names;
