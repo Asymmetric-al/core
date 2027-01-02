@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { callFieldAccounts } from "../issue-1133/field-accounts-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -68,19 +69,57 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
-    const answersFor = async ({ cycles }: Started, closes: number) => {
-      const answers: unknown[] = [await cycles.read()];
+    const ask = async (
+      { finance, tenant, entity }: Started["org"],
+      name: string,
+      args: Parameters<typeof callFieldAccounts>[3],
+    ) => {
+      await flush(db);
+
+      const { data, error } = await callFieldAccounts(db, finance, name, {
+        p_tenant_id: tenant,
+        p_legal_entity_id: entity,
+        p_currency: "usd",
+        ...args,
+      });
+
+      expect(error).toBeNull();
+
+      return data;
+    };
+
+    const answersFor = async ({ org }: Started, closes: number) => {
+      const answers = [
+        await ask(org, "read_field_account_cycles", { p_before: null }),
+      ];
 
       for (let number = 1; number <= closes; number += 1) {
         answers.push(
-          await cycles.service.readSupportCycleStatements({
-            ...cycles.scope,
-            number: String(number),
+          await ask(org, "read_field_account_close", {
+            p_number: number,
+            p_after: null,
           }),
         );
       }
 
       return JSON.stringify(answers);
+    };
+
+    const closeAndAnswer = async ({ org, cycles }: Started) => {
+      const { review, reviewedSha256 } = await cycles.review();
+
+      const answer = JSON.stringify(
+        await ask(org, "close_field_account_cycle", {
+          p_number: review?.number ?? null,
+          p_reviewed_sha256: reviewedSha256,
+          p_command_id: randomUUID(),
+          p_correlation_id: randomUUID(),
+        }),
+      );
+
+      expect(answer).toContain("applied");
+
+      return answer;
     };
 
     const occurrencesOf = async (tenant: string) => {
@@ -151,7 +190,7 @@ describe.skipIf(!ADMIN_URL)(
           reviewedSha256: expect.stringMatching(/^[0-9a-f]{64}$/u) as unknown,
           review: { audit: { linesSha256: null, itemsSha256: null } },
         });
-        await cycles.closeNext();
+        const closed = await closeAndAnswer(started);
         await expect(cycles.read()).resolves.toMatchObject({
           answer: {
             closed: [
@@ -181,7 +220,7 @@ describe.skipIf(!ADMIN_URL)(
           review: { audit: { linesSha256: null, itemsSha256: null } },
         });
 
-        const answers = await answersFor(started, 1);
+        const answers = `${closed} ${await answersFor(started, 1)}`;
         const occurrences = await occurrencesOf(org.tenant);
         expect(occurrences).toHaveLength(6);
         expect(occurrences.filter((id) => answers.includes(id))).toEqual([]);
@@ -190,12 +229,12 @@ describe.skipIf(!ADMIN_URL)(
     it("puts a value that nobody is told into the digest of every close, also of an empty cycle", () =>
       inTx(db, async () => {
         const started = await startedOrg(db, monthStart(2));
-        const { org, water, cycles } = started;
+        const { org, water } = started;
         await chosenOn(db, org, 1, "biweekly", monthStart(3));
         await give(db, org, water.fund, 700, monthStart(2));
-        await cycles.closeNext();
-        await cycles.closeNext();
-        const answers = await answersFor(started, 2);
+        const first = await closeAndAnswer(started);
+        const second = await closeAndAnswer(started);
+        const answers = `${first} ${second} ${await answersFor(started, 2)}`;
         await role(db, null);
 
         const { rows } = await db.query(
