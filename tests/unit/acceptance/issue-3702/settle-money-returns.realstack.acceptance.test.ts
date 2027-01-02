@@ -13,6 +13,9 @@ import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import {
   dayIn,
+  giftOn,
+  refunded,
+  refundFailed,
   noonOf,
   releaseRefunds,
   stateOf,
@@ -45,6 +48,8 @@ import {
   ARRIVED,
   GIVEN,
   LEFT,
+  chargeOf,
+  releaseAll,
   atTheEndOf,
   disputeMoved,
   paidOn,
@@ -606,6 +611,133 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await settledMoney(db, org, confirming(rest));
       await expect(standing(db, org, "expense")).resolves.toStrictEqual({});
       await expect(faultsIn(db, org)).resolves.toStrictEqual(planted);
+    });
+
+    async function lostAfterRefunds(opened: boolean) {
+      const { org, water, operating } = await payoutBooks(db);
+      const processor = processorFor(db, org);
+
+      const gift = await giftOn(db, org, dayIn(-1, 3), [
+        { amount: 10_000, fund: water },
+      ]);
+
+      await processor.counts(chargeOf(gift, dayIn(-1, 3), 10_000, 0));
+
+      for (const [id, cents] of [
+        ["re_a", 1000],
+        ["re_b", 2000],
+      ] as const) {
+        await refunded(db, org, gift, cents, dayIn(-1, 5), id);
+        await processor.counts(refundOf(gift, id, dayIn(-1, 5), cents));
+      }
+
+      await releaseAll(db, org);
+
+      const dispute = await disputeTold(db, org, gift, {
+        status: opened ? "needs_response" : "lost",
+        cents: 10_000,
+        on: dayIn(-1, 7),
+      });
+
+      await processor.counts(disputeMoved(gift, dispute, dayIn(-1, 7), 10_000));
+      await releaseAll(db, org);
+
+      if (opened) {
+        await disputeTold(db, org, gift, {
+          status: "lost",
+          cents: 10_000,
+          on: dayIn(-1, 8),
+          id: dispute,
+        });
+        await releaseAll(db, org);
+      }
+
+      await expect(waitingMoney(db, org)).resolves.toStrictEqual([
+        ["excess", -3000, null],
+      ]);
+
+      const fail = async (second = false) => {
+        const [cents, id, on] = second
+          ? ([2000, "re_b", dayIn(-1, 14)] as const)
+          : ([1000, "re_a", dayIn(-1, 12)] as const);
+
+        await refundFailed(db, org, gift, cents, on, id);
+        await processor.counts(refundOf(gift, id, on, cents, true));
+      };
+
+      const win = async () => {
+        await disputeTold(db, org, gift, {
+          status: "won",
+          cents: 10_000,
+          on: dayIn(-1, 16),
+          id: dispute,
+        });
+        await processor.counts(
+          disputeMoved(gift, dispute, dayIn(-1, 16), 10_000, { back: true }),
+        );
+        await releaseAll(db, org);
+      };
+
+      return { org, operating, fail, win };
+    }
+
+    it.each([
+      [true, true],
+      [false, true],
+      [true, false],
+      [false, false],
+    ])(
+      "books only the excess after a later take (opened %s, released %s)",
+      async (opened, released) => {
+        const { org, operating, fail, win } = await lostAfterRefunds(opened);
+        await fail();
+
+        if (released) {
+          await releaseAll(db, org);
+        }
+
+        await expect(waitingMoney(db, org)).resolves.toStrictEqual([
+          ["excess", -2000, null],
+        ]);
+        await bookedAsCost(db, org, operating);
+        await releaseAll(db, org);
+        await expect(
+          standing(db, org, "processor_clearing"),
+        ).resolves.toStrictEqual({ "R1a fund": -2000 });
+        await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
+        await win();
+        await expect(statesNow(db, org)).resolves.toContainEqual([
+          "money_returned",
+          2000,
+          "returned",
+        ]);
+        await expect(standing(db, org, "expense")).resolves.toStrictEqual({});
+        await expect(waitingMoney(db, org)).resolves.toStrictEqual([]);
+        await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
+      },
+    );
+
+    it("keeps each earlier excess valid through later takes and their take-backs", async () => {
+      const { org, operating, fail, win } = await lostAfterRefunds(true);
+      const id = await onlyMoney(db, org);
+      await bookedAsCost(db, org, operating);
+      await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
+
+      for (const second of [false, true]) {
+        await fail(second);
+        await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
+        await settledMoney(db, org, takingMoneyBack(id));
+        await releaseAll(db, org);
+
+        if (!second) {
+          await bookedAsCost(db, org, operating);
+        }
+      }
+
+      await expect(waitingMoney(db, org)).resolves.toStrictEqual([]);
+      await win();
+      await expect(waitingMoney(db, org)).resolves.toStrictEqual([]);
+      await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
     });
 
     it("clears the receivable of the opening when a loss was won back before anyone booked it", async () => {

@@ -1754,6 +1754,7 @@ DROP FUNCTION private.accounting_money_rows(BIGINT, JSONB, JSONB, JSONB);
 DROP FUNCTION private.accounting_money_parts(UUID, UUID, DATE, TIMESTAMPTZ, UUID, UUID, TEXT, TEXT);
 DROP FUNCTION private.accounting_money_facts(UUID, UUID, DATE, TIMESTAMPTZ, UUID[]);
 DROP FUNCTION private.accounting_money_facts_stored(UUID, UUID, DATE, TIMESTAMPTZ, UUID[]);
+DROP FUNCTION private.accounting_dispute_totals(UUID, UUID, TEXT, TEXT);
 DROP FUNCTION private.accounting_opening_payment_funds(UUID, UUID, UUID, BIGINT, UUID, BIGINT, TIMESTAMPTZ);
 DROP FUNCTION private.accounting_money_roles(TEXT, TEXT, BIGINT);
 DROP FUNCTION private.accounting_money_pairs(UUID, UUID, DATE, TEXT[]);

@@ -2065,6 +2065,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_dispute_standing",
         "private.accounting_dispute_steps_not_booked",
         "private.accounting_dispute_taken",
+        "private.accounting_dispute_totals",
         "private.accounting_effect_lines_shown",
         "private.accounting_effect_parts",
         "private.accounting_entry_returns",

@@ -1987,6 +1987,33 @@ BEGIN
 END;
 $$;
 
+-- A failed refund can give the same loss another take. Each step can have several lines.
+-- The list needs the latest total. A restored decision can stand for an earlier total.
+-- A win returns all the takes together.
+CREATE FUNCTION private.accounting_dispute_totals(
+  p_tenant_id UUID, p_gift_id UUID, p_reference TEXT, p_kind TEXT
+)
+RETURNS TABLE (cents BIGINT)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.abs(pg_catalog.sum(t.delta) OVER (ORDER BY t.step))::BIGINT
+    FROM (
+      SELECT CASE WHEN p_kind = 'lost' AND pg_catalog.split_part(l.source_key, '/', 3) <> ''
+               THEN pg_catalog.split_part(l.source_key, '/', 2)::INTEGER ELSE 0 END AS step,
+             pg_catalog.sum(l.amount_delta_cents) AS delta
+        FROM public.posted_gift_entries AS l
+       WHERE l.tenant_id = p_tenant_id
+         AND l.posted_gift_id = p_gift_id
+         AND l.entry_kind = CASE p_kind WHEN 'lost' THEN 'dispute_reversal'
+                              WHEN 'won_after_loss' THEN 'dispute_reinstatement' END
+         AND pg_catalog.split_part(l.source_key, '/', 1) = p_reference
+       GROUP BY 1
+    ) AS t;
+$$;
+
 CREATE FUNCTION private.accounting_money_facts_stored(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
@@ -2327,14 +2354,9 @@ BEGIN
       LEFT JOIN carried AS c
         ON c.dispute_id = s.gift_dispute_id AND c.step = w.step
       LEFT JOIN LATERAL (
-        SELECT pg_catalog.abs(pg_catalog.sum(l.amount_delta_cents))::BIGINT AS cents
-          FROM public.posted_gift_entries AS l
+        SELECT pg_catalog.max(t.cents) AS cents
+          FROM private.accounting_dispute_totals(p_tenant_id, s.gift_id, s.reference, s.kind) AS t
          WHERE s.kind IN ('lost', 'won_after_loss')
-           AND l.tenant_id = p_tenant_id
-           AND l.posted_gift_id = s.gift_id
-           AND l.entry_kind = CASE s.kind WHEN 'lost' THEN 'dispute_reversal'
-                                WHEN 'won_after_loss' THEN 'dispute_reinstatement' END
-           AND pg_catalog.split_part(l.source_key, '/', 1) = s.reference
       ) AS e ON TRUE
   ), excess AS (
     SELECT t.*,
@@ -3650,9 +3672,9 @@ AS $$
   -- dispute: of the gift, and of what was above it.
   SELECT CASE WHEN (p_settled).money_dispute_id IS NOT NULL THEN ARRAY[
            private.accounting_dispute_fact_id(
-             (p_settled).money_dispute_id, (p_settled).source_revision + 1),
+             (p_settled).money_dispute_id, answer.step),
            private.accounting_money_excess_id(
-             (p_settled).money_dispute_id, (p_settled).source_revision + 1)]
+             (p_settled).money_dispute_id, answer.step)]
          ELSE ARRAY(
            SELECT DISTINCT private.accounting_refund_fact_id(
                     l.posted_gift_id, l.source_key, l.entry_kind)
@@ -3661,7 +3683,14 @@ AS $$
               AND l.posted_gift_id = (p_settled).posted_gift_id
               AND l.entry_kind = 'refund_reinstatement'
               AND private.accounting_refund_fact_id(
-                    l.posted_gift_id, l.source_key, 'refund_reversal') = (p_settled).money_id) END;
+                    l.posted_gift_id, l.source_key, 'refund_reversal') = (p_settled).money_id) END
+    FROM (
+      SELECT pg_catalog.min(s.step) AS step
+        FROM private.gift_dispute_steps AS s
+       WHERE s.tenant_id = (p_settled).tenant_id
+         AND s.gift_dispute_id = (p_settled).money_dispute_id
+         AND s.step > (p_settled).source_revision AND s.kind <> 'lost_more'
+    ) AS answer;
 $$;
 
 CREATE FUNCTION private.accounting_money_share_of_core(p_intent private.accounting_posting_intents)
@@ -3821,7 +3850,11 @@ BEGIN
           AND CASE WHEN (p_intent).money_component_id IS NULL
             THEN v_undone.money_component_id IS NULL
               AND (v_undone.money_dispute_id IS NULL
-                OR (p_intent).source_revision = v_undone.source_revision + 1)
+                OR (p_intent).money_id = CASE v_money ->> 'kind'
+                  WHEN 'excess' THEN private.accounting_money_excess_id(
+                    v_undone.money_dispute_id, (p_intent).source_revision)
+                  ELSE private.accounting_dispute_fact_id(
+                    v_undone.money_dispute_id, (p_intent).source_revision) END)
               AND (p_intent).money_id = (private.accounting_money_answers(v_undone))[
                 CASE v_money ->> 'kind' WHEN 'excess' THEN 2 ELSE 1 END]
             ELSE v_cents = (v_money ->> 'amount')::BIGINT
@@ -3935,8 +3968,15 @@ BEGIN
           CASE v_step.kind WHEN 'lost' THEN -v_step.carried_cents ELSE v_step.carried_cents END
         WHEN 'excess' THEN CASE v_step.kind
           WHEN 'opened' THEN v_step.shared_cents - v_step.taken_cents
-          WHEN 'lost' THEN v_cents - v_step.taken_cents
-          WHEN 'won_after_loss' THEN v_step.taken_cents - v_cents
+          WHEN 'lost' THEN (
+            SELECT COALESCE(pg_catalog.max(t.cents), v_cents) - v_step.taken_cents
+              FROM private.accounting_dispute_totals(
+                (p_intent).tenant_id, (p_intent).posted_gift_id, v_step.reference, v_step.kind) AS t
+             WHERE t.cents <= v_step.taken_cents + (v_money ->> 'amount')::BIGINT)
+          WHEN 'won_after_loss' THEN (
+            SELECT v_step.taken_cents - COALESCE(pg_catalog.max(t.cents), 0)
+              FROM private.accounting_dispute_totals(
+                (p_intent).tenant_id, (p_intent).posted_gift_id, v_step.reference, v_step.kind) AS t)
           ELSE v_step.taken_cents - v_step.carried_cents END END;
       v_written := CASE WHEN v_money ->> 'kind' = 'loss' THEN v_step.written ELSE '{}'::JSONB END;
       v_fixed := v_money ->> 'kind' = 'unposted'
@@ -4989,6 +5029,10 @@ REVOKE ALL ON FUNCTION private.accounting_opening_payment_funds(UUID, UUID, UUID
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 COMMENT ON FUNCTION private.accounting_opening_payment_funds(UUID, UUID, UUID, BIGINT, UUID, BIGINT, TIMESTAMPTZ) IS
   'From which Funds of the opening a payment went back that nobody ever posted: parts when the opening says it by itself, or else funds, of which a person names one. A part without a Fund is what the opening can''t cover. No Fund gives more than it still has (AL-3702).';
+REVOKE ALL ON FUNCTION private.accounting_dispute_totals(UUID, UUID, TEXT, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+COMMENT ON FUNCTION private.accounting_dispute_totals(UUID, UUID, TEXT, TEXT) IS
+  'The cumulative amount Giving wrote after each take of a loss, or the amount reinstated when it was won (AL-3702).';
 REVOKE ALL ON FUNCTION private.accounting_money_facts_stored(UUID, UUID, DATE, TIMESTAMPTZ, UUID[])
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 COMMENT ON FUNCTION private.accounting_money_facts_stored(UUID, UUID, DATE, TIMESTAMPTZ, UUID[]) IS

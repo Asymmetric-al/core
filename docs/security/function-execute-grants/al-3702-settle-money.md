@@ -8,6 +8,7 @@
 | `tenant_guard.preview_settled_money(uuid, uuid, jsonb)`                                                           | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_money_to_settle(uuid, uuid)`                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.settle_processor_money(uuid, uuid, jsonb, text, text, uuid, uuid)`                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `private.accounting_dispute_totals(uuid, uuid, text, text)`                                                       | INVOKER  | `postgres` (owner)                      |
 | `private.accounting_excess_came_back(uuid, uuid[], text[])`                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_money_after(uuid, uuid, uuid)`                                                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_money_answers(private.accounting_posting_intents)`                                            | INVOKER  | `postgres` (owner)                      |
