@@ -52,6 +52,7 @@ import {
   press,
   river,
   save,
+  saveButton,
   saves,
   watchReload,
 } from "./web-studio-takeover";
@@ -406,6 +407,66 @@ describe("the image's own way to delete it", () => {
     await pass(1500);
     expect(router.push).toHaveBeenCalledExactlyOnceWith(IMAGES);
   });
+
+  it.each([
+    {
+      answer: (serve: () => Response) => serve(),
+      save: "refused because somebody else took the image over",
+      takesOverAfter: true,
+    },
+    {
+      answer: async () => new Response("<html>", { status: 404 }),
+      save: "answered by something that doesn’t know the image",
+      takesOverAfter: false,
+    },
+  ])(
+    "deletes nothing on an answer that is older than a save $save",
+    async ({ answer, takesOverAfter }) => {
+      const asked: string[] = [];
+      await typeWords("media");
+      await pass(3000);
+      editing.meet("PATCH", "/api/media/", async (serve) => {
+        await wait(3000);
+
+        return answer(serve);
+      });
+      fireEvent.click(saveButton());
+      await pass(100);
+
+      if (!takesOverAfter) {
+        river("media").takesOver();
+      }
+
+      editing.meet("GET", EDITING_PATH, async (serve) => {
+        const older = serve();
+        await wait(5000);
+
+        return older;
+      });
+
+      network.session = (pathname) => {
+        asked.push(pathname);
+
+        return null;
+      };
+
+      await press(imageDelete());
+      await press(screen.getByRole("button", { name: "Delete" }));
+      await pass(1000);
+
+      if (takesOverAfter) {
+        river("media").takesOver();
+      }
+
+      editing.meet("GET", EDITING_PATH, serverError);
+      await pass(6000);
+      expect(asked.filter((path) => path.includes("/media/"))).toEqual([]);
+      expect(imageWindow()?.textContent).toContain(
+        "We couldn’t check who is editing this image. Try again.",
+      );
+      expect(asksBeforeUnload()).toBe(true);
+    },
+  );
 
   it("finishes when only the entry in the library is left", async () => {
     await openDocument("media");

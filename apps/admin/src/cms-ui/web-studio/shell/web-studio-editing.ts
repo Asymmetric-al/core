@@ -14,6 +14,7 @@ import {
   noteEditing,
   noteGone,
   numberQuestion,
+  readLoadedSave,
 } from "./web-studio-loaded-save";
 import { runWithin } from "./web-studio-save-request";
 
@@ -89,9 +90,13 @@ export async function lookAtEditing(
 export async function askWhoEdits(
   edited: EditedDocument,
 ): Promise<Editing | "gone" | null> {
-  const answer = await ask(edited);
+  const { newest = null, said = null } = (await ask(edited)) ?? {};
+  const key = loadedSaveKey(edited.collection, edited.id);
 
-  return answer && (answer.newest ?? answer.said);
+  const isOvertaken =
+    said !== "gone" && newest !== said && readLoadedSave(key) !== null;
+
+  return isOvertaken && newest?.state !== "another" ? null : (newest ?? said);
 }
 
 export function takeOverEditing(
