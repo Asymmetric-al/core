@@ -107,7 +107,7 @@ vi.mock(
       },
     }),
     useDocumentDrawerContext: () => ({}),
-    useModal: () => ({}),
+    useModal: () => ({ isModalOpen: () => false }),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => fixture.locale,

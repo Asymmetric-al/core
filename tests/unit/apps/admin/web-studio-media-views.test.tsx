@@ -125,7 +125,7 @@ type Access = {
 };
 
 const fixture = vi.hoisted(() => ({
-  modal: { closeModal: vi.fn(), modalState: {} },
+  modal: { closeModal: vi.fn(), isModalOpen: () => false, modalState: {} },
   preference: vi.fn(async () => null),
   recent: vi.fn(async () => ({ items: [], page: 1, totalDocs: 0 })),
 }));
