@@ -126,6 +126,7 @@ test("links only to administration pages that exist", () => {
   const links = screen.getAllByRole("link");
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
     "/settings/teams",
+    "/settings/security",
     "/settings/starting-guide",
     "/settings/resource-library",
     "/settings/integrations/resend",
@@ -196,6 +197,15 @@ test("lists Sites under Public identity only for an assignment that holds sites.
   signInAs(STAFF_PERSONAS.finance);
   renderSettings();
   expect(screen.queryByRole("link", { name: /^sites/i })).toBeNull();
+});
+
+test("offers Security to all staff, because clearance doesn't follow from an administrator role (AL-2687)", () => {
+  signInAs(STAFF_PERSONAS.member_care);
+  renderSettings();
+  expect(
+    screen.getByRole("link", { name: /^security/i }).getAttribute("href"),
+  ).toBe("/settings/security");
+  expect(routeExists("/settings/security")).toBe(true);
 });
 
 test("sets the sections side by side on wide screens instead of one narrow column", () => {

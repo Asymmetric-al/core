@@ -20,6 +20,7 @@ import { PUT_PERSON as putPerson } from "../../../../packages/api/src/admin/memb
 import { POST as postCase } from "../../../../packages/api/src/admin/member-care/sealed-cases";
 import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
 import { readRow, readRowId, readRows } from "../../../fixtures/pg-results";
+import { removeSensitiveReads } from "../../../fixtures/sensitive-reads";
 
 vi.hoisted(() => {
   const key = process.env.MEMBER_CARE_IT_ANON_KEY;
@@ -328,6 +329,11 @@ export function signedInCare(allowServiceKey: (pathname: string) => boolean) {
 
   afterAll(async () => {
     try {
+      await removeSensitiveReads(
+        db,
+        [...actors.values()].map(({ userId }) => userId),
+      );
+
       for (const table of [
         "public.giving_target_entity_locks",
         "public.ministry_profile_revisions",

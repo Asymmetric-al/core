@@ -281,6 +281,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     ).resolves.toEqual(
       [
         "account_links.party_id",
+        "authz.identity_access_grants.party_id",
         "crm_relationships.from_party_id",
         "crm_relationships.to_party_id",
         "household_members.member_party_id",

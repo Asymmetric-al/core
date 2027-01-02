@@ -1,7 +1,4 @@
-import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
-
-import { readAllAfterId } from "../shared/read-all-pages";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 
@@ -108,21 +105,6 @@ export type MemberCareLastContacts = Record<
   Partial<Record<MemberCareActivityType, string>>
 >;
 
-const ACTIVITY_DB_TYPES = [
-  "video_call",
-  "in_person_visit",
-  "check_in",
-  "pastoral_note",
-  "care_plan_update",
-  "crisis_intervention",
-  "birthday",
-  "prayer_request",
-] as const;
-
-type LastContactRow = { id: string } & Partial<
-  Record<(typeof ACTIVITY_DB_TYPES)[number], { occurred_at: string }[]>
->;
-
 type HistoryCursor = { before: string; id: string };
 
 export type MemberCarePersonDetail = {
@@ -169,22 +151,6 @@ const healthSignalsSchema = z
     financial: null,
   });
 
-const lastContactActivityEntrySchema = z.object({
-  occurred_at: z.string(),
-});
-
-const lastContactRowSchema = z.object({
-  id: z.string(),
-  video_call: z.array(lastContactActivityEntrySchema).optional(),
-  in_person_visit: z.array(lastContactActivityEntrySchema).optional(),
-  check_in: z.array(lastContactActivityEntrySchema).optional(),
-  pastoral_note: z.array(lastContactActivityEntrySchema).optional(),
-  care_plan_update: z.array(lastContactActivityEntrySchema).optional(),
-  crisis_intervention: z.array(lastContactActivityEntrySchema).optional(),
-  birthday: z.array(lastContactActivityEntrySchema).optional(),
-  prayer_request: z.array(lastContactActivityEntrySchema).optional(),
-});
-
 const directoryRpcRowSchema = z.object({
   id: z.string().regex(PG_UUID_REGEX),
   location: z.string().nullable(),
@@ -206,41 +172,84 @@ const directoryRpcRowSchema = z.object({
 
 type DirectoryRpcRow = z.infer<typeof directoryRpcRowSchema>;
 
-type ActivityRow = {
-  id: string;
-  missionary_id: string;
-  author_user_id: string;
-  author_name_snapshot: string | null;
-  type: string;
-  title: string | null;
-  description: string;
-  occurred_at: string;
+const activityRowSchema = z.object({
+  id: z.string(),
+  missionary_id: z.string(),
+  author_user_id: z.string(),
+  author_name_snapshot: z.string().nullable(),
+  type: z.string(),
+  title: z.string().nullable(),
+  description: z.string(),
+  occurred_at: z.string(),
+});
+
+const goalRowSchema = z.object({
+  id: z.string(),
+  missionary_id: z.string(),
+  title: z.string(),
+  status: z.enum(["pending", "active", "completed"]).catch("pending"),
+  target_date: z.string().nullable(),
+});
+
+const requirementRowSchema = z.object({
+  id: z.string(),
+  missionary_id: z.string(),
+  activity_type: z.string(),
+  interval_days: z.number(),
+  notes: z.string().nullable(),
+});
+
+const privateNoteRowSchema = z.object({
+  id: z.string(),
+  missionary_id: z.string(),
+  author_user_id: z.string(),
+  author_name_snapshot: z.string().nullable(),
+  content: z.string(),
+  created_at: z.string(),
+});
+
+const updatedSchema = z.object({ updated_at: z.string() });
+
+function sectionSchema<Row extends z.ZodType>(row: Row) {
+  return z.object({ rows: z.array(row), has_more: z.boolean() });
+}
+
+const sectionSchemas = {
+  activities: sectionSchema(activityRowSchema),
+  thread: sectionSchema(activityRowSchema),
+  privateNotes: sectionSchema(privateNoteRowSchema),
+  goals: sectionSchema(goalRowSchema.extend(updatedSchema.shape)),
+  requirements: sectionSchema(requirementRowSchema.extend(updatedSchema.shape)),
 };
 
-type GoalRow = {
-  id: string;
-  missionary_id: string;
-  title: string;
-  status: "pending" | "active" | "completed";
-  target_date: string | null;
-};
+const profileAnswerSchema = z.object({
+  person: directoryRpcRowSchema,
+  open_goals: z.number().int().nonnegative(),
+  sections: z.object(sectionSchemas),
+});
 
-type RequirementRow = {
-  id: string;
-  missionary_id: string;
-  activity_type: string;
-  interval_days: number;
-  notes: string | null;
-};
+const profilePageAnswerSchema = z.object({
+  sections: z.object(sectionSchemas).partial(),
+});
 
-type PrivateNoteRow = {
-  id: string;
-  missionary_id: string;
-  author_user_id: string;
-  author_name_snapshot: string | null;
-  content: string;
-  created_at: string;
-};
+const overviewAnswerSchema = z.object({
+  people: z.array(directoryRpcRowSchema),
+  goals: z.array(goalRowSchema),
+  requirements: z.array(requirementRowSchema),
+});
+
+const dashboardAnswerSchema = overviewAnswerSchema.extend({
+  activities: z.array(activityRowSchema),
+  last_contacts: z.record(z.string(), z.record(z.string(), z.string())),
+});
+
+type ActivityRow = z.infer<typeof activityRowSchema>;
+
+type GoalRow = z.infer<typeof goalRowSchema>;
+
+type RequirementRow = z.infer<typeof requirementRowSchema>;
+
+type PrivateNoteRow = z.infer<typeof privateNoteRowSchema>;
 
 function toQueryError(
   error: QueryError,
@@ -298,20 +307,6 @@ function displayNameFor(row: DirectoryRpcRow): string {
     )
     .join(" ")
     .trim();
-}
-
-function toGoalStatus(value: string): GoalRow["status"] {
-  switch (value) {
-    case "active":
-    case "completed":
-    case "pending": {
-      return value;
-    }
-
-    default: {
-      return "pending";
-    }
-  }
 }
 
 function toActivityType(
@@ -423,157 +418,6 @@ function toPrivateNote(row: PrivateNoteRow): MemberCarePrivateNote {
   };
 }
 
-async function readDirectoryRows(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-) {
-  const { data, error } = await sessionClient.rpc(
-    "member_care_directory_rows",
-    rpcArgs("member_care_directory_rows", {
-      p_tenant_id: tenantId,
-      p_personnel_id: null,
-      p_limit: MEMBER_CARE_DIRECTORY_LIMIT,
-    }),
-  );
-
-  if (error) {
-    throw toQueryError(error, "Failed to read member care directory.");
-  }
-
-  const rows = z.array(directoryRpcRowSchema).parse(data ?? []);
-  const firstRow = rows[0];
-  const total = firstRow ? Math.max(firstRow.total_count, rows.length) : 0;
-
-  return { rows, total };
-}
-
-async function readDirectoryRowById(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  personnelId: string,
-): Promise<DirectoryRpcRow | null> {
-  const { data, error } = await sessionClient.rpc(
-    "member_care_directory_rows",
-    {
-      p_tenant_id: tenantId,
-      p_personnel_id: personnelId,
-      p_limit: 1,
-    },
-  );
-
-  if (error) {
-    throw toQueryError(error, "Failed to read member care profile.");
-  }
-
-  const rows = z.array(directoryRpcRowSchema).parse(data ?? []);
-
-  return rows[0] ?? null;
-}
-
-async function readActivityRows(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  missionaryId?: string,
-) {
-  let query = sessionClient
-    .from("member_care_activities")
-    .select(
-      "id, missionary_id, author_user_id, author_name_snapshot, type, title, description, occurred_at",
-    )
-    .eq("tenant_id", tenantId)
-    .order("occurred_at", { ascending: false })
-    .limit(500);
-
-  if (missionaryId) {
-    query = query.eq("missionary_id", missionaryId);
-  }
-
-  const { data, error } = await query;
-
-  if (error) {
-    throw toQueryError(error, "Failed to read member care activities.");
-  }
-
-  return data ?? [];
-}
-
-function byUpdatedNewest(
-  left: { id: string; updated_at: string },
-  right: { id: string; updated_at: string },
-) {
-  const byUpdated = Date.parse(right.updated_at) - Date.parse(left.updated_at);
-
-  return byUpdated === 0 || Number.isNaN(byUpdated)
-    ? left.id.localeCompare(right.id)
-    : byUpdated;
-}
-
-async function readGoalRows(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-) {
-  const rows = await readAllAfterId(async (afterId, pageSize) => {
-    let query = sessionClient
-      .from("member_care_goals")
-      .select("id, missionary_id, title, status, target_date, updated_at")
-      .eq("tenant_id", tenantId)
-      .order("id", { ascending: true })
-      .limit(pageSize);
-
-    if (afterId) {
-      query = query.gt("id", afterId);
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      throw toQueryError(error, "Failed to read member care goals.");
-    }
-
-    return { data, error: null };
-  });
-
-  return rows.sort(byUpdatedNewest).map((row): GoalRow => ({
-    id: row.id,
-    missionary_id: row.missionary_id,
-    title: row.title,
-    status: toGoalStatus(row.status),
-    target_date: row.target_date,
-  }));
-}
-
-async function readRequirementRows(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-) {
-  const rows = await readAllAfterId(async (afterId, pageSize) => {
-    let query = sessionClient
-      .from("member_care_requirements")
-      .select(
-        "id, missionary_id, activity_type, interval_days, notes, updated_at",
-      )
-      .eq("tenant_id", tenantId)
-      .order("id", { ascending: true })
-      .limit(pageSize);
-
-    if (afterId) {
-      query = query.gt("id", afterId);
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      throw toQueryError(error, "Failed to read member care requirements.");
-    }
-
-    return { data, error: null };
-  });
-
-  return rows.sort(byUpdatedNewest);
-}
-
-const HISTORY_PAGE_SIZE = 50;
-
 export const historyPageSchema = z.object({
   section: z.enum([
     "activities",
@@ -590,127 +434,46 @@ type HistoryPageRequest = z.infer<typeof historyPageSchema>;
 
 type HistorySection = HistoryPageRequest["section"];
 
-function olderRows(column: string, { before, id }: HistoryCursor) {
-  return `${column}.lt.${before},and(${column}.eq.${before},id.lt.${id})`;
-}
-
 function historyPage<Row extends { id: string }, Item>(
-  result: { data: Row[] | null; error: QueryError; count: number | null },
+  { rows, has_more: hasMore }: { rows: Row[]; has_more: boolean },
   date: (row: Row) => string,
   project: (row: Row) => Item,
 ) {
-  const { data, error, count } = result;
-
-  if (error || !data || count === null) {
-    throw toQueryError(error, "Failed to read member care history.");
-  }
-
-  const last = data.at(-1);
+  const last = rows.at(-1);
 
   return {
-    items: data.map(project),
-    nextCursor:
-      last && data.length < count ? { before: date(last), id: last.id } : null,
+    items: rows.map(project),
+    nextCursor: last && hasMore ? { before: date(last), id: last.id } : null,
   };
 }
 
-function profileReaders(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  personnelId: string,
-  actorUserId: string,
-) {
-  async function activityPage(thread: boolean, cursor?: HistoryCursor) {
-    const query = sessionClient
-      .from("member_care_activities")
-      .select(
-        "id, missionary_id, author_user_id, author_name_snapshot, type, title, description, occurred_at",
-        { count: "exact" },
-      )
-      .eq("tenant_id", tenantId)
-      .eq("missionary_id", personnelId)
-      .order("occurred_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(HISTORY_PAGE_SIZE);
+type Sections = z.infer<typeof profileAnswerSchema>["sections"];
 
-    if (thread) {
-      query.eq("title", MEMBER_CARE_THREAD_POST_TITLE);
-    } else {
-      query.or(`title.is.null,title.neq.${MEMBER_CARE_THREAD_POST_TITLE}`);
-    }
+const historyPages = {
+  activities: (page: Sections["activities"]) =>
+    historyPage(page, (row) => row.occurred_at, toActivity),
+  thread: (page: Sections["thread"]) =>
+    historyPage(page, (row) => row.occurred_at, toActivity),
+  privateNotes: (page: Sections["privateNotes"]) =>
+    historyPage(page, (row) => row.created_at, toPrivateNote),
+  goals: (page: Sections["goals"]) =>
+    historyPage(page, (row) => row.updated_at, toGoal),
+  requirements: (page: Sections["requirements"]) =>
+    historyPage(page, (row) => row.updated_at, toRequirement),
+};
 
-    if (cursor) {
-      query.or(olderRows("occurred_at", cursor));
-    }
+function olderPage(sections: Partial<Sections>, section: HistorySection) {
+  const { activities, thread, privateNotes, goals, requirements } = sections;
 
-    return historyPage(await query, (row) => row.occurred_at, toActivity);
-  }
-
-  return {
-    activities: (cursor?: HistoryCursor) => activityPage(false, cursor),
-    thread: (cursor?: HistoryCursor) => activityPage(true, cursor),
-    async privateNotes(cursor?: HistoryCursor) {
-      const query = sessionClient
-        .from("member_care_private_notes")
-        .select(
-          "id, missionary_id, author_user_id, author_name_snapshot, content, created_at",
-          { count: "exact" },
-        )
-        .eq("tenant_id", tenantId)
-        .eq("missionary_id", personnelId)
-        .eq("author_user_id", actorUserId)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(HISTORY_PAGE_SIZE);
-
-      if (cursor) {
-        query.or(olderRows("created_at", cursor));
-      }
-
-      return historyPage(await query, (row) => row.created_at, toPrivateNote);
-    },
-    async goals(cursor?: HistoryCursor) {
-      const query = sessionClient
-        .from("member_care_goals")
-        .select("id, missionary_id, title, status, target_date, updated_at", {
-          count: "exact",
-        })
-        .eq("tenant_id", tenantId)
-        .eq("missionary_id", personnelId)
-        .order("updated_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(HISTORY_PAGE_SIZE);
-
-      if (cursor) {
-        query.or(olderRows("updated_at", cursor));
-      }
-
-      return historyPage(
-        await query,
-        (row) => row.updated_at,
-        (row) => toGoal({ ...row, status: toGoalStatus(row.status) }),
-      );
-    },
-    async requirements(cursor?: HistoryCursor) {
-      const query = sessionClient
-        .from("member_care_requirements")
-        .select(
-          "id, missionary_id, activity_type, interval_days, notes, updated_at",
-          { count: "exact" },
-        )
-        .eq("tenant_id", tenantId)
-        .eq("missionary_id", personnelId)
-        .order("updated_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(HISTORY_PAGE_SIZE);
-
-      if (cursor) {
-        query.or(olderRows("updated_at", cursor));
-      }
-
-      return historyPage(await query, (row) => row.updated_at, toRequirement);
-    },
+  const pages = {
+    activities: activities && historyPages.activities(activities),
+    thread: thread && historyPages.thread(thread),
+    privateNotes: privateNotes && historyPages.privateNotes(privateNotes),
+    goals: goals && historyPages.goals(goals),
+    requirements: requirements && historyPages.requirements(requirements),
   };
+
+  return pages[section];
 }
 
 function applyGoalsAndRequirements(
@@ -755,165 +518,125 @@ function applyGoalsAndRequirements(
   });
 }
 
-export async function readMemberCareDirectorySnapshot(
+async function readOverview<Schema extends z.ZodType>(
   sessionClient: RequestSessionClient,
-  tenantId: string,
-): Promise<{ personnel: MemberCarePersonnel[]; total: number }> {
-  const [directoryRows, goalRows, requirementRows] = await Promise.all([
-    readDirectoryRows(sessionClient, tenantId),
-    readGoalRows(sessionClient, tenantId),
-    readRequirementRows(sessionClient, tenantId),
-  ]);
+  dashboard: boolean,
+  schema: Schema,
+): Promise<z.output<Schema>> {
+  const { data, error } = await sessionClient.rpc("read_member_care_overview", {
+    p_dashboard: dashboard,
+  });
+
+  if (error) {
+    throw toQueryError(error, "Failed to read member care.");
+  }
+
+  return schema.parse(data);
+}
+
+function directoryOf(answer: z.infer<typeof overviewAnswerSchema>) {
+  const goals = answer.goals.map(toGoal);
+  const requirements = answer.requirements.map(toRequirement);
 
   return {
     personnel: applyGoalsAndRequirements(
-      directoryRows.rows.map(toPersonnel),
-      goalRows.map(toGoal),
-      requirementRows.map(toRequirement),
+      answer.people.map(toPersonnel),
+      goals,
+      requirements,
     ),
-    total: directoryRows.total,
+    total: Math.max(answer.people[0]?.total_count ?? 0, answer.people.length),
+    goals,
+    requirements,
   };
 }
 
-async function readLastContacts(
+export async function readMemberCareDirectorySnapshot(
   sessionClient: RequestSessionClient,
-  tenantId: string,
-): Promise<MemberCareLastContacts> {
-  const select = [
-    "id",
-    ...ACTIVITY_DB_TYPES.map(
-      (type) => `${type}:member_care_activities(occurred_at)`,
-    ),
-  ].join(", ");
-
-  let query = sessionClient
-    .from("missionaries")
-    .select(select)
-    .eq("tenant_id", tenantId)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(MEMBER_CARE_DIRECTORY_LIMIT);
-
-  for (const type of ACTIVITY_DB_TYPES) {
-    query = query
-      .eq(`${type}.type`, type)
-      .eq(`${type}.tenant_id`, tenantId)
-      .order("occurred_at", { referencedTable: type, ascending: false })
-      .limit(1, { referencedTable: type });
-  }
-
-  const { data, error } = await query.or(
-    `title.is.null,title.neq.${MEMBER_CARE_THREAD_POST_TITLE}`,
-    { referencedTable: "pastoral_note" },
+): Promise<{ personnel: MemberCarePersonnel[]; total: number }> {
+  const { personnel, total } = directoryOf(
+    await readOverview(sessionClient, false, overviewAnswerSchema),
   );
 
-  if (error) {
-    throw toQueryError(error, "Failed to read member care last contacts.");
-  }
-
-  const parsedRows: LastContactRow[] = z
-    .array(lastContactRowSchema)
-    .parse(data ?? []);
-
-  return Object.fromEntries(
-    parsedRows.map((row) => [
-      row.id,
-      Object.fromEntries(
-        ACTIVITY_DB_TYPES.flatMap((type) => {
-          const latest = row[type]?.[0]?.occurred_at;
-
-          return latest ? [[toActivityType(type), latest]] : [];
-        }),
-      ),
-    ]),
-  );
+  return { personnel, total };
 }
 
 export async function readMemberCareDashboardSnapshot(
   sessionClient: RequestSessionClient,
-  tenantId: string,
 ): Promise<MemberCareDashboardSnapshot> {
-  const [directoryRows, activityRows, goalRows, requirementRows, lastContacts] =
-    await Promise.all([
-      readDirectoryRows(sessionClient, tenantId),
-      readActivityRows(sessionClient, tenantId),
-      readGoalRows(sessionClient, tenantId),
-      readRequirementRows(sessionClient, tenantId),
-      readLastContacts(sessionClient, tenantId),
-    ]);
+  const answer = await readOverview(sessionClient, true, dashboardAnswerSchema);
 
-  const goals = goalRows.map(toGoal);
-  const requirements = requirementRows.map(toRequirement);
+  const { personnel, total, goals, requirements } = directoryOf(answer);
 
   return {
-    lastContacts,
-    personnelTotal: directoryRows.total,
-    personnel: applyGoalsAndRequirements(
-      directoryRows.rows.map(toPersonnel),
-      goals,
-      requirements,
+    lastContacts: Object.fromEntries(
+      Object.entries(answer.last_contacts).map(([personnelId, latest]) => [
+        personnelId,
+        Object.fromEntries(
+          Object.entries(latest).map(([type, date]) => [
+            toActivityType(type),
+            date,
+          ]),
+        ),
+      ]),
     ),
-    activities: activityRows.map(toActivity),
+    personnelTotal: total,
+    personnel,
+    activities: answer.activities.map(toActivity),
     goals,
     requirements,
   };
 }
 
-export async function readMemberCarePersonDetail(
+async function readProfile<Schema extends z.ZodType>(
   sessionClient: RequestSessionClient,
-  tenantId: string,
   personnelId: string,
-  actorUserId: string,
-): Promise<MemberCarePersonDetail> {
-  const read = profileReaders(
-    sessionClient,
-    tenantId,
-    personnelId,
-    actorUserId,
-  );
+  schema: Schema,
+  page?: HistoryPageRequest,
+): Promise<z.output<Schema>> {
+  const { data, error } = await sessionClient.rpc("read_member_care_profile", {
+    p_personnel_id: personnelId,
+    ...(page && {
+      p_section: page.section,
+      p_before: page.before,
+      p_before_id: page.id,
+    }),
+  });
 
-  const [
-    personnelRow,
-    activities,
-    thread,
-    privateNotes,
-    goals,
-    requirements,
-    openGoals,
-  ] = await Promise.all([
-    readDirectoryRowById(sessionClient, tenantId, personnelId),
-    read.activities(),
-    read.thread(),
-    read.privateNotes(),
-    read.goals(),
-    read.requirements(),
-    sessionClient
-      .from("member_care_goals")
-      .select("id", { count: "exact", head: true })
-      .eq("tenant_id", tenantId)
-      .eq("missionary_id", personnelId)
-      .neq("status", "completed"),
-  ]);
-
-  if (openGoals.error || openGoals.count === null) {
-    throw toQueryError(openGoals.error, "Failed to count open care goals.");
+  if (error) {
+    throw toQueryError(error, "Failed to read member care profile.");
   }
 
-  const personnel = personnelRow
-    ? (applyGoalsAndRequirements(
-        [toPersonnel(personnelRow)],
-        goals.items,
-        requirements.items,
-      )[0] ?? null)
-    : null;
+  return schema.parse(data);
+}
+
+export async function readMemberCarePersonDetail(
+  sessionClient: RequestSessionClient,
+  personnelId: string,
+): Promise<MemberCarePersonDetail> {
+  const answer = await readProfile(
+    sessionClient,
+    personnelId,
+    profileAnswerSchema,
+  );
+
+  const activities = historyPages.activities(answer.sections.activities);
+  const thread = historyPages.thread(answer.sections.thread);
+  const privateNotes = historyPages.privateNotes(answer.sections.privateNotes);
+  const goals = historyPages.goals(answer.sections.goals);
+  const requirements = historyPages.requirements(answer.sections.requirements);
 
   return {
-    personnel,
+    personnel:
+      applyGoalsAndRequirements(
+        [toPersonnel(answer.person)],
+        goals.items,
+        requirements.items,
+      )[0] ?? null,
     activities: [...activities.items, ...thread.items],
     privateNotes: privateNotes.items,
     goals: goals.items,
     requirements: requirements.items,
-    openGoalCount: openGoals.count,
+    openGoalCount: answer.open_goals,
     next: {
       activities: activities.nextCursor,
       thread: thread.nextCursor,
@@ -926,38 +649,25 @@ export async function readMemberCarePersonDetail(
 
 export async function readMemberCareProfile(
   sessionClient: RequestSessionClient,
-  tenantId: string,
   personnelId: string,
-  actorUserId: string,
   page: HistoryPageRequest | undefined,
 ) {
   if (!page) {
-    const detail = await readMemberCarePersonDetail(
-      sessionClient,
-      tenantId,
-      personnelId,
-      actorUserId,
-    );
-
-    return detail.personnel ? detail : null;
+    return await readMemberCarePersonDetail(sessionClient, personnelId);
   }
 
-  const person = await readDirectoryRowById(
+  const { sections } = await readProfile(
     sessionClient,
-    tenantId,
     personnelId,
+    profilePageAnswerSchema,
+    page,
   );
 
-  if (!person) {
-    return null;
+  const older = olderPage(sections, page.section);
+
+  if (!older) {
+    throw toQueryError(null, "Failed to read member care history.");
   }
 
-  const readers = profileReaders(
-    sessionClient,
-    tenantId,
-    personnelId,
-    actorUserId,
-  );
-
-  return await readers[page.section](page);
+  return older;
 }

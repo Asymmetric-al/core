@@ -32,24 +32,13 @@ const careRpcs = new Set([
   "log_care_activity",
   "upsert_care_requirement",
   "set_manual_attention_flag",
-  "member_care_directory_rows",
+  "read_member_care_overview",
+  "read_member_care_profile",
 ]);
 
 const memberFetch = vi.fn<typeof fetch>(async (input, init) => {
   const url = postgrestRequestUrl(input);
   const call = new Request(input, init);
-
-  if (
-    call.method === "GET" &&
-    url.origin === "https://example.supabase.co" &&
-    [
-      "/rest/v1/member_care_goals",
-      "/rest/v1/member_care_requirements",
-    ].includes(url.pathname) &&
-    url.searchParams.get("tenant_id") === `eq.${TENANT_ID}`
-  ) {
-    return Response.json([]);
-  }
 
   if (
     call.method !== "POST" ||
@@ -475,13 +464,17 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       await import("../../../../../../packages/api/src/admin/member-care/mutations");
 
     state.rpcMock.mockResolvedValueOnce({
-      data: [{ id: 12_345, invalid: true }],
+      data: {
+        people: [{ id: 12_345, invalid: true }],
+        goals: [],
+        requirements: [],
+      },
       error: null,
     });
 
     const fakeSession = createFakeSupabaseClient(memberFetch);
     await expect(
-      readMemberCareDirectorySnapshot(fakeSession, TENANT_ID),
+      readMemberCareDirectorySnapshot(fakeSession),
     ).rejects.toMatchObject({ name: "ZodError" });
 
     state.rpcMock.mockResolvedValueOnce({

@@ -152,6 +152,11 @@ BEGIN
   extra := CASE target || '.' || field
     WHEN 'authz.assignment_legal_entity_grants.withdrawn_by' THEN 'withdrawn_at = now()'
     WHEN 'authz.assignment_support_grants.withdrawn_by' THEN 'withdrawn_at = now()'
+    WHEN 'authz.identity_access_grants.decided_by' THEN 'grant_type = ''requested'''
+    WHEN 'authz.identity_access_grants.ended_by' THEN 'state = ''revoked'', ended_at = now(), end_cause = ''revoked'''
+    WHEN 'authz.identity_access_grants.reviewed_by' THEN
+      $set$grant_type = 'break_glass', state = 'granted', requested_days = NULL, decided_at = now(), decided_by = user_id,
+        granted_at = now(), expires_at = now() + interval '24 hours', reviewed_at = now(), review_note = 'reviewed'$set$
     WHEN 'private.accounting_effect_lines.missionary_id' THEN
       $set$account_role = 'contribution_income', credit_amount = 1, debit_amount = NULL,
         activity = 'contribution', purpose = 'gift', fund_id = gen_random_uuid(),
