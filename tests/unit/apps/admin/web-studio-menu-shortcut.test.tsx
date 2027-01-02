@@ -590,11 +590,15 @@ describe("arriving in the menu editor from a page", () => {
 
 const UNAVAILABLE = /This page is unavailable on this website/;
 
-const marked = () =>
+const UNCHECKED = /We couldn’t check whether this page is still there/;
+
+const linksSaying = (words: RegExp) =>
   screen
     .getAllByRole("group", { name: /^Link/ })
-    .filter((item) => within(item).queryByText(UNAVAILABLE))
+    .filter((item) => within(item).queryByText(words))
     .map((item) => item.getAttribute("aria-label"));
+
+const marked = () => linksSaying(UNAVAILABLE);
 
 const row = (name: RegExp) => within(screen.getByRole("group", { name }));
 
@@ -693,6 +697,72 @@ test("marks a page that went away while the first list of pages was on its way",
   first.resolve(undefined);
   await pass(500);
   expect(marked()).toEqual(["Link 1 — Team"]);
+});
+
+test("says at each page link that it couldn’t be checked when the list after a refusal fails", async () => {
+  server.pages = [page, guide];
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+    link("c", "Home", { page: null, sitePath: "/" }),
+  ]);
+
+  server.pages = [guide];
+  server.listStatus = 503;
+  await saveWithRefusal("items.0.page");
+  expect(server.lists).toBe(2);
+  expect(marked()).toEqual([]);
+  expect(linksSaying(UNCHECKED)).toEqual([
+    "Link 1 — Team",
+    "Link 2 — Our guide",
+  ]);
+
+  const team = row(/— Team$/);
+  expect(team.getByText("Team · /team")).toBeTruthy();
+  const change = team.getByRole("button", { name: "Change page" });
+  expect(change.getAttribute("aria-describedby")).toBe(
+    team.getByText(UNCHECKED).id,
+  );
+
+  server.listStatus = 200;
+  fireEvent.click(change);
+  await pass(500);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await pass(500);
+  expect(linksSaying(UNCHECKED)).toEqual([]);
+  expect(marked()).toEqual(["Link 1 — Team"]);
+
+  await saveWithRefusal("items.0.page");
+  expect(network.saves).toHaveLength(2);
+  expect(server.lists).toBe(4);
+  server.listStatus = 503;
+  fireEvent.click(
+    row(/— Our guide$/).getByRole("button", { name: "Change page" }),
+  );
+  await pass(500);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await pass(500);
+  expect(linksSaying(UNCHECKED)).toEqual([]);
+  expect(marked()).toEqual(["Link 1 — Team"]);
+});
+
+test("stops asking for the check once a later save is accepted", async () => {
+  server.pages = [page, guide];
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.listStatus = 503;
+  await saveWithRefusal("items.0.page");
+  expect(linksSaying(UNCHECKED)).toEqual([
+    "Link 1 — Team",
+    "Link 2 — Our guide",
+  ]);
+
+  await renameGuideAndSave("The guide");
+  expect(network.saves).toHaveLength(2);
+  expect(linksSaying(UNCHECKED)).toEqual([]);
 });
 
 test("takes the mark away when the page is back and the next save is accepted", async () => {

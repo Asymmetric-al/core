@@ -573,10 +573,16 @@ describe.skipIf(!ADMIN_URL)(
         const triggers = await read(
           `select t.tgname, t.tgenabled, pg_get_triggerdef(t.oid) as def
              from pg_trigger t
-            where t.tgrelid = 'public.site_releases'::regclass and not t.tgisinternal`,
+            where t.tgrelid = 'public.site_releases'::regclass and not t.tgisinternal
+            order by t.tgname`,
         );
 
         expect(triggers).toEqual([
+          {
+            tgname: "refuse_erased_person",
+            tgenabled: "O",
+            def: "CREATE TRIGGER refuse_erased_person BEFORE INSERT ON public.site_releases FOR EACH ROW EXECUTE FUNCTION private.refuse_erased_person()",
+          },
           {
             tgname: "site_releases_immutable",
             tgenabled: "O",

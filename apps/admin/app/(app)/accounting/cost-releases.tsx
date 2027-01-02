@@ -10,9 +10,11 @@ import {
 } from "./cost-words";
 import { EvidenceReleases, useEvidencePlace } from "./evidence-releases";
 import type { EvidenceWords } from "./evidence-releases";
+import { SECTIONS } from "./section-ids";
 import { useCostRelease, useCostReview, useReleaseList } from "./use-releases";
 
 const WORDS: EvidenceWords = {
+  sectionId: SECTIONS.costs,
   title: "Processing fees",
   about:
     "What your payment processor charges is a cost of your organization. Check the fees of a month here, then release them.",

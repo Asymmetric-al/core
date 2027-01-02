@@ -176,10 +176,11 @@ test("replaces the first refusal as soon as the menu is created, before the corr
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await pass(1500);
 
-  const message = () =>
-    document.querySelector("[data-create-retry]")?.textContent;
+  const notice = () => document.querySelector("[data-create-retry]");
+  const message = () => notice()?.textContent;
 
   expect(message()).toContain("access to save this");
+  expect(notice()?.getAttribute("role")).toBe("alert");
   type("label", "Two");
   await pass(200);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -187,6 +188,7 @@ test("replaces the first refusal as soon as the menu is created, before the corr
   expect(network.saves.at(-1)?.method).toBe("PATCH");
   expect(screen.queryByText(/access to save this/)).toBeNull();
   expect(message()).toContain("This was created. Saving your latest changes");
+  expect(notice()?.getAttribute("role")).toBe("status");
   correction.release(saved);
   await pass(1500);
   expect(screen.queryByText(/Saving your latest changes/)).toBeNull();

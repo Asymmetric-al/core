@@ -24,6 +24,10 @@
           "bodySha256": "c6e5d5e2fb6e4ceb4cb01265cecabf5923055a840be53d2fe804983ccafb13a4"
         },
         {
+          "signature": "platform.require_operator()",
+          "bodySha256": "f2367d308559c3544e71e2c9e95d465d8fe5e77b0e1fea23565036fb28525146"
+        },
+        {
           "signature": "private.accounting_attempt_problem(p_attempt private.accounting_connection_attempts, p_actor_id uuid, p_assignment_id uuid, p_expected_status text)",
           "bodySha256": "6bbf1ecab774ab0146002cbc047b52a3ee001e37f42b2571d4658c7477e8ec49"
         },
