@@ -7,6 +7,7 @@ import { isObjectValue, isString } from "../../../apps/admin/lib/value-guards";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { Pages } from "../../../apps/admin/src/cms/collections/pages";
+import { loadWithLimits } from "../../fixtures/cms-capacity";
 import {
   coerceRestoreAsDraft,
   recordPageWriteMode,
@@ -226,6 +227,23 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
         (await makeReq({ locks: stale, lockDocuments: { duration: 900 } })).req,
       ),
     ).rejects.toMatchObject({ status: 423 });
+  });
+
+  it("refuses while the time a lock lasts is broken, also for a lock that looks over", async () => {
+    const { refuseRestoreUnderLock: refuse } = await loadWithLimits(
+      [["save.editLockSeconds", 0]],
+      () => import("../../../apps/admin/src/cms/tenancy/page-rules"),
+    );
+
+    const { req } = await makeReq({
+      locks: [{ user: { value: OTHER }, updatedAt: secondsAgo(10) }],
+    });
+
+    await expect(
+      refuse(
+        operationInput(req, "restoreVersion", { id: VERSION, draft: true }),
+      ),
+    ).rejects.toThrow("save.editLockSeconds");
   });
 
   it("passes with no lock, leaves a missing version to the restore's own answer, and reads nothing for another operation", async () => {

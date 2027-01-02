@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { budgetLimit, requireLimit } from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
 import { APIError, Locked, NotFound } from "payload";
 import { z } from "zod";
@@ -1509,12 +1509,14 @@ export async function lockEditorDeparture(
   const key = leftEditorKey(req.user, document, call);
 
   if (leaving) {
-    const now = Date.now();
-    await req.payload.db.pool.query(
-      `DELETE FROM cms.payload_kv
-        WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
-      [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
-    );
+    if (LEFT_EDITOR_KEPT_MS > 0) {
+      await req.payload.db.pool.query(
+        `DELETE FROM cms.payload_kv
+          WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
+        [`${LEFT_EDITOR}%`, Date.now() - LEFT_EDITOR_KEPT_MS],
+      );
+    }
+
     await recordEditorCall(req, key, call, false);
   }
 
@@ -1918,6 +1920,7 @@ export async function checkEditorLease(
   document: EditedDraft,
   savedAt: number,
 ) {
+  requireLimit("save.editLockSeconds");
   const { db } = await saveTransaction(req);
 
   if (!keepsTurns(document)) {

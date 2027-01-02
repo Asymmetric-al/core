@@ -34,6 +34,31 @@ The place named as owner refuses the work and says what to do. One request is sh
 
 `withinBudget` treats a missing, negative or endless value as over the limit. A limit must be a positive safe integer. A broken limit admits nothing, even a request for zero.
 
+`budgetLimit` reads a broken limit as 0, so that a page or a job can still load. Ask what 0 would do in the new place:
+
+- If 0 could mean "no limit", "the smallest amount", "skip the check" or "nothing is there", read the number with `requireLimit`. It throws an error that names the limit, and the work does not start.
+- Otherwise the code must refuse the work at 0.
+
+What people notice while one of these limits is broken:
+
+| Broken limit                            | What happens                                                                                                                                                                                              |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `studio.dashboardRows`                  | The dashboard opens. Its three lists say that they could not be read.                                                                                                                                     |
+| `studio.listRows`, `studio.sitePages`   | The page list of a website shows a failed read, not a website without pages.                                                                                                                              |
+| `save.editLockSeconds`                  | Saving a page, menu, form or picture and restoring a page over a lock fail with a server error. The words stay in the form. Autosave repeats the save five times, waits longer each time and then pauses. |
+| `save.departureMinutes`                 | Leaving a page works. Old notes about closed editors stay.                                                                                                                                                |
+| `save.retryTime`                        | The browser waits as long as the server asks, up to one minute.                                                                                                                                           |
+| `purge.batchRows`, `purge.leaseSeconds` | The picture purge fails before it opens a run or deletes a file.                                                                                                                                          |
+| `purge.parallelRuns`                    | The same, before the job starts its work.                                                                                                                                                                 |
+
+The limits live in the code. To repair a broken one quickly, put the earlier application back.
+
+Three limits are safe only because of something else, so keep that in mind when you change the code around them:
+
+- `picture.pixels`: the picture library reads 0 as no limit. A check of the picture's own header refuses it first (`packages/api/src/storage/image-container.ts`).
+- `cards.items`: the field reads 0 as no limit. The check of the section refuses the cards (`apps/admin/src/cms/page-repeaters.ts`).
+- `public.cacheSegmentCharacters`: at 0 every website would get the same cache label. No code clears the cache by that label yet (`packages/api/src/cms/public/release.ts`).
+
 A few numbers live in two places, because a database function cannot read the list and `packages/auth` and `packages/database` cannot import it. A test compares each pair, so a change to one without the other fails.
 
 ## Change a number

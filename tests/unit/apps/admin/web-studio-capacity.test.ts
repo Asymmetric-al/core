@@ -48,6 +48,161 @@ test("dashboard queries and the activity widget follow their own profile sizes",
   ).toEqual(new Set([1]));
 });
 
+test("a broken dashboard limit reads no list whole and shows all three as unread", async () => {
+  const { loadWebStudioDashboardData: load } = await loadWithLimits(
+    [["studio.dashboardRows", 0]],
+    () =>
+      import("../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data"),
+  );
+
+  const { WEB_STUDIO_COLLECTIONS } =
+    await import("../../../../apps/admin/src/cms-ui/web-studio/collections/config");
+
+  const fixture = await fakePayload();
+
+  const result = await load({
+    payload: fixture.payload,
+    req: fixture.req,
+    open: coreSession(
+      { [LATEST_PAGE]: "not_shown" },
+      {
+        rows: [
+          {
+            id: HIDDEN_PAGE,
+            at: "2026-11-07T21:06:00.000Z",
+            safetyHoldLifted: false,
+          },
+        ],
+      },
+    ),
+    permissions: undefined,
+  });
+
+  expect(fixture.find.mock.calls.map(([query]) => query.limit)).not.toContain(
+    0,
+  );
+  expect(result.pagesToCheck).toEqual({ items: [], more: 0, unchecked: "all" });
+  expect(result.takenDown).toEqual({ items: [], more: 0, failed: true });
+  expect(result.recent).toEqual([]);
+  expect(result.recentFailedCollections).toBe(WEB_STUDIO_COLLECTIONS.length);
+  expect(
+    result.groups.flatMap(({ collections }) => collections),
+  ).toContainEqual(expect.objectContaining({ slug: "pages", total: 14 }));
+});
+
+test.each(["pages", "navigation", "forms", "media"] as const)(
+  "a save in %s is refused while the time an editing turn lasts is broken",
+  async (collection) => {
+    const { recordLoadedSave, refuseStaleSave } = await loadWithLimits(
+      [["save.editLockSeconds", 0]],
+      () => import("../../../../apps/admin/src/cms/tenancy/stale-save"),
+    );
+
+    const { req, payload } = await fakePayload();
+    const savedAt = Date.parse("2026-11-07T21:06:00.000Z");
+
+    const turnThatLooksOver = {
+      actor: HIDDEN_PAGE,
+      generation: 0,
+      lock: HIDDEN_PAGE,
+      session: HIDDEN_PAGE,
+      until: Date.now(),
+    };
+
+    const execute = vi.fn(async () => ({
+      rows: [
+        {
+          id: LATEST_PAGE,
+          saved_at: savedAt,
+          slug: "",
+          parent_page_id: null,
+          data: turnThatLooksOver,
+          lease: null,
+          holder: null,
+          held_at: null,
+          holder_email: null,
+          actor_email: null,
+        },
+      ],
+    }));
+
+    Reflect.set(payload, "db", {
+      drizzle: { execute },
+      sessions: { save: { db: { execute } } },
+    });
+    req.transactionID = "save";
+    req.headers.set(
+      "x-asym-web-studio-loaded-at",
+      new Date(savedAt).toISOString(),
+    );
+
+    const { config } = payload.collections.pages ?? {};
+
+    if (!config) {
+      throw new Error("Missing the page collection.");
+    }
+
+    const { context } = req;
+
+    const args = {
+      collection: { config },
+      data: {},
+      id: LATEST_PAGE,
+      req,
+      where: {},
+    };
+
+    await recordLoadedSave({
+      args,
+      collection: config,
+      context,
+      operation: "update",
+      req,
+    });
+
+    const document = { id: LATEST_PAGE, slug: "" };
+
+    await expect(
+      refuseStaleSave(collection)({
+        collection: config,
+        context,
+        data: {},
+        operation: "update",
+        originalDoc: document,
+        req,
+      }),
+    ).rejects.toThrow("save.editLockSeconds");
+  },
+);
+
+test("leaving a page still works and deletes no note while the clean-up time is broken", async () => {
+  const { lockEditorDeparture } = await loadWithLimits(
+    [["save.departureMinutes", 0]],
+    () => import("../../../../apps/admin/src/cms/ports/service-port"),
+  );
+
+  const { req, payload } = await fakePayload();
+  const statements: string[] = [];
+
+  const query = vi.fn(async (statement: string) => {
+    statements.push(statement);
+
+    return { rows: [] };
+  });
+
+  Reflect.set(payload, "db", { pool: { query }, updateOne: async () => null });
+
+  await lockEditorDeparture(
+    req,
+    { collection: "pages", id: LATEST_PAGE },
+    { page: "editor", order: 1 },
+    true,
+  );
+
+  expect(statements).toHaveLength(1);
+  expect(statements[0]).toMatch(/insert into cms\.payload_kv/i);
+});
+
 test("departure cleanup keeps the configured time before removing editor records", async ({
   onTestFinished,
 }) => {

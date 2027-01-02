@@ -89,7 +89,8 @@ export const SERVICE_COMMANDS = {
     effect: "write",
     input: editorInput,
     expectedState: "The editor can lock this document in this tab.",
-    repeat: "Keep the highest call number",
+    repeat:
+      "Keep the highest call number. Older notes stay while their time limit is broken",
     retry: "Recheck access and resend the same call number.",
     expiry: transaction,
     callers: ["document-locks"],
@@ -455,7 +456,8 @@ export const SERVICE_COMMANDS = {
     scope: "Locked draft of the current editor",
     effect: "write",
     input: "One document and saved time.",
-    expectedState: "The editor has locked the draft.",
+    expectedState:
+      "The editor has locked the draft and the time limit of a turn is valid.",
     repeat: "Keep the same lock and expiry",
     retry: retrySave,
     expiry: transaction,

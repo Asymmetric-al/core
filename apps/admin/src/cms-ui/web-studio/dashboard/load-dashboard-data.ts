@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { budgetLimit, requireLimit } from "@asym/lib/cms/capacity-profile";
 import {
   readLivePageVisibility,
   readSafetyWithdrawals,
@@ -259,7 +259,7 @@ async function loadPagesToCheck(
       collection: "pages",
       depth: 0,
       draft: true,
-      limit: DASHBOARD_ROWS,
+      limit: requireLimit("studio.dashboardRows"),
       pagination: true,
       sort: "-updatedAt",
       where: { id: { in: [...toCheck.keys()] } },
@@ -372,7 +372,7 @@ async function loadTakenDown(
       })
       .sort((a, b) => Number(b.safetyHoldLifted) - Number(a.safetyHoldLifted));
 
-    const listed = items.slice(0, DASHBOARD_ROWS);
+    const listed = items.slice(0, requireLimit("studio.dashboardRows"));
 
     return {
       items: listed,
@@ -405,7 +405,7 @@ async function loadRecent({
           collection: collection.slug,
           depth: 0,
           draft: hasDrafts(payload, collection.slug),
-          limit: DASHBOARD_ROWS,
+          limit: requireLimit("studio.dashboardRows"),
           pagination: false,
           sort: "-updatedAt",
         });

@@ -12,6 +12,7 @@ import {
   vi,
 } from "vitest";
 
+import { loadWithLimits } from "../../../fixtures/cms-capacity";
 import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { openText } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-open-text";
 import {
@@ -118,6 +119,24 @@ describe("FR-88: what one answer means", () => {
   ])("waits for Retry-After %s, never longer than 5 minutes", (value, wait) => {
     expect(answered(503, { "retry-after": value }).retryAfterMs).toBe(wait);
   });
+
+  it.each([
+    ["30", 30_000],
+    ["9999", 60_000],
+  ])(
+    "still waits for Retry-After %s when the longest wait is broken, up to its own longest step",
+    async (seconds, wait) => {
+      const { saveRetryDelay } = await loadWithLimits(
+        [["save.retryTime", 0]],
+        () =>
+          import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status"),
+      );
+
+      expect(saveRetryDelay(503, new Headers({ "retry-after": seconds }))).toBe(
+        wait,
+      );
+    },
+  );
 });
 
 describe("FR-88: which answer decides", () => {

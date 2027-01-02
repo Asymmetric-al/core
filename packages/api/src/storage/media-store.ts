@@ -1,6 +1,6 @@
 import "server-only";
 
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { budgetLimit, requireLimit } from "@asym/lib/cms/capacity-profile";
 import { createHash } from "node:crypto";
 
 import {
@@ -2166,8 +2166,8 @@ async function executeMediaPurgeAndSweep(options: {
   disposableTenantId: string | null;
 }): Promise<MediaPurgeRunSummary> {
   const admin = requireMediaAdminClient();
-  const limit = options.limit ?? budgetLimit("purge.batchRows");
-  const ttlSeconds = options.ttlSeconds ?? budgetLimit("purge.leaseSeconds");
+  const limit = options.limit ?? requireLimit("purge.batchRows");
+  const ttlSeconds = options.ttlSeconds ?? requireLimit("purge.leaseSeconds");
 
   const { data: opened, error: openError } = await admin.rpc(
     "open_media_purge_run",

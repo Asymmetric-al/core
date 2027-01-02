@@ -12,6 +12,7 @@ import {
 } from "vitest";
 
 import type { CommandClient } from "../../../../../packages/api/src/posts/command-client";
+import { setLimitForTest } from "../../../../fixtures/cms-capacity";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import {
@@ -427,6 +428,18 @@ describe("media purge claim isolation", () => {
       { p_status: "failed", p_counts: { purged: 1 } },
     ]);
   });
+
+  it.each(["purge.batchRows", "purge.leaseSeconds"] as const)(
+    "opens no run and deletes no file while %s is broken",
+    async (name) => {
+      const requests = vi.fn<typeof fetch>(async () => Response.json({}));
+      vi.stubGlobal("fetch", requests);
+      setLimitForTest(name, 0);
+
+      await expect(runMediaPurgeAndSweep()).rejects.toThrow(name);
+      expect(requests).not.toHaveBeenCalled();
+    },
+  );
 
   it("never completes a run with an unreadable claim list", async () => {
     const calls = purgeTransport({ claims: [] }, { claims: "invalid" });

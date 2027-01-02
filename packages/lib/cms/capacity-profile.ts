@@ -1183,6 +1183,16 @@ export function budgetLimit(name: BudgetName): number {
   return Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
 }
 
+export function requireLimit(name: BudgetName): number {
+  const limit = budgetLimit(name);
+
+  if (limit === 0) {
+    throw new Error(`The limit ${name} is broken. This work did not start.`);
+  }
+
+  return limit;
+}
+
 export function withinBudget(
   name: BudgetName,
   value: number | null | undefined,

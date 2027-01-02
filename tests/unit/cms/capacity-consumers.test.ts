@@ -1,6 +1,7 @@
 import {
   CAPACITY_PROFILE,
   budgetLimit,
+  requireLimit,
   withinBudget,
 } from "@asym/lib/cms/capacity-profile";
 import type { BudgetName } from "@asym/lib/cms/capacity-profile";
@@ -42,6 +43,27 @@ test.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN, Infinity])(
         limit,
         value: 0,
       });
+    });
+  },
+);
+
+test("work that cannot run without its limit gets the number of every limit", () => {
+  const { budgets } = CAPACITY_PROFILE;
+
+  const names = Object.keys(budgets).filter(
+    (name): name is BudgetName => name in budgets,
+  );
+
+  expect(names.map((name) => requireLimit(name))).toEqual(
+    Object.values(budgets).map(({ limit }) => limit),
+  );
+});
+
+test.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN, Infinity])(
+  "work that cannot run without its limit stops at a limit of %s and names it",
+  async (limit) => {
+    await withLimit("purge.batchRows", limit, async () => {
+      expect(() => requireLimit("purge.batchRows")).toThrow("purge.batchRows");
     });
   },
 );
@@ -105,6 +127,21 @@ test("the website page list stops at the profile limit even partway through a ba
     "Couldn’t load the page order.",
   );
 });
+
+test.each(["studio.listRows", "studio.sitePages"] as const)(
+  "a broken %s shows a failed read and never a website without pages",
+  async (name) => {
+    const { fetchSitePages } = await loadWithLimits(
+      [[name, 0]],
+      () =>
+        import("../../../apps/admin/src/cms-ui/web-studio/pages/shared/use-site-pages"),
+    );
+
+    await expect(
+      fetchSitePages({ apiRoute: "/api", siteId: randomUUID() }),
+    ).rejects.toThrow("Couldn’t load the website’s pages.");
+  },
+);
 
 test("a full level can be reordered but one page above the website limit is refused", async () => {
   const { createPageOrderEndpoint } = await loadWithLimits(
