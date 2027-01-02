@@ -23,7 +23,7 @@
 | `tenant_guard.correct_field_account_opening(uuid, uuid, text, uuid, text, uuid, uuid)`           | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_field_account_opening_corrections(uuid, uuid, text, uuid)`                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270357366931_al1222_opening_corrections.sql` grants Finance
+Migration `20270357366983_al1222_opening_corrections.sql` grants Finance
 `field_accounts.correct_opening`. The guard verifies the human assignment,
 legal entity grants and current session. Its two private calls require a
 synthetic start in a disposable database. The existing Giving worker can

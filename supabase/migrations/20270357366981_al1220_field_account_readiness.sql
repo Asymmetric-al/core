@@ -4,7 +4,7 @@
 -- The two private objections functions are for AL-1221 inside D17's fence.
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- SELECT EXISTS (SELECT 1 FROM private.field_records_purposes WHERE purpose = 'readiness_review');
--- Down: rollback_20270357366929_al1220_field_account_readiness.sql before use.
+-- Down: rollback_20270357366981_al1220_field_account_readiness.sql before use.
 -- Grants: docs/security/function-execute-grants/al-1220-readiness.md.
 
 BEGIN;

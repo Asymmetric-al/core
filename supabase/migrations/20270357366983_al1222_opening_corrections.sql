@@ -6,7 +6,7 @@
 -- Giving never waits for an entity lock. Its existing retry owns contention.
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- SELECT to_regclass('private.field_account_opening_successors') IS NOT NULL;
--- Down: rollback_20270357366931_al1222_opening_corrections.sql before use only.
+-- Down: rollback_20270357366983_al1222_opening_corrections.sql before use only.
 -- Grants: docs/security/function-execute-grants/al-1222-opening-corrections.md.
 
 BEGIN;

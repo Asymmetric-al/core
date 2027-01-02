@@ -443,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
             db,
             migration(
               "rollback_",
-              "20270357366931_al1222_opening_corrections.sql",
+              "20270357366983_al1222_opening_corrections.sql",
             ),
           ),
         ).resolves.toMatchObject({ ok: false, code: "23514" });

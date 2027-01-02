@@ -6,7 +6,7 @@
 -- grants, the entity, Giving's start lock, the comparison and the review.
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- SELECT to_regclass('private.field_account_starts') IS NOT NULL;
--- Down: rollback_20270357366930_al1221_start_field_accounts.sql before use only.
+-- Down: rollback_20270357366982_al1221_start_field_accounts.sql before use only.
 -- Grants: docs/security/function-execute-grants/al-1221-start-field-accounts.md.
 
 BEGIN;

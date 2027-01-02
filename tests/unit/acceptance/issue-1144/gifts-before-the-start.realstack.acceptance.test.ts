@@ -61,7 +61,7 @@ const inside = (name: string) =>
     .replace(/^BEGIN;$/mu, "")
     .replace(/^COMMIT;$/mu, "");
 
-const CORRECTIONS = "20270357366931_al1222_opening_corrections.sql";
+const CORRECTIONS = "20270357366983_al1222_opening_corrections.sql";
 
 const NOTHING = { cents: 0, pending: 0 };
 const ONE_WAITS = { cents: 0, pending: 1 };

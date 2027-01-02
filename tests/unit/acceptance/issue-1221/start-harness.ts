@@ -14,7 +14,7 @@ import type { OwnScope, ShadowOrg } from "../issue-1219/opening-shadow-harness";
 import { readRow, readText } from "../issue-2681/postgres-result";
 import { role } from "../issue-2681/wp8a-rest2a-harness";
 
-export const START = "20270357366930_al1221_start_field_accounts.sql";
+export const START = "20270357366982_al1221_start_field_accounts.sql";
 
 export async function sampleSchedules(db: Client) {
   await role(db, null);

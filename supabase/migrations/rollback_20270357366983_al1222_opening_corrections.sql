@@ -1,4 +1,4 @@
--- Rollback of 20270357366931_al1222_opening_corrections.sql. Before first use only.
+-- Rollback of 20270357366983_al1222_opening_corrections.sql. Before first use only.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL row_security = off;

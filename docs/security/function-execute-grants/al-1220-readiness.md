@@ -14,6 +14,6 @@
 | `public.read_field_account_readiness(uuid, uuid, text)`                                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.prepare_field_account_readiness(uuid, uuid, text, uuid, uuid, bigint, uuid, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357366929_al1220_field_account_readiness.sql` lets Finance prepare a review of one complete opening from zero. Both commands require a live assignment with `field_accounts.prepare_opening` and a grant for that Legal Entity. The reader checks the entered organization and asks the owning functions for their evidence. The guard can insert the review and audit entry. Neither command starts Field Accounts.
+Migration `20270357366981_al1220_field_account_readiness.sql` lets Finance prepare a review of one complete opening from zero. Both commands require a live assignment with `field_accounts.prepare_opening` and a grant for that Legal Entity. The reader checks the entered organization and asks the owning functions for their evidence. The guard can insert the review and audit entry. Neither command starts Field Accounts.
 
 Only D17 may use the final reproof inside its own transaction and with its own permission. The production check refuses absent deployment and production shadow evidence. The rehearsal check requires both a synthetic comparison and a database marked disposable. Neither check writes anything.

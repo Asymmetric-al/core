@@ -43,13 +43,13 @@ const OPENING_RECORDS =
   "supabase/migrations/20270357366979_al1217_opening_records.sql";
 
 const READINESS =
-  "supabase/migrations/20270357366929_al1220_field_account_readiness.sql";
+  "supabase/migrations/20270357366981_al1220_field_account_readiness.sql";
 
 const CORRECTION =
-  "supabase/migrations/20270357366931_al1222_opening_corrections.sql";
+  "supabase/migrations/20270357366983_al1222_opening_corrections.sql";
 
 const CUTOVER =
-  "supabase/migrations/20270357366930_al1221_start_field_accounts.sql";
+  "supabase/migrations/20270357366982_al1221_start_field_accounts.sql";
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";

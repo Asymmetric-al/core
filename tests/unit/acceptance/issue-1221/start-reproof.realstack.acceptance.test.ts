@@ -37,8 +37,8 @@ import {
   startFacts,
 } from "./start-harness";
 
-const READINESS = "20270357366929_al1220_field_account_readiness.sql";
-const CORRECTIONS = "20270357366931_al1222_opening_corrections.sql";
+const READINESS = "20270357366981_al1220_field_account_readiness.sql";
+const CORRECTIONS = "20270357366983_al1222_opening_corrections.sql";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migration database",

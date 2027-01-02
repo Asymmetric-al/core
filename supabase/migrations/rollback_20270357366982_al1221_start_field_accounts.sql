@@ -1,4 +1,4 @@
--- Rollback of 20270357366930_al1221_start_field_accounts.sql. Operator use
+-- Rollback of 20270357366982_al1221_start_field_accounts.sql. Operator use
 -- only, newest migration first. A start or a decision that references its
 -- records purpose requires forward repair.
 BEGIN;

@@ -249,13 +249,13 @@ It starts no account, changes no balance and approves nothing. The start
 (AL-1221) needs a right of its own.
 
 AL-1221 adds `field_accounts.start` to the finance bundle in
-`20270357366930_al1221_start_field_accounts.sql`. Finance can rehearse a
+`20270357366982_al1221_start_field_accounts.sql`. Finance can rehearse a
 reviewed zero opening for the whole currency and Legal Entity on disposable
 data. The same assignment can recover its receipt. This right grants no
 production activation, close or publication.
 
 AL-1222 adds `field_accounts.correct_opening` to the finance bundle in
-`20270357366931_al1222_opening_corrections.sql`. After a rehearsal start,
+`20270357366983_al1222_opening_corrections.sql`. After a rehearsal start,
 Finance can check earlier gifts in scope and record a reviewed correction.
 This right grants no start, close, publication or authority over Giving.
 
