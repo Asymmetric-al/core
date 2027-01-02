@@ -2290,6 +2290,7 @@ describe("late gifts after the opening", () => {
 
   it.each([
     ["missing_link", /link the fund.*doesn’t hold.*close/iu],
+    ["policy_changed", /review the assessment rules/iu],
     ["coverage_gap", /contact support.*gift/iu],
   ] as const)("explains the next step for %s", async (cause, words) => {
     corrections.mockReturnValueOnce(

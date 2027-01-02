@@ -246,7 +246,7 @@ AS $$
        AND s.manifest_id = p_manifest_id AND e.side = 'account'
      GROUP BY e.posted_gift_line_id, e.field_account_id
   ), changes AS MATERIALIZED (
-    SELECT c.*, w.recorded_at, p.field_account_id AS opened, a.label, a.created_at AS assigned_at,
+    SELECT c.*, w.recorded_at, a.label,
            COALESCE(prior.counted, 0) AS counted,
            pg_catalog.sum(c.minor) OVER (
              PARTITION BY c.line_id, c.account_id ORDER BY c.ordinal) + COALESCE(prior.counted, 0) AS balance,
@@ -268,11 +268,9 @@ AS $$
               WHERE x.tenant_id = p_tenant_id AND x.donation_id = g.donation_id
                 AND x.dispute_id = pg_catalog.split_part(c.provider_source, '/', 1)) END AS evidence
       FROM private.field_account_line_changes(p_tenant_id, p_gift_id) AS c CROSS JOIN gift AS g
-      LEFT JOIN waiting AS w
+      JOIN waiting AS w
         ON w.field_account_id = c.account_id AND w.posted_gift_line_id = c.line_id
        AND w.coverage = c.coverage AND w.kind = c.kind AND w.amount_minor = c.minor
-      LEFT JOIN private.field_account_opening_manifest_positions AS p
-        ON p.tenant_id = p_tenant_id AND p.manifest_id = p_manifest_id AND p.field_account_id = c.account_id
       JOIN private.field_accounts AS f ON f.tenant_id = p_tenant_id AND f.id = c.account_id
        AND f.legal_entity_id = g.legal_entity_id AND f.currency = g.currency
       JOIN private.field_support_assignments AS a ON a.tenant_id = f.tenant_id AND a.id = f.support_assignment_id
@@ -320,14 +318,7 @@ AS $$
      ) AS e
   ), events AS (
     SELECT c.ordinal, c.line_id, c.minor, c.account_id, d.adverse,
-           c.recorded_at IS NULL OR c.kind IS NULL OR (c.ordinal > 0 AND c.happened_at IS NULL)
-             OR c.balance < 0 OR (c.opened IS NULL AND (c.kind = 'gift'
-               OR c.assigned_at < g.boundary_at OR c.assigned_at > c.happened_at
-               OR (c.kind = 'gift_moved' AND c.minor > 0 AND NOT EXISTS (
-                 SELECT 1 FROM public.posted_gift_successors AS m
-                  WHERE m.tenant_id = p_tenant_id AND m.posted_gift_id = p_gift_id
-                    AND m.id = (c.coverage -> 1 ->> 'source_id')::UUID
-                    AND m.created_at >= GREATEST(c.assigned_at, g.posted_at))))) AS missing,
+           c.balance < 0 AS overdrawn,
            pg_catalog.jsonb_build_object(
              'ordinal', c.ordinal, 'kind', c.kind, 'sourceRecordedAt', c.recorded_at,
              'day', CASE WHEN c.ordinal = 0 THEN g.day ELSE (c.happened_at AT TIME ZONE p_zone)::DATE END,
@@ -340,7 +331,7 @@ AS $$
     SELECT pg_catalog.jsonb_agg(fact ORDER BY ordinal, line_id, minor, account_id) AS facts,
            pg_catalog.jsonb_agg(fact ORDER BY ordinal, line_id, minor, account_id)
              FILTER (WHERE adverse) AS adverse,
-           pg_catalog.bool_or(missing) AS missing
+           pg_catalog.bool_or(overdrawn) AS overdrawn
       FROM events
   )
   SELECT pg_catalog.jsonb_build_object(
@@ -361,7 +352,7 @@ AS $$
       WHEN p.facts IS NULL AND NOT EXISTS (SELECT 1 FROM waiting WHERE field_account_id IS NOT NULL)
         AND (g.posted_at < g.boundary_at OR EXISTS (SELECT 1 FROM excluded)) THEN 'not_linked'
       WHEN (SELECT method FROM policy) IS DISTINCT FROM 'no_assessment' THEN 'policy_changed'
-      WHEN g.day >= g.through_date OR g.reason IS NULL OR p.missing OR p.facts IS NULL
+      WHEN g.day >= g.through_date OR g.reason IS NULL OR p.overdrawn OR p.facts IS NULL
         OR (g.posted_at < g.boundary_at AND EXISTS (SELECT 1 FROM changes WHERE ordinal = 0))
         OR private.field_account_test_payment(p_tenant_id, g.payment_account_binding_id)
         OR (SELECT pg_catalog.count(*) FROM waiting WHERE field_account_id IS NOT NULL) <> pg_catalog.jsonb_array_length(p.facts)
@@ -475,8 +466,20 @@ BEGIN
              WHERE c.tenant_id = o.tenant_id AND c.occurrence_id = o.id)))
   ), page AS MATERIALIZED (
     SELECT c.id, p.proof FROM (
-      SELECT id FROM candidates AS q
-       WHERE (p_after_id IS NULL OR id > p_after_id)
+      SELECT q.id FROM candidates AS q
+        JOIN public.posted_gifts AS gift ON gift.tenant_id = p_tenant_id AND gift.id = q.id
+        LEFT JOIN private.field_account_gift_work AS work
+          ON work.tenant_id = gift.tenant_id AND work.posted_gift_id = gift.id
+       WHERE (p_after_id IS NULL OR q.id > p_after_id)
+         AND (gift.posted_at >= v_root.first_day::TIMESTAMP AT TIME ZONE v_root.zone
+           OR gift.id = ANY (work.late_sources)
+           OR EXISTS (
+             SELECT 1 FROM public.posted_gift_successors AS move
+              WHERE move.tenant_id = p_tenant_id AND move.posted_gift_id = q.id
+                AND move.action = 'fund_correction'
+                AND NOT private.field_account_excluded_designation(p_tenant_id, q.id, move.posted_gift_line_id, move.id))
+           OR EXISTS (SELECT 1 FROM private.field_account_occurrences AS o
+                       WHERE o.tenant_id = p_tenant_id AND o.posted_gift_id = q.id))
          AND (EXISTS (
            SELECT 1 FROM public.posted_gift_lines AS l
              LEFT JOIN public.funds AS f ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
@@ -488,7 +491,7 @@ BEGIN
                        WHERE m.tenant_id = p_tenant_id AND m.posted_gift_id = q.id AND m.action = 'fund_correction')
            OR EXISTS (SELECT 1 FROM private.field_account_occurrences AS o
                        WHERE o.tenant_id = p_tenant_id AND o.posted_gift_id = q.id))
-       ORDER BY id OFFSET 0
+       ORDER BY q.id OFFSET 0
     ) AS c
      CROSS JOIN LATERAL (
        SELECT private.field_account_correction_proof(p_tenant_id, c.id, v_root.manifest_id, v_root.zone) AS proof OFFSET 0
@@ -913,7 +916,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 CREATE FUNCTION public.read_field_account_opening_corrections(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_after_id UUID
 )
-RETURNS JSONB LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
+RETURNS JSONB LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' SET statement_timeout = '60s'
 AS $$
   SELECT tenant_guard.read_field_account_opening_corrections(p_tenant_id, p_legal_entity_id, p_currency, p_after_id);
 $$;

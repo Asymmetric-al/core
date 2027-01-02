@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { copyOfDatabase } from "../shared/database-copy";
 import { addFund, addMissionary } from "../issue-1055/fund-mapping-harness";
 import { source } from "../issue-1144/support-sources-harness";
+import { openAccount } from "../issue-1140/occurrences-harness";
 import {
   change,
   cyclesFor,
@@ -147,9 +148,26 @@ async function history(
     dispute: false,
   }));
 
+  const beforeCount = seed === 8 || seed === 19;
+  const otherFund = seed % 2 === 0 ? org.own : org.loose;
+
+  if (beforeCount && lines[1]) {
+    lines[1].fund = otherFund;
+  }
+
   const late = await posted(db, org, lines, { on: "2026-02-25" });
   const live = await posted(db, org, lines);
   await flush(db);
+
+  if (beforeCount) {
+    const account = await openAccount(db, org, "First worker", {
+      first: false,
+    });
+
+    await link(db, org, account, source("fund", otherFund));
+    await settleAgain(db, org.tenant, live.gift);
+  }
+
   await compare(db, org, late.gift, live.gift, `seed ${seed} original`);
   let revision = 0;
   const steps = 2 + (seed % 10);
@@ -166,10 +184,15 @@ async function history(
       throw new Error("No share");
     }
 
-    if (step === first || (step === second && step > 0)) {
-      const other = target === org.loose ? org.own : org.loose;
-      const fund = step === first ? target : other;
-      await link(db, org, org.x, source("fund", fund));
+    if (step === first || (!beforeCount && step === second && step > 0)) {
+      const fund = step === first ? target : otherFund;
+
+      const account =
+        step === first
+          ? await openAccount(db, org, "New worker", { first: false })
+          : org.x;
+
+      await link(db, org, account, source("fund", fund));
 
       await settleAgain(db, org.tenant, live.gift);
     } else if (step === 2 && seed % 17 === 0 && line.amount > 0) {

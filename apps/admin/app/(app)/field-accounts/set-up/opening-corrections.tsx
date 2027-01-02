@@ -19,7 +19,7 @@ import type { OpeningScope } from "./opening-shadow-api";
 
 const CAUSES = {
   policy_changed:
-    "The current assessment rules don’t allow this correction. Check the rules for this legal entity with Finance.",
+    "The current assessment rules don’t allow this correction. Review the assessment rules for this legal entity before recording the gift.",
   overlap:
     "A share may have been counted twice. Compare the gift with the amount already counted.",
   missing_link:

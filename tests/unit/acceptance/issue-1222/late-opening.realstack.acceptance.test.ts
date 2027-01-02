@@ -22,6 +22,7 @@ import {
 import type { FieldAccountCaller } from "../issue-1133/field-accounts-harness";
 import {
   append,
+  openAccount,
   covered,
   onAccount,
   onControl,
@@ -930,9 +931,9 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it.each([true, false])(
-      "a first link after a departure counts the arrival on the move day, closed %s",
-      (closed) =>
+    it.each(["open", "closed", "later"])(
+      "a first link after a departure counts the arrival on the move day, %s",
+      (scenario) =>
         inTx(db, async () => {
           const org = await shadowOrg(db);
           await start(org);
@@ -948,11 +949,16 @@ describe.skipIf(!ADMIN_URL)(
             "2026-03-16",
           );
 
-          if (closed) {
+          if (scenario !== "open") {
             await cyclesFor(db, org).closeNext();
           }
 
-          await link(db, org, org.x, source("fund", org.loose));
+          const account =
+            scenario === "later"
+              ? await openAccount(db, org, "New worker", { first: false })
+              : org.x;
+
+          await link(db, org, account, source("fund", org.loose));
           await flush(db);
           const service = serviceFor(db, org.finance);
           await expect(
@@ -965,13 +971,15 @@ describe.skipIf(!ADMIN_URL)(
           });
           await count(org);
           await expect(settledBalances(org)).resolves.toEqual({
-            [org.x]: "7319",
+            [org.x]: "0",
+            [account]: "7319",
             [org.y]: "0",
           });
           await change(db, org, g, -7319, "2026-03-17", "refund_reversal");
           await flush(db);
           await expect(settledBalances(org)).resolves.toEqual({
             [org.x]: "0",
+            [account]: "0",
             [org.y]: "0",
           });
           await cyclesFor(db, org).closeNext();
@@ -1693,6 +1701,36 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("gives the corrections read a minute like the opening read", async () => {
+      const { rows } = await db.query(
+        "SELECT 'statement_timeout=60s' = ANY(proconfig) AS allowed FROM pg_proc WHERE oid='public.read_field_account_opening_corrections(uuid,uuid,text,uuid)'::regprocedure",
+      );
+
+      expect(rows).toEqual([{ allowed: true }]);
+    });
+
+    it("refuses a balanced move that would make a share negative", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        await start(org);
+        const g = await lateGift(org);
+        await count(org);
+        const gift = { gift: g.gift, lines: [g.line] };
+        const at = "2026-03-16T15:00:00Z";
+        const move = await movedWithoutMoney(db, org, gift, org.loose, at);
+        await recorded(db, org, gift, -7320, { at, key: `${move}:from` });
+        await recorded(db, org, gift, 7320, { at, key: `${move}:to` });
+        await flush(db);
+        await expect(
+          serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
+        ).resolves.toMatchObject({
+          items: [{ cause: "coverage_gap", reviewedSha256: null }],
+        });
+        await expect(balances(db, org.tenant)).resolves.toMatchObject({
+          [org.y]: "7319",
+        });
+      }));
+
     it("refuses unequal halves of a move even when the destination is outside", () =>
       inTx(db, async () => {
         const org = await shadowOrg(db);
@@ -2066,7 +2104,7 @@ describe.skipIf(!ADMIN_URL)(
       }),
     );
 
-    it("refuses an original gift directly to a later account", () =>
+    it("records an original gift directly to a later account", () =>
       inTx(db, async () => {
         const org = await shadowOrg(db);
         await start(org);
@@ -2080,15 +2118,14 @@ describe.skipIf(!ADMIN_URL)(
           on: "2026-02-25",
         });
         await flush(db);
-        await expect(
-          serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
-        ).resolves.toMatchObject({
-          version: 0,
-          items: [{ cause: "coverage_gap", changes: [], reviewedSha256: null }],
+        await count(org);
+        await expect(settledBalances(org)).resolves.toMatchObject({
+          [later.account]: "7319",
         });
+        await cyclesFor(db, org).closeNext();
       }));
 
-    it("refuses a destination created after the move despite its first link covering earlier dates", () =>
+    it("records a move that predates the destination when its first link covers the move", () =>
       inTx(db, async () => {
         const org = await shadowOrg(db);
         await start(org);
@@ -2106,18 +2143,64 @@ describe.skipIf(!ADMIN_URL)(
           at: "2026-03-16T18:00:00Z",
         });
         await flush(db);
-        await expect(
-          service.readOpeningCorrections(scope(org)),
-        ).resolves.toMatchObject({
-          version: 1,
-          items: [{ cause: "coverage_gap", changes: [], reviewedSha256: null }],
-        });
-        await expect(balances(db, org.tenant)).resolves.toEqual({
+        await count(org);
+        await expect(settledBalances(org)).resolves.toEqual({
           [org.x]: "0",
-          [org.y]: "7319",
-          [arrival.account]: "0",
+          [org.y]: "0",
+          [arrival.account]: "7319",
         });
+        await cyclesFor(db, org).closeNext();
       }));
+
+    it.each([true, false])(
+      "counts a split after a new account takes the first link, worker share %s",
+      (worker) =>
+        inTx(db, async () => {
+          const org = await shadowOrg(db);
+
+          const fund = worker
+            ? await addFund(db, org, "Own", await addMissionary(db, org, "Nia"))
+            : org.loose;
+
+          if (worker) {
+            await role(db, null);
+            await db.query(
+              "UPDATE public.funds SET fund_kind='missionary' WHERE id=$1",
+              [fund],
+            );
+          }
+
+          await start(org);
+          await posted(
+            db,
+            org,
+            [
+              { amount: 10_000, fund: org.water },
+              { amount: 5000, fund },
+            ],
+            { on: "2026-02-26" },
+          );
+          await flush(db);
+
+          if (worker) {
+            await count(org);
+          }
+
+          const account = await openAccount(db, org, "New worker", {
+            first: false,
+          });
+
+          await link(db, org, account, source("fund", fund));
+          await flush(db);
+          await count(org);
+          await expect(settledBalances(org)).resolves.toEqual({
+            [org.x]: "0",
+            [org.y]: "10000",
+            [account]: "5000",
+          });
+          await cyclesFor(db, org).closeNext();
+        }),
+    );
 
     it("keeps both private tables, the occurrence writer and the worker helper closed to request roles", () =>
       inTx(db, async () => {

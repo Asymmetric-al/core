@@ -110,7 +110,9 @@ smallest-scope containment applies without suppressing those adverse effects.
 
 After Finance records the waiting changes, a late gift must match a live
 gift with the same history on every account, including amounts, dates and
-holds. A share left out at the opening stays outside even after a first
+holds. An account opened after the start takes the same gifts and moves on
+the same dates, even when the gift or move predates the account.
+A share left out at the opening stays outside even after a first
 link, and only its next change of Fund brings in the remaining amount on
 the day of that change, after any refunds or disputes.
 
