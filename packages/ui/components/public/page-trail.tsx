@@ -45,22 +45,24 @@ export function PageTrail({
         {items.map((item) => (
           <Fragment key={item.path}>
             <BreadcrumbItem className="min-w-0">
-              {renderLink ? (
-                <BreadcrumbLink
-                  href={item.path}
-                  render={({ children, className: linkClassName }) =>
-                    renderLink({
-                      href: item.path,
-                      className: linkClassName,
-                      children,
-                    })
-                  }
-                >
-                  {item.title}
-                </BreadcrumbLink>
-              ) : (
-                <BreadcrumbLink href={item.path}>{item.title}</BreadcrumbLink>
-              )}
+              <span className="min-w-0 wrap-anywhere">
+                {renderLink ? (
+                  <BreadcrumbLink
+                    href={item.path}
+                    render={({ children, className: linkClassName }) =>
+                      renderLink({
+                        href: item.path,
+                        className: linkClassName,
+                        children,
+                      })
+                    }
+                  >
+                    {item.title}
+                  </BreadcrumbLink>
+                ) : (
+                  <BreadcrumbLink href={item.path}>{item.title}</BreadcrumbLink>
+                )}
+              </span>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
           </Fragment>
