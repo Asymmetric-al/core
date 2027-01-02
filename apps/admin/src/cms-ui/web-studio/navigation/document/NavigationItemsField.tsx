@@ -348,17 +348,40 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const button = items.find((item) => item.kind === "link" && item.prominent);
 
   const pages = useMenuPages(site);
-  const { refetch: readPages } = pages;
+  const updatedAt: unknown = data?.updatedAt;
+  const savedAt = isString(updatedAt) ? updatedAt : null;
 
   const refusedPage = Object.entries(fields).find(
     ([path, { valid }]) => path.endsWith(".page") && valid === false,
   )?.[1];
 
+  const readPagesAgain = useEffectEvent(async () => {
+    if (pages.isPending) {
+      await pages.refetch();
+    }
+
+    await pages.refetch();
+  });
+
+  const isPageMissing = links.some((item) =>
+    Boolean(item.page && pages.choices?.every((page) => page.id !== item.page)),
+  );
+
+  const recheckAfterSave = useEffectEvent((time: string | null) => {
+    if (time && isPageMissing) {
+      runDetached(readPagesAgain());
+    }
+  });
+
   useEffect(() => {
     if (refusedPage) {
-      runDetached(readPages());
+      runDetached(readPagesAgain());
     }
-  }, [refusedPage, readPages]);
+  }, [refusedPage]);
+
+  useEffect(() => {
+    recheckAfterSave(savedAt);
+  }, [savedAt]);
 
   const publication = usePagePublication(
     links.flatMap((item) =>
@@ -421,13 +444,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
     (target, { linkId, add: append }) => {
       const chosen = target.menus[0];
 
-      const updatedAt: unknown = data?.updatedAt;
-
-      if (
-        !chosen ||
-        !isString(updatedAt) ||
-        !sameInstant(chosen.updatedAt, updatedAt)
-      ) {
+      if (!chosen || !savedAt || !sameInstant(chosen.updatedAt, savedAt)) {
         return refuse("This menu changed. Reload before adding the page.");
       }
 

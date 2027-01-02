@@ -82,6 +82,7 @@ const guide = {
 
 type Server = {
   pages: (typeof page)[];
+  listed: Promise<undefined> | null;
   withdrawn: boolean;
   home: boolean;
   liveHome: boolean;
@@ -93,6 +94,7 @@ type Server = {
 
 const working: Server = {
   pages: [page],
+  listed: null,
   withdrawn: false,
   home: false,
   liveHome: false,
@@ -183,7 +185,10 @@ beforeEach(() => {
     }
 
     if (pathname.endsWith("/api/pages")) {
-      return Response.json({ docs: server.pages, hasNextPage: false });
+      const docs = server.pages;
+      await server.listed;
+
+      return Response.json({ docs, hasNextPage: false });
     }
 
     return await studio(input, init);
@@ -580,13 +585,47 @@ describe("arriving in the menu editor from a page", () => {
 
 const UNAVAILABLE = /This page is unavailable on this website/;
 
+const marked = () =>
+  screen
+    .getAllByRole("group", { name: /^Link/ })
+    .filter((item) => within(item).queryByText(UNAVAILABLE))
+    .map((item) => item.getAttribute("aria-label"));
+
+const row = (name: RegExp) => within(screen.getByRole("group", { name }));
+
+const press = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
+const target = (id: string) => ({ page: id, sitePath: null });
+
+async function saveWithRefusal(path: string) {
+  network.answers.push(
+    failed(400, {
+      errors: [
+        {
+          message: "The following field is invalid: Page",
+          data: {
+            errors: [{ path, message: "This reference is not allowed." }],
+          },
+        },
+      ],
+    }),
+  );
+
+  fireEvent.change(row(/— Guide$/).getByRole("textbox", { name: "Label" }), {
+    target: { value: "Our guide" },
+  });
+  await pass(100);
+  press("Save");
+  await pass(500);
+}
+
 test.each([
   ["a link", "items.0.page"],
   ["a link in a group", "items.2.links.0.page"],
 ])(
   "marks every link to the page that is gone once the server refuses %s",
   async (_, path) => {
-    const target = (id: string) => ({ page: id, sitePath: null });
     server.pages = [page, guide];
     await openMenu("", [
       link("a", "Team", target(PAGE)),
@@ -599,44 +638,11 @@ test.each([
       },
     ]);
 
-    const marked = () =>
-      screen
-        .getAllByRole("group")
-        .filter((row) => within(row).queryAllByText(UNAVAILABLE).length === 1)
-        .map((row) => row.getAttribute("aria-label"));
-
-    const row = (name: RegExp) => within(screen.getByRole("group", { name }));
-
-    const press = (name: string) =>
-      fireEvent.click(screen.getByRole("button", { name }));
-
     expect(marked()).toEqual([]);
     server.pages = [guide];
-    network.answers.push(
-      failed(400, {
-        errors: [
-          {
-            message: "The following field is invalid: Page",
-            data: {
-              errors: [{ path, message: "This reference is not allowed." }],
-            },
-          },
-        ],
-      }),
-    );
+    await saveWithRefusal(path);
 
-    fireEvent.change(row(/— Guide$/).getByRole("textbox", { name: "Label" }), {
-      target: { value: "Our guide" },
-    });
-    await pass(100);
-    press("Save");
-    await pass(500);
-
-    expect(marked()).toEqual([
-      "Link 1 — Team",
-      "Group 3 — About",
-      "Link 1 — Our team",
-    ]);
+    expect(marked()).toEqual(["Link 1 — Team", "Link 1 — Our team"]);
     expect(
       row(/— Team$/)
         .getByRole("button", { name: "Change page" })
@@ -660,3 +666,40 @@ test.each([
     expect(marked()).toContain("Link 2 — Team");
   },
 );
+
+test("marks a page that went away while the first list of pages was on its way", async () => {
+  const first = Promise.withResolvers<undefined>();
+  server.pages = [page, guide];
+  server.listed = first.promise;
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.pages = [guide];
+  await saveWithRefusal("items.0.page");
+  expect(network.saves).toHaveLength(1);
+  expect(marked()).toEqual([]);
+
+  first.resolve(undefined);
+  await pass(500);
+  expect(marked()).toEqual(["Link 1 — Team"]);
+});
+
+test("takes the mark away when the page is back and the next save is accepted", async () => {
+  server.pages = [page, guide];
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.pages = [guide];
+  await saveWithRefusal("items.0.page");
+  expect(marked()).toEqual(["Link 1 — Team"]);
+
+  server.pages = [page, guide];
+  press("Save");
+  await pass(500);
+  expect(network.saves).toHaveLength(2);
+  expect(marked()).toEqual([]);
+});
