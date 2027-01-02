@@ -20,6 +20,7 @@ import { ProcessorMoney } from "./processor-money";
 import { RefundReleases } from "./refund-releases";
 import { Releases } from "./releases";
 import { Restrictions } from "./restrictions";
+import { MoneyToDecide } from "./settle-money";
 import { ChartStatus, useChart } from "./use-chart";
 
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
@@ -62,7 +63,9 @@ export function StartedBooks({
         <>
           <StillToDecide policy={chart.policy} />
           <Releases legalEntityId={chart.legalEntityId} />
-          <RefundReleases legalEntityId={chart.legalEntityId} />
+          <RefundReleases legalEntityId={chart.legalEntityId}>
+            <MoneyToDecide chart={chart} canManage={canManage} />
+          </RefundReleases>
           <CostReleases legalEntityId={chart.legalEntityId} />
           <PayoutReleases
             legalEntityId={chart.legalEntityId}

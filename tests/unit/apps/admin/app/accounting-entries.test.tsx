@@ -1629,6 +1629,7 @@ describe("AL-3702: one entry and its correction", () => {
       dispute: null,
       cost: null,
       payout: null,
+      money: null,
       dates: null,
       contributionId: "gift-one",
       releaseId: "release-one",
@@ -1675,6 +1676,15 @@ describe("AL-3702: one entry and its correction", () => {
     await view.findByText("A gift, posted by release 3");
     expect(view.queryByRole("link")).toBeNull();
   });
+
+  const FROM_MONEY = {
+    moneyId: SECOND,
+    kind: "excess" as const,
+    class: null,
+    amount: -4000,
+    settledEntryId: null as string | null,
+    undoneEntryId: null as string | null,
+  };
 
   const FROM_REFUND = {
     ...FROM_GIFT,
@@ -1772,7 +1782,7 @@ describe("AL-3702: one entry and its correction", () => {
     expect(view.getByText("Date in the dispute")).toBeTruthy();
     expect(
       view.getByText(
-        "$100.00 was disputed. $40.00 of it was above what was left of this gift, and Asym hasn’t recorded that part in your books yet.",
+        "$100.00 was disputed. $40.00 of it was above what was left of this gift, so it isn’t in this entry.",
       ),
     ).toBeTruthy();
     click(view, "Open the entry before this one in the dispute");
@@ -1841,6 +1851,90 @@ describe("AL-3702: one entry and its correction", () => {
       "The payment processor changed this fee: from $3.20, already in your books, to $3.50.",
     );
   });
+
+  const fromMoney = (
+    event: "money_settled" | "money_taken_back" | "money_returned",
+    money: Partial<NonNullable<typeof FROM_MONEY>> = {},
+    contributionId: string | null = "gift-one",
+  ) => ({
+    ...FROM_GIFT,
+    source: {
+      ...FROM_REFUND.source,
+      event,
+      giftEntryId: null,
+      returnsEntryId: null,
+      contributionId,
+      money: { ...FROM_MONEY, ...money },
+    },
+  });
+
+  it("shows what a person decided about money that no gift explains", async () => {
+    const posted = fromMoney("money_settled");
+    answers.list = found({
+      entries: [{ ...listed, ...posted, entryId: SECOND }],
+    });
+    answers.entry = entry(posted);
+    const view = mount();
+    await view.findByText(
+      /From a decision about money at your payment processor in release 3/u,
+    );
+    fireEvent.click(view.getByRole("button", { name: /^Open the entry of/u }));
+
+    const link = await view.findByRole("link", {
+      name: "Part of a dispute that was above its gift, $40.00",
+    });
+
+    expect(link.getAttribute("href")).toMatch(/\/contributions\/gift-one$/u);
+    expect(view.getByText("It happened").nextElementSibling?.textContent).toBe(
+      "January 20, 2026",
+    );
+    expect(
+      view.getByText(
+        "Your team decided what this money was. To change it, take it back under “Refunds and disputes”, in “Decided so far”.",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(
+        "Its gift is from before your books opened, so it has no entry here.",
+      ),
+    ).toBeNull();
+    expect(view.queryByRole("button", { name: /undo|undid/u })).toBeNull();
+  });
+
+  it.each([
+    [
+      "money_settled",
+      { undoneEntryId: SECOND },
+      "Your team decided what this money was. Another entry undid it since.",
+      "Open the entry that undid it",
+    ],
+    [
+      "money_taken_back",
+      { amount: 4000, settledEntryId: SECOND },
+      "This took a decision back. The money waits again, under “Waiting for your decision”, unless your team decided again.",
+      "Open the entry it undoes",
+    ],
+    [
+      "money_returned",
+      { amount: 4000, settledEntryId: SECOND },
+      "The money moved back, so this undoes what your team had decided about it.",
+      "Open the entry it undoes",
+    ],
+  ] as const)(
+    "leads from %s to its other entry",
+    async (event, money, told, button) => {
+      answers.entry = entry(fromMoney(event, money, null));
+      const view = await opening();
+      await view.findByText(told);
+      expect(view.queryByRole("link")).toBeNull();
+      click(view, button);
+      await waitFor(() =>
+        expect(read).toHaveBeenLastCalledWith(
+          `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+        ),
+      );
+    },
+  );
 
   const fromPayout = (
     event: "payout_left" | "payout_arrived" | "payout_returned",

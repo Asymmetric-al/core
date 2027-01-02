@@ -3631,6 +3631,14 @@ async function seedOrganization(
 
   organization.rows.set("cost of the processor", readRow(costs[0]));
 
+  const { rows: movements } = await db.query(
+    `SELECT private.accounting_money_movement_id(settlement_account_id, component_id) AS id
+       FROM private.settlement_components WHERE tenant_id = $1`,
+    [side.tenant],
+  );
+
+  organization.rows.set("movement at the processor", readRow(movements[0]));
+
   const { rows: payouts } = await db.query(
     `SELECT private.accounting_payout_fact_id(settlement_account_id, payout_id, 'payout_left') AS id
        FROM private.processor_payouts WHERE tenant_id = $1`,

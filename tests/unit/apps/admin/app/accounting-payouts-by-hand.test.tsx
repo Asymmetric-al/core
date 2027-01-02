@@ -257,6 +257,7 @@ const entryOf = (
     returnsEntryId: null,
     cost: null,
     payout: payoutOf(payout),
+    money: null,
     dates: {
       happenedOn: LEFT_ON,
       recordedOn: "2026-03-15",

@@ -29,6 +29,7 @@ import {
 } from "./refund-words";
 import {
   CostEntries,
+  MoneyEntries,
   PayoutEntries,
   RecordedLines,
   RefundEntries,
@@ -36,6 +37,7 @@ import {
 } from "./release-lines";
 import { giftsInWords, inMoney } from "./release-words";
 import { loadRelease, releaseQueryKey } from "./releases-api";
+import { decisionTotalsInWords } from "./settle-money-words";
 
 import type {
   ReleaseDetail,
@@ -90,6 +92,13 @@ function RefundContents({ release }: { release: ReleaseDetail }) {
         refunds={refunds}
         currency={currency}
       />
+      {release.money.length > 0 ? (
+        <MoneyEntries
+          legalEntityId={legalEntityId}
+          sequence={sequence}
+          money={release.money}
+        />
+      ) : null}
     </>
   );
 }
@@ -140,22 +149,51 @@ function PayoutContents({ release }: { release: ReleaseDetail }) {
   );
 }
 
+function MoneyContents({ release }: { release: ReleaseDetail }) {
+  return (
+    <>
+      <RecordedLines
+        lines={release.recorded}
+        gifts={[]}
+        currency={release.currency}
+      />
+      <MoneyEntries
+        legalEntityId={release.legalEntityId}
+        sequence={release.sequence}
+        money={release.money}
+      />
+    </>
+  );
+}
+
 const CONTENTS = {
   gifts: GiftContents,
   refunds: RefundContents,
   costs: CostContents,
   payouts: PayoutContents,
+  money: MoneyContents,
 };
 
 function totalsInWords({
+  holds,
+  amount,
   refundTotals,
   costTotals,
   payoutTotals,
   currency,
 }: Pick<
   ReleaseSummary,
-  "refundTotals" | "costTotals" | "payoutTotals" | "currency"
+  | "holds"
+  | "amount"
+  | "refundTotals"
+  | "costTotals"
+  | "payoutTotals"
+  | "currency"
 >) {
+  if (holds === "money") {
+    return decisionTotalsInWords(amount);
+  }
+
   if (payoutTotals) {
     return payoutTotalsInWords(payoutTotals);
   }

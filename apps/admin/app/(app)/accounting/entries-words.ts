@@ -72,6 +72,10 @@ export const SOURCE_WORDS: Record<
   payout_arrived: "payout that arrived at your bank",
   payout_returned: "payout that came back",
   payout_taken_back: "payout step, taken back",
+  money_settled: "decision about money at your payment processor",
+  money_taken_back:
+    "decision about money at your payment processor, taken back",
+  money_returned: "decision about money that moved back",
 };
 
 export const CORRECTION_WORDS: Record<Correction, string> = {

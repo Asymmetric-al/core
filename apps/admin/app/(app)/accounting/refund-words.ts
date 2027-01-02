@@ -15,9 +15,12 @@ import type {
   ReleaseRole,
 } from "@asym/api/admin/accounting/releases-answer";
 
+import { bookedAlready, isBookedAlready } from "./booked-words";
 import { HELD, LEFT_OUT, NEWER_RULES, inMoney } from "./release-words";
 
 import type { ListedGift } from "./release-lines";
+import { DECIDED_TITLE, WAITING_TITLE } from "./settle-money-words";
+
 import type { LeftOutWords } from "./release-words";
 
 export const REFUND_NAMES: Record<RefundEvent, string> = {
@@ -135,8 +138,6 @@ export function refundsInWords(refunds: readonly Moved[]) {
   );
 }
 
-const NOT_YET = "This waits for a decision. Asym can’t book it yet.";
-
 const NEVER_GUESSES =
   "Asym never guesses one, so this waits. Nothing for your team to do.";
 
@@ -185,7 +186,11 @@ const REFUND_LEFT_OUT: Record<
   },
   nothing_left: {
     title: "Your books hold too little of this gift",
-    who: NOT_YET,
+    who: `Finance staff say what it was, below under “${WAITING_TITLE}”.`,
+  },
+  settled_by_hand: {
+    title: "Your team decided what this was",
+    who: `Nothing to release: its entry is in your books, below under “${DECIDED_TITLE}”.`,
   },
   another_refund_first: {
     title: "Another change to this gift comes first",
@@ -283,11 +288,23 @@ const isGiftReason = (reason: RefundReason): reason is keyof typeof LEFT_OUT =>
   reason in LEFT_OUT;
 
 export function whyLeftOut(
-  { reason, happenedOn }: Pick<ReviewedRefund, "reason" | "happenedOn">,
+  {
+    reason,
+    happenedOn,
+    inTheWay,
+  }: Pick<ReviewedRefund, "reason" | "happenedOn" | "inTheWay">,
   openingDate: string,
+  dayName: (day: string) => string,
 ): LeftOutWords {
   if (reason === null) {
     return HELD;
+  }
+
+  if (isBookedAlready(reason)) {
+    return bookedAlready(reason, inTheWay, {
+      dayName,
+      takeBack: `Take that entry back below, under “${DECIDED_TITLE}”. Then Asym books this.`,
+    });
   }
 
   const never = NEVER_IN.get(reason);
@@ -332,6 +349,10 @@ const LOWERED: Record<ReleaseRole, string> = {
   dispute_fee: "fees for disputes",
   payout_in_transit: "payouts on their way to your bank",
   bank: "your bank account",
+  expense: "costs",
+  other_asset: "what others owe you",
+  other_income: "other income",
+  other_liability: "what you owe others",
 };
 
 const HOLDS: Partial<Record<RefundEvent, (sum: string) => string>> = {
@@ -376,13 +397,28 @@ export function effectInWords({
     : `It raises again ${parts}.`;
 }
 
-export const aboveInWords = ({
+const ABOVE: Partial<Record<RefundEvent, string>> = {
+  dispute_opened: `If you lose it, finance staff say what that part was, under “${WAITING_TITLE}”.`,
+  dispute_lost: `Finance staff say what that part was, under “${WAITING_TITLE}”.`,
+};
+
+export function aboveInWords({
+  event,
   dispute,
   currency,
-}: Pick<ReviewedRefund, "dispute" | "currency">) =>
-  dispute && dispute.aboveTheGift > 0
-    ? `${inMoney(dispute.aboveTheGift, currency)} of this dispute was above what was left of this gift. Asym hasn’t recorded that part in your books yet.`
-    : null;
+}: Pick<ReviewedRefund, "event" | "dispute" | "currency">) {
+  if (!dispute || dispute.aboveTheGift === 0) {
+    return null;
+  }
+
+  const { aboveTheGift, comesBack } = dispute;
+
+  const then = comesBack
+    ? `Your team had decided what that part was. This release undoes that entry of ${inMoney(comesBack.amount, currency)} as well.`
+    : (ABOVE[event] ?? "It came back too, so your books need nothing for it.");
+
+  return `${inMoney(aboveTheGift, currency)} of this dispute was above what was left of this gift. ${then}`;
+}
 
 const fundInWords = (name: string | null) => name ?? "a missionary’s fund";
 

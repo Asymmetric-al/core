@@ -1618,6 +1618,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_mapping_resolution",
           "private.accounting_named_check",
           "private.accounting_opening_dispute_funds",
+          "private.accounting_opening_payment_funds",
           "private.accounting_program_fund",
           "private.accounting_refund_candidate",
           "private.accounting_release_candidate",

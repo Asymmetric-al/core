@@ -29,7 +29,11 @@ import {
   providerFeeOn,
   releaseCosts,
 } from "../issue-1099/fees-harness";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+} from "../issue-2681/wp8a-rest2a-harness";
 import { LINES } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
 import { filesFrom, undoing } from "./books-files";
@@ -612,6 +616,26 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         error: "42501",
       });
       expect(paid.amount).toBe(9700);
+    });
+
+    it("keeps the settlement evidence when books already hold a gift", async () => {
+      const books = await payoutBooks(db);
+      await onePayout(db, books);
+      await bookedMovements(db, books.org);
+      const before = await moneyOf(db, books.org);
+
+      const settlement = filesFrom(
+        "20270357367008_al3702_settle_processor_money.sql",
+      );
+
+      await expect(
+        attempt(db, undoing(settlement).map(sqlOf).join("\n")),
+      ).resolves.toMatchObject({
+        ok: false,
+        code: "23514",
+        message: "the books hold gifts or entries; repair forward instead",
+      });
+      await expect(moneyOf(db, books.org)).resolves.toStrictEqual(before);
     });
 
     it("goes back and forward while the books are kept", async () => {

@@ -48,6 +48,7 @@ export const refund = (
   amount: number,
   extra: Partial<ReviewedRefund> = {},
 ): ReviewedRefund => ({
+  inTheWay: null,
   refundId: idOf(place),
   event: "refund",
   postedGiftId: `posted-${place}`,
@@ -175,6 +176,7 @@ export const DETAIL: ReleaseDetail = {
     },
   ],
   costs: [],
+  money: [],
   payouts: [],
   shortfalls: [{ fundId: "fund-one", fundName: "Water wells", amount: 700 }],
   recorded: REVIEW.recorded,

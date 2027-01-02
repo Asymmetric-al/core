@@ -193,6 +193,7 @@ describe.skipIf(!ADMIN_URL)(
             "currency",
             "state",
             "reason",
+            "inTheWay",
             "happenedOn",
             "recordedOn",
             "accountingDate",

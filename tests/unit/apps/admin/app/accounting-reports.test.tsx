@@ -71,6 +71,7 @@ const ENTRY_DETAIL: EntryDetail = {
     dispute: null,
     cost: null,
     payout: null,
+    money: null,
     dates: null,
     contributionId: CONTRIBUTION,
     releaseId: "77777777-7777-4777-8777-777777777777",

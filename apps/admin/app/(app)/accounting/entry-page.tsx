@@ -4,6 +4,8 @@ import { ENTRY_REFUSED } from "@asym/api/admin/accounting/entries-answer";
 import type { EntryDetail } from "@asym/api/admin/accounting/entries-answer";
 import { BOOKED_PAYOUT_EVENTS } from "@asym/api/admin/accounting/processor-payouts";
 import type { PayoutOfEntry } from "@asym/api/admin/accounting/processor-payouts";
+import { MONEY_EVENTS } from "@asym/api/admin/accounting/settle-money-facts";
+import type { MoneyEvent } from "@asym/api/admin/accounting/settle-money-facts";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { Alert, AlertTitle } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -24,6 +26,12 @@ import { NamedFacts } from "./named-facts";
 import { payoutName } from "./payout-release-words";
 import { TAKE_BACK_WORDS, settledBecause } from "./payouts-by-hand-words";
 import { useBookHold } from "./use-book-check";
+import {
+  DECIDED_TITLE,
+  WAITING_TITLE,
+  moneySize,
+  settledName,
+} from "./settle-money-words";
 import { payoutsHref } from "./settlements/payout-address";
 import { ReadingStatus, useEntry } from "./use-entries";
 
@@ -37,11 +45,16 @@ const TITLES = {
   old: "This may be out of date",
 };
 
-const payoutEventOf = (event: NonNullable<EntryDetail["source"]>["event"]) =>
+type SourceEvent = NonNullable<EntryDetail["source"]>["event"];
+
+const payoutEventOf = (event: SourceEvent) =>
   BOOKED_PAYOUT_EVENTS.find((one) => one === event);
 
+const isMoneyEvent = (event: SourceEvent): event is MoneyEvent =>
+  MONEY_EVENTS.some((one) => one === event);
+
 function Source({
-  source: { event, contributionId, cost, payout, releaseSequence },
+  source: { event, contributionId, cost, payout, money, releaseSequence },
   legalEntityId,
 }: {
   source: NonNullable<EntryDetail["source"]>;
@@ -79,6 +92,26 @@ function Source({
     );
   }
 
+  if (isMoneyEvent(event) && money) {
+    const says = `${settledName({ ...money, event })}, ${moneySize(money)}`;
+
+    return (
+      <>
+        {contributionId ? (
+          <Link
+            href={`/contributions/${contributionId}`}
+            className="underline underline-offset-4"
+          >
+            {says}
+          </Link>
+        ) : (
+          says
+        )}
+        , posted by {release}
+      </>
+    );
+  }
+
   return contributionId ? (
     <>
       <Link
@@ -94,9 +127,7 @@ function Source({
   );
 }
 
-const DAY_OF: Partial<
-  Record<NonNullable<EntryDetail["source"]>["event"], string>
-> = {
+const DAY_OF: Partial<Record<SourceEvent, string>> = {
   processor_cost: "Date of the fee",
   processor_cost_returned: "Date of the fee",
   dispute_opened: "Date in the dispute",
@@ -108,11 +139,12 @@ const DAY_OF: Partial<
   payout_arrived: "Arrived, says your payment processor",
   payout_returned: "Came back",
   payout_taken_back: "Day of the step it takes back",
+  money_settled: "It happened",
+  money_taken_back: "Day of the entry it takes back",
+  money_returned: "The money moved back",
 };
 
-const TAKEN_DAY_OF: Partial<
-  Record<NonNullable<EntryDetail["source"]>["event"], string>
-> = {
+const TAKEN_DAY_OF: Partial<Record<SourceEvent, string>> = {
   payout_left: "Started at your payment processor",
   payout_arrived: "Paid, says your payment processor",
   payout_returned: "Didn’t go through",
@@ -133,6 +165,13 @@ function dayLabelOf(source: EntryDetail["source"]) {
 
   return DAY_OF[source.event] ?? "Money moved";
 }
+
+const DECIDED: Record<MoneyEvent, string> = {
+  money_settled: `Your team decided what this money was. To change it, take it back under “Refunds and disputes”, in “${DECIDED_TITLE}”.`,
+  money_taken_back: `This took a decision back. The money waits again, under “${WAITING_TITLE}”, unless your team decided again.`,
+  money_returned:
+    "The money moved back, so this undoes what your team had decided about it.",
+};
 
 function EntryFacts({
   entry,
@@ -207,6 +246,12 @@ function EntryFacts({
 function sourceInWords(source: EntryDetail["source"]) {
   if (source?.event === "payout_taken_back") {
     return "This took back a step of a payout. The step waits again under “Payouts to your bank”, until a person posts it another way or Asym can work it out.";
+  }
+
+  if (source && isMoneyEvent(source.event)) {
+    return source.money?.undoneEntryId
+      ? "Your team decided what this money was. Another entry undid it since."
+      : DECIDED[source.event];
   }
 
   if (source?.payout?.because) {
@@ -307,6 +352,8 @@ function FromSource({
   const leftEntryId = payout?.leftEntryId;
   const undoesEntryId = payout?.undoesEntryId;
   const takenBackEntryId = payout?.takenBackEntryId;
+  const settledEntryId = source?.money?.settledEntryId;
+  const undoneEntryId = source?.money?.undoneEntryId;
 
   return (
     <div className="flex flex-col gap-3 text-sm">
@@ -322,10 +369,14 @@ function FromSource({
         <p className="text-muted-foreground">
           {inDollars(source.dispute.disputed)} was disputed.{" "}
           {inDollars(source.dispute.aboveTheGift)} of it was above what was left
-          of this gift, and Asym hasn’t recorded that part in your books yet.
+          of this gift, so it isn’t in this entry.
         </p>
       ) : null}
-      {source?.dates && !source.cost && !source.payout && !giftEntryId ? (
+      {source?.dates &&
+      !source.cost &&
+      !source.payout &&
+      !source.money &&
+      !giftEntryId ? (
         <p className="text-muted-foreground">
           Its gift is from before your books opened, so it has no entry here.
         </p>
@@ -334,7 +385,9 @@ function FromSource({
       returnsEntryId ||
       leftEntryId ||
       undoesEntryId ||
-      takenBackEntryId ? (
+      takenBackEntryId ||
+      settledEntryId ||
+      undoneEntryId ? (
         <div className="flex flex-wrap gap-2">
           {giftEntryId ? (
             <Button
@@ -381,6 +434,24 @@ function FromSource({
               onClick={() => onOpen(takenBackEntryId)}
             >
               Open the entry that took it back
+            </Button>
+          ) : null}
+          {settledEntryId ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpen(settledEntryId)}
+            >
+              Open the entry it undoes
+            </Button>
+          ) : null}
+          {undoneEntryId ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpen(undoneEntryId)}
+            >
+              Open the entry that undid it
             </Button>
           ) : null}
         </div>

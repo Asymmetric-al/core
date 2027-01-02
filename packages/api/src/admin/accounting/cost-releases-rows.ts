@@ -6,6 +6,7 @@ import {
   evidenceReviewOf,
   evidenceReviewRow,
 } from "./evidence-review-rows";
+import { bookedEntryRow } from "./releases-rows";
 
 const reviewedCostRow = z
   .object({
@@ -21,6 +22,7 @@ const reviewedCostRow = z
     booked_before: z.number(),
     state: z.string(),
     reason: z.string().nullable(),
+    by_hand: bookedEntryRow.optional(),
     happened_on: z.string(),
     recorded_on: z.string(),
     accounting_date: z.string().nullable(),
@@ -38,6 +40,7 @@ const reviewedCostRow = z
     bookedBefore: row.booked_before,
     state: row.state,
     reason: row.reason,
+    ...(row.by_hand !== undefined && { inTheWay: row.by_hand }),
     happenedOn: row.happened_on,
     recordedOn: row.recorded_on,
     accountingDate: row.accounting_date,

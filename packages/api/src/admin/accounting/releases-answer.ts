@@ -24,6 +24,12 @@ import {
   payoutTotalsSchema,
   releasedPayoutSchema,
 } from "./processor-payouts";
+import {
+  BOOKED_ALREADY,
+  SETTLED_ROLES,
+  bookedEntrySchema,
+  releasedMoneySchema,
+} from "./settle-money-facts";
 
 export const GIFT_STATES = [
   "in",
@@ -59,6 +65,7 @@ export const LEFT_OUT_REASONS = [
   "posted_by_another_owner",
   "gift_in_another_period",
   "fund_not_settled",
+  ...BOOKED_ALREADY,
 ] as const;
 
 export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number];
@@ -74,6 +81,7 @@ export const RELEASE_ROLES = [
   "dispute",
   ...COST_ROLES,
   ...PAYOUT_ROLES,
+  ...SETTLED_ROLES,
 ] as const;
 
 export type ReleaseRole = (typeof RELEASE_ROLES)[number];
@@ -204,6 +212,7 @@ const reviewedGiftSchema = z.object({
   contributionId: z.string().nullable(),
   state: z.enum(GIFT_STATES),
   reason: z.enum(LEFT_OUT_REASONS).nullable(),
+  inTheWay: bookedEntrySchema.nullable().default(null),
   date: z.iso.date().nullable(),
   amount: cents,
   currency: z.string(),
@@ -323,7 +332,7 @@ export type RefundTotals = z.infer<typeof refundTotalsSchema>;
 const releaseSummarySchema = z.object({
   id: z.string(),
   sequence: z.number().int().positive(),
-  holds: z.enum(["gifts", "refunds", "costs", "payouts"]),
+  holds: z.enum(["gifts", "refunds", "costs", "payouts", "money"]),
   periodStart: z.iso.date(),
   currency: z.string(),
   giftCount: z.number().int().positive(),
@@ -400,7 +409,7 @@ export const shortfallSchema = z.object({
 
 export type Shortfall = z.infer<typeof shortfallSchema>;
 
-export const releaseDetailSchema = releaseSummarySchema.extend({
+const releaseDetail = releaseSummarySchema.extend({
   legalEntityId: z.string(),
   policyVersion: z.number().int().positive(),
   mappingVersion: z.number().int().positive().nullable(),
@@ -418,21 +427,28 @@ export const releaseDetailSchema = releaseSummarySchema.extend({
   refunds: z.array(releasedRefundSchema),
   costs: z.array(releasedCostSchema),
   payouts: z.array(releasedPayoutSchema),
+  money: z.array(releasedMoneySchema).default([]),
   shortfalls: z.array(shortfallSchema),
   recorded: z.array(recordedLineSchema),
 });
+
+export const releaseDetailSchema = releaseDetail.refine(
+  ({ holds, money }) => holds !== "money" || money.length > 0,
+);
 
 export type ReleaseDetail = z.infer<typeof releaseDetailSchema>;
 
 const earlierRelease = z
   .strictObject({
-    ...releaseDetailSchema.omit({
+    ...releaseDetail.omit({
       ...afterGiftReleases,
       refunds: true,
       costs: true,
       payouts: true,
+      money: true,
       shortfalls: true,
     }).shape,
+    mappingVersion: z.number().int().positive(),
   })
   .transform((detail) => ({
     ...detail,
@@ -440,6 +456,7 @@ const earlierRelease = z
     refunds: [],
     costs: [],
     payouts: [],
+    money: [],
     shortfalls: [],
   }));
 

@@ -4,8 +4,11 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import {
   ADMIN_URL,
   endClean,
+  inTx,
+  role,
   IN_MIGRATE_JOB,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { restrictionBooks } from "./restrictions-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -97,4 +100,46 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the facts behind the ledger", () => {
 
     expect(rows).toEqual([{ normalized: true, distinct_names: true }]);
   });
+
+  it("separates excess dispute steps from movements and can look up the source", async () => {
+    const { rows } = await db.query(
+      `SELECT private.accounting_money_movement_id(account, 'txn_test')
+              <> private.accounting_money_excess_id(account, 1) AS separate_sources,
+              private.accounting_money_excess_id(account, 1)
+              <> private.accounting_money_excess_id(account, 2) AS separate_steps,
+              (SELECT indisvalid FROM pg_index
+                WHERE indexrelid = 'private.settlement_components_source_idx'::regclass) AS ready
+         FROM (SELECT gen_random_uuid() AS account) a`,
+    );
+
+    expect(rows).toEqual([
+      { separate_sources: true, separate_steps: true, ready: true },
+    ]);
+  });
+
+  it("rejects a loan whose borrower is the lender before any money moves", () =>
+    inTx(db, async () => {
+      const { org, general } = await restrictionBooks(db);
+
+      await role(db, null);
+      await expect(
+        db.query(
+          `INSERT INTO private.accounting_fund_loans
+            (tenant_id, legal_entity_id, native_preparation, id, lender_id, borrower_id,
+             reason, authorized_by, authorized_by_assignment_id, authorized_at, command_id)
+           VALUES ($1, $2, 2, gen_random_uuid(), $3, $3, 'Cash for this month',
+                   $4, $5, now(), gen_random_uuid())`,
+          [
+            org.tenant,
+            org.entity,
+            general,
+            org.finance.user,
+            org.finance.assignment,
+          ],
+        ),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "accounting_fund_loans_pair_check",
+      });
+    }));
 });

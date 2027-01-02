@@ -1889,6 +1889,9 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_history_gifts",
           "private.accounting_mapping_books",
           "private.accounting_mapping_waiting",
+          "private.accounting_money_by_hand",
+          "private.accounting_money_complete",
+          "private.accounting_money_returns",
           "private.accounting_movements_undone",
           "private.accounting_named_check",
           "private.accounting_named_shown",
@@ -1985,6 +1988,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.read_accounting_restrictions",
           "tenant_guard.read_accounting_year_export",
           "tenant_guard.read_fund_loans",
+          "tenant_guard.read_money_to_settle",
           "tenant_guard.read_named_entry_choices",
           "tenant_guard.read_opening_package",
           "tenant_guard.read_restriction_evidence",
@@ -1994,6 +1998,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.save_bank_reconciliation",
           "tenant_guard.settle_bank_reconciliation",
           "tenant_guard.settle_payout",
+          "tenant_guard.settle_processor_money",
           "tenant_guard.stage_accounting_connection",
         ]);
       });

@@ -14,6 +14,7 @@ import type {
 import type { RecordedLine } from "@asym/api/admin/accounting/releases-answer";
 
 import { inDollars } from "./amounts";
+import { bookedAlready, isBookedAlready, takeBackFirst } from "./booked-words";
 import {
   DATE_TO_COME,
   NEEDS_SUPPORT,
@@ -157,6 +158,9 @@ export const LATE_COST_WORDS: Record<LateCost, LeftOutWords> = {
 const isUnread = (reason: ReviewedCost["reason"]): reason is UnreadCost =>
   reason !== null && Object.hasOwn(COST_UNREAD, reason);
 
+const waitsByItself = ({ reason }: Pick<ReviewedCost, "reason">) =>
+  isUnread(reason) || isBookedAlready(reason);
+
 export interface CostGroup {
   key: string;
   title: string;
@@ -200,15 +204,24 @@ export const costsIn = ({ costs }: Pick<CostReview, "costs">) =>
 
 export const costGroups = (costs: readonly ReviewedCost[]) =>
   grouped(
-    costs.filter(({ reason }) => !isUnread(reason)),
+    costs.filter((cost) => !waitsByItself(cost)),
     (cost) => ({ title: costNames(cost), who: null }),
   );
 
-export const unreadGroups = (costs: readonly ReviewedCost[]) =>
-  grouped(
-    costs.filter(({ reason }) => isUnread(reason)),
-    ({ reason }) => (isUnread(reason) ? COST_UNREAD[reason] : UNCLEAR),
-  );
+export const waitingGroups = (
+  costs: readonly ReviewedCost[],
+  dayName: (day: string) => string,
+) =>
+  grouped(costs.filter(waitsByItself), ({ reason, inTheWay }) => {
+    if (isBookedAlready(reason)) {
+      return bookedAlready(reason, inTheWay, {
+        dayName,
+        takeBack: takeBackFirst("the fee"),
+      });
+    }
+
+    return isUnread(reason) ? COST_UNREAD[reason] : UNCLEAR;
+  });
 
 export const listedCost = ({
   costId,

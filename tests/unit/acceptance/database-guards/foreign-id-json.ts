@@ -135,6 +135,19 @@ const settledPayout: JsonArgument = {
   }),
 };
 
+const settledMoney: JsonArgument = {
+  names: (organization) => ({
+    money_id: idOf(organization, "movement at the processor"),
+    role: "expense",
+    account_id: String(
+      seededRow(organization, "private.accounting_accounts").account_id,
+    ),
+    fund_id: idOf(organization, "public.funds"),
+    expense_function: "management",
+    activity_region: "united_states",
+  }),
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -410,6 +423,8 @@ const jsonArguments = {
   "preview_fund_transfer.transfer": fundTransfer,
   "preview_named_entry.act": namedEntry,
   "preview_restriction_release.release": restrictionRelease,
+  "preview_settled_money.money": settledMoney,
+  "settle_processor_money.money": settledMoney,
   "read_accounting_policy.choices": accountingChoices,
   "create_accounting_release.costs": {
     namesNoRow:
