@@ -21,9 +21,9 @@ BEGIN
   v_my_logins UUID[];
 $old$, $new$  v_allowed UUID[];
 $new$),
-       (2, $old$  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'expenses.reimburse');
+       (2, $old$  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'expenses.reimburse');
   v_my_logins := private.person_logins(v_ctx.actor_id);
-$old$, $new$  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'expenses.reimburse');
+$old$, $new$  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'expenses.reimburse');
 $new$),
        (3, $old$ AND own.user_id = ANY (v_my_logins)
 $old$, $new$ AND own.user_id = ANY (private.person_logins(v_ctx.actor_id))

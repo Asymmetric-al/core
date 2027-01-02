@@ -397,6 +397,7 @@ describe.skipIf(!ADMIN_URL)(
             `UPDATE pg_catalog.pg_class SET ${rowsPerPage}
               WHERE oid = 'public.account_links'::regclass`,
           );
+          await db.query("DISCARD PLANS");
           await checkLookups(`sequential scans, links ${stage}`, cursor);
         }
 

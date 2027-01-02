@@ -1,6 +1,7 @@
 -- AL-1212. Each reimbursement list marks the caller's own expense with one person lookup, not with
 -- one per row. Once autovacuum had recorded public.account_links as empty, the planner hashed the
 -- links of the whole organization and looked the caller up again for every one of them.
+-- The lookup follows the lock on the caller's assignment, so a wait there can't make it old.
 -- Recovery. A second run stops at "Unexpected text" and changes nothing.
 -- SELECT pg_get_functiondef('tenant_guard.read_reimbursements(uuid,text,uuid,uuid)'::regprocedure)
 --   LIKE '%v_my_logins%';
@@ -28,8 +29,8 @@ BEGIN
 $old$, $new$  v_allowed UUID[];
   v_my_logins UUID[];
 $new$),
-       (2, $old$  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'expenses.reimburse');
-$old$, $new$  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'expenses.reimburse');
+       (2, $old$  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'expenses.reimburse');
+$old$, $new$  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'expenses.reimburse');
   v_my_logins := private.person_logins(v_ctx.actor_id);
 $new$),
        (3, $old$ AND own.user_id = ANY (private.person_logins(v_ctx.actor_id))
