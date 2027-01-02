@@ -5,6 +5,8 @@ import {
 import { appPathname, withAppBasePath } from "@asym/database/app-base-path";
 import { withStaticSpan } from "@sentry/nextjs";
 
+import { isLockedRoomKey } from "../locked-room";
+
 import type { init, replayIntegration } from "@sentry/nextjs";
 
 type SentryOptions = Parameters<typeof init>[0];
@@ -255,6 +257,280 @@ function scrubQueryFields({
   }
 }
 
+function filterLockedRoomKey({
+  node,
+  key,
+  descriptor: { configurable, enumerable },
+}: {
+  node: object;
+  key: string;
+  descriptor: PropertyDescriptor;
+}): void {
+  Reflect.defineProperty(
+    node,
+    key,
+    configurable
+      ? { value: "[Filtered]", enumerable, configurable, writable: true }
+      : { value: "[Filtered]" },
+  );
+}
+
+const FILTERED = "[Filtered]";
+const MAX_REDACTED_OBJECTS = 50_000;
+const ERROR_TEXT = ["name", "message", "stack"] as const;
+
+interface TelemetryNode {
+  readonly [key: string]: TelemetryValue;
+}
+
+type TelemetryValue =
+  | TelemetryNode
+  | string
+  | number
+  | bigint
+  | boolean
+  | symbol
+  | null
+  | undefined;
+
+type TelemetryCopy = TelemetryValue | object;
+
+type Redact = (value: TelemetryValue) => TelemetryCopy;
+
+interface TelemetrySerializer {
+  toJSON: (key: string) => TelemetryValue;
+}
+
+function isTelemetryNode<T>(value: T): value is T & TelemetryNode {
+  return typeof value === "object" && value !== null;
+}
+
+function holdsProperties(value: TelemetryValue): value is TelemetryNode {
+  return typeof value === "object" && value !== null;
+}
+
+function isTelemetryMap(
+  value: TelemetryNode,
+): value is TelemetryNode & ReadonlyMap<TelemetryValue, TelemetryValue> {
+  return value instanceof Map;
+}
+
+function isTelemetrySet(
+  value: TelemetryNode,
+): value is TelemetryNode & ReadonlySet<TelemetryValue> {
+  return value instanceof Set;
+}
+
+function isFunctionValue(value: unknown): value is () => void {
+  return typeof value === "function";
+}
+
+function isSerializer(
+  value: TelemetryNode,
+): value is TelemetryNode & TelemetrySerializer {
+  return typeof value.toJSON === "function";
+}
+
+function isBinary(
+  value: TelemetryNode,
+): value is TelemetryNode & (ArrayBufferLike | ArrayBufferView) {
+  return (
+    ArrayBuffer.isView(value) ||
+    value instanceof ArrayBuffer ||
+    (typeof SharedArrayBuffer !== "undefined" &&
+      value instanceof SharedArrayBuffer)
+  );
+}
+
+function isPlatformObject(
+  value: TelemetryNode,
+): value is TelemetryNode & EventTarget {
+  return typeof EventTarget !== "undefined" && value instanceof EventTarget;
+}
+
+function readOrFilter<Value>(read: () => Value): Value | typeof FILTERED {
+  try {
+    return read();
+  } catch {
+    return FILTERED;
+  }
+}
+
+function propertyKeys(source: TelemetryNode): ReadonlySet<string> {
+  const keys = new Set(Object.getOwnPropertyNames(source));
+
+  for (const key in source) {
+    if (!keys.has(key)) {
+      keys.add(key);
+    }
+  }
+
+  return keys;
+}
+
+function copyProperties({
+  source,
+  copy,
+  redact,
+}: {
+  source: TelemetryNode;
+  copy: object;
+  redact: Redact;
+}): void {
+  for (const key of propertyKeys(source)) {
+    if (key === "length" && Array.isArray(source)) {
+      continue;
+    }
+
+    const own = Object.getOwnPropertyDescriptor(source, key);
+
+    const value = isLockedRoomKey(key)
+      ? FILTERED
+      : readOrFilter(() => source[key]);
+
+    if (isFunctionValue(value) && (key === "toJSON" || !own)) {
+      continue;
+    }
+
+    Object.defineProperty(copy, key, {
+      value: redact(value),
+      enumerable: own?.enumerable ?? true,
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+
+function copyErrorText(source: Error, copy: Error): void {
+  for (const key of ERROR_TEXT) {
+    Object.defineProperty(copy, key, {
+      value: readOrFilter(() => source[key]),
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+
+export function redactLockedRoomTelemetry<T>(value: T): T {
+  const copies = new Map<TelemetryNode, TelemetryCopy>();
+  const pending: (() => void)[] = [];
+
+  const copyStructure = (source: TelemetryNode): TelemetryCopy => {
+    if (isTelemetryMap(source)) {
+      const copy = new Map<TelemetryCopy, TelemetryCopy>();
+
+      pending.push(() => {
+        for (const [key, item] of source) {
+          copy.set(
+            redact(key),
+            isStringValue(key) && isLockedRoomKey(key)
+              ? FILTERED
+              : redact(item),
+          );
+        }
+      });
+
+      return copy;
+    }
+
+    if (isTelemetrySet(source)) {
+      const copy = new Set<TelemetryCopy>();
+
+      pending.push(() => {
+        for (const item of source) {
+          copy.add(redact(item));
+        }
+      });
+
+      return copy;
+    }
+
+    if (source instanceof Error) {
+      const copy = new Error(FILTERED);
+
+      pending.push(() => {
+        copyProperties({ source, copy, redact });
+        copyErrorText(source, copy);
+      });
+
+      return copy;
+    }
+
+    const list: TelemetryCopy[] = [];
+
+    if (Array.isArray(source)) {
+      list.length = source.length;
+    }
+
+    const copy = Array.isArray(source) ? list : {};
+
+    pending.push(() => {
+      copyProperties({ source, copy, redact });
+    });
+
+    return copy;
+  };
+
+  const copyNode = (
+    source: TelemetryNode,
+    callsToJSON: boolean,
+  ): TelemetryCopy => {
+    if (isBinary(source)) {
+      return source;
+    }
+
+    if (source instanceof Date) {
+      return new Date(source);
+    }
+
+    if (source instanceof RegExp) {
+      return new RegExp(source.source, source.flags);
+    }
+
+    if (isPlatformObject(source)) {
+      return Object.prototype.toString.call(source);
+    }
+
+    if (!callsToJSON || source instanceof Error || !isSerializer(source)) {
+      return copyStructure(source);
+    }
+
+    const output = source.toJSON("");
+
+    return holdsProperties(output) ? copyNode(output, false) : output;
+  };
+
+  const redact: Redact = (item) => {
+    if (!holdsProperties(item)) {
+      return item;
+    }
+
+    if (!copies.has(item)) {
+      copies.set(
+        item,
+        copies.size < MAX_REDACTED_OBJECTS
+          ? readOrFilter(() => copyNode(item, true))
+          : FILTERED,
+      );
+    }
+
+    return copies.get(item);
+  };
+
+  const safe = { value };
+
+  if (isTelemetryNode(value)) {
+    Object.defineProperty(safe, "value", { value: redact(value) });
+  }
+
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    readOrFilter(next);
+  }
+
+  return safe.value;
+}
+
 export function scrubInviteFragmentsDeep<T extends object>(
   value: T,
   depth = 0,
@@ -299,6 +575,11 @@ export function scrubInviteFragmentsDeep<T extends object>(
 
       for (const key of Object.keys(current.node)) {
         const descriptor = Object.getOwnPropertyDescriptor(current.node, key);
+
+        if (descriptor && isLockedRoomKey(key)) {
+          filterLockedRoomKey({ node: current.node, key, descriptor });
+          continue;
+        }
 
         if (!descriptor || !("value" in descriptor)) {
           continue;

@@ -279,7 +279,7 @@ function receiptQueries(targetKey?: string) {
     ),
     wireRead(
       "parties",
-      `select=id,do_not_publish&${tenantFilter}&id=in.(${PARTY})`,
+      `select=id,security_level,do_not_publish&${tenantFilter}&id=in.(${PARTY})`,
     ),
     wireRead(
       "gift_receipt_files",
@@ -386,7 +386,13 @@ function recordingClient(
           overrides.file === "renamed" ? "Changed public name" : "Public name",
       },
     ],
-    parties: [{ id: PARTY, do_not_publish: overrides.file === "private" }],
+    parties: [
+      {
+        id: PARTY,
+        security_level: "standard",
+        do_not_publish: overrides.file === "private",
+      },
+    ],
     ...overrides.tables,
   };
 
@@ -1281,7 +1287,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         ["in", ["id", [WORKER]]],
       ],
       parties: [
-        ["select", ["id, do_not_publish"]],
+        ["select", ["id, security_level, do_not_publish"]],
         ["in", ["id", [PARTY]]],
       ],
     } satisfies Record<string, [string, unknown[]][]>;
@@ -1354,6 +1360,42 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
           : [],
       );
       expect(writesOf(client)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["restricted", false, null, 0],
+    ["high_risk", false, null, 0],
+    ["restricted", true, "Public name", 0],
+    ["high_risk", true, "Public name", 0],
+    ["restricted", false, "Public name", 1],
+    ["high_risk", false, "Public name", 1],
+  ])(
+    "for a %s worker with do_not_publish %s and the public name %s, mails %i PDFs that print that name",
+    async (level, doNotPublish, publicName, sent) => {
+      const client = recordingClient([sweepRow({})], {
+        file: "ready",
+        tables: {
+          missionaries: [
+            { id: WORKER, party_id: PARTY, worker_public_name: publicName },
+          ],
+          parties: [
+            { id: PARTY, security_level: level, do_not_publish: doNotPublish },
+          ],
+        },
+      });
+
+      delivered.mockClear();
+
+      await expect(underAdmin(client)).resolves.toMatchObject({
+        called: sent,
+        sent,
+      });
+      expect(delivered).toHaveBeenCalledTimes(sent);
+      expect(client.objectReads).toEqual([
+        ["info", "gift-files", FILE_KEY],
+        ...(sent ? [["download", "gift-files", FILE_KEY]] : []),
+      ]);
     },
   );
 
