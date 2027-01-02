@@ -9,6 +9,7 @@ import {
   editingAnswer,
 } from "../../../cms/editor-calls";
 import {
+  isGone,
   isLastQuestion,
   loadedSaveKey,
   noteEditing,
@@ -92,11 +93,17 @@ export async function askWhoEdits(
 ): Promise<Editing | "gone" | null> {
   const { newest = null, said = null } = (await ask(edited)) ?? {};
   const key = loadedSaveKey(edited.collection, edited.id);
+  const open = readLoadedSave(key);
 
-  const isOvertaken =
-    said !== "gone" && newest !== said && readLoadedSave(key) !== null;
+  if (!open || newest?.state === "another") {
+    return newest ?? said;
+  }
 
-  return isOvertaken && newest?.state !== "another" ? null : (newest ?? said);
+  if (said === "gone") {
+    return isGone(key) ? said : null;
+  }
+
+  return newest === said && !open.isHeld ? said : null;
 }
 
 export function takeOverEditing(

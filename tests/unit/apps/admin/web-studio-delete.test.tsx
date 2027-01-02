@@ -11,7 +11,10 @@ import {
   vi,
 } from "vitest";
 
-import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
+import {
+  DOCUMENT_GONE,
+  EDITING_PATH,
+} from "../../../../apps/admin/src/cms/editor-calls";
 import { installPopovers } from "./web-studio-browser";
 import {
   askToDelete,
@@ -467,6 +470,71 @@ describe("the image's own way to delete it", () => {
       expect(asksBeforeUnload()).toBe(true);
     },
   );
+
+  it("deletes nothing when an earlier question already found somebody else", async () => {
+    const asked: string[] = [];
+    await typeWords("media");
+    await pass(3000);
+    await press(imageDelete());
+    editing.meet("GET", EDITING_PATH, async (serve) => {
+      await wait(2000);
+
+      return serve();
+    });
+    comeBackToTab();
+    await pass(100);
+    editing.meet("GET", EDITING_PATH, async (serve) => {
+      const older = serve();
+      await wait(5000);
+
+      return older;
+    });
+
+    network.session = (pathname) => {
+      asked.push(pathname);
+
+      return null;
+    };
+
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(100);
+    river("media").takesOver();
+    await pass(2500);
+    expect(noticeText()).toContain("river@example.org is editing this image.");
+    await pass(4000);
+    expect(asked.filter((path) => path.includes("/media/"))).toEqual([]);
+    expect(asksBeforeUnload()).toBe(true);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing when a newer answer still knows the image", async () => {
+    const asked: string[] = [];
+    await typeWords("media");
+    await pass(3000);
+    await press(imageDelete());
+    editing.meet("GET", EDITING_PATH, async () => {
+      await wait(3000);
+
+      return Response.json(DOCUMENT_GONE, { status: 404 });
+    });
+
+    network.session = (pathname) => {
+      asked.push(pathname);
+
+      return null;
+    };
+
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(100);
+    comeBackToTab();
+    await pass(4000);
+    expect(asked.filter((path) => path.includes("/media/"))).toEqual([]);
+    expect(imageWindow()?.textContent).toContain(
+      "We couldn’t check who is editing this image. Try again.",
+    );
+    expect(notices()).toEqual([]);
+    expect(asksBeforeUnload()).toBe(true);
+  });
 
   it("finishes when only the entry in the library is left", async () => {
     await openDocument("media");
