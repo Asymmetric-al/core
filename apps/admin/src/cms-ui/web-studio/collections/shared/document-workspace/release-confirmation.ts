@@ -203,7 +203,7 @@ export async function checkConfirmation(
       signal,
     );
 
-    if (result?.status !== 409) {
+    if (result?.status !== 409 || result.explained) {
       break;
     }
   }

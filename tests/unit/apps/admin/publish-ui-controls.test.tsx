@@ -34,6 +34,7 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 import { setLimitForTest } from "../../../fixtures/cms-capacity";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { OldAddresses } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/old-addresses";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import { createPublishNotice } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-notice";
@@ -1873,6 +1874,61 @@ describe("Web Studio publish recovery", () => {
       expect(window.sessionStorage).toHaveLength(0);
     },
   );
+
+  it("keeps every destination of a withdrawal when another website was open during the check", async () => {
+    const { page, confirm } = await pickPageForWithdrawal();
+    fireEvent.click(page);
+    vi.useFakeTimers();
+    await cancelUnanswered(confirm);
+
+    const asked: unknown[] = [];
+    let elsewhere = true;
+
+    fetchMock.mockImplementation(async (url, init) => {
+      if (z.string().parse(url).endsWith("/withdraw")) {
+        return Response.json({ code: "busy" }, { status: 409 });
+      }
+
+      const { replacementReleaseId } = z
+        .object({ replacementReleaseId: z.string().optional() })
+        .parse(JSON.parse(z.string().parse(init?.body)));
+
+      asked.push(replacementReleaseId);
+
+      if (elsewhere) {
+        elsewhere = false;
+
+        return webStudioRefusalResponse("site_mismatch");
+      }
+
+      return replacementReleaseId
+        ? Response.json({ code: "request_key_used" }, { status: 409 })
+        : Response.json({
+            status: "withdrawn",
+            withdrawnReleaseId: ASSET_ID,
+            replaced: false,
+          });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await tick(500);
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Urgent change" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw now" }));
+    await tick(5500);
+
+    expect(asked.splice(0)).toEqual([undefined]);
+    expect(questionKey()).toContain(VER_ID);
+
+    cleanup();
+    render(editor("first", ASSET_ID));
+    await tick(500);
+
+    expect(asked).toEqual([undefined]);
+    expect(screen.getAllByText("Withdrawn").length).toBeGreaterThan(0);
+    expect(window.sessionStorage).toHaveLength(0);
+  });
 
   it("keeps focus as the live version changes beside Check again", async () => {
     const { button, rerender } = await start();
