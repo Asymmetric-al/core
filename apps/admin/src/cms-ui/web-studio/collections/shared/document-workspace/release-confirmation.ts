@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { budgetLimit, safeLimit } from "@asym/lib/cms/capacity-profile";
 import { formatAdminURL } from "payload/shared";
 import { z } from "zod";
 
@@ -99,7 +99,7 @@ async function post(
 
   const end = setTimeout(
     () => timeout.abort(),
-    budgetLimit("publish.confirmationRequestTime"),
+    safeLimit("publish.confirmationRequestTime"),
   );
 
   const progress = onSlow && setTimeout(onSlow, 4000);
@@ -368,7 +368,7 @@ export async function submitConfirmation(
   const path = saved.withdrawal ? "withdraw" : "publish";
 
   const deadline =
-    performance.now() + budgetLimit("publish.confirmationRetryTime");
+    performance.now() + safeLimit("publish.confirmationRetryTime");
 
   let busy: ConfirmationOutcome | undefined;
   let unanswered = options.retry ?? false;

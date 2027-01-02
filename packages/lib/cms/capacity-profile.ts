@@ -1183,6 +1183,18 @@ export function budgetLimit(name: BudgetName): number {
   return Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
 }
 
+export const SAFE_LIMITS = {
+  "picture.reasonCharacters": 500,
+  "public.projectNameCharacters": 160,
+  "publish.confirmationRequestTime": 10_000,
+  "publish.confirmationRetryTime": 15_000,
+  "publish.reasonCharacters": 500,
+} as const satisfies Partial<Record<BudgetName, number>>;
+
+export function safeLimit(name: keyof typeof SAFE_LIMITS): number {
+  return budgetLimit(name) || SAFE_LIMITS[name];
+}
+
 export function requireLimit(name: BudgetName): number {
   const limit = budgetLimit(name);
 

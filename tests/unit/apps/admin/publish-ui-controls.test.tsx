@@ -59,6 +59,12 @@ import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-s
 import type { DocumentPublishControlsProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
 
+function typeInto(label: HTMLElement, text: string) {
+  const box = z.instanceof(HTMLTextAreaElement).parse(label);
+  const value = box.maxLength < 0 ? text : text.slice(0, box.maxLength);
+  fireEvent.change(box, { target: { value } });
+}
+
 function fetchCallUrl(input: RequestInfo | URL): string {
   if (input instanceof Request) {
     return input.url;
@@ -1708,6 +1714,68 @@ describe("Web Studio publish recovery", () => {
 
     return screen.getByRole("button", { name: "Withdraw now" });
   };
+
+  const withdrawnNow = () =>
+    Response.json({ status: "withdrawn", withdrawnReleaseId: ASSET_ID });
+
+  const sentTo = () => fetchMock.mock.calls.map(([input]) => input);
+
+  it("withdraws with a reason of the usual length while the limit for reasons is broken", async () => {
+    setLimitForTest("publish.reasonCharacters", 0);
+    const button = await startWithdrawal();
+    typeInto(screen.getByLabelText("Reason"), "r".repeat(501));
+    fetchMock.mockResolvedValueOnce(withdrawnNow());
+    fireEvent.click(button);
+    await tick(1000);
+    expect(spoken).toContain("Withdrawn");
+    expect(
+      JSON.parse(z.string().parse(fetchMock.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({ reason: "r".repeat(500) });
+  });
+
+  it("sends a withdrawal once while the time for repeated tries is broken", async () => {
+    setLimitForTest("publish.confirmationRetryTime", 0);
+    const button = await startWithdrawal();
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    fetchMock.mockImplementation(async () => withdrawnNow());
+    fireEvent.click(button);
+    await tick(1000);
+    expect(sentTo()).toEqual(["/web-studio/api/web-studio/withdraw"]);
+    expect(spoken).toContain("Withdrawn");
+  });
+
+  const answerAfter = (wait: number) =>
+    fetchMock.mockImplementation(
+      (_input, init) =>
+        new Promise((resolve, reject) => {
+          setTimeout(() => resolve(withdrawnNow()), wait);
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+
+  it("waits for the answer to a withdrawal while the time for one request is broken", async () => {
+    setLimitForTest("publish.confirmationRequestTime", 0);
+    const button = await startWithdrawal();
+    answerAfter(2000);
+    fireEvent.click(button);
+    await tick(3000);
+    expect(sentTo()).toEqual(["/web-studio/api/web-studio/withdraw"]);
+    expect(spoken).toContain("Withdrawn");
+  });
+
+  it("still stops waiting for a withdrawal without an answer while both times are broken", async () => {
+    setLimitForTest("publish.confirmationRequestTime", 0);
+    setLimitForTest("publish.confirmationRetryTime", 0);
+    const button = await startWithdrawal();
+    answerAfter(600_000);
+    fireEvent.click(button);
+    await tick(31_000);
+    expect(screen.getByText(noAnswer.withdraw)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
 
   const toolbar = {
     publish:
@@ -3565,6 +3633,36 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           reason: "Safety containment",
         }),
       }),
+    );
+  });
+
+  it("contains a picture with a reason of the usual length while the limit for reasons is broken", async () => {
+    setLimitForTest("picture.reasonCharacters", 0);
+    const onContained = vi.fn<() => void>();
+    render(
+      <MediaContainButton
+        id={ASSET_ID}
+        label="Field photo"
+        onContained={onContained}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Contain image" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    typeInto(dialog.getByLabelText("Reason"), "r".repeat(501));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          assetId: ASSET_ID,
+          status: "contained",
+          containedAt: "2026-12-01T08:00:00.000Z",
+        },
+        200,
+      ),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Contain now" }));
+    await waitFor(() => expect(onContained).toHaveBeenCalledOnce());
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({ assetId: ASSET_ID, reason: "r".repeat(500) }),
     );
   });
 

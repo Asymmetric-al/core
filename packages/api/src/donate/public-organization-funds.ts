@@ -1,5 +1,5 @@
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { budgetLimit, safeLimit } from "@asym/lib/cms/capacity-profile";
 import { z } from "zod";
 
 const UUID_PATTERN =
@@ -129,7 +129,7 @@ export async function listPublicOrganizationFundsForHost(
 
   const results: PublicOrganizationFund[] = [];
 
-  const nameLimit = budgetLimit("public.projectNameCharacters");
+  const nameLimit = safeLimit("public.projectNameCharacters");
   const noteLimit = budgetLimit("public.projectNoteCharacters");
 
   for (const item of answer.data) {

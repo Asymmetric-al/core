@@ -2,6 +2,7 @@ import {
   CAPACITY_PROFILE,
   budgetLimit,
   requireLimit,
+  safeLimit,
   withinBudget,
 } from "@asym/lib/cms/capacity-profile";
 import type { BudgetName } from "@asym/lib/cms/capacity-profile";
@@ -64,6 +65,15 @@ test.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN, Infinity])(
   async (limit) => {
     await withLimit("purge.batchRows", limit, async () => {
       expect(() => requireLimit("purge.batchRows")).toThrow("purge.batchRows");
+    });
+  },
+);
+
+test.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN, Infinity])(
+  "urgent work keeps its usual limit while the list says %s",
+  async (limit) => {
+    await withLimit("publish.reasonCharacters", limit, async () => {
+      expect(safeLimit("publish.reasonCharacters")).toBe(500);
     });
   },
 );

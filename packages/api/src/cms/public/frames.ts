@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { budgetLimit, safeLimit } from "@asym/lib/cms/capacity-profile";
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { codePointCount } from "@asym/lib/cms/public-menu";
@@ -378,7 +378,7 @@ export async function readPublicProjectFrame(
     return null;
   }
 
-  const name = shownText(row.name, budgetLimit("public.projectNameCharacters"));
+  const name = shownText(row.name, safeLimit("public.projectNameCharacters"));
 
   if (name === null) {
     return null;

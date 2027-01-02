@@ -8,6 +8,7 @@ import {
   COHORTS,
   NOT_MEASURED,
   REQUIRED_CELLS,
+  SAFE_LIMITS,
   withinBudget,
 } from "@asym/lib/cms/capacity-profile";
 import type { BudgetName } from "@asym/lib/cms/capacity-profile";
@@ -350,6 +351,15 @@ describe("Website capacity profile", () => {
         `${name}: ${owner}`,
       ).toBe(true);
     }
+  });
+
+  it("keeps each fixed number for a broken limit equal to the number in the list", () => {
+    const fixed = names.filter((name) => name in SAFE_LIMITS);
+    expect(SAFE_LIMITS).toEqual(
+      Object.fromEntries(
+        fixed.map((name) => [name, CAPACITY_PROFILE.budgets[name].limit]),
+      ),
+    );
   });
 
   it.each(names)("admits %s at its limit and refuses one more", (name) => {
