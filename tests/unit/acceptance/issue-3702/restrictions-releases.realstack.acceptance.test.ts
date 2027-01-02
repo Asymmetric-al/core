@@ -150,13 +150,18 @@ describe.skipIf(!ADMIN_URL)(
           });
           await expect(centsHeld(db, org, wells)).resolves.toBe(68_960);
 
-          const [audit] = await auditsOf(
+          const audits = await auditsOf(
             db,
             org.tenant,
             "accounting_entry_posted",
           );
 
-          expect(JSON.stringify(audit)).not.toContain(wells.key);
+          const released = audits.filter(
+            ({ resource_id }) => resource_id === id,
+          );
+
+          expect(released).toHaveLength(1);
+          expect(JSON.stringify(released)).not.toContain(wells.key);
         }));
 
       it("needs the day an asset came into service, not the day it was bought", () =>

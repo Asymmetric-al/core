@@ -6,6 +6,7 @@ import type { Browser, Locator, Page } from "@playwright/test";
 
 import { authMailPorts } from "../../../scripts/e2e/auth-mail-ports.mjs";
 import { readAuthMailEnv } from "./auth-mail";
+import { waitForMotionToEnd } from "./overlay";
 import { DEMO, signIn, withOwner } from "./request-scope-reads";
 import type { Person } from "./request-scope-reads";
 
@@ -451,6 +452,8 @@ export async function expectFitsAndAccessible(page: Page, scope = "main") {
     width: window.width,
     height: Math.max(window.height, pageHeight),
   });
+
+  await waitForMotionToEnd(page.locator("html"));
 
   const { violations } = await new AxeBuilder({ page })
     .include(scope)
