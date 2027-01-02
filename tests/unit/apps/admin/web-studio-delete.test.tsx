@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
 
 import { fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { installPopovers } from "./web-studio-browser";
 import {
   askToDelete,
+  closeDeleteWindow,
   confirmDelete,
   deleteItem,
   deletes,
@@ -346,4 +355,57 @@ describe("the image's own way to delete it", () => {
     await save("media");
     expect(stored("media")).toBe("My words");
   });
+});
+
+describe("the keyboard in a window that closes by itself", () => {
+  const moreOptions = () =>
+    screen.getByRole("button", {
+      hidden: true,
+      name: "More options: Document",
+    });
+
+  beforeEach(() => {
+    const shown = new DOMRect(0, 0, 1, 1);
+
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue(
+      Object.assign([shown], { item: () => shown }),
+    );
+  });
+
+  it.each(KINDS)("goes back to the menu of the %s", async (collection) => {
+    await typeWords(collection);
+    await askToDelete();
+    expect(deleteWindow()?.contains(document.activeElement)).toBe(true);
+    await closeDeleteWindow();
+    expect(document.activeElement).toBe(moreOptions());
+  });
+
+  it.each(KINDS)(
+    "goes to the notice when somebody takes the %s over",
+    async (collection) => {
+      await typeWords(collection);
+      await askToDelete();
+      expect(deleteWindow()?.contains(document.activeElement)).toBe(true);
+      river(collection).takesOver();
+      comeBackToTab();
+      await pass(1500);
+      expect(deleteWindow()).toBeNull();
+      expect(document.activeElement).toBe(notices()[0]);
+      expect(button("Take over editing")).toBeTruthy();
+    },
+  );
+
+  it.each(KINDS)(
+    "goes to the notice when the Delete of the %s is refused",
+    async (collection) => {
+      await typeWords(collection);
+      await askToDelete();
+      river(collection).takesOver();
+      await confirmDelete();
+      await pass(1500);
+      expect(deleteWindow()).toBeNull();
+      expect(document.activeElement).toBe(notices()[0]);
+      expect(button("Take over editing")).toBeTruthy();
+    },
+  );
 });

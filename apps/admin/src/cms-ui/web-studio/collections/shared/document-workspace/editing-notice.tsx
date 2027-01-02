@@ -4,11 +4,12 @@ import { reloadDocument } from "@asym/database/document-reload";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { focusIsLost, focusOn, useFocusHandoff } from "@asym/ui/hooks";
+import { focusOn, useFocusHandoff } from "@asym/ui/hooks";
 import {
   useDocumentDrawerContext,
   useDocumentInfo,
   useForm,
+  useModal,
   useRouter,
 } from "@payloadcms/ui";
 import { useEffect, useId, useRef, useState } from "react";
@@ -40,6 +41,7 @@ import {
 } from "../../../shell/web-studio-loaded-save";
 import { KEEP_THEN_RELOAD } from "../../../shell/web-studio-save-message";
 import { runWithin } from "../../../shell/web-studio-save-request";
+import { deleteWindowOf } from "./held-delete";
 import { useAreFieldsOpen } from "./held-document";
 import { useEditingLook } from "./use-editing-look";
 
@@ -218,6 +220,8 @@ export function EditingNotice({
   const text = `${who} ${more}`.trim();
 
   const areFieldsOpen = useAreFieldsOpen();
+  const deleteWindow = deleteWindowOf(edited.id);
+  const isDeleteOpen = useModal().isModalOpen(deleteWindow);
 
   const frame = useFocusHandoff(
     () =>
@@ -241,15 +245,17 @@ export function EditingNotice({
     const follow = ({ target }: FocusEvent) => {
       hasKeyboard.current =
         target instanceof Node &&
-        [formRef.current, notice.current].some((part) =>
-          part?.contains(target),
-        );
+        [
+          formRef.current,
+          notice.current,
+          document.querySelector(`#${deleteWindow}`),
+        ].some((part) => part?.contains(target));
     };
 
     document.addEventListener("focusin", follow);
 
     return () => document.removeEventListener("focusin", follow);
-  }, [formRef]);
+  }, [deleteWindow, formRef]);
 
   useEffect(() => {
     if (mustSayNewer && editing) {
@@ -269,26 +275,43 @@ export function EditingNotice({
       }
 
       said.current = "";
-
-      return;
     }
-
-    if (!isSettled || isTaking || said.current === text) {
-      return;
-    }
-
-    said.current = text;
 
     if (
-      hasKeyboard.current &&
-      !isOpening &&
-      (focusIsLost() || formRef.current?.contains(document.activeElement))
+      !isHeld ||
+      !isSettled ||
+      isTaking ||
+      isDeleteOpen ||
+      said.current === text
     ) {
-      focusOn(notice.current);
-    } else {
-      announce(text);
+      return () => undefined;
     }
-  }, [announce, formRef, isHeld, isOpening, isSettled, isTaking, name, text]);
+
+    const timer = setTimeout(() => {
+      said.current = text;
+
+      if (
+        hasKeyboard.current &&
+        !isOpening &&
+        !notice.current?.contains(document.activeElement)
+      ) {
+        focusOn(notice.current);
+      } else {
+        announce(text);
+      }
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [
+    announce,
+    isDeleteOpen,
+    isHeld,
+    isOpening,
+    isSettled,
+    isTaking,
+    name,
+    text,
+  ]);
 
   if (!isHeld || !place) {
     return null;

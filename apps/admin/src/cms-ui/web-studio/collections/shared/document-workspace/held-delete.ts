@@ -5,6 +5,9 @@ import { useEffect } from "react";
 
 import { useIsHeld } from "./held-document";
 
+export const deleteWindowOf = (id: number | string | undefined) =>
+  `delete-${id}`;
+
 const DELETE = "button#action-delete";
 const OFF = "popup-button-list__disabled";
 
@@ -45,7 +48,7 @@ export function HeldDelete({ root }: { root: HTMLElement | null }): null {
       return () => undefined;
     }
 
-    closeModal(`delete-${id}`);
+    closeModal(deleteWindowOf(id));
 
     return turnDeleteOff(root);
   }, [closeModal, id, isHeld, root]);
