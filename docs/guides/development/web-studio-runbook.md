@@ -587,19 +587,24 @@ its questions, choose another picture or remove the section again.
 ### Recover a page or menu
 
 One person edits a page, menu, image or page form at a time. Anyone else who
-opens it can read it. A notice above the form says who is editing and when they
-were last active. Everybody who may edit the document can choose **Take over
-editing**. On a page or menu this also keeps the last saved draft as a
-checkpoint in the history. The other person can no longer save. Their tab says
-so when they next type, save or come back to it, and what they had not saved
-stays in that tab only. Publishing and withdrawing keep working while somebody
-else edits, with the saved draft.
+opens it can read it, but not change or delete it. A notice above the form says
+who is editing and when they were last active. Everybody who may edit the
+document can choose **Take over editing**. On a page or menu this also keeps the
+last saved draft as a checkpoint in the history. A save of the other person that
+arrives before the handover is kept, and the new person starts from it. After
+the handover no save of theirs is stored while the new person holds the
+document, not even one that was already on its way. Their tab says who is
+editing when they next type, save or come back to it, and what they had not
+saved stays in that tab only. Publishing and withdrawing keep working while
+somebody else edits, with the saved draft.
 
 Reading alone does not keep a document. The lock ends when the person leaves, or
-five minutes after their last change. A tab that was waiting then offers
-**Continue editing**. On a page or menu your own second tab has to take over
-too. Images and page forms count all your tabs as one, so there only a save
-from an older version is refused.
+five minutes after their last change. On an image or page form each save ends it
+too, and the next change starts it again. Once it has ended, a tab that was
+waiting says that nobody else is editing and offers **Continue editing**. On a
+page or menu your own second tab has to take over too. Images and page forms
+count all your tabs as one, so there only a save from an older version is
+refused.
 
 Choose **Compare changes** to check **Started from**, **Current draft** and
 **Your unsaved work**, also after a conflicting save. An image or page form
