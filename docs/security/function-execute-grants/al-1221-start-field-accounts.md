@@ -17,3 +17,5 @@
 | `public.read_field_account_start(uuid, uuid, text, uuid)`                            | INVOKER  | `postgres` (owner), `authenticated`     |
 
 Migration `20270357366982_al1221_start_field_accounts.sql` gives Finance the separate `field_accounts.start` capability. Both commands lock the live assignment and its Legal Entity grants. In a disposable database, Finance can rehearse a first start with a synthetic review and no earlier position. The guard can ask for the caller’s receipt and for the one atomic start. It cannot write starts, ingestion positions or gift work directly. Only Finance sees the currencies and dates of committed rehearsals in the selected Legal Entity. The existing three readers use the immutable start to select one sealed opening. The inverse refuses once a start exists.
+
+`start_field_accounts` checks the reviewed `manifest_sha256` (AL-1218) and `readiness_sha256` (AL-1220) before recording the rehearsal start and returns no new digest. Only a holder of `field_accounts.start` can call it, and neither digest covers a worker-to-gift pairing.

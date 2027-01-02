@@ -30,3 +30,11 @@ synthetic start in a disposable database. The existing Giving worker can
 append a fully proved adverse change to an established position through the
 same writer. It cannot approve an earlier gift. Only the occurrence writer
 creates entries. The inverse refuses once a successor exists.
+
+The digests touched by `read_field_account_opening_corrections` and
+`correct_field_account_opening` are `reviewedSha256` (covering the gift ID,
+manifest head, authority and proved account changes) and `successor_sha256`
+(stored internally on `private.field_account_opening_successors`, never
+returned to any caller). Only a holder of `field_accounts.correct_opening`
+receives `reviewedSha256`, alongside the exact same gift and account changes
+in plain form in the same response.

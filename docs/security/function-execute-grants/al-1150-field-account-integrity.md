@@ -38,3 +38,5 @@ No role reads or writes the new tables, neither `service_role` nor `tenant_guard
 Migration `20270357366980_al1150_integrity_records.sql` adds `field_records_of_integrity_case` and `field_records_of_integrity_work`. Only the AL-1217 records functions call these readers, using the owner’s rights. The start requires a reviewed period for both `integrity_case` and `integrity_work`. Roll back 20270357366980 before 20270357366931. A schedule or decision referencing either kind prevents rolling back 20270357366980. A case, even a cleared one, prevents rolling back 20270357366931.
 
 `authz.assignment_capabilities(uuid)` gains two lines, put into the text that is installed. Its owner and its grants are unchanged. Audit rows carry IDs and the version, never an amount or a name.
+
+`repair_field_account_integrity_case` reaches `private.field_account_digest` internally through `private.process_field_account_gift` and `private.try_adverse_field_account_correction` (AL-1222) when recording an adverse opening successor. It returns no digest to the caller.
