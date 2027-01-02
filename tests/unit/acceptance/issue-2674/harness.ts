@@ -10,7 +10,7 @@
  */
 import { isObject } from "../../helpers/workflow-values";
 import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
-import { DONOR_MOVE_DEPENDENTS } from "../issue-1133/field-files";
+import { DONOR_MOVE_DEPENDENTS, newestFirst } from "../issue-1133/field-files";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -47,6 +47,10 @@ const DONOR_MOVES_NEWEST_FIRST = [
 ];
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357366907_al2579_bring_held_rows_in.sql",
+  "20270357366906_al2575_clear_values.sql",
+  "20270357366905_al2569_same_file.sql",
+  "20270357366904_al2584_results.sql",
   ...DONOR_MOVES_NEWEST_FIRST,
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
@@ -75,16 +79,6 @@ const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
   .toSorted()
   .toReversed();
 
-const undoAndRedo = (newestFirst: readonly string[]) => ({
-  back: newestFirst
-    .map((file) => migrationBody(`supabase/migrations/rollback_${file}`))
-    .join("\n"),
-  forward: newestFirst
-    .toReversed()
-    .map((file) => migrationBody(`supabase/migrations/${file}`))
-    .join("\n"),
-});
-
 const swapImportRights = (from: string, to: string) => `
   DO $swap$
   BEGIN
@@ -102,21 +96,31 @@ const beneathImportRights = (sql: string) =>
     swapImportRights("import_test_wrapper", "before_import_test"),
   ].join("\n");
 
-const dependentSteps = undoAndRedo(DONOR_MOVE_DEPENDENTS.toReversed());
+const stepBody = (step: string, file = step) => {
+  const body = migrationBody(`supabase/migrations/${file}`);
 
-export const afterDonorMoves = {
-  back: beneathImportRights(dependentSteps.back),
-  forward: beneathImportRights(dependentSteps.forward),
+  return DONOR_MOVE_DEPENDENTS.includes(step)
+    ? beneathImportRights(body)
+    : body;
 };
 
-const withDonorMoveDependents = (newestFirst: readonly string[]) => {
-  const { back, forward } = undoAndRedo(newestFirst);
+const undoAndRedo = (steps: readonly string[]) => ({
+  back: steps.map((step) => stepBody(step, `rollback_${step}`)).join("\n"),
+  forward: steps
+    .toReversed()
+    .map((step) => stepBody(step))
+    .join("\n"),
+});
 
-  return {
-    back: [afterDonorMoves.back, back].join("\n"),
-    forward: [forward, afterDonorMoves.forward].join("\n"),
-  };
-};
+const isAfterDonorMoves = (file: string) =>
+  DONOR_MOVES_NEWEST_FIRST.every((move) => file > move);
+
+const withDonorMoveDependents = (steps: readonly string[]) =>
+  undoAndRedo(newestFirst(steps, DONOR_MOVE_DEPENDENTS));
+
+export const afterDonorMoves = withDonorMoveDependents(
+  LATER_WORKFLOW_READERS_NEWEST_FIRST.filter(isAfterDonorMoves),
+);
 
 export const donorMoves = undoAndRedo(DONOR_MOVES_NEWEST_FIRST);
 
@@ -124,16 +128,31 @@ export const laterWorkflowReaders = withDonorMoveDependents(
   LATER_WORKFLOW_READERS_NEWEST_FIRST,
 );
 
-export function stepsAfter(file: string) {
+export function stepsAfter(file: string, through?: string) {
   const place = LATER_WORKFLOW_READERS_NEWEST_FIRST.indexOf(file);
 
   if (place === -1) {
     throw new Error(`${file} is not in the order of the import steps`);
   }
 
-  return withDonorMoveDependents(
-    LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place),
-  );
+  const start =
+    through === undefined
+      ? 0
+      : LATER_WORKFLOW_READERS_NEWEST_FIRST.indexOf(through);
+
+  if (start === -1 || start > place) {
+    throw new Error(
+      "The last installed step must be at or after the requested one",
+    );
+  }
+
+  const steps = LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(start, place);
+
+  const isPastDonorMoves =
+    isAfterDonorMoves(file) ||
+    (through !== undefined && !isAfterDonorMoves(through));
+
+  return isPastDonorMoves ? undoAndRedo(steps) : withDonorMoveDependents(steps);
 }
 
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */

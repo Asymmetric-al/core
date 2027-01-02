@@ -46,7 +46,7 @@ function createDefaultCoreSessionClient(
   url: string,
   anonKey: string,
   options: CoreSessionClientOptions,
-) {
+): CoreSessionClient {
   return createServerClient<Database>(url, anonKey, options);
 }
 
