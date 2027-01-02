@@ -34,6 +34,7 @@ import {
   closeStudio,
   connectStudio,
   DOC,
+  failed,
   openStudioEditor,
   OPENED,
   pass,
@@ -72,7 +73,15 @@ const page = {
   updatedAt: OPENED,
 };
 
+const guide = {
+  ...page,
+  id: "66666666-6666-4666-8666-666666666666",
+  title: "Guide",
+  slug: "guide",
+};
+
 type Server = {
+  pages: (typeof page)[];
   withdrawn: boolean;
   home: boolean;
   liveHome: boolean;
@@ -83,6 +92,7 @@ type Server = {
 };
 
 const working: Server = {
+  pages: [page],
   withdrawn: false,
   home: false,
   liveHome: false,
@@ -173,7 +183,7 @@ beforeEach(() => {
     }
 
     if (pathname.endsWith("/api/pages")) {
-      return Response.json({ docs: [page], hasNextPage: false });
+      return Response.json({ docs: server.pages, hasNextPage: false });
     }
 
     return await studio(input, init);
@@ -567,3 +577,86 @@ describe("arriving in the menu editor from a page", () => {
     expect(labels()).toEqual(["Privacy", ""]);
   });
 });
+
+const UNAVAILABLE = /This page is unavailable on this website/;
+
+test.each([
+  ["a link", "items.0.page"],
+  ["a link in a group", "items.2.links.0.page"],
+])(
+  "marks every link to the page that is gone once the server refuses %s",
+  async (_, path) => {
+    const target = (id: string) => ({ page: id, sitePath: null });
+    server.pages = [page, guide];
+    await openMenu("", [
+      link("a", "Team", target(PAGE)),
+      link("b", "Guide", target(guide.id)),
+      {
+        kind: "group",
+        id: "g",
+        label: "About",
+        links: [link("c", "Our team", target(PAGE))],
+      },
+    ]);
+
+    const marked = () =>
+      screen
+        .getAllByRole("group")
+        .filter((row) => within(row).queryAllByText(UNAVAILABLE).length === 1)
+        .map((row) => row.getAttribute("aria-label"));
+
+    const row = (name: RegExp) => within(screen.getByRole("group", { name }));
+
+    const press = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+
+    expect(marked()).toEqual([]);
+    server.pages = [guide];
+    network.answers.push(
+      failed(400, {
+        errors: [
+          {
+            message: "The following field is invalid: Page",
+            data: {
+              errors: [{ path, message: "This reference is not allowed." }],
+            },
+          },
+        ],
+      }),
+    );
+
+    fireEvent.change(row(/— Guide$/).getByRole("textbox", { name: "Label" }), {
+      target: { value: "Our guide" },
+    });
+    await pass(100);
+    press("Save");
+    await pass(500);
+
+    expect(marked()).toEqual([
+      "Link 1 — Team",
+      "Group 3 — About",
+      "Link 1 — Our team",
+    ]);
+    expect(
+      row(/— Team$/)
+        .getByRole("button", { name: "Change page" })
+        .getAttribute("aria-describedby"),
+    ).toBe(row(/— Team$/).getByText(UNAVAILABLE).id);
+
+    press("Move Team down");
+    await pass(100);
+    expect(marked()).toContain("Link 2 — Team");
+    expect(marked()).not.toContain("Link 1 — Our guide");
+
+    press("Remove Team");
+    await pass(100);
+    press("Undo removal");
+    await pass(100);
+    expect(marked()).toContain("Link 2 — Team");
+
+    press("Save");
+    await pass(500);
+    expect(network.saves).toHaveLength(2);
+    expect(marked()).toContain("Link 2 — Team");
+  },
+);

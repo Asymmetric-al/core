@@ -50,6 +50,7 @@ import {
   useState,
 } from "react";
 
+import { runDetached } from "../../../../../lib/detached";
 import { isJsonBodyArray, isString } from "../../../../../lib/value-guards";
 import { sameInstant } from "../../../../cms/stale-document";
 import { isLockedByAnotherEditor } from "../../collections/shared/document-workspace/editor-state";
@@ -347,6 +348,17 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const button = items.find((item) => item.kind === "link" && item.prominent);
 
   const pages = useMenuPages(site);
+  const { refetch: readPages } = pages;
+
+  const refusedPage = Object.entries(fields).find(
+    ([path, { valid }]) => path.endsWith(".page") && valid === false,
+  )?.[1];
+
+  useEffect(() => {
+    if (refusedPage) {
+      runDetached(readPages());
+    }
+  }, [refusedPage, readPages]);
 
   const publication = usePagePublication(
     links.flatMap((item) =>

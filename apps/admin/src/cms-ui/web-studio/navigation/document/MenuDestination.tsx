@@ -175,6 +175,8 @@ export function MenuDestination({
   const current = pages.choices?.find((page) => page.id === link.page);
   const value = link.sitePath ?? (link.href === null ? "page" : "web");
   const id = `destination-${link.id}`;
+  const unavailable = Boolean(link.page && pages.choices && !current);
+  const unavailableId = `${id}-unavailable`;
   const warning = link.page ? pageWarning(publication, link.page) : null;
   const visited = link.page ? publication.paths?.[link.page] : null;
 
@@ -267,6 +269,7 @@ export function MenuDestination({
                     type="button"
                     variant="outline"
                     disabled={disabled || !site}
+                    aria-describedby={unavailable ? unavailableId : undefined}
                   >
                     {link.page ? "Change page" : "Choose a page"}
                   </Button>
@@ -304,8 +307,8 @@ export function MenuDestination({
           {link.page && pages.isPending && (
             <p>Loading the page’s title and address…</p>
           )}
-          {link.page && pages.choices && !current && (
-            <p>
+          {unavailable && (
+            <p id={unavailableId} className="text-destructive">
               This page is unavailable on this website. Choose another page or
               remove this link.
             </p>
