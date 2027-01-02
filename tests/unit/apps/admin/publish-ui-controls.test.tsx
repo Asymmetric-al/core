@@ -1265,8 +1265,8 @@ describe("Web Studio publish recovery", () => {
     expect(dialog.queryByText(/Old links/)).toBeNull();
   });
 
-  const pickPageForWithdrawal = async () => {
-    render(editor("first", ASSET_ID));
+  const pickPageForWithdrawal = async (view = editor("first", ASSET_ID)) => {
+    render(view);
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     const dialog = within(await screen.findByRole("dialog"));
     const reason = dialog.getByLabelText<HTMLTextAreaElement>("Reason");
@@ -1300,6 +1300,73 @@ describe("Web Studio publish recovery", () => {
     expect(dialog.getByText(/fixed by hand.*Page not found/)).toBeTruthy();
   });
 
+  it("moves the keyboard to the reason when the next withdrawal is refused for another cause", async () => {
+    const { dialog, page, confirm } = await pickPageForWithdrawal();
+    fireEvent.click(page);
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "destination_changed", error: "Choose another page." },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          pages: [{ releaseId: NAV_ID, title: "New guide", path: "/new" }],
+        }),
+      );
+    fireEvent.click(confirm);
+    await dialog.findByText("Choose another page.");
+    fireEvent.click(await dialog.findByRole("button", { name: /New guide/ }));
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { code: "live_release_changed", error: "A newer version is live." },
+        { status: 409 },
+      ),
+    );
+    fireEvent.click(confirm);
+    await dialog.findByText(/The published version changed\./);
+
+    const reason = dialog
+      .getAllByRole("alert")
+      .find((alert) => alert.textContent.includes("could not finish"));
+
+    expect(reason).toBeTruthy();
+    expect(document.activeElement).toBe(reason);
+  });
+
+  it("moves the keyboard to the reason in the publish window after a withdrawal asked for another page", async () => {
+    const { dialog, page, confirm } = await pickPageForWithdrawal(
+      editor("first", ASSET_ID, false, "listed", null),
+    );
+
+    fireEvent.click(page);
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "destination_changed", error: "Choose another page." },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ pages: [] }));
+    fireEvent.click(confirm);
+    await dialog.findByText("Choose another page.");
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const publishing = within(await screen.findByRole("dialog"));
+    fireEvent.click(publishing.getByRole("button", { name: "Publish now" }));
+    await publishing.findByText("Choose a visibility reach before publishing.");
+
+    const reason = publishing
+      .getAllByRole("alert")
+      .find((alert) => alert.textContent.includes("could not finish"));
+
+    expect(reason).toBeTruthy();
+    expect(document.activeElement).toBe(reason);
+  });
+
   it.each(["choose again", "withdraw without one"])(
     "recovers from a changed destination without losing the reason, then lets staff %s",
     async (mode) => {
@@ -1324,6 +1391,9 @@ describe("Web Studio publish recovery", () => {
         );
       fireEvent.click(confirm);
       await dialog.findByText("Choose a current destination.");
+      expect(document.activeElement).toBe(
+        dialog.getByLabelText("Find a listed page"),
+      );
       expect(reason.value).toBe("Camp ended");
       expect(confirm.disabled).toBe(true);
       expect(dialog.queryByText(/Camp guide/)).toBeNull();
