@@ -892,6 +892,8 @@ export const CHANGES_SOMETHING = {
   set_partner_update_access:
     "ends or restores a partner's reading of a missionary's partners-only updates",
   set_recurring_pm: RECURRING,
+  reveal_worker_identity_with_photo:
+    "gives the image id of a worker's real photo, never the image, with an identity opened through clearance or a live grant",
   set_worker_real_photo: "sets or removes a worker's real photo",
   skip_recurring_gift: RECURRING,
   staff_set_update_reader:

@@ -572,20 +572,168 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("gives the photo's image id with the identity, and null without one", async () => {
+    const revealRecords = async () =>
+      readRow(
+        (
+          await db.query(
+            `select (select count(*)::int from private.sensitive_read_audit where tenant_id = $1) as reads,
+                    (select count(*)::int from public.audit_logs
+                      where tenant_id = $1 and action = 'worker_identity_revealed') as reveals`,
+            [id.TA],
+          )
+        ).rows[0],
+      );
+
+    it("keeps the identity reveal the running release parses at exactly four keys, with or without a photo", async () => {
+      const expected = { party_id: id.pK, ...IDENTITY };
+
       const opened = async () =>
         readColumn((await calls.reveal(admin, id.pK)).rows[0], "r");
+
+      await expect(opened()).resolves.toEqual(expected);
+      await calls.attached(admin, id.pK);
+      const answer = await opened();
+      expect(answer).toEqual(expected);
+      expect(answer).not.toHaveProperty("real_photo_asset_id");
+    });
+
+    it("gives the photo's image id through its own reveal, with one check, one read record and one audit row", async () => {
+      const opened = async () =>
+        readColumn((await calls.revealWithPhoto(admin, id.pK)).rows[0], "r");
 
       await expect(opened()).resolves.toEqual({
         party_id: id.pK,
         ...IDENTITY,
         real_photo_asset_id: null,
       });
+      await expect(revealRecords()).resolves.toEqual({ reads: 1, reveals: 1 });
       const asset = await calls.attached(admin, id.pK);
       await expect(opened()).resolves.toEqual({
         party_id: id.pK,
         ...IDENTITY,
         real_photo_asset_id: asset,
+      });
+      await expect(revealRecords()).resolves.toEqual({ reads: 2, reveals: 2 });
+
+      await grantTo();
+      await expect(
+        calls.revealWithPhoto(finance, id.pK),
+      ).resolves.toMatchObject({
+        code: null,
+        rows: [{ r: { real_photo_asset_id: asset } }],
+      });
+      await expect(revealRecords()).resolves.toEqual({ reads: 3, reveals: 3 });
+    });
+
+    it("refuses the reveal with the photo exactly where the identity reveal refuses, and records nothing", async () => {
+      await calls.attached(admin, id.pK);
+
+      for (const [name, who] of Object.entries(everybodyElse)) {
+        await expect(
+          calls.revealWithPhoto(who, id.pK),
+          name,
+        ).resolves.toMatchObject({ code: "42501" });
+      }
+
+      await expect(
+        calls.revealWithPhoto(admin, id.pK, "Visa paperwork", id.TB),
+      ).resolves.toMatchObject({ code: "42501" });
+      await expect(
+        calls.revealWithPhoto(admin, id.pK, " "),
+      ).resolves.toMatchObject({ code: "22023" });
+      await expect(calls.revealWithPhoto(admin, id.pMA)).resolves.toMatchObject(
+        { code: "P0002" },
+      );
+      await expect(revealRecords()).resolves.toEqual({ reads: 0, reveals: 0 });
+    });
+
+    it("records an opening only of a size the photo has, and tells nobody else which sizes exist", async () => {
+      const asset = await calls.attached(admin, id.pK);
+      await expect(calls.admit(admin, asset, "w1600")).resolves.toBe(false);
+      await expect(calls.admit(finance, asset, "w1600")).resolves.toBe(false);
+      await expect(calls.admit(finance, asset, "w320")).resolves.toBe(false);
+      await expect(calls.photoReads()).resolves.toEqual([]);
+      await expect(calls.admit(admin, asset, "w320")).resolves.toBe(true);
+      await expect(calls.photoReads()).resolves.toHaveLength(1);
+      await db.query(
+        "update public.media_assets set variants = '{}' where id = $1",
+        [asset],
+      );
+      await expect(calls.admit(admin, asset)).resolves.toBe(false);
+      await expect(calls.photoReads()).resolves.toHaveLength(1);
+    });
+
+    it("keeps the photo out of the website picture answers", async () => {
+      const site = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, status) values ($1, $2, 'Photo site', 'active')",
+        [site, id.TA],
+      );
+      const asset = await calls.attached(admin, id.pK);
+      const plain = await calls.plainAsset();
+
+      const read = (target: string) =>
+        must(
+          admin,
+          `read_cms_picture_uses('${id.TA}', '${site}', array['${target}']::uuid[])`,
+        );
+
+      const record = (target: string) =>
+        ask(
+          admin,
+          `record_cms_picture_use('${id.TA}', '${site}', '${target}', 0, 'own', null, 'no', 'confirm', null)`,
+        );
+
+      await expect(read(plain)).resolves.toMatchObject([{ assetId: plain }]);
+      await expect(record(plain)).resolves.toMatchObject({ code: null });
+      await expect(read(asset)).resolves.toEqual([]);
+      await expect(record(asset)).resolves.toMatchObject({
+        code: "42501",
+        message: "Picture unavailable",
+      });
+      await expect(
+        must(
+          admin,
+          `read_cms_picture_uses('${id.TA}', null, array['${asset}']::uuid[])`,
+        ),
+      ).resolves.toEqual([]);
+
+      const stored = await db.query(
+        "select asset_id from private.cms_media_site_uses where site_id = $1",
+        [site],
+      );
+
+      expect(stored.rows).toEqual([{ asset_id: plain }]);
+    });
+
+    it.each([
+      [
+        "cms_media_site_uses",
+        `insert into private.cms_media_site_uses
+           (tenant_id, site_id, locale, asset_id, revision, continuous_from_revision, source, safety, action, actor_id, assignment_id)
+         values ($1, $5, 'en', $2, 1, 0, 'own', 'no', 'confirm', $3, $4)`,
+      ],
+      [
+        "cms_media_intakes",
+        `with site as (select $5::uuid)
+         insert into private.cms_media_intakes
+           (tenant_id, asset_id, actor_id, assignment_id, operation_id, expected_source_sha256, details, started_at, resume_until)
+         select $1, $2, $3, $4, gen_random_uuid(), repeat('a', 64), '{"alt": "Tree", "credit": null, "folder": null}', now(), now() + interval '24 hours' from site`,
+      ],
+    ] as const)("refuses a row of private.%s for the photo", async (_, sql) => {
+      const site = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, status) values ($1, $2, 'Photo site', 'active')",
+        [site, id.TA],
+      );
+      const asset = await calls.uploaded(admin, id.pK);
+      const plain = await calls.plainAsset();
+      await db.query(sql, [id.TA, plain, id.US, id.mS, site]);
+      await expect(
+        db.query(sql, [id.TA, asset, id.US, id.mS, site]),
+      ).rejects.toMatchObject({
+        code: "23514",
+        message: "restricted_identity_photo_has_no_uses",
       });
     });
 
@@ -609,7 +757,8 @@ describe.skipIf(!ADMIN_URL)(
         "start_worker_real_photo_upload(uuid,uuid,bigint,text)",
         "admit_restricted_photo_finalize(uuid)",
         "set_worker_real_photo(uuid,uuid,uuid,text)",
-        "admit_worker_restricted_photo(uuid)",
+        "admit_worker_restricted_photo(uuid,text)",
+        "reveal_worker_identity_with_photo(uuid,uuid,text)",
       ]) {
         const held = await db.query(
           `select has_function_privilege('authenticated', $1, 'EXECUTE') as signed_in,

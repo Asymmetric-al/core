@@ -210,7 +210,6 @@ export const revealEnvelopeSchema = z.strictObject({
   legalName: z.string(),
   realCountry: z.string().nullable(),
   preciseLocation: z.string().nullable(),
-  realPhotoAssetId: z.guid().nullable(),
 });
 
 export type RevealedIdentity = z.infer<typeof revealEnvelopeSchema>;

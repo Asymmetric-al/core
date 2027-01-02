@@ -425,7 +425,6 @@ describe.skipIf(!ADMIN_URL)(
           legal_name: "Legal Kestrel",
           real_country: "Country Kestrel",
           precise_location: "Place Kestrel",
-          real_photo_asset_id: null,
         });
         const after = await audits(id.pK);
         expect(after.length - before.length).toBe(1);

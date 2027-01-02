@@ -283,12 +283,17 @@ async function serveVariant(
 async function serveRealPhoto(
   auth: AuthenticatedContext,
   scopedClient: RequestSessionClient,
+  method: string,
   assetId: string,
   variant: string | null,
 ): Promise<NextResponse> {
+  if (method === "HEAD") {
+    return emptyResponse(404);
+  }
+
   const { data: admitted, error: admissionError } = await scopedClient.rpc(
     "admit_worker_restricted_photo",
-    { p_asset_id: assetId },
+    { p_asset_id: assetId, p_variant: variant === "" ? null : variant },
   );
 
   if (admissionError) {
@@ -354,11 +359,9 @@ async function serveSignedIn(
 
   const { tenantId, reviewerAssignmentId: reviewer } = parsedTenant;
 
-  const roleClass = request.headers.get(ROLE_CLASS_HEADER);
-
   const useReviewer =
     reviewer !== null &&
-    (roleClass === "staff" || roleClass === null) &&
+    request.headers.get(ROLE_CLASS_HEADER) === "staff" &&
     !request.headers.has(ASSIGNMENT_HEADER);
 
   const authOptions: AuthContextOptions = {
@@ -405,7 +408,13 @@ async function serveSignedIn(
   }
 
   if (!readable) {
-    return await serveRealPhoto(authContext, scopedClient, assetId, variant);
+    return await serveRealPhoto(
+      authContext,
+      scopedClient,
+      request.method,
+      assetId,
+      variant,
+    );
   }
 
   return await serveVariant(

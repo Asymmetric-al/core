@@ -59,7 +59,7 @@ export const POST_REVEAL = withOperation<PartyRoute>(
     return input.ok
       ? await answerWith(
           "reveal",
-          sessionClient.rpc("reveal_worker_identity", {
+          sessionClient.rpc("reveal_worker_identity_with_photo", {
             p_tenant_id: auth.tenantId,
             p_party_id: partyId,
             p_reason: input.body.reason,

@@ -53,7 +53,6 @@ const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 const PARTY = "00000000-0000-4000-8000-00000000d0d1";
 const SECRET = "Legal Kestrel";
-const PHOTO = "00000000-0000-4000-8000-00000000f0f1";
 
 const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
@@ -1125,7 +1124,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     }
   });
 
-  it("the reveal answers only the three values and the photo's id from the database's answer, never logged or audited by the route; an answer with an extra key or another Party is 500 and returns no value", async () => {
+  it("the reveal answers only the three values from the database's answer, never logged or audited by the route; an answer with an extra key or another Party is 500 and returns no value", async () => {
     selectWorker("admin");
 
     const consoleError = vi
@@ -1143,7 +1142,6 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
             legal_name: SECRET,
             real_country: "Country Kestrel",
             precise_location: null,
-            real_photo_asset_id: PHOTO,
           },
         },
       });
@@ -1158,7 +1156,6 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         legalName: SECRET,
         realCountry: "Country Kestrel",
         preciseLocation: null,
-        realPhotoAssetId: PHOTO,
       });
       expect(rpc).toHaveBeenCalledWith("reveal_worker_identity", {
         p_tenant_id: TENANT,
@@ -1172,7 +1169,6 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           legal_name: SECRET,
           real_country: null,
           precise_location: null,
-          real_photo_asset_id: null,
           extra: SECRET,
         },
         {
@@ -1180,7 +1176,6 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           legal_name: SECRET,
           real_country: null,
           precise_location: null,
-          real_photo_asset_id: null,
         },
       ]) {
         stubSession({
@@ -1224,14 +1219,6 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           legal_name: SECRET,
           real_country: null,
           precise_location: null,
-          real_photo_asset_id: "tenant/storage-key",
-        },
-        {
-          party_id: PARTY,
-          legal_name: SECRET,
-          real_country: null,
-          precise_location: null,
-          real_photo_asset_id: null,
           extra: SECRET,
         },
       ]) {

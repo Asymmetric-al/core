@@ -321,7 +321,6 @@ export const POST_REVEAL = withWorkersWrite(
         legalName: parsed.data.legal_name,
         realCountry: parsed.data.real_country,
         preciseLocation: parsed.data.precise_location,
-        realPhotoAssetId: parsed.data.real_photo_asset_id,
       });
     },
     WRITE,

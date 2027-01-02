@@ -906,7 +906,6 @@ describe.skipIf(!ADMIN_URL)(
           legal_name: "Legal Name",
           real_country: "Real Country",
           precise_location: "Precise Place",
-          real_photo_asset_id: null,
         });
 
         for (const who of [

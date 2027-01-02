@@ -33,6 +33,7 @@ export function photoCalls(db: pg.Client, id: ClearanceIds) {
       `update public.media_assets
           set status = 'ready', mime_type = 'image/webp', byte_size = 900, width = 10, height = 10,
               content_hash = md5(id::text) || md5(id::text),
+              variants = '{"w960": {"key": "fixture"}, "w320": {"key": "fixture"}}',
               master_key = tenant_id || '/' || md5(id::text) || md5(id::text)
         where id = $1`,
       [asset],
@@ -65,8 +66,15 @@ export function photoCalls(db: pg.Client, id: ClearanceIds) {
     return asset;
   };
 
-  const admit = async (who: Caller, asset: string) => {
-    const result = await ask(who, `admit_worker_restricted_photo('${asset}')`);
+  const admit = async (
+    who: Caller,
+    asset: string,
+    variant: string | null = null,
+  ) => {
+    const result = await ask(
+      who,
+      `admit_worker_restricted_photo('${asset}', ${text(variant)})`,
+    );
 
     if (result.code !== null) {
       throw new Error(`admit: ${result.code} ${result.message}`);

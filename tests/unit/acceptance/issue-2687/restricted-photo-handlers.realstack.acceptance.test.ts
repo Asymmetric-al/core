@@ -234,11 +234,17 @@ describe.skipIf(!ADMIN_URL)(
       "x-asym-assignment": people[name][1],
     });
 
-    async function image(name: Name, asset: string, headers = {}) {
+    async function image(
+      name: Name,
+      asset: string,
+      headers = {},
+      { method = "GET", query = "" } = {},
+    ) {
       await signIn(name);
 
       return await openMedia(
-        new NextRequest(`http://localhost:3030/api/media/${asset}`, {
+        new NextRequest(`http://localhost:3030/api/media/${asset}${query}`, {
+          method,
           headers: {
             authorization: "Bearer caller",
             "x-asym-role-class": people[name][2],
@@ -410,6 +416,26 @@ describe.skipIf(!ADMIN_URL)(
       ] as const) {
         await expect(refused(name, asset)).resolves.toBeUndefined();
       }
+    });
+
+    it("records nothing for HEAD or for a size the picture does not have, and answers them as it answers a stranger", async () => {
+      const asset = await uploaded();
+      const missing = { query: "?variant=w1600" };
+
+      for (const name of ["admin", "finance"] as const) {
+        for (const request of [{ method: "HEAD" }, missing]) {
+          const response = await image(name, asset, {}, request);
+          expect(response.status, name).toBe(404);
+          expect(response.headers.get("cache-control"), name).toBe(
+            "private, no-cache",
+          );
+        }
+      }
+
+      await expect(reads()).resolves.toBe(0);
+      const shown = await image("admin", asset, {}, { query: "?variant=w320" });
+      expect(shown.status).toBe(200);
+      await expect(reads()).resolves.toBe(1);
     });
 
     it("opens to a live grant as an image and closes when the grant ends", async () => {

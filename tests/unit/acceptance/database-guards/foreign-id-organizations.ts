@@ -2168,6 +2168,7 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     (organization) => ({
       ...image(organization),
       restricted_identity_photo: true,
+      variants: { w960: { key: "fixture" } },
       created_by: organization.staff.user,
     }),
   ],
@@ -2177,6 +2178,7 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     (organization) => ({
       ...image(organization),
       restricted_identity_photo: true,
+      variants: { w960: { key: "fixture" } },
       created_by: organization.staff.user,
     }),
   ],

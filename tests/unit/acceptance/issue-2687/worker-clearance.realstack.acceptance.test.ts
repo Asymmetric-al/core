@@ -113,7 +113,6 @@ describe.skipIf(!ADMIN_URL)(
       await expect(revealed(admin)).resolves.toEqual({
         party_id: id.pK,
         ...IDENTITY,
-        real_photo_asset_id: null,
       });
 
       await expect(

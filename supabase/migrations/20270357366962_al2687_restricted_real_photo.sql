@@ -4,8 +4,9 @@
 --
 -- 1. public.media_assets.restricted_identity_photo marks such an image. It is
 --    set when the upload starts and never changes. The image has no row in
---    media_uses, ministry_media_uploads or donor_avatar_uploads, and a trigger
---    on each refuses one. private.party_restricted.real_photo_ref holds the
+--    media_uses, ministry_media_uploads, donor_avatar_uploads,
+--    private.cms_media_site_uses or private.cms_media_intakes, and a trigger on
+--    each refuses one. private.party_restricted.real_photo_ref holds the
 --    image's id as text; an index keeps one image to one worker.
 -- 2. private.restricted_photo_uploads: whose photo an upload is and who started
 --    it, so an upload for one worker cannot become another's. Erasing the
@@ -19,19 +20,23 @@
 -- 5. public.admit_worker_restricted_photo answers true only to live staff with
 --    Security Clearance or a live grant for that worker, and writes the
 --    sensitive-read row in the same call. It answers false, and writes
---    nothing, to everybody else. A platform operator has no staff membership
---    in the organization and so never passes.
+--    nothing, to everybody else and for a size the photo does not have. A
+--    platform operator has no staff membership in the organization and so
+--    never passes.
 -- 6. The purge keeps the current photo, and retires a replaced, removed, unused
---    or erased one after a day, as it does care images.
--- 7. tenant_guard.reveal_worker_identity also returns the image's id, never a
---    storage key or an address.
+--    or erased one whose row last changed more than 24 hours ago, as it does
+--    care images.
+-- 7. tenant_guard.reveal_worker_identity_with_photo answers what
+--    reveal_worker_identity answers and the image's id, never a storage key or
+--    an address. It is a new function because the running release refuses an
+--    unknown key in the answer of reveal_worker_identity, which does not change.
 --
 -- Nothing is backfilled and no existing row changes. No row has a
 -- real_photo_ref before this file: no command wrote one.
 --
 -- Locks: ACCESS EXCLUSIVE on public.media_assets for a column with a constant
 -- default and a check over the existing rows, and SHARE ROW EXCLUSIVE on the
--- three use tables, private.party_restricted, private.erased_parties,
+-- five use tables, private.party_restricted, private.erased_parties,
 -- public.tenants and public.parties for triggers, the index and foreign keys.
 -- lock_timeout = '5s' stops rather than queue behind traffic.
 --
@@ -65,7 +70,7 @@ BEGIN
       ('public.resolve_signed_in_media_tenant(uuid)', '608ae15418675c508d87238a65516ec3'),
       ('private.media_asset_has_live_or_unknown_use(uuid,uuid)', 'e02bab92788685f46146cea9adc07ae0'),
       ('public.fail_abandoned_media_uploads(uuid,integer,uuid)', '91cc46431cd340e4f8ae8444a49b8463'),
-      ('tenant_guard.reveal_worker_identity(uuid,uuid,text)', '652d4e3c5e838898113ec13253eea0dc')
+      ('private.cms_picture_decision(uuid,uuid,text,uuid)', '7871bb12dac0ab810477ea56e45386c7')
     ) AS expected (signature, body_md5)
     LEFT JOIN pg_catalog.pg_proc AS p ON p.oid = pg_catalog.to_regprocedure(expected.signature)
    WHERE pg_catalog.md5(p.prosrc) IS DISTINCT FROM expected.body_md5
@@ -156,6 +161,12 @@ CREATE TRIGGER refuse_restricted_photo_use
 CREATE TRIGGER refuse_restricted_photo_use
   BEFORE INSERT OR UPDATE OF tenant_id, asset_id ON public.donor_avatar_uploads
   FOR EACH ROW EXECUTE FUNCTION private.refuse_restricted_photo_use();
+CREATE TRIGGER refuse_restricted_photo_use
+  BEFORE INSERT OR UPDATE OF tenant_id, asset_id ON private.cms_media_site_uses
+  FOR EACH ROW EXECUTE FUNCTION private.refuse_restricted_photo_use();
+CREATE TRIGGER refuse_restricted_photo_use
+  BEFORE INSERT OR UPDATE OF tenant_id, asset_id ON private.cms_media_intakes
+  FOR EACH ROW EXECUTE FUNCTION private.refuse_restricted_photo_use();
 
 CREATE FUNCTION private.keep_restricted_photo_mark()
 RETURNS TRIGGER
@@ -191,7 +202,7 @@ CREATE TRIGGER forget_erased_photo_uploads
 -- The commands cannot see a private photo through row security. This is the one
 -- question they may ask about it, in the organization they entered. The share
 -- lock holds the purge off until the command ends.
-CREATE FUNCTION private.hold_ready_restricted_photo(p_tenant_id UUID, p_asset_id UUID)
+CREATE FUNCTION private.hold_ready_restricted_photo(p_tenant_id UUID, p_asset_id UUID, p_variant TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -204,18 +215,19 @@ BEGIN
       AND a.id = p_asset_id
       AND a.restricted_identity_photo
       AND a.status = 'ready'
+      AND CASE WHEN p_variant IS NULL THEN a.variants <> '{}'::JSONB ELSE a.variants ? p_variant END
       FOR SHARE;
   RETURN FOUND;
 END;
 $$;
-COMMENT ON FUNCTION private.hold_ready_restricted_photo(UUID, UUID) IS
-  'AL-2687: whether an image is a ready real photo of an organization; locks it until the command ends. For the tenant_guard commands only.';
+COMMENT ON FUNCTION private.hold_ready_restricted_photo(UUID, UUID, TEXT) IS
+  'AL-2687: whether an image is a ready real photo of an organization and has the named size, or any size when none is named; locks it until the command ends. For the tenant_guard commands only.';
 
 REVOKE ALL ON FUNCTION private.refuse_restricted_photo_use() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.keep_restricted_photo_mark() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.forget_erased_photo_uploads() FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION private.hold_ready_restricted_photo(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.hold_ready_restricted_photo(UUID, UUID) TO tenant_guard;
+REVOKE ALL ON FUNCTION private.hold_ready_restricted_photo(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.hold_ready_restricted_photo(UUID, UUID, TEXT) TO tenant_guard;
 
 -- The functions below are the live definitions with the private photo taken
 -- out, or, in the last three, with its one path and its keeping added.
@@ -541,6 +553,49 @@ BEGIN
   END IF;
   RETURN coalesce(reason, 'verified');
 END $function$;
+
+CREATE OR REPLACE FUNCTION private.cms_picture_decision(p_tenant_id uuid,p_site_id uuid,p_locale text,p_asset_id uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT jsonb_build_object(
+    'siteId',s.id, 'website',s.name, 'assetId',a.id, 'revision',coalesce(q.revision,0),
+    'source',q.source, 'lastDay',to_char(q.last_day,'YYYY-MM-DD'), 'safety',q.safety,
+    'continuousFromRevision',q.continuous_from_revision,
+    'safetyWithdrawal',EXISTS (
+      SELECT FROM private.cms_media_site_uses w
+       WHERE w.tenant_id = p_tenant_id AND w.site_id = p_site_id
+         AND w.locale = p_locale AND w.asset_id = p_asset_id AND w.withdrawal_reason = 'safety'
+         AND NOT EXISTS (
+           SELECT FROM private.cms_media_site_uses c
+            WHERE c.tenant_id = w.tenant_id AND c.site_id = w.site_id
+              AND c.locale = w.locale AND c.asset_id = w.asset_id
+              AND c.revision > w.revision AND c.action = 'confirm' AND c.safety = 'no')),
+    'reason',d.reason, 'state',CASE
+      WHEN d.reason = 'confirmed' THEN 'allowed'
+      WHEN d.reason IN ('not_ready','withdrawn','consent','expired') THEN 'blocked'
+      ELSE 'needs_review' END)
+    FROM public.sites s
+    JOIN public.media_assets a ON a.tenant_id = s.tenant_id AND a.id = p_asset_id
+    LEFT JOIN LATERAL (
+      SELECT u.* FROM private.cms_media_site_uses u
+       WHERE u.tenant_id = p_tenant_id AND u.site_id = p_site_id
+         AND u.locale = p_locale AND u.asset_id = p_asset_id
+       ORDER BY u.revision DESC LIMIT 1
+    ) q ON true
+    CROSS JOIN LATERAL (SELECT CASE
+      WHEN a.status <> 'ready' THEN 'not_ready'
+      WHEN q.revision IS NULL THEN 'unanswered'
+      WHEN q.action = 'withdraw' THEN 'withdrawn'
+      WHEN q.safety = 'yes' THEN 'consent'
+      WHEN q.last_day < (clock_timestamp() AT TIME ZONE 'UTC')::date THEN 'expired'
+      WHEN q.safety IS DISTINCT FROM 'no' THEN 'safety'
+      WHEN q.source NOT IN ('own','licensed','given') THEN 'source'
+      WHEN q.action <> 'confirm' THEN 'confirmation'
+      ELSE 'confirmed' END AS reason) d
+   WHERE s.tenant_id = p_tenant_id AND s.id = p_site_id AND s.status = 'active'
+     AND p_locale = 'en' AND a.care_purpose IS NULL AND NOT a.restricted_identity_photo
+     AND NOT EXISTS (SELECT FROM public.ministry_media_uploads m WHERE m.tenant_id = a.tenant_id AND m.asset_id = a.id)
+     AND NOT EXISTS (SELECT FROM public.donor_avatar_uploads v WHERE v.tenant_id = a.tenant_id AND v.asset_id = a.id);
+$$;
 
 CREATE OR REPLACE FUNCTION public.resolve_signed_in_media_tenant(p_asset_id uuid)
  RETURNS TABLE(tenant_id uuid, reviewer_assignment_id uuid)
@@ -913,7 +968,7 @@ BEGIN
   END IF;
 
   IF p_asset_id IS NOT NULL AND (
-    NOT private.hold_ready_restricted_photo(v_ctx.tenant_id, p_asset_id)
+    NOT private.hold_ready_restricted_photo(v_ctx.tenant_id, p_asset_id, NULL)
     OR NOT EXISTS (
       SELECT 1
         FROM private.restricted_photo_uploads AS u
@@ -965,7 +1020,7 @@ $$;
 COMMENT ON FUNCTION tenant_guard.set_worker_real_photo(UUID, UUID, UUID, TEXT) IS
   'Human command (AL-2687): sets a worker''s real photo to an image the caller uploaded for that worker, or removes it when the image is null, and writes one audit row without the image''s id. Needs safety.restrict_publication and a reason.';
 
-CREATE FUNCTION tenant_guard.admit_worker_restricted_photo(p_tenant_id UUID, p_asset_id UUID)
+CREATE FUNCTION tenant_guard.admit_worker_restricted_photo(p_tenant_id UUID, p_asset_id UUID, p_variant TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 VOLATILE
@@ -1017,13 +1072,14 @@ BEGIN
     END IF;
   END IF;
 
-  -- The photo may have been replaced, removed or erased while this waited.
+  -- The photo may have been replaced, removed or erased while this waited,
+  -- or not have the size that was asked for.
   PERFORM 1
      FROM private.party_restricted AS r
     WHERE r.tenant_id = v_ctx.tenant_id
       AND r.party_id = v_party_id
       AND r.real_photo_ref = p_asset_id::TEXT;
-  IF NOT FOUND OR NOT private.hold_ready_restricted_photo(v_ctx.tenant_id, p_asset_id) THEN
+  IF NOT FOUND OR NOT private.hold_ready_restricted_photo(v_ctx.tenant_id, p_asset_id, p_variant) THEN
     RETURN false;
   END IF;
 
@@ -1046,117 +1102,47 @@ BEGIN
   RETURN true;
 END;
 $$;
-COMMENT ON FUNCTION tenant_guard.admit_worker_restricted_photo(UUID, UUID) IS
-  'AL-2687: admits one opening of a worker''s current real photo by live staff with Security Clearance or a live grant for that worker, and writes its sensitive-read row. Otherwise answers false or refuses with 42501, and writes nothing.';
+COMMENT ON FUNCTION tenant_guard.admit_worker_restricted_photo(UUID, UUID, TEXT) IS
+  'AL-2687: admits one opening of a worker''s current real photo by live staff with Security Clearance or a live grant for that worker, and writes its sensitive-read row. For a size the photo does not have, and otherwise, it answers false or refuses with 42501, and writes nothing.';
 
-CREATE OR REPLACE FUNCTION tenant_guard.reveal_worker_identity(p_tenant_id uuid, p_party_id uuid, p_reason text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+CREATE FUNCTION tenant_guard.reveal_worker_identity_with_photo(p_tenant_id UUID, p_party_id UUID, p_reason TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
-  v_grant_id UUID;
-  v_expires_at TIMESTAMPTZ;
-  v_basis TEXT;
-  v_reason TEXT;
-  v_party_id UUID;
-  v_identity RECORD;
-  v_read_at TIMESTAMPTZ;
+  v_identity JSONB;
+  v_photo TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
-  PERFORM tenant_guard.lock_live_staff(v_ctx);
 
-  IF authz.assignment_has_security_clearance(v_ctx.assignment_id) THEN
-    PERFORM pg_catalog.pg_advisory_xact_lock_shared(
-      pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
-    );
-    PERFORM tenant_guard.require_security_clearance(v_ctx);
-    v_basis := 'clearance';
-  ELSE
-    v_grant_id := tenant_guard.live_identity_grant(v_ctx.tenant_id, v_ctx.assignment_id, p_party_id);
-    SELECT g.grant_type, g.expires_at INTO v_basis, v_expires_at
-      FROM authz.identity_access_grants AS g
-     WHERE g.tenant_id = v_ctx.tenant_id
-       AND g.id = v_grant_id
-       AND g.membership_id = v_ctx.assignment_id
-       AND g.party_id = p_party_id
-       AND g.state = 'granted'
-       FOR SHARE OF g;
-    IF NOT FOUND OR v_expires_at <= pg_catalog.clock_timestamp() THEN
-      PERFORM tenant_guard.require_security_clearance(v_ctx);
-      RAISE EXCEPTION 'tenant_guard: the access to this identity has just changed' USING ERRCODE = '42501';
-    END IF;
-  END IF;
+  -- This decides on clearance or a grant and writes the records, or raises.
+  -- Nothing is read here until it has answered.
+  v_identity := tenant_guard.reveal_worker_identity(v_ctx.tenant_id, p_party_id, p_reason);
 
-  v_reason := private.normalize_safety_text(p_reason);
-  IF v_reason IS NULL OR pg_catalog.char_length(v_reason) > 1000 THEN
-    RAISE EXCEPTION 'A reason is required' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT p.id
-    INTO v_party_id
-    FROM public.parties AS p
-   WHERE p.id = p_party_id
-     AND p.tenant_id = v_ctx.tenant_id;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'No Party with that id in this organization' USING ERRCODE = 'P0002';
-  END IF;
-
-  SELECT r.legal_name, r.real_country, r.precise_location, r.real_photo_ref
-    INTO v_identity
+  SELECT r.real_photo_ref
+    INTO v_photo
     FROM private.party_restricted AS r
-   WHERE r.party_id = v_party_id
-     AND r.tenant_id = v_ctx.tenant_id;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'No private identity for that worker' USING ERRCODE = 'P0002';
-  END IF;
+   WHERE r.tenant_id = v_ctx.tenant_id
+     AND r.party_id = p_party_id;
 
-  -- The grant may have run out while the identity read waited. Clearance and a
-  -- grant until revoked have no end, so v_expires_at is null for them.
-  v_read_at := pg_catalog.clock_timestamp();
-  IF v_expires_at <= v_read_at THEN
-    RAISE EXCEPTION 'tenant_guard: the access to this identity has just changed' USING ERRCODE = '42501';
-  END IF;
-
-  INSERT INTO private.sensitive_read_audit (
-    tenant_id, sensitivity_category, actor_user_id, membership_id, record_ref,
-    action, access_basis, grant_id, reason, origin, read_at
-  )
-  VALUES (
-    v_ctx.tenant_id, 'security', v_ctx.actor_id, v_ctx.assignment_id, v_party_id,
-    'view', v_basis, v_grant_id, v_reason, 'reveal_worker_identity', v_read_at
-  );
-
-  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
-  VALUES (
-    v_ctx.tenant_id,
-    v_ctx.actor_id,
-    'worker_identity_revealed',
-    'party',
-    v_party_id::TEXT,
-    pg_catalog.jsonb_build_object('reason', v_reason, 'assignment_id', v_ctx.assignment_id)
-  );
-
-  RETURN pg_catalog.jsonb_build_object(
-    'party_id', v_party_id,
-    'legal_name', v_identity.legal_name,
-    'real_country', v_identity.real_country,
-    'precise_location', v_identity.precise_location,
-    'real_photo_asset_id', v_identity.real_photo_ref
-  );
+  RETURN v_identity || pg_catalog.jsonb_build_object('real_photo_asset_id', v_photo);
 END;
-$function$;
-COMMENT ON FUNCTION tenant_guard.reveal_worker_identity(UUID, UUID, TEXT) IS
-  'Human command (AL-2678, narrowed by AL-2687): returns a worker''s legal name, country, location and the image id of the real photo to staff with Security Clearance or a live grant for that worker, and writes one sensitive-read row and one worker_identity_revealed audit row, never the values. Needs a reason.';
+$$;
+COMMENT ON FUNCTION tenant_guard.reveal_worker_identity_with_photo(UUID, UUID, TEXT) IS
+  'Human command (AL-2687): tenant_guard.reveal_worker_identity, with its one decision on clearance or a grant and its records, and the image id of the worker''s real photo or null. The id opens nothing by itself.';
 
 REVOKE ALL ON FUNCTION tenant_guard.start_worker_real_photo_upload(UUID, UUID, BIGINT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.set_worker_real_photo(UUID, UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION tenant_guard.admit_worker_restricted_photo(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tenant_guard.admit_worker_restricted_photo(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tenant_guard.reveal_worker_identity_with_photo(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.reveal_worker_identity_with_photo(UUID, UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.start_worker_real_photo_upload(UUID, UUID, BIGINT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION tenant_guard.set_worker_real_photo(UUID, UUID, UUID, TEXT) TO authenticated;
-GRANT EXECUTE ON FUNCTION tenant_guard.admit_worker_restricted_photo(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.admit_worker_restricted_photo(UUID, UUID, TEXT) TO authenticated;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -1195,7 +1181,7 @@ $$;
 COMMENT ON FUNCTION public.set_worker_real_photo(UUID, UUID, UUID, TEXT) IS
   'AL-2687 wrapper: tenant_guard.set_worker_real_photo.';
 
-CREATE FUNCTION public.admit_worker_restricted_photo(p_asset_id UUID)
+CREATE FUNCTION public.admit_worker_restricted_photo(p_asset_id UUID, p_variant TEXT DEFAULT NULL)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 VOLATILE
@@ -1208,20 +1194,34 @@ BEGIN
   IF v_tenant_id IS NULL THEN
     RETURN false;
   END IF;
-  RETURN tenant_guard.admit_worker_restricted_photo(v_tenant_id, p_asset_id);
+  RETURN tenant_guard.admit_worker_restricted_photo(v_tenant_id, p_asset_id, p_variant);
 EXCEPTION WHEN insufficient_privilege THEN
   RETURN false;
 END;
 $$;
-COMMENT ON FUNCTION public.admit_worker_restricted_photo(UUID) IS
+COMMENT ON FUNCTION public.admit_worker_restricted_photo(UUID, TEXT) IS
   'AL-2687 wrapper for /api/media/[assetId]: tenant_guard.admit_worker_restricted_photo in the request''s organization. Each true answer is one recorded opening.';
 
+CREATE FUNCTION public.reveal_worker_identity_with_photo(p_tenant_id UUID, p_party_id UUID, p_reason TEXT)
+RETURNS JSONB
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.reveal_worker_identity_with_photo(p_tenant_id, p_party_id, p_reason);
+$$;
+COMMENT ON FUNCTION public.reveal_worker_identity_with_photo(UUID, UUID, TEXT) IS
+  'AL-2687 wrapper: tenant_guard.reveal_worker_identity_with_photo.';
+
+REVOKE ALL ON FUNCTION public.reveal_worker_identity_with_photo(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.reveal_worker_identity_with_photo(UUID, UUID, TEXT) TO authenticated;
 REVOKE ALL ON FUNCTION public.start_worker_real_photo_upload(UUID, UUID, BIGINT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.set_worker_real_photo(UUID, UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.admit_worker_restricted_photo(UUID) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.admit_worker_restricted_photo(UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.start_worker_real_photo_upload(UUID, UUID, BIGINT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_worker_real_photo(UUID, UUID, UUID, TEXT) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.admit_worker_restricted_photo(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admit_worker_restricted_photo(UUID, TEXT) TO authenticated;
 
 COMMIT;
 

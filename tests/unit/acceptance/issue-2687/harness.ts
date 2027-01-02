@@ -154,6 +154,16 @@ export function clearanceCalls(db: pg.Client, id: ClearanceIds) {
         who,
         `reveal_worker_identity('${id.TA}', '${party}', ${text(reason)})`,
       ),
+    revealWithPhoto: (
+      who: Caller,
+      party: string,
+      reason = "Visa paperwork",
+      tenant = id.TA,
+    ) =>
+      ask(
+        who,
+        `reveal_worker_identity_with_photo('${tenant}', '${party}', ${text(reason)})`,
+      ),
     setRole: (role: string, holds: boolean) =>
       `set_security_clearance_role('${role}', ${holds}, 'Team change')`,
     request: (party: string, days: number | null = 7, request = randomUUID()) =>

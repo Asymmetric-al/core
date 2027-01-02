@@ -32,7 +32,7 @@ BEGIN
       ('public.resolve_signed_in_media_tenant(uuid)', '9e1b944927aa9047a1ba699df4a19c28'),
       ('private.media_asset_has_live_or_unknown_use(uuid,uuid)', '1af53d3d21888371d21cf28bbbe81ec7'),
       ('public.fail_abandoned_media_uploads(uuid,integer,uuid)', 'a121fd214ecfc6539e911f71eddbaf41'),
-      ('tenant_guard.reveal_worker_identity(uuid,uuid,text)', 'bfad7383c8a5bbcf0dbeb9e9f41f3038')
+      ('private.cms_picture_decision(uuid,uuid,text,uuid)', '90d6ee02783eed23064cf01e33cd548f')
     ) AS expected (signature, body_md5)
     LEFT JOIN pg_catalog.pg_proc AS p ON p.oid = pg_catalog.to_regprocedure(expected.signature)
    WHERE pg_catalog.md5(p.prosrc) IS DISTINCT FROM expected.body_md5
@@ -43,115 +43,16 @@ BEGIN
 END
 $check$;
 
-DROP FUNCTION public.admit_worker_restricted_photo(UUID);
+DROP FUNCTION public.reveal_worker_identity_with_photo(UUID, UUID, TEXT);
+DROP FUNCTION public.admit_worker_restricted_photo(UUID, TEXT);
 DROP FUNCTION public.set_worker_real_photo(UUID, UUID, UUID, TEXT);
 DROP FUNCTION public.start_worker_real_photo_upload(UUID, UUID, BIGINT, TEXT);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-CREATE OR REPLACE FUNCTION tenant_guard.reveal_worker_identity(p_tenant_id uuid, p_party_id uuid, p_reason text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-DECLARE
-  v_ctx tenant_guard.command_context;
-  v_grant_id UUID;
-  v_expires_at TIMESTAMPTZ;
-  v_basis TEXT;
-  v_reason TEXT;
-  v_party_id UUID;
-  v_identity RECORD;
-  v_read_at TIMESTAMPTZ;
-BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
-  PERFORM tenant_guard.lock_live_staff(v_ctx);
-
-  IF authz.assignment_has_security_clearance(v_ctx.assignment_id) THEN
-    PERFORM pg_catalog.pg_advisory_xact_lock_shared(
-      pg_catalog.hashtextextended('security_clearance_roles:' || v_ctx.tenant_id::TEXT, 0)
-    );
-    PERFORM tenant_guard.require_security_clearance(v_ctx);
-    v_basis := 'clearance';
-  ELSE
-    v_grant_id := tenant_guard.live_identity_grant(v_ctx.tenant_id, v_ctx.assignment_id, p_party_id);
-    SELECT g.grant_type, g.expires_at INTO v_basis, v_expires_at
-      FROM authz.identity_access_grants AS g
-     WHERE g.tenant_id = v_ctx.tenant_id
-       AND g.id = v_grant_id
-       AND g.membership_id = v_ctx.assignment_id
-       AND g.party_id = p_party_id
-       AND g.state = 'granted'
-       FOR SHARE OF g;
-    IF NOT FOUND OR v_expires_at <= pg_catalog.clock_timestamp() THEN
-      PERFORM tenant_guard.require_security_clearance(v_ctx);
-      RAISE EXCEPTION 'tenant_guard: the access to this identity has just changed' USING ERRCODE = '42501';
-    END IF;
-  END IF;
-
-  v_reason := private.normalize_safety_text(p_reason);
-  IF v_reason IS NULL OR pg_catalog.char_length(v_reason) > 1000 THEN
-    RAISE EXCEPTION 'A reason is required' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT p.id
-    INTO v_party_id
-    FROM public.parties AS p
-   WHERE p.id = p_party_id
-     AND p.tenant_id = v_ctx.tenant_id;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'No Party with that id in this organization' USING ERRCODE = 'P0002';
-  END IF;
-
-  SELECT r.legal_name, r.real_country, r.precise_location
-    INTO v_identity
-    FROM private.party_restricted AS r
-   WHERE r.party_id = v_party_id
-     AND r.tenant_id = v_ctx.tenant_id;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'No private identity for that worker' USING ERRCODE = 'P0002';
-  END IF;
-
-  -- The grant may have run out while the identity read waited. Clearance and a
-  -- grant until revoked have no end, so v_expires_at is null for them.
-  v_read_at := pg_catalog.clock_timestamp();
-  IF v_expires_at <= v_read_at THEN
-    RAISE EXCEPTION 'tenant_guard: the access to this identity has just changed' USING ERRCODE = '42501';
-  END IF;
-
-  INSERT INTO private.sensitive_read_audit (
-    tenant_id, sensitivity_category, actor_user_id, membership_id, record_ref,
-    action, access_basis, grant_id, reason, origin, read_at
-  )
-  VALUES (
-    v_ctx.tenant_id, 'security', v_ctx.actor_id, v_ctx.assignment_id, v_party_id,
-    'view', v_basis, v_grant_id, v_reason, 'reveal_worker_identity', v_read_at
-  );
-
-  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
-  VALUES (
-    v_ctx.tenant_id,
-    v_ctx.actor_id,
-    'worker_identity_revealed',
-    'party',
-    v_party_id::TEXT,
-    pg_catalog.jsonb_build_object('reason', v_reason, 'assignment_id', v_ctx.assignment_id)
-  );
-
-  RETURN pg_catalog.jsonb_build_object(
-    'party_id', v_party_id,
-    'legal_name', v_identity.legal_name,
-    'real_country', v_identity.real_country,
-    'precise_location', v_identity.precise_location
-  );
-END;
-$function$;
-COMMENT ON FUNCTION tenant_guard.reveal_worker_identity(UUID, UUID, TEXT) IS
-  'Human command (AL-2678, narrowed by AL-2687): returns a worker''s legal name, country and location to staff with Security Clearance or a live grant for that worker, and writes one sensitive-read row and one worker_identity_revealed audit row, never the values. Needs a reason.';
-
-DROP FUNCTION tenant_guard.admit_worker_restricted_photo(UUID, UUID);
+DROP FUNCTION tenant_guard.reveal_worker_identity_with_photo(UUID, UUID, TEXT);
+DROP FUNCTION tenant_guard.admit_worker_restricted_photo(UUID, UUID, TEXT);
 DROP FUNCTION tenant_guard.set_worker_real_photo(UUID, UUID, UUID, TEXT);
 DROP FUNCTION tenant_guard.start_worker_real_photo_upload(UUID, UUID, BIGINT, TEXT);
 
@@ -477,6 +378,49 @@ BEGIN
   RETURN coalesce(reason, 'verified');
 END $function$;
 
+CREATE OR REPLACE FUNCTION private.cms_picture_decision(p_tenant_id uuid,p_site_id uuid,p_locale text,p_asset_id uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT jsonb_build_object(
+    'siteId',s.id, 'website',s.name, 'assetId',a.id, 'revision',coalesce(q.revision,0),
+    'source',q.source, 'lastDay',to_char(q.last_day,'YYYY-MM-DD'), 'safety',q.safety,
+    'continuousFromRevision',q.continuous_from_revision,
+    'safetyWithdrawal',EXISTS (
+      SELECT FROM private.cms_media_site_uses w
+       WHERE w.tenant_id = p_tenant_id AND w.site_id = p_site_id
+         AND w.locale = p_locale AND w.asset_id = p_asset_id AND w.withdrawal_reason = 'safety'
+         AND NOT EXISTS (
+           SELECT FROM private.cms_media_site_uses c
+            WHERE c.tenant_id = w.tenant_id AND c.site_id = w.site_id
+              AND c.locale = w.locale AND c.asset_id = w.asset_id
+              AND c.revision > w.revision AND c.action = 'confirm' AND c.safety = 'no')),
+    'reason',d.reason, 'state',CASE
+      WHEN d.reason = 'confirmed' THEN 'allowed'
+      WHEN d.reason IN ('not_ready','withdrawn','consent','expired') THEN 'blocked'
+      ELSE 'needs_review' END)
+    FROM public.sites s
+    JOIN public.media_assets a ON a.tenant_id = s.tenant_id AND a.id = p_asset_id
+    LEFT JOIN LATERAL (
+      SELECT u.* FROM private.cms_media_site_uses u
+       WHERE u.tenant_id = p_tenant_id AND u.site_id = p_site_id
+         AND u.locale = p_locale AND u.asset_id = p_asset_id
+       ORDER BY u.revision DESC LIMIT 1
+    ) q ON true
+    CROSS JOIN LATERAL (SELECT CASE
+      WHEN a.status <> 'ready' THEN 'not_ready'
+      WHEN q.revision IS NULL THEN 'unanswered'
+      WHEN q.action = 'withdraw' THEN 'withdrawn'
+      WHEN q.safety = 'yes' THEN 'consent'
+      WHEN q.last_day < (clock_timestamp() AT TIME ZONE 'UTC')::date THEN 'expired'
+      WHEN q.safety IS DISTINCT FROM 'no' THEN 'safety'
+      WHEN q.source NOT IN ('own','licensed','given') THEN 'source'
+      WHEN q.action <> 'confirm' THEN 'confirmation'
+      ELSE 'confirmed' END AS reason) d
+   WHERE s.tenant_id = p_tenant_id AND s.id = p_site_id AND s.status = 'active'
+     AND p_locale = 'en' AND a.care_purpose IS NULL
+     AND NOT EXISTS (SELECT FROM public.ministry_media_uploads m WHERE m.tenant_id = a.tenant_id AND m.asset_id = a.id)
+     AND NOT EXISTS (SELECT FROM public.donor_avatar_uploads v WHERE v.tenant_id = a.tenant_id AND v.asset_id = a.id);
+$$;
+
 CREATE OR REPLACE FUNCTION public.resolve_signed_in_media_tenant(p_asset_id uuid)
  RETURNS TABLE(tenant_id uuid, reviewer_assignment_id uuid)
  LANGUAGE sql
@@ -653,10 +597,12 @@ $function$;
 
 DROP TRIGGER forget_erased_photo_uploads ON private.erased_parties;
 DROP TRIGGER keep_restricted_photo_mark ON public.media_assets;
+DROP TRIGGER refuse_restricted_photo_use ON private.cms_media_intakes;
+DROP TRIGGER refuse_restricted_photo_use ON private.cms_media_site_uses;
 DROP TRIGGER refuse_restricted_photo_use ON public.donor_avatar_uploads;
 DROP TRIGGER refuse_restricted_photo_use ON public.ministry_media_uploads;
 DROP TRIGGER refuse_restricted_photo_use ON public.media_uses;
-DROP FUNCTION private.hold_ready_restricted_photo(UUID, UUID);
+DROP FUNCTION private.hold_ready_restricted_photo(UUID, UUID, TEXT);
 DROP FUNCTION private.forget_erased_photo_uploads();
 DROP FUNCTION private.keep_restricted_photo_mark();
 DROP FUNCTION private.refuse_restricted_photo_use();

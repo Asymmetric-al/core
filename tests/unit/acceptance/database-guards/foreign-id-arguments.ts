@@ -879,6 +879,7 @@ const VALUES = new Map<string, Json>(
     "keep_opening_file.label": "Schedule of restrictions",
     "keep_opening_file.shows": "accountant_schedule",
     "start_cms_media_upload.sha256": "a".repeat(64),
+    "admit_worker_restricted_photo.variant": "w960",
     "record_cms_picture_use.action": "save",
     "record_cms_picture_use.expected_revision": 1,
     "record_cms_picture_use.last_day": null,

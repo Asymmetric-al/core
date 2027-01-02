@@ -20631,7 +20631,7 @@ export type Database = {
         Returns: boolean;
       };
       admit_worker_restricted_photo: {
-        Args: { p_asset_id: string | null };
+        Args: { p_asset_id: string | null; p_variant?: string | null };
         Returns: boolean;
       };
       adopt_recurring_invoice_case: {
@@ -28586,6 +28586,14 @@ export type Database = {
         Returns: Json;
       };
       reveal_worker_identity: {
+        Args: {
+          p_party_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      reveal_worker_identity_with_photo: {
         Args: {
           p_party_id: string | null;
           p_reason: string | null;

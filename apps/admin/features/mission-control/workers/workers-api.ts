@@ -431,10 +431,14 @@ export function useInviteWorker(assignmentId: string) {
   });
 }
 
+export type OpenedIdentity = RevealedIdentity & {
+  realPhotoAssetId: string | null;
+};
+
 export async function revealWorkerIdentity(
   partyId: string,
   reason: string,
-): Promise<RevealedIdentity> {
+): Promise<OpenedIdentity> {
   const identity = await postJson(
     `/api/admin/worker-clearance/workers/${encodeURIComponent(partyId)}/reveal`,
     { reason },

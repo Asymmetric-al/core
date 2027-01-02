@@ -2249,7 +2249,7 @@ describe("AL-2687 WP14: /api/media/[assetId] opens a worker's real photo once pe
     ]);
     expect(scopedRpc).toHaveBeenLastCalledWith(
       "admit_worker_restricted_photo",
-      { p_asset_id: assetId },
+      { p_asset_id: assetId, p_variant: null },
     );
     expect(mocks.readRestrictedMediaVariant).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ tenantId: tenantA }),
@@ -2302,7 +2302,7 @@ describe("AL-2687 WP14: /api/media/[assetId] opens a worker's real photo once pe
     expect(asked()).toEqual(["resolve_signed_in_media_access"]);
   });
 
-  it("names the returned assignment for a plain image request, with or without a role class, and never over the request's own", async () => {
+  it("names the returned assignment for a staff image request, and never over the request's own or for another role class", async () => {
     const proposed = async (headers: Record<string, string>) => {
       mocks.getAuthContext.mockClear();
       await get(headers);
@@ -2314,23 +2314,42 @@ describe("AL-2687 WP14: /api/media/[assetId] opens a worker's real photo once pe
       expectedTenantId: tenantA,
       proposedAssignmentId: assignmentA,
     });
-    mocks.getAuthContext.mockClear();
-    await mediaGet(
-      new NextRequest(`http://localhost/api/media/${assetId}`, {
-        headers: { cookie: "session=fixture" },
-      }),
-      { params: Promise.resolve({ assetId }) },
-    );
-    expect(mocks.getAuthContext.mock.calls[0]?.[1]).toEqual({
-      expectedTenantId: tenantA,
-      proposedAssignmentId: assignmentA,
-    });
     await expect(proposed({ "x-asym-role-class": "donor" })).resolves.toEqual({
       expectedTenantId: tenantA,
     });
     await expect(
       proposed({ "x-asym-assignment": randomUUID() }),
     ).resolves.toEqual({ expectedTenantId: tenantA });
+  });
+
+  it("answers HEAD 404 without an admission, so it writes no read record and tells nobody the photo exists", async () => {
+    const response = await mediaGet(
+      new NextRequest(`http://localhost/admin/api/media/${assetId}`, {
+        method: "HEAD",
+        headers: { cookie: "session=fixture", "x-asym-role-class": "staff" },
+      }),
+      { params: Promise.resolve({ assetId }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(asked()).toEqual(["resolve_signed_in_media_access"]);
+    expect(mocks.readRestrictedMediaVariant).not.toHaveBeenCalled();
+  });
+
+  it("asks for the admission of the size the request names", async () => {
+    await mediaGet(
+      new NextRequest(
+        `http://localhost/admin/api/media/${assetId}?variant=w320`,
+        {
+          headers: { cookie: "session=fixture", "x-asym-role-class": "staff" },
+        },
+      ),
+      { params: Promise.resolve({ assetId }) },
+    );
+    expect(scopedRpc).toHaveBeenLastCalledWith(
+      "admit_worker_restricted_photo",
+      { p_asset_id: assetId, p_variant: "w320" },
+    );
   });
 
   it("answers 404 when the session resolves to another organization or to nobody", async () => {

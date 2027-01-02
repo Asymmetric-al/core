@@ -74,7 +74,7 @@ import {
 } from "./workers-api";
 import type {
   CreateWorkerBody,
-  RevealedIdentity,
+  OpenedIdentity,
   SecurityLevel,
   Worker,
   WorkerCommand,
@@ -1092,7 +1092,7 @@ export function RevealDialog({ worker }: { worker: Worker }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const [identity, setIdentity] = useState<RevealedIdentity | null>(null);
+  const [identity, setIdentity] = useState<OpenedIdentity | null>(null);
   const latch = useLatchedSubmit();
   const fields = useFieldErrors();
 

@@ -352,7 +352,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         legal_name: "Legal Worker",
         real_country: "Country",
         precise_location: "Place",
-        real_photo_asset_id: null,
       });
 
       for (const who of [

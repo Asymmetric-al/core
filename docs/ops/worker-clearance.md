@@ -50,9 +50,15 @@ photo are two openings, so the sensitive reads show both. The photo's record
 has the reason "Opened the real photo". Each time the browser loads the picture
 is a new opening.
 
-A replaced, removed or erased photo stops opening at once. Cleanup marks its
-file as deleted after a day and removes it 35 days later. If a change ends with
-an unknown outcome, reload the worker before you repeat it.
+Only the picture itself is recorded. A request for its headers alone or for a
+size that the photo does not have answers 404 and records nothing.
+
+A replaced, removed or erased photo stops opening at once. Each cleanup marks
+as deleted every real photo that no worker record uses and whose file record
+last changed more than 24 hours ago. Replacing or removing a photo does not
+change its file record, so the next cleanup can take a photo that was uploaded
+more than a day before. The file is removed 35 days after it is marked. If a
+change ends with an unknown outcome, reload the worker before you repeat it.
 
 ## Verify access and follow up
 

@@ -970,6 +970,8 @@ const NOT_CALLED = {
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
     "returns a legal name on purpose, to staff with Security Clearance or a live grant for that worker who give a reason, and records it",
+  "tenant_guard.reveal_worker_identity_with_photo(uuid,uuid,text)":
+    "returns the answer of reveal_worker_identity, which checks and records it, and the real photo's image id",
   "tenant_guard.read_identity_access(uuid,uuid)":
     "names staff through private.support_person_name and workers through private.worker_public_name_in_tenant; the grant-handler tests cover the restricted alias",
   "tenant_guard.read_sensitive_reads(uuid,text,timestamp with time zone,uuid,uuid)":

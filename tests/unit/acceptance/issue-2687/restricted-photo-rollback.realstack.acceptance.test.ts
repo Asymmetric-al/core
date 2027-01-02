@@ -60,7 +60,7 @@ describe.skipIf(!ADMIN_URL)(
            'public.resolve_signed_in_media_tenant(uuid)',
            'private.media_asset_has_live_or_unknown_use(uuid,uuid)',
            'public.fail_abandoned_media_uploads(uuid,integer,uuid)',
-           'tenant_guard.reveal_worker_identity(uuid,uuid,text)']::regprocedure[])`,
+           'private.cms_picture_decision(uuid,uuid,text,uuid)']::regprocedure[])`,
       );
 
       expect(
@@ -72,7 +72,7 @@ describe.skipIf(!ADMIN_URL)(
         "48420837d17c43e54ef9bb8644ff5be3",
         "54e52e88c1d89889bea27e67007acd84",
         "608ae15418675c508d87238a65516ec3",
-        "652d4e3c5e838898113ec13253eea0dc",
+        "7871bb12dac0ab810477ea56e45386c7",
         "91cc46431cd340e4f8ae8444a49b8463",
         "b30de7780d1bd7bfbc57629aae37e3fb",
         "d4a31721943c7b1e9984bc180e16073e",
