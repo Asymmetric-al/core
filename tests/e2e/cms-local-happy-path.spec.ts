@@ -3296,7 +3296,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
         await expect(title(page)).not.toBeEditable();
         await takeOverEditing(page, "page");
         await expect(title(page)).toBeEditable();
-        await page.goto(`${pageEditor(id)}/versions`);
+        await page
+          .getByRole("navigation", { name: "Document views" })
+          .getByRole("link", { name: /^Versions/ })
+          .press("Enter");
         await page
           .getByRole("link", { name: new RegExp(`^Compare ${first},`) })
           .press("Enter");
