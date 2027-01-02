@@ -229,11 +229,12 @@ describe("a Support reply by email", () => {
           return lost();
         },
       ];
-      const { editor } = await write("Sent once.");
+      const { editor, textbox } = await write("Sent once.");
       await press("Send reply");
       await screen.findByText(NOT_CONFIRMED);
       await waitFor(() => {
         expect(editor.isEditable).toBe(true);
+        expect(document.activeElement).toBe(textbox);
       });
 
       return {
