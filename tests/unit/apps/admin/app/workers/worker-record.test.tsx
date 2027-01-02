@@ -39,8 +39,22 @@ import {
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 const SECRET = "Legal Kestrel";
 
+const NEEDS_ACCESS =
+  "You need security clearance or current access to this worker to see their legal name.";
+
 const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
+
+const CLEARED = {
+  clearance: true,
+  own: [],
+  queue: {
+    counts: { requests: 0, live: 0, reviews: 0 },
+    requests: [],
+    live: [],
+    reviews: [],
+  },
+};
 
 const state = {
   search: "",
@@ -116,6 +130,10 @@ beforeEach(() => {
         });
 
         return respond(await postReply(url));
+      }
+
+      if (url.startsWith("/api/admin/worker-clearance/access?")) {
+        return respond({ status: 200, body: CLEARED });
       }
 
       return respond({
@@ -197,6 +215,18 @@ async function openDialog(name: RegExp) {
   return await screen.findByRole("dialog");
 }
 
+async function checkAccess() {
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Check identity access" }),
+  );
+}
+
+async function openReveal() {
+  await checkAccess();
+
+  return await openDialog(/Show legal name for Worker Kestrel/);
+}
+
 function fillReason(dialog: HTMLElement, value = "Field security") {
   fireEvent.change(within(dialog).getByLabelText("Reason"), {
     target: { value },
@@ -267,10 +297,14 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       "Confirm level for Worker Kestrel",
       "Restrict Worker Kestrel",
       "Lift restriction for Worker Kestrel",
-      "Show legal name for Worker Kestrel",
+      "Check identity access",
     ]) {
       expect(screen.getByRole("button", { name })).toBeTruthy();
     }
+
+    expect(
+      screen.queryByRole("button", { name: /Show legal name/ }),
+    ).toBeNull();
 
     expect(screen.getByText("What a restriction changes.")).toBeTruthy();
     expect(document.body.textContent).toContain(
@@ -500,7 +534,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
           }
         : { status: 500, body: {} };
     const view = show();
-    let dialog = await openDialog(/Show legal name for Worker Kestrel/);
+    let dialog = await openReveal();
     fillReason(dialog, "Visa paperwork");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Show legal name" }),
@@ -555,6 +589,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     "a dialog dismissed with %s forgets the reason typed into it, so reopening starts empty and nothing is sent (review fix)",
     async (how, opener) => {
       show();
+
+      if (how === "Close") {
+        await checkAccess();
+      }
+
       let dialog = await openDialog(opener);
       fillReason(dialog, "Half-written reason");
 
@@ -725,7 +764,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       },
     });
     show();
-    const dialog = await openDialog(/Show legal name for Worker Kestrel/);
+    const dialog = await openReveal();
     expect(
       within(dialog)
         .getAllByRole("button")
@@ -979,6 +1018,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   it("validates on submit: Confirm, Restrict, Lift and Reveal keep their button enabled, and a submit without a reason marks Reason invalid with its text, moves focus to it and sends nothing (WP5 rest 2b, issue 2835 item 1; red: the button is disabled and nothing says why)", async () => {
     show();
+    await checkAccess();
 
     for (const [trigger, submitName] of [
       [/Confirm level for Worker Kestrel/, "Confirm level"],
@@ -1121,7 +1161,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       posts = [];
       postReply = reply;
       const view = show();
-      const dialog = await openDialog(/Show legal name for Worker Kestrel/);
+      const dialog = await openReveal();
       fillReason(dialog, "Visa paperwork");
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Show legal name" }),
@@ -2021,9 +2061,11 @@ describe("Access to a worker’s protected identity", () => {
   const person = "00000000-0000-4000-8000-00000000d101";
   const requestedAt = "2027-01-01T08:00:00Z";
 
-  function setup(own: boolean, cleared = false) {
-    state.mc = { capabilities: [] };
-    current = worker({ hasLegalIdentity: null });
+  function setup(own: boolean, cleared = false, restricts = false) {
+    state.mc = {
+      capabilities: restricts ? ["safety.restrict_publication"] : [],
+    };
+    current = worker({ hasLegalIdentity: restricts ? true : null });
 
     let asked = false;
 
@@ -2118,15 +2160,80 @@ describe("Access to a worker’s protected identity", () => {
     show();
   }
 
-  async function openAccess() {
+  it("shows no legal name control to somebody who can restrict publication but has neither clearance nor a grant", async () => {
+    setup(false, false, true);
+    await screen.findByRole("button", { name: "Restrict Worker Kestrel" });
+    expect(
+      screen.queryByRole("button", { name: /Show legal name/ }),
+    ).toBeNull();
+
+    await checkAccess();
+    await screen.findByLabelText("Why you need access");
+    expect(
+      screen.queryByRole("button", { name: /Show legal name/ }),
+    ).toBeNull();
+  });
+
+  it.each([
+    [
+      "the clearance refusal in the route's words",
+      {
+        error: "This needs Security Clearance.",
+        code: "SECURITY_CLEARANCE_REQUIRED",
+      },
+      "This needs Security Clearance.",
+    ],
+    [
+      "what gives access when a refusal has no code",
+      { error: "Forbidden" },
+      NEEDS_ACCESS,
+    ],
+    [
+      "the request to confirm a password",
+      {
+        error: "Confirm your password to continue.",
+        code: "FRESH_PROOF_REQUIRED",
+      },
+      "Confirm your password to continue.",
+    ],
+  ])("a refused reveal shows %s", async (_what, body, message) => {
+    postReply = (path) =>
+      path.endsWith("/reveal")
+        ? { status: 403, body }
+        : { status: 500, body: {} };
+    show();
+    const dialog = await openReveal();
+    fillReason(dialog, "Visa paperwork");
     fireEvent.click(
-      await screen.findByRole("button", { name: "Check identity access" }),
+      within(dialog).getByRole("button", { name: "Show legal name" }),
     );
-  }
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe(message);
+    expect(posts).toHaveLength(1);
+  });
+
+  it("a reveal refused because no legal name is recorded says so", async () => {
+    postReply = () => ({
+      status: 404,
+      body: {
+        error: "No legal name is recorded for this worker.",
+        code: "NO_IDENTITY",
+      },
+    });
+    show();
+    const dialog = await openReveal();
+    fillReason(dialog, "Visa paperwork");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Show legal name" }),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "No legal name is recorded for this worker.",
+    );
+  });
 
   it("accepts a reason and a limited duration without giving publication or care rights", async () => {
     setup(false);
-    await openAccess();
+    await checkAccess();
 
     fireEvent.change(await screen.findByLabelText("Why you need access"), {
       target: { value: "Travel papers" },
@@ -2160,7 +2267,7 @@ describe("Access to a worker’s protected identity", () => {
 
   it("shows only the current worker’s requests and cannot approve the viewer's own request", async () => {
     setup(true, true);
-    await openAccess();
+    await checkAccess();
 
     await expect(screen.findByText("Arrange a visa")).resolves.toBeTruthy();
     expect(screen.queryByText("Other worker's reason")).toBeNull();
@@ -2170,7 +2277,7 @@ describe("Access to a worker’s protected identity", () => {
 
   it("a second reviewer can approve only the named request for the requested period", async () => {
     setup(false, true);
-    await openAccess();
+    await checkAccess();
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Approve for 2 days" }),
@@ -2235,7 +2342,7 @@ describe("Access to a worker’s protected identity", () => {
     });
 
     show();
-    await openAccess();
+    await checkAccess();
     await screen.findByText("You have access until revoked.");
 
     const reveal = async () => {
@@ -2276,7 +2383,7 @@ describe("Access to a worker’s protected identity", () => {
 
   it("requests emergency access only with a full reason and never submits twice", async () => {
     setup(false);
-    await openAccess();
+    await checkAccess();
     fireEvent.click(
       await screen.findByRole("button", { name: "I need emergency access" }),
     );

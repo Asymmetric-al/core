@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { vi } from "vitest";
 
+import { runCmsRequest } from "../../../fixtures/cms-request";
 import { ADMIN_URL } from "../issue-2674/harness";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -257,12 +258,14 @@ export async function bootCmsStack() {
       .split("/")
       .filter(Boolean);
 
-    const response =
+    const { response, close } = await runCmsRequest(request, () =>
       surface === "provider"
-        ? await payloadModule.handleEndpoints({ config, request })
-        : await rest[method](request, { params: Promise.resolve({ slug }) });
+        ? payloadModule.handleEndpoints({ config, request })
+        : rest[method](request, { params: Promise.resolve({ slug }) }),
+    );
 
     const text = await response.text();
+    await close();
     let json: JsonBodyObject | null = null;
 
     try {

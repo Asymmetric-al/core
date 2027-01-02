@@ -17,13 +17,16 @@ export function readEditorCall(
   return order && page ? { order: Number(order), page } : null;
 }
 
-export function countEditorCalls(): () => string {
+export function countEditorCalls() {
   const page = crypto.randomUUID();
   let order = 0;
 
-  return () => {
-    order += 1;
+  return {
+    next: () => {
+      order += 1;
 
-    return `${page}:${order}`;
+      return `${page}:${order}`;
+    },
+    sentWhileClosing: `${page}:0`,
   };
 }

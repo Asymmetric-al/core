@@ -45,7 +45,10 @@ import { VersionsLoadedSave } from "../../../../apps/admin/src/cms-ui/web-studio
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
 import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
-import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { installStudioBrowser } from "./web-studio-browser";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
@@ -487,6 +490,8 @@ function StudioLink({
 }
 
 function Adapter({ children }: { children: ReactNode }) {
+  const searchParams = new URLSearchParams(window.location.search);
+
   return (
     <RouterAdapterContext
       value={{
@@ -494,10 +499,10 @@ function Adapter({ children }: { children: ReactNode }) {
         params: {},
         pathname: window.location.pathname,
         router,
-        searchParams: new URLSearchParams(),
+        searchParams,
       }}
     >
-      {children}
+      <SearchParamsContext value={searchParams}>{children}</SearchParamsContext>
     </RouterAdapterContext>
   );
 }
@@ -562,7 +567,13 @@ export const LEAVE_LINK = "/web-studio/collections/media";
 
 type PageData = {
   updatedAt?: string;
-  values?: { alt?: string; label?: string; summary?: string; title?: string };
+  values?: {
+    alt?: string;
+    family?: string;
+    label?: string;
+    summary?: string;
+    title?: string;
+  };
 };
 
 type EditorOptions = {
@@ -575,11 +586,14 @@ type EditorOptions = {
   isTakenOut?: boolean;
   isNew?: boolean;
   isPublished?: boolean;
+  lockedBy?: string;
   pageData?: PageData;
   payloadOnly?: boolean;
+  search?: string;
   sessionSignal?: string;
   summaryField?: ReactNode;
   versionId?: string;
+  versionView?: ReactNode;
 };
 
 const FIRST_PAGE_DATA: PageData = {};
@@ -636,10 +650,12 @@ function Editor({
   dataId = id,
   isNew = false,
   isPublished = false,
+  lockedBy,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
   versionId,
+  versionView,
 }: EditorOptions) {
   const StudioEditView = EDIT_VIEWS[collection];
 
@@ -707,7 +723,9 @@ function Editor({
         <DocumentInfoProvider
           id={isNew ? undefined : id}
           collectionSlug={collection}
-          currentEditor={studioUser()}
+          currentEditor={
+            lockedBy ? { ...studioUser(), id: lockedBy } : studioUser()
+          }
           docPermissions={ALL_ALLOWED}
           hasPublishedDoc={isPublished}
           hasPublishPermission
@@ -715,7 +733,7 @@ function Editor({
           initialData={isNew ? {} : document}
           initialState={initialState}
           isEditing={!isNew}
-          isLocked={false}
+          isLocked={lockedBy !== undefined}
           lastUpdateTime={0}
           mostRecentVersionIsAutosaved={autosaved}
           redirectAfterDuplicate={!useDocumentDrawerContext().drawerSlug}
@@ -731,6 +749,7 @@ function Editor({
             {versionId ? (
               <PathnameContext.Provider value={window.location.pathname}>
                 <VersionsLoadedSave />
+                {versionView}
               </PathnameContext.Provider>
             ) : (
               editView
@@ -812,10 +831,11 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   clock.savedAt = Date.parse(OPENED);
   serverFunctions.length = 0;
   modifiedSeen.length = 0;
+  const search = options.search ? `?${options.search}` : "";
   window.history.replaceState(
     null,
     "",
-    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : ""}`,
+    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : ""}${search}`,
   );
 
   const queryClient = new QueryClient({
@@ -910,6 +930,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
       await show({ isTakenOut: true });
     },
     pageDataArrives: (pageData: PageData) => show({ pageData }),
+    unlock: () => show({ lockedBy: undefined }),
     returnTo: (pageData = shown.pageData) =>
       show({ isLeft: false, isTakenOut: false, pageData }),
   };

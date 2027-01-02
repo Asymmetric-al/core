@@ -1,5 +1,7 @@
 // @vitest-environment node
 
+import { isDeepStrictEqual } from "node:util";
+
 import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { isValidElement } from "react";
 import { renderToStaticMarkup, renderToReadableStream } from "react-dom/server";
@@ -48,6 +50,14 @@ const SCOPE_B = {
   sessionSignal: null,
 };
 
+const LIST_PREFERENCE = {
+  and: [
+    { key: { equals: "collection-pages" } },
+    { "user.relationTo": { equals: "principal-links" } },
+    { "user.value": { equals: SCOPE_B.userId } },
+  ],
+};
+
 const state = vi.hoisted(() => ({
   signedIn: false,
   userReads: 0,
@@ -57,6 +67,7 @@ const state = vi.hoisted(() => ({
   selection: "",
   bookmark: "",
   linked: vi.fn<(query: unknown) => { docs: object[] }>(),
+  searches: new Array<unknown>(),
 }));
 
 const session = JSON.stringify({
@@ -140,8 +151,9 @@ vi.mock(
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/views.js",
   () => ({
-    RootPage: async () => {
+    RootPage: async ({ searchParams }: { searchParams: Promise<unknown> }) => {
       state.order.push("payload");
+      state.searches.push(await searchParams);
 
       return <p>Payload view</p>;
     },
@@ -182,8 +194,8 @@ vi.mock(
       payload.authStrategies = principal.auth.strategies;
 
       return Object.assign(payload, {
-        find: async (query: { collection: string }) => {
-          const { collection } = query;
+        find: async (query: Parameters<BasePayload["find"]>[0]) => {
+          const { collection, where } = query;
 
           if (["pages", "forms", "navigation"].includes(collection)) {
             return state.linked(query);
@@ -200,7 +212,11 @@ vi.mock(
             };
           }
 
-          return { docs: [{ id: SCOPE_B.userId, email: null }] };
+          return {
+            docs: isDeepStrictEqual(where, LIST_PREFERENCE)
+              ? [{ id: "preference", value: { limit: 5000 } }]
+              : [{ id: SCOPE_B.userId, email: null }],
+          };
         },
         findByID: async () => {
           state.order.push("payload");
@@ -237,6 +253,7 @@ beforeEach(() => {
   state.selection = "";
   state.bookmark = "";
   state.linked.mockReset();
+  state.searches = [];
   state.userReads = 0;
   vi.stubEnv("E2E_AUTH_BYPASS", undefined);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
@@ -468,6 +485,7 @@ describe("Web Studio page admission", () => {
     await generateMetadata(args);
     await CatchAllPage(args);
     expect(state.metadata).toBe(1);
+    const savedRowCount = path === "collections/pages" ? ["payload"] : [];
 
     const starterReads = [
       "",
@@ -478,7 +496,12 @@ describe("Web Studio page admission", () => {
       ? ["payload"]
       : [];
 
-    expect(state.order).toEqual(["gate", "payload", ...starterReads]);
+    expect(state.order).toEqual([
+      "gate",
+      ...savedRowCount,
+      "payload",
+      ...starterReads,
+    ]);
   });
 
   it("uses the same page title for a direct visit to a missing address", async () => {
@@ -853,4 +876,42 @@ describe("a link that the editor could not open on this website", () => {
       expect(state.linked).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("the rows Payload's catch-all page asks for", () => {
+  it.each<
+    [string, string[], Record<string, string>, string[], Record<string, string>]
+  >([
+    [
+      "a list, after the gate, from what the person saved",
+      ["collections", "pages"],
+      { sort: "title" },
+      ["gate", "payload", "payload"],
+      { limit: "100", sort: "title" },
+    ],
+    [
+      "a list with its own number of rows",
+      ["collections", "pages"],
+      { limit: "25" },
+      ["gate", "payload"],
+      { limit: "25" },
+    ],
+    [
+      "the versions of a page, without what was saved for the list",
+      ["collections", "pages", LINKED_DOC, "versions"],
+      { limit: "0" },
+      ["gate", "payload"],
+      { limit: "100" },
+    ],
+  ])("are bounded for %s", async (_label, segments, search, order, passed) => {
+    state.signedIn = true;
+
+    await CatchAllPage({
+      params: Promise.resolve({ segments }),
+      searchParams: Promise.resolve(search),
+    });
+
+    expect(state.order).toEqual(order);
+    expect(state.searches).toEqual([passed]);
+  });
 });

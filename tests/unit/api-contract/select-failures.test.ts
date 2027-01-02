@@ -283,7 +283,7 @@ describe("verifySessionSelects", () => {
     const lists = "packages/api/src/cms/publish/page-publication.ts";
     const reads = apiSelects().filter((site) => site.file === editor);
 
-    expect(reads).toHaveLength(4);
+    expect(reads).toHaveLength(6);
     expect(reads).toContainEqual(
       expect.objectContaining({ table: "publication_reach_defaults" }),
     );
@@ -296,12 +296,25 @@ describe("verifySessionSelects", () => {
         "release:site_releases!site_release_heads_release_fkey(",
       ),
     );
-    expect(reads).toContainEqual(
-      expect.objectContaining({
-        table: "site_release_heads",
-        select: "doc_id, release_id, path",
-      }),
-    );
+
+    for (const select of [
+      "doc_id, release_id, path",
+      "status, path, withdrawal_cause",
+      "doc_id, menu_purpose",
+    ]) {
+      expect(reads).toContainEqual(
+        expect.objectContaining({ table: "site_release_heads", select }),
+      );
+      expect(SESSION_READ_SELECTS).toContainEqual(
+        expect.objectContaining({
+          file: editor,
+          table: "site_release_heads",
+          match: select,
+          whole: true,
+        }),
+      );
+    }
+
     expect(reads).toContainEqual(
       expect.objectContaining({
         table: "media_uses",
@@ -315,6 +328,8 @@ describe("verifySessionSelects", () => {
     ).toEqual([
       "media_uses",
       "publication_reach_defaults",
+      "site_release_heads",
+      "site_release_heads",
       "site_release_heads",
       "site_release_heads",
     ]);

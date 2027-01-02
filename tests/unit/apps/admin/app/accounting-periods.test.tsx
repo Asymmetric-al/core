@@ -208,7 +208,10 @@ const steps = (view: View) =>
     .map((button) => button.getAttribute("aria-label"));
 
 const said = (view: View) =>
-  view.queryAllByRole("status").map(({ textContent }) => textContent);
+  view
+    .queryAllByRole("status")
+    .map(({ textContent }) => textContent)
+    .join("");
 
 const closing = async () => {
   const view = await show();
@@ -249,10 +252,11 @@ describe("AL-3702: the periods of books kept in Asym", () => {
       "This month isn’t over yet.",
     );
     expect(steps(view)).toEqual([
+      "Close for good January 2026",
       "Reopen January 2026",
       "Soft close February 2026",
     ]);
-    expect(view.container.textContent).toContain("isn’t available yet");
+    expect(view.container.textContent).not.toContain("isn’t available yet");
     expect(view.container.textContent).not.toMatch(/soft_closed|period_/u);
   });
 
@@ -334,11 +338,11 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     await waitFor(() => {
       expect(document.activeElement?.textContent).toBe("Periods");
     });
-    expect(said(view)).toEqual(["The month was soft closed"]);
+    expect(said(view)).toBe("The month was soft closed");
     click(view, "Reopen February 2026");
-    expect(said(view)).toEqual([""]);
+    expect(said(view)).toBe("");
     click(view, "Cancel");
-    expect(said(view)).toEqual([""]);
+    expect(said(view)).toBe("");
   });
 
   it("sends nothing without a reason", async () => {
@@ -401,7 +405,9 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     expect(view.getAllByText("Close again")).toHaveLength(2);
     expect(steps(view)).toEqual([
       "Soft close again January 2026",
+      "Close for good January 2026",
       "Reopen January 2026",
+      "Close for good February 2026",
       "Reopen February 2026",
     ]);
     expect(rowOf(view, "February 2026").textContent).toContain(
@@ -453,12 +459,12 @@ describe("AL-3702: the periods of books kept in Asym", () => {
   it.each([
     [
       true,
-      ["Reopen January 2026"],
-      "It was hard closed before, so it needs a new hard close. That isn’t available yet.",
+      ["Close for good January 2026", "Reopen January 2026"],
+      "It was hard closed before. Close it for good again when you’re done.",
     ],
     [
       false,
-      [],
+      ["Close for good January 2026"],
       "It was hard closed before, so only an administrator of this organization can open it fully.",
     ],
   ])(
@@ -539,7 +545,7 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     await view.findByRole("button", { name: "Reopen February 2026" });
     expect(view.queryByRole("form")).toBeNull();
     expect(view.queryByRole("alert")).toBeNull();
-    expect(said(view)).toEqual(["The month was soft closed"]);
+    expect(said(view)).toBe("The month was soft closed");
     expect(document.activeElement?.textContent).toBe("Periods");
   });
 
@@ -553,7 +559,7 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     answers.read = FEBRUARY_CLOSED;
     click(view, "Try again");
     await view.findByText("The month was soft closed");
-    expect(said(view).join(" ")).toContain("close this form");
+    expect(said(view)).toContain("close this form");
     expect(view.getByLabelText(REASON)).toHaveProperty(
       "value",
       "Checked once more.",
@@ -677,12 +683,71 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     ).toBe(true);
   });
 
-  it("says who must do the hard close where two people are asked for", async () => {
+  it("says who closes a month for good only where the organization always asks for two people", async () => {
+    const secondPerson = /someone other than the one who last soft closed/u;
+    const alone = await show();
+    expect(alone.queryByText(secondPerson)).toBeNull();
+    cleanup();
+    client.clear();
     answers.read = found({ twoPeople: true });
     const view = await show();
-    expect(
-      view.getByText(/someone other than the person who soft closed/u),
-    ).toBeTruthy();
+    expect(view.getByText(secondPerson)).toBeTruthy();
+  });
+
+  const hardClosed = (place: number, extra: Partial<Period> = {}) =>
+    month(2026, place, {
+      state: "hard_closed",
+      softCloseRefusal: "period_is_hard_closed",
+      changes: [
+        {
+          ...closed,
+          sequence: 20 + place,
+          fromState: "soft_closed",
+          toState: "hard_closed",
+          changedByName: place === 5 ? "Grace Finance" : "Ada Finance",
+        },
+      ],
+      ...extra,
+    });
+
+  const wholeYear = Array.from({ length: 12 }, (_, index) =>
+    hardClosed(index + 1),
+  );
+
+  const YEAR_CLOSED = /This fiscal year is closed/u;
+
+  it("says that a fiscal year is closed, when and by whom, once all its months are", async () => {
+    answers.read = found({
+      periods: wholeYear.map((period) =>
+        period.numberInYear === 5
+          ? {
+              ...period,
+              changes: period.changes.map((change) => ({
+                ...change,
+                sequence: 40,
+              })),
+            }
+          : period,
+      ),
+    });
+    const view = await show();
+    expect(view.getByText(YEAR_CLOSED).textContent).toContain(
+      "by Grace Finance.",
+    );
+  });
+
+  it.each([
+    ["a month is out of date", { outOfDate: true }],
+    ["a month is only soft closed", { state: "soft_closed" as const }],
+  ])("does not call a fiscal year closed while %s", async (_, extra) => {
+    answers.read = found({
+      periods: wholeYear.map((period) =>
+        period.numberInYear === 4 ? { ...period, ...extra } : period,
+      ),
+    });
+    const view = await show();
+    expect(view.queryByText(YEAR_CLOSED)).toBeNull();
+    expect(steps(view)).toContain("Close for good April 2026");
   });
 
   it("shows that it loads, and lets a failed read be tried again", async () => {

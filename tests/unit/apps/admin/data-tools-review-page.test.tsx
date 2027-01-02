@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   alsoFromService,
+  PAGE_WORDS,
   REASON_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -16,10 +17,12 @@ import {
   checking,
   choiceIn,
   CHOICES,
+  correctSurname,
   decided,
   importWith,
   link,
   mountReview,
+  namesOfChanges,
   openReview,
   pageOf,
   pass,
@@ -34,6 +37,8 @@ import {
   saved,
   SEARCH,
   startReadingAgain,
+  surnameRow,
+  SURNAMES,
   waiting,
   waitingRow,
   NO_OUTCOMES,
@@ -460,6 +465,14 @@ describe("#2561 the differences", () => {
                 result: "Northside",
                 note: "Replaces what is in Asym now.",
               },
+              {
+                label: "Job",
+                now: "Cook",
+                inYourFile: null,
+                result: null,
+                note: null,
+                clears: true,
+              },
             ],
           }),
         ]),
@@ -481,6 +494,7 @@ describe("#2561 the differences", () => {
       "City | Oslo | Empty | Removed",
       "Email | old@example.org | new@example.org | old@example.org The value in Asym stays.",
       "Employer | Southside | Northside | Northside Replaces what is in Asym now.",
+      "Job | Cook | Not used | Removed",
     ]);
     expect(rowNamed(2).textContent).toContain("Ana Reyes");
     expect(rowNamed(2).textContent).toContain("Same details");
@@ -1226,27 +1240,11 @@ describe("#2567 corrections in Review", () => {
 });
 
 describe("#2567 correction recovery", () => {
-  const surname = (row: number, value: string | null) =>
-    plainRow(row, "needs_fixing", {
-      repairs: [
-        { column: 2, code: "missing_value", label: "Last name", value },
-      ],
-      problems: [
-        {
-          label: "Last name",
-          happened: "The surname is missing.",
-          nextStep: "Enter the person's last name.",
-        },
-      ],
-    });
+  const surname = surnameRow;
+  const prepared = SURNAMES;
 
-  const enter = () => {
-    fireEvent.keyDown(screen.getByRole("gridcell", { name: "Old" }), {
-      key: "Enter",
-    });
-    const edit = screen.getByRole("textbox", { name: "Last name, row 4" });
-    fireEvent.change(edit, { target: { value: "Chen" } });
-    fireEvent.keyDown(edit, { key: "Enter" });
+  const enter = async () => {
+    await correctSurname("Old", "Chen");
   };
 
   const field = (key: string, label: string) => ({
@@ -1257,29 +1255,6 @@ describe("#2567 correction recovery", () => {
     kind: "text" as const,
     blankTokens: [],
   });
-
-  const prepared = {
-    ...PREPARED,
-    fields: [field("last_name", "Last name")],
-    mapping: {
-      sheet: null,
-      fileId: "source-one",
-      version: 2,
-      headerRow: 1,
-      separator: "," as const,
-      confirmed: true,
-      columns: [
-        {
-          column: 2,
-          header: "Last name",
-          examples: [],
-          empty: false,
-          proposed: "last_name",
-          field: "last_name",
-        },
-      ],
-    },
-  };
 
   const conflict = async (
     page = pageOf([surname(4, "Reyes")]),
@@ -1296,9 +1271,41 @@ describe("#2567 correction recovery", () => {
       return changedBy(TOO_LATE);
     });
     await openReview(server, "?group=needs_fixing", hiddenAtEntry);
-    enter();
-    await pass();
+    await enter();
   };
+
+  it("sends the same value as the same change after an answer was lost, and another value as another one", async () => {
+    server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on(
+      "POST edits",
+      async () => await Promise.reject(new TypeError("Failed to fetch")),
+    );
+    await openReview(server, "?group=needs_fixing");
+
+    const losesAnswer = async (value: string) => {
+      await correctSurname("Old", value);
+      await pass(6000);
+    };
+
+    await losesAnswer("Chen");
+    await losesAnswer("Chen");
+    await losesAnswer("Reyes");
+
+    const sent = server.askedFor("POST edits");
+
+    const changesTo = (value: string) =>
+      new Set(
+        sent
+          .filter((each) => each.sent.value === value)
+          .map((each) => each.sent.operationId),
+      );
+
+    expect(sent).toHaveLength(12);
+    expect(changesTo("Chen").size).toBe(1);
+    expect(changesTo("Reyes").size).toBe(1);
+    expect(changesTo("Reyes")).not.toEqual(changesTo("Chen"));
+  });
 
   const expectCleared = (
     details = /people\.csv|Chen|Reyes|row4@example\.org/u,
@@ -1311,15 +1318,75 @@ describe("#2567 correction recovery", () => {
         client.getQueriesData({ queryKey: ["data-tools", "import"] }),
       ),
     ).not.toMatch(details);
-    expect(
-      JSON.stringify(
-        client
-          .getMutationCache()
-          .getAll()
-          .map((item) => item.state.variables),
-      ),
-    ).not.toMatch(details);
+    expect(namesOfChanges()).not.toMatch(details);
   };
+
+  it.each(["access_refused", "sign_in_needed"] as const)(
+    "keeps no value of a fix that is still on its way after %s",
+    async (code) => {
+      const reply = Promise.withResolvers<Response>();
+      server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+      server.on("POST edits", async () => await reply.promise);
+      await openReview(server, "?group=needs_fixing");
+      await enter();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+
+      server.on("GET", () => refuse(code));
+      await readAgain();
+      expectCleared();
+
+      reply.resolve(refuse(code));
+      await pass();
+      expectCleared();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  describe("a fix that is still on its way", () => {
+    const sends = async () => {
+      const reply = Promise.withResolvers<Response>();
+      server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+      server.on("POST edits", async () => await reply.promise);
+      await openReview(server, "?group=needs_fixing");
+      await enter();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+
+      return async () => {
+        reply.resolve(refuse("access_refused"));
+        await pass();
+      };
+    };
+
+    it.each(["access_refused", "sign_in_needed"] as const)(
+      "is kept without its values when a page opened again is refused with %s",
+      async (code) => {
+        const finish = await sends();
+        cleanup();
+        await pass(5000);
+        server.on("GET", () => refuse(code));
+        await mountReview(server);
+
+        expect(namesOfChanges()).not.toBe("[]");
+        expectCleared(/people\.csv|Chen|Old/u);
+        await finish();
+        expectCleared(/people\.csv|Chen|Old/u);
+      },
+    );
+
+    it("is kept without its values for a person who may only follow the import", async () => {
+      const finish = await sends();
+      server.shows(
+        importWith({ needs_fixing: 1 }, { followOnly: true, prepared: null }),
+      );
+      await readAgain();
+
+      expect(namesOfChanges()).not.toBe("[]");
+      expectCleared(/people\.csv|Chen|Old/u);
+      await finish();
+    });
+  });
 
   it("offers a retry only if the refresh after a saved fix returns stale rows", async () => {
     const view = importWith({ needs_fixing: 1 }, { prepared });
@@ -1331,8 +1398,7 @@ describe("#2567 correction recovery", () => {
     );
     await openReview(server, "?group=needs_fixing");
     server.on("GET", async () => await reload.promise);
-    enter();
-    await pass();
+    await enter();
     expect(server.askedFor("GET")).toHaveLength(2);
     expect(screen.getByText(/Fix saved/, { selector: "p" })).toBeDefined();
     expect(screen.queryByText("Refresh to see the latest rows.")).toBeNull();
@@ -1822,35 +1888,32 @@ describe("#2567 correction recovery", () => {
     expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
-  const conflictAtConfirm = async () => {
+  const refusesConfirm = async () => {
     const next = importWith(
       { new: 3 },
       { revision: 10, prepared, confirm: "Add 3 people" },
     );
 
-    await conflict(pageOf([]), next);
-    expect(screen.getByText("Chen")).toBeDefined();
+    server.shows(next);
+    server.on("GET rows", () => answer(pageOf([plainRow(4, "new")])));
     server.on("POST confirm", () => refuse("access_refused"));
+    await openReview(server, "?group=new");
+    expect(rowNamed(4).textContent).toContain("row4@example.org");
 
     return next;
   };
 
-  it("keeps the preparer's recovery when only Run is refused", async () => {
-    const next = await conflictAtConfirm();
+  it("keeps the preparer's Review when only Run is refused", async () => {
+    const next = await refusesConfirm();
     server.shows({ ...next, confirm: null });
     await press(button("Add 3 people"));
-    expect(screen.getByText("Chen")).toBeDefined();
+    expect(rowNamed(4).textContent).toContain("row4@example.org");
     expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
     expect(server.askedFor("POST confirm")).toHaveLength(1);
-    expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
   it("conceals Review on refused Confirm, even when an older read arrives before View-only counts", async () => {
-    const next = await conflictAtConfirm();
-    server.on("GET rows", () => answer(pageOf([plainRow(4, "new")])));
-    await press(link(/^New/));
-    expect(screen.getByText("Chen")).toBeDefined();
-    expect(rowNamed(4).textContent).toContain("row4@example.org");
+    const next = await refusesConfirm();
     const earlier = Promise.withResolvers<Response>();
     const reload = Promise.withResolvers<Response>();
     server.on("GET", async () => await earlier.promise);
@@ -1868,9 +1931,7 @@ describe("#2567 correction recovery", () => {
     expect(screen.queryAllByRole("link")).toEqual([]);
     server.shows(next);
     await readAgain();
-    expect(screen.queryByText("Chen")).toBeNull();
     expect(server.askedFor("POST confirm")).toHaveLength(1);
-    expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
   it.each(["reopening the import", "lifting Hide values"])(
@@ -1951,8 +2012,8 @@ describe("#2567 correction recovery", () => {
     },
   );
 
-  it("restores a draft only after retry proves Prepare following a refused Confirm", async () => {
-    const next = await conflictAtConfirm();
+  it("restores Review only after retry proves Prepare following a refused Confirm", async () => {
+    const next = await refusesConfirm();
     server.on("GET", () => refuse("temporarily_unavailable"));
     await press(button("Add 3 people"));
     expectCleared();
@@ -1962,10 +2023,9 @@ describe("#2567 correction recovery", () => {
     expectCleared();
     reload.resolve(answer({ ...next, confirm: null }));
     await pass();
-    expect(screen.getByText("Chen")).toBeDefined();
+    expect(rowNamed(4).textContent).toContain("row4@example.org");
     expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
     expect(server.askedFor("POST confirm")).toHaveLength(1);
-    expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
   it("lets a preparer put an excluded row back only after the refused Confirm is rechecked", async () => {
@@ -2057,6 +2117,7 @@ describe("#2567 correction recovery", () => {
     server.on("GET rows", () => answer(pageOf([surname(4, null)])));
     await readAgain();
     expect(screen.queryByText("Chen")).toBeNull();
+    expect(button(PAGE_WORDS.goOn)).toBeDefined();
     server.on("GET rows", () => answer(pageOf([row])));
     await readAgain();
     expect(screen.queryByText("Chen")).toBeNull();
@@ -2069,8 +2130,7 @@ describe("#2567 correction recovery", () => {
     server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
     server.on("POST edits", async () => await late.promise);
     await openReview(server, "?group=needs_fixing");
-    enter();
-    await pass();
+    await enter();
     server.shows({ ...checking(true), revision: 9, prepared });
     await readAgain();
     server.shows(
@@ -2266,8 +2326,7 @@ describe("#2567 correction recovery", () => {
       });
     });
     await openReview(server, "?group=needs_fixing");
-    enter();
-    await pass();
+    await enter();
     expect(
       screen.queryByRole("button", { name: "Take back the last fix" }),
     ).toBeNull();
@@ -2323,4 +2382,173 @@ describe("#2567 correction recovery", () => {
       screen.queryByRole("textbox", { name: "Last name, row 6" }),
     ).toBeNull();
   });
+});
+
+describe("#2569 one address in a file", () => {
+  const keep = "This person keeps the address";
+  const change = "Give the address to this person";
+
+  const shared = {
+    state: "open" as const,
+    summary: "Rows 2 and 3 have the same email address.",
+    seen: 7,
+    ownGroup: "new" as const,
+    firstRows: [2, 3],
+    holderRow: null,
+    yours: false,
+    action: keep,
+    explain: "The other people come in without it.",
+  };
+
+  const showOpen = (ownGroup: "new" | "kept" = "new") => {
+    server.shows(importWith({ needs_decision: 3 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          plainRow(2, "needs_decision", {
+            sharedAddress: { ...shared, ownGroup },
+          }),
+          plainRow(3, "needs_decision", { sharedAddress: shared }),
+          waitingRow(4),
+        ]),
+      ),
+    );
+  };
+
+  it("waits for the saved choice and moves past both rows", async () => {
+    showOpen();
+    const pending = Promise.withResolvers<Response>();
+    server.on("POST decisions", async () => await pending.promise);
+    await openReview(server, "?group=needs_decision");
+    const choose = choiceIn(2, keep);
+    await press(choose);
+    expect(server.askedFor("POST decisions")).toMatchObject([
+      { sent: { row: 2, planRevision: 2, keepsAddress: true, seenAddress: 7 } },
+    ]);
+    expect(choose.getAttribute("aria-busy")).toBe("true");
+    expect(choiceIn(3, keep).getAttribute("aria-disabled")).toBe("true");
+    server.on("GET rows", () => answer(pageOf([waitingRow(4)])));
+    server.shows(importWith({ needs_decision: 1, new: 2 }, { revision: 8 }));
+    pending.resolve(answer(decided()));
+    await pass(1000);
+    expect(screen.queryByRole("heading", { name: "Row 3" })).toBeNull();
+    expect(rowNamed(4).contains(document.activeElement)).toBe(true);
+    expect(server.spoken).toContain("Row 2 keeps the email address.");
+  });
+
+  it.each(["new", "kept"] as const)(
+    "shows a colleague's choice on a stale %s card and lets staff change it",
+    async (group) => {
+      showOpen(group);
+      await openReview(server, "?group=needs_decision");
+      const taken = "Comes in without the email address. Row 3 keeps it.";
+      server.on("POST decisions", () => {
+        server.shows(
+          importWith({ new: 2, needs_decision: 1 }, { revision: 8 }),
+        );
+        server.on("GET rows", ({ query }) =>
+          answer(
+            pageOf(
+              query.group === group
+                ? [
+                    plainRow(2, group, {
+                      sharedAddress: {
+                        ...shared,
+                        seen: 8,
+                        summary: taken,
+                        state: "shares",
+                        holderRow: 3,
+                        action: change,
+                      },
+                    }),
+                  ]
+                : [waitingRow(4)],
+            ),
+          ),
+        );
+
+        return refuse("changed_elsewhere");
+      });
+      await press(choiceIn(2, keep));
+      await pass(1000);
+      expect(
+        screen.getByText(/Somebody changed this in the meantime/),
+      ).toBeDefined();
+      expect(rowNamed(2).textContent).toContain(taken);
+      expect(rowNamed(2).contains(document.activeElement)).toBe(true);
+      server.on("POST decisions", () => answer(decided({ revision: 9 })));
+      await press(choiceIn(2, change));
+      expect(server.askedFor("POST decisions").at(-1)?.sent).toMatchObject({
+        row: 2,
+        keepsAddress: true,
+        seenAddress: 8,
+      });
+    },
+  );
+
+  it("shows a related row and searches for its number", async () => {
+    server.shows(importWith({ new: 2 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf(
+          [
+            plainRow(3, "new", {
+              related: {
+                row: 2,
+                relation: "same_person",
+                summary:
+                  "Same email address and first name as row 2. Asym adds this person once.",
+              },
+            }),
+          ],
+          {
+            related: {
+              label: "1 row goes with another row of this file.",
+              action: "Show these rows",
+            },
+          },
+        ),
+      ),
+    );
+    await openReview(server, "?group=new");
+    await press(link("Show these rows"));
+    expect(server.askedFor("GET rows").at(-1)?.query.reason).toBe("related");
+    await press(within(rowNamed(3)).getByRole("link", { name: "Row 2" }));
+    await pass(1000);
+    expect(server.askedFor("GET rows").at(-1)?.search).toBe(
+      encodeURIComponent("#2"),
+    );
+  });
+
+  it.each([true, false])(
+    "gives no action when only the text is supplied, hidden %s",
+    async (hidden) => {
+      server.shows(importWith({ new: 1 }, { hidden }));
+
+      const summary =
+        "This row shares an address with other rows. Ask a person who may edit Email.";
+
+      server.on("GET rows", () =>
+        answer(
+          pageOf(
+            [
+              plainRow(2, "new", {
+                sharedAddress: {
+                  ...shared,
+                  state: "shares",
+                  summary,
+                  action: undefined,
+                  explain: undefined,
+                },
+              }),
+            ],
+            { hidden },
+          ),
+        ),
+      );
+      await openReview(server, "?group=new");
+      expect(rowNamed(2).textContent).toContain(summary);
+      expect(screen.queryByRole("button", { name: keep })).toBeNull();
+    },
+  );
 });

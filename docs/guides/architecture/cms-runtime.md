@@ -21,10 +21,12 @@ This keeps CMS management inside Mission Control and avoids running multiple Pay
 The CMS has five collections, all on UUID ids (`apps/admin/src/cms/collections/`):
 
 - `site-presentations`: one per Core Site, under the Site's id, created only by the CMS step of provisioning through the service port (see below); staff read it and nothing more.
-- `pages`: every page, with a required `site`, a `family` (`standard`, `missionary` or `project`), drafts that validate, autosave every two seconds and at most 50 versions. A `missionary` page names its missionary (`missionaryId`), a `project` page its fund (`fundId`), a `standard` page neither.
+- `pages`: every page, with a required `site`, a `family` (`standard`, `missionary` or `project`), drafts that validate and autosave every two seconds. After a deliberate save, the [capacity profile](../operations/website-capacity.md) sets when cleanup starts, how many ordinary versions it keeps and removes per pass, and how long recent releases, takeovers and conflicts protect a version. The current draft and the live version are always protected. Cleanup waits if the release list is incomplete. A `missionary` page names its missionary (`missionaryId`), a `project` page its fund (`fundId`), a `standard` page neither.
 - `navigation`: menus of a Site; each item points at a page of the same Site or at an absolute `https:` address with a host. A menu published earlier with an `http:` address keeps showing it until it is next published. A menu has at most 12 links, a label at most 60 characters with none hidden, and no two links lead to one address. `packages/lib/cms/public-menu.ts` owns both limits; the form shows them, a save or a publish past them is refused with the reason, and the public reader still cuts a longer menu that is already live.
 - `media`: plain records of `alt`, `credit` and `folder` under the custody id; the service port creates and deletes them, staff edit the three fields. No file passes through Payload: the media library uploads straight to private Storage (below).
 - `principal-links`: Payload's auth collection, one row per login UUID, holding no tenant or role.
+
+Bulk delete uses the pages selected in the last loaded list. It does not check their folders again before asking for confirmation. If a colleague moves a selected page out of the open folder or files a page from Unfiled, confirming can still delete it. Reload the list and select the pages again before deleting.
 
 A new page or menu takes the organization's only Site, and its form shows no Site field. With several Sites the editor picks one by its live web address, or by "Site 1", "Site 2" in order of age (`GET /web-studio/api/web-studio/sites`).
 

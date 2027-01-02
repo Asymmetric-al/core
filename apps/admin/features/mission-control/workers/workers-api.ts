@@ -34,7 +34,7 @@ import {
 } from "../route-answer";
 import type { RouteBody } from "../route-answer";
 
-import type { z } from "zod";
+import { z } from "zod";
 
 export {
   NOT_PERMITTED_TEXT,
@@ -114,6 +114,30 @@ function workerRefusal(status: number, payload: RouteBody): WorkerRequestError {
   return new WorkerRequestError(status, code, message);
 }
 
+const clearanceRefusalSchema = z.object({
+  error: z.string().min(1),
+  code: z.string().optional(),
+});
+
+const NEEDS_ACCESS_TEXT =
+  "You need security clearance or current access to this worker to see their legal name.";
+
+function clearanceRefusal(
+  status: number,
+  payload: RouteBody,
+): WorkerRequestError {
+  const refusal = clearanceRefusalSchema.safeParse(payload).data;
+  const code = refusal?.code ?? null;
+
+  return new WorkerRequestError(
+    status,
+    code,
+    status === 403 && code === null
+      ? NEEDS_ACCESS_TEXT
+      : (refusal?.error ?? FAILURE_TEXT),
+  );
+}
+
 async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   const response = await ownApiFetch(path, {
     credentials: "same-origin",
@@ -140,6 +164,7 @@ async function postJson<T>(
   body: RouteBody,
   schema: z.ZodType<T>,
   unknown: string = OUTCOME_UNKNOWN_TEXT,
+  refusal = workerRefusal,
 ): Promise<T> {
   try {
     return await writeRouteWithRefusal(
@@ -159,7 +184,7 @@ async function postJson<T>(
     );
   } catch (error) {
     if (error instanceof RefusedWrite) {
-      throw workerRefusal(error.status, error.payload);
+      throw refusal(error.status, error.payload);
     }
 
     throw error;
@@ -392,6 +417,8 @@ export async function revealWorkerIdentity(
     `/api/admin/worker-clearance/workers/${encodeURIComponent(partyId)}/reveal`,
     { reason },
     identityAnswerSchema.refine((answer) => answer.party_id === partyId),
+    OUTCOME_UNKNOWN_TEXT,
+    clearanceRefusal,
   );
 
   return {

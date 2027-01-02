@@ -27,6 +27,7 @@ const FIELD_TARGETS = [
   "media",
   "pages",
   "forms",
+  "library-folders",
 ] as const;
 
 const STAMPED_FIELDS = new Set(["createdBy", "updatedBy"]);
@@ -584,6 +585,10 @@ function refusalMessageFor(relationTo: string): string {
       return "Choose a page of this organization's website.";
     }
 
+    case "library-folders": {
+      return "Choose a folder of this organization's website.";
+    }
+
     default: {
       return "This reference is not allowed.";
     }
@@ -684,7 +689,9 @@ export async function checkReferences(
       const sameTenant = target !== undefined && target.tenant === scope.tenant;
 
       const sameSite =
-        (relationTo !== "pages" && relationTo !== "forms") ||
+        (relationTo !== "pages" &&
+          relationTo !== "forms" &&
+          relationTo !== "library-folders") ||
         (scope.site !== null && target?.site === scope.site);
 
       if (!sameTenant || !sameSite) {

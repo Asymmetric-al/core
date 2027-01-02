@@ -43,8 +43,12 @@ export function payoutReturnFixtures(costs: CostFixtures) {
     transactionId: string,
     type: "charge" | "payout_failure" = "charge",
   ) {
+    const confirmedReturn = type === "payout_failure";
+
     await expect(readCosts([transactionId])).resolves.toMatchObject([
-      { state: "transfer_conflict", cost_minor: null },
+      confirmedReturn
+        ? { state: "cost", cost_role: "processor_fee", cost_minor: 59 }
+        : { state: "transfer_conflict", cost_minor: null },
     ]);
     await expect(detail(payoutId)).resolves.toMatchObject({
       payout: {
@@ -53,7 +57,9 @@ export function payoutReturnFixtures(costs: CostFixtures) {
         amount_minor: 941,
         difference_minor: 0,
       },
-      cost_evidence: { total_minor: null, unclassified: 1 },
+      cost_evidence: confirmedReturn
+        ? { cost_count: 1, total_minor: 59, unclassified: 0 }
+        : { total_minor: null, unclassified: 1 },
       composition: {
         funds: [],
         unattributed: [],

@@ -1400,7 +1400,7 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       "Person erasure removes queued notifications and clears the recipient address from contribution notifications in the same organization.",
     anchors: [
       {
-        file: "supabase/migrations/20270357366871_al2683_erase_person.sql",
+        file: "supabase/migrations/20270357366911_al2683_erase_person.sql",
         symbol: "private.empty_records_about",
       },
     ],

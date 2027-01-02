@@ -1,5 +1,7 @@
 import { readImport } from "./import-api";
 
+export type ImportRead = Awaited<ReturnType<typeof readInTurn>>;
+
 let asked = 0;
 
 export const nextTurn = () => asked + 1;

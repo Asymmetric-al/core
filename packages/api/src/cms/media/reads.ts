@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { pictureUse } from "./picture-use";
 import type { PictureAnswer, PictureUse } from "./picture-use";
 import { z } from "zod";
@@ -25,7 +26,10 @@ export async function readCmsUploads(
     );
   }
 
-  const receipts = z.array(uploadReceipt).max(100).safeParse(data);
+  const receipts = z
+    .array(uploadReceipt)
+    .max(budgetLimit("picture.statusRows"))
+    .safeParse(data);
 
   if (!receipts.success) {
     throw new ApiHttpError(503, "We can’t check your uploads right now.");
@@ -40,13 +44,19 @@ export async function readPictureUses(
   siteId: string | null,
   assets: string[],
 ) {
+  const batchSize = budgetLimit("picture.lookupRows");
+
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
+    throw new ApiHttpError(503, "We couldn’t check these pictures. Try again.");
+  }
+
   const answers: PictureUse[] = [];
 
-  for (let start = 0; start < assets.length; start += 100) {
+  for (let start = 0; start < assets.length; start += batchSize) {
     const { data, error } = await client.rpc("read_cms_picture_uses", {
       p_tenant_id: tenantId,
       p_site_id: siteId,
-      p_asset_ids: assets.slice(start, start + 100),
+      p_asset_ids: assets.slice(start, start + batchSize),
     });
 
     if (error) {

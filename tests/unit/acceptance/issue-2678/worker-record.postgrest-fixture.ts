@@ -546,7 +546,20 @@ export async function cleanupWorkerRecordStack() {
         await db.query("begin");
 
         try {
+          await db.query(
+            "alter table private.sensitive_read_audit disable trigger sensitive_read_audit_no_mutate",
+          );
+          await db.query(
+            "delete from private.sensitive_read_audit where tenant_id = any($1::uuid[])",
+            [[TA, TB]],
+          );
+          await db.query(
+            "alter table private.sensitive_read_audit enable always trigger sensitive_read_audit_no_mutate",
+          );
+
           for (const statement of [
+            "delete from authz.identity_access_grants where tenant_id = any($1::uuid[])",
+            "delete from authz.security_clearance_roles where tenant_id = any($1::uuid[])",
             "delete from public.audit_logs where tenant_id = any($1::uuid[])",
             "delete from public.membership_invitations where tenant_id = any($1::uuid[])",
             "delete from public.contribution_receipt_snapshots where tenant_id = any($1::uuid[])",

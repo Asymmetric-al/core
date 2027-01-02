@@ -17,12 +17,12 @@ import {
 } from "../../../../scripts/release/schema-fingerprint.mjs";
 
 const oldestFirst = [
-  "20270357366870_al2683_identity_ledgers.sql",
-  "20270357366871_al2683_erase_person.sql",
-  "20270357366872_al2683_close_account.sql",
-  "20270357366873_al2683_lock_login.sql",
-  "20270357366874_al2683_identity_image_keys.sql",
-  "20270357366875_al2687_worker_clearance.sql",
+  "20270357366910_al2683_identity_ledgers.sql",
+  "20270357366911_al2683_erase_person.sql",
+  "20270357366912_al2683_close_account.sql",
+  "20270357366913_al2683_lock_login.sql",
+  "20270357366914_al2683_identity_image_keys.sql",
+  "20270357366943_al2687_worker_clearance.sql",
   "20270357366946_al2687_country_risk.sql",
   "20270357366947_al2687_country_risk_lowering.sql",
 ];

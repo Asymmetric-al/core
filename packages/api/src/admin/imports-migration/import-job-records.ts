@@ -6,7 +6,7 @@ import { columnUseSchema } from "./column-use";
 import type { JobAuthority } from "./acting-person";
 import { DUPLICATE_KINDS, MATCH_REASONS } from "./import-owners";
 import type { DuplicateAnswer, RowReason } from "./import-owners";
-import { needSchema } from "./import-records";
+import { clearsConfirmedSchema, needSchema } from "./import-records";
 import { namespaceOf, namespaceSchema } from "./source-namespaces";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
@@ -111,6 +111,7 @@ export const changesSchema = z.array(
       field: z.string(),
       kept: z.literal(false),
       replaces: z.literal(true).optional(),
+      clears: z.literal(true).optional(),
       result: z.string(),
     }),
   ]),
@@ -125,6 +126,15 @@ const contentSchema = z.object({
   withheld_restrictions: z.array(z.string()),
 });
 
+export const matchedRowSchema = contentSchema.extend({
+  record_id: z.guid(),
+  record_revision: z.string().min(1),
+  fitted_record_ids: z.array(z.guid()).min(1).nullable(),
+  changes: changesSchema,
+  withheld_changes: z.array(z.string()),
+  withheld_replacements: z.array(z.string()).default([]),
+});
+
 const chunkSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -137,6 +147,9 @@ const chunkSchema = z.object({
   plan_revision: row,
   confirmed_on: z.iso.date(),
   use: columnUseSchema,
+  clears_confirmed: clearsConfirmedSchema
+    .nullish()
+    .transform((confirmed) => confirmed ?? {}),
   left_out_fields: z.array(z.string()),
   lost_fields: z.array(z.string()),
   lost_before: z
@@ -152,15 +165,7 @@ const chunkSchema = z.object({
       }),
       z.discriminatedUnion("planned", [
         contentSchema.extend({ planned: z.literal("new") }),
-        contentSchema.extend({
-          planned: z.enum(["fill_in", "kept"]),
-          record_id: z.guid(),
-          record_revision: z.string().min(1),
-          fitted_record_ids: z.array(z.guid()).min(1).nullable(),
-          changes: changesSchema,
-          withheld_changes: z.array(z.string()),
-          withheld_replacements: z.array(z.string()).default([]),
-        }),
+        matchedRowSchema.extend({ planned: z.enum(["fill_in", "kept"]) }),
       ]),
     ]),
   ),
@@ -190,6 +195,17 @@ export const sourcesSchema = z
       z.object({
         row,
         source_id: z.string().min(1).nullable(),
+        address: z
+          .object({
+            keeps: z.boolean(),
+            holder: z.object({
+              row,
+              source_id: z.string().nullable(),
+              record_id: z.guid().nullable(),
+            }),
+          })
+          .nullish(),
+        repeats: z.object({ row, came_in: z.boolean() }).nullish(),
         separate_from: z.array(z.guid()).nullable(),
         chosen: z.boolean(),
       }),
@@ -217,7 +233,9 @@ const unfiledSchema = z.object({
       row,
       added_record_id: z.guid(),
       matched_id: z.guid().nullable(),
-      reason_code: z.enum(MATCH_REASONS).catch("uncertain_match"),
+      reason_code: z
+        .enum([...MATCH_REASONS, "same_in_file"])
+        .catch("uncertain_match"),
     }),
   ),
 });
@@ -275,9 +293,10 @@ const endedSchema = z.object({ outcome: z.literal("ended") });
 
 const pausedSchema = z.object({ outcome: z.literal("paused") });
 
-export type MatchedResult =
+export type MatchedResult = { readonly changed: boolean } & (
   | { readonly matched: "filled_in" | "not_filled_in" }
-  | { readonly matched: "kept"; readonly savedWithKept: boolean };
+  | { readonly matched: "kept"; readonly savedWithKept: boolean }
+);
 
 export type MatchedOutcome = MatchedResult["matched"];
 
@@ -290,11 +309,12 @@ export type RowOutcome =
     }
   | { readonly row: number; readonly reasonCode: RowReason }
   | (MatchedResult & {
+      readonly leftOut?: readonly string[] | undefined;
       readonly row: number;
       readonly reasonCode?: RowReason | undefined;
     });
 
-const storedOutcome = (outcome: RowOutcome) => {
+export const storedOutcome = (outcome: RowOutcome) => {
   const stored = {
     row_number: outcome.row,
     reason_code: outcome.reasonCode ?? null,
@@ -305,6 +325,8 @@ const storedOutcome = (outcome: RowOutcome) => {
     return {
       ...stored,
       outcome: outcome.matched,
+      changed: outcome.changed,
+      ...(outcome.leftOut && { left_out_fields: [...outcome.leftOut] }),
       ...(outcome.matched === "kept" && {
         saved_with_kept: outcome.savedWithKept,
       }),

@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -15,8 +16,8 @@ const operation = z.guid().transform((value) => value.toLowerCase());
 
 type Receipt = z.infer<typeof uploadReceipt>;
 
-const PROBES_AT_ONCE = 4;
-const PROBE_BUDGET_MS = 12_000;
+const PROBES_AT_ONCE = budgetLimit("picture.parallelProbes");
+const PROBE_BUDGET_MS = budgetLimit("picture.probeTime");
 
 const probeActions = {
   waiting: "send",
@@ -30,6 +31,10 @@ export async function uploadStatuses(
   limit = AbortSignal.timeout(PROBE_BUDGET_MS),
   probe = probeCmsUpload,
 ): Promise<UploadStatus[]> {
+  if (!Number.isSafeInteger(PROBES_AT_ONCE) || PROBES_AT_ONCE < 1) {
+    throw new ApiHttpError(503, "We couldn’t check your uploads. Try again.");
+  }
+
   const overdue = new Promise<"unknown">((resolve) => {
     limit.addEventListener("abort", () => resolve("unknown"), { once: true });
   });

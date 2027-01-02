@@ -174,7 +174,11 @@ export function DocumentPageData({
 
     if (!kept) {
       if (saveKey && pageSavedAt) {
-        takePageData(saveKey, pageSavedAt);
+        takePageData(
+          saveKey,
+          pageSavedAt,
+          collectionSlug === "pages" ? initialData : null,
+        );
       }
 
       return;
