@@ -510,9 +510,22 @@ const PUBLIC_EDGES = new Map([
     {
       reason: "Path checks keep dashboard addresses reserved.",
       callers: {
+        "apps/donor/lib/route-policy.ts": ["matchesDashboardPrefix"],
+      },
+    },
+  ],
+  [
+    "@asym/auth/route-path",
+    {
+      reason: "Path parsing is pure and reads no visitor state.",
+      callers: {
         "apps/donor/lib/route-policy.ts": [
-          "hasDotOrBackslashSegment",
-          "matchesDashboardPrefix",
+          "NEXT_ROOT_TRANSPORT_PATH",
+          "NEXT_RSC_SEGMENT_STRIPPED_SUFFIX",
+          "NEXT_RSC_SEGMENT_SUFFIX",
+          "NEXT_RSC_SEGMENTS_DIR_SUFFIX",
+          "NEXT_RSC_SUFFIX",
+          "resolveRoutePath",
         ],
       },
     },
