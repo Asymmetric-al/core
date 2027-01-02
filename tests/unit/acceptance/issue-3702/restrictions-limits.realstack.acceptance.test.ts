@@ -82,6 +82,23 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the limits of a release", () => {
       await run(books, wells);
     });
 
+  const giftWithReference = async (
+    books: Restricted,
+    restriction: Restriction,
+    reference: string,
+    date = month(-3),
+  ) =>
+    await posted(
+      db,
+      books.org,
+      entryWith(books, {
+        entry_date: date,
+        reference,
+        reason: "Gift for the named purpose.",
+        lines: receiving(books, restriction, 100_000),
+      }),
+    );
+
   const invoice = async (
     books: Restricted,
     cents: number[],
@@ -307,7 +324,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the limits of a release", () => {
 
         for (const words of ["Wells", "Schools"]) {
           const one = await decideTerms(db, org, general, words, "purpose");
-          await received(db, books, one, 100_000, month(-1));
+          await giftWithReference(books, one, words, month(-1));
         }
 
         const { restrictions } = await readRestrictions(db, org, {
@@ -463,8 +480,18 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the limits of a release", () => {
 
         const wells = await decideTerms(db, org, general, "Wells", "purpose");
         await received(db, books, wells, 5000, month(-3));
-        await spent(db, books, general, 4000, month(-2));
-        await spent(db, books, general, 4000, month(-2));
+        const first = await spent(db, books, general, 4000, month(-2));
+
+        await posted(
+          db,
+          org,
+          entryWith(books, {
+            entry_date: month(-2),
+            lines: spending(books, general, 4000),
+            separate: [first],
+          }),
+        );
+
         await received(db, books, wells, 9000, month(-1));
 
         const due = await dueIn(db, org, general);
@@ -703,7 +730,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the limits of a release", () => {
         const { org, relief, bank } = books;
 
         const capital = await decideTerms(db, org, relief, "Capital", "never");
-        await received(db, books, capital, 100_000);
+        await giftWithReference(books, capital, "Capital-1");
         await expect(
           refusalsBy(books, { lines: moving(books, capital, 1) }),
         ).resolves.toStrictEqual(NO_WAY);
@@ -774,7 +801,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the limits of a release", () => {
       withWells(async (books, wells) => {
         const { org, relief } = books;
         const capital = await decideTerms(db, org, relief, "Capital", "never");
-        await received(db, books, capital, 100_000);
+        await giftWithReference(books, capital, "Capital-1");
         const fee = await spent(db, books, relief, 700);
         await posted(db, org, reversing(fee));
         await lost(books, capital, 700);
