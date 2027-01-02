@@ -40,6 +40,7 @@ export type LoadedSave = {
   readonly conflict: StaleDocument | null;
   readonly deletion: Deletion | null;
   readonly editing: Editing | null;
+  readonly heard: number;
   readonly isHeld: boolean;
   readonly refusals: number;
   readonly original?: Data | null;
@@ -54,6 +55,7 @@ const NEVER_LOADED: LoadedSave = {
   conflict: null,
   deletion: null,
   editing: null,
+  heard: 0,
   isHeld: false,
   refusals: 0,
   loadedAt: null,
@@ -71,6 +73,8 @@ const pendingSaves = new Map<
 const listeners = new Set<() => void>();
 
 const editingTurns = new Map<string, number>();
+
+let lastQuestion = 0;
 
 function publish(key: string, next: LoadedSave | null) {
   if (next) {
@@ -106,6 +110,15 @@ export function readLoadedSave(key: string): LoadedSave | null {
 export const readEditingTurn = (key: string): number | undefined =>
   editingTurns.get(key);
 
+export function numberQuestion(): number {
+  lastQuestion += 1;
+
+  return lastQuestion;
+}
+
+export const isLastQuestion = (question: number): boolean =>
+  question === lastQuestion;
+
 export const isElsewhere = ({ state }: Editing): boolean =>
   state === "another" || state === "another_tab";
 
@@ -117,25 +130,24 @@ function keepTurn(key: string, { generation, state }: Editing) {
 
 export function noteEditing(
   key: string,
-  asked: LoadedSave | null,
+  question: number,
   editing: Editing,
-): void {
+): Editing | null {
   const current = readLoadedSave(key);
 
-  if (
-    !current ||
-    current.refusals !== asked?.refusals ||
-    current.isHeld !== asked.isHeld
-  ) {
-    return;
+  if (!current || question < current.heard) {
+    return current?.editing ?? null;
   }
 
   keepTurn(key, editing);
   publish(key, {
     ...current,
     editing,
+    heard: question,
     isHeld: current.isHeld || isElsewhere(editing),
   });
+
+  return editing;
 }
 
 export function refuseEditing(key: string, holds: boolean): void {
@@ -145,6 +157,7 @@ export function refuseEditing(key: string, holds: boolean): void {
     publish(key, {
       ...current,
       editing: holds && !current.isHeld ? null : current.editing,
+      heard: numberQuestion(),
       isHeld: holds || current.isHeld,
       refusals: current.refusals + 1,
     });

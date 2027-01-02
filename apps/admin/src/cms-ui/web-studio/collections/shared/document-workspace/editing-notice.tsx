@@ -249,6 +249,34 @@ export function EditingNotice({
     return null;
   }
 
+  async function resume(
+    found: Editing,
+    isNewerNow: (savedAt: string) => boolean,
+    signal: AbortSignal,
+  ): Promise<string> {
+    let now = found;
+
+    while (!isElsewhere(now) && isNewerNow(now.savedAt)) {
+      router.refresh();
+
+      const again = (await hasTaken(key, now.savedAt, signal))
+        ? await lookAtEditing(edited, signal)
+        : null;
+
+      if (!again) {
+        return LOST;
+      }
+
+      now = again;
+    }
+
+    if (!isElsewhere(now)) {
+      resumeEditing(key, now);
+    }
+
+    return "";
+  }
+
   async function transfer(signal: AbortSignal): Promise<string> {
     let problem = LOST;
 
@@ -282,17 +310,7 @@ export function EditingNotice({
           setMostRecentVersionIsAutosaved(false);
         }
 
-        if (isNewerNow(mine.savedAt)) {
-          router.refresh();
-
-          if (!(await hasTaken(key, mine.savedAt, signal))) {
-            return LOST;
-          }
-        }
-
-        resumeEditing(key, mine);
-
-        return "";
+        return await resume(mine, isNewerNow, signal);
       }
 
       problem = mine
@@ -338,6 +356,8 @@ export function EditingNotice({
       announce(problem);
     } else if (isMine()) {
       announce(`You can edit this ${name} now.`);
+    } else {
+      said.current = "";
     }
   }
 

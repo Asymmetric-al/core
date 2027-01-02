@@ -5,9 +5,10 @@ import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
 import { EDITING_PATH, editingAnswer } from "../../../cms/editor-calls";
 import {
+  isLastQuestion,
   loadedSaveKey,
   noteEditing,
-  readLoadedSave,
+  numberQuestion,
 } from "./web-studio-loaded-save";
 import { runWithin } from "./web-studio-save-request";
 
@@ -26,20 +27,18 @@ export const EDITING_TIME_LIMIT_MS = budgetLimit("save.requestTime");
 async function readEditing(
   { collection, id }: EditedDocument,
   response: Response,
-  asked: ReturnType<typeof readLoadedSave>,
+  question: number,
 ): Promise<Editing | null> {
   if (!response.ok) {
     return null;
   }
 
   const { body } = await readJsonBody(response);
-  const editing = editingAnswer.safeParse(body).data ?? null;
+  const { data } = editingAnswer.safeParse(body);
 
-  if (editing) {
-    noteEditing(loadedSaveKey(collection, id), asked, editing);
-  }
-
-  return editing;
+  return data
+    ? noteEditing(loadedSaveKey(collection, id), question, data)
+    : null;
 }
 
 export function lookAtEditing(
@@ -47,7 +46,7 @@ export function lookAtEditing(
   signal: AbortSignal,
 ): Promise<Editing | null> {
   const { collection, id } = edited;
-  const asked = readLoadedSave(loadedSaveKey(collection, id));
+  const question = numberQuestion();
 
   return runWithin(
     signal,
@@ -59,7 +58,7 @@ export function lookAtEditing(
           cache: "no-store",
           signal: limit,
         }),
-        asked,
+        question,
       ),
   );
 }
@@ -69,7 +68,7 @@ export function takeOverEditing(
   { generation, holder, savedAt }: Editing,
   signal: AbortSignal,
 ): Promise<Editing | "changed" | null> {
-  const asked = readLoadedSave(loadedSaveKey(edited.collection, edited.id));
+  const question = numberQuestion();
 
   return runWithin(signal, EDITING_TIME_LIMIT_MS, async (limit) => {
     const response = await fetch(ADDRESS, {
@@ -79,9 +78,17 @@ export function takeOverEditing(
       signal: limit,
     });
 
-    return response.status === 409 &&
+    if (
+      response.status === 409 &&
       !response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
-      ? "changed"
-      : await readEditing(edited, response, asked);
+    ) {
+      return "changed";
+    }
+
+    const editing = await readEditing(edited, response, question);
+
+    return editing && !isLastQuestion(question)
+      ? await lookAtEditing(edited, limit)
+      : editing;
   });
 }

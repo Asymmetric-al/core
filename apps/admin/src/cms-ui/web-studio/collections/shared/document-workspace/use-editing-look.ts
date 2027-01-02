@@ -1,6 +1,11 @@
 import { useAllFormFields, useFormModified } from "@payloadcms/ui";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import {
+  focusManager,
+  queryOptions,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import { lookAtEditing } from "../../../shell/web-studio-editing";
@@ -49,14 +54,28 @@ export function useEditingLook({
 }) {
   const isHeld = loaded?.isHeld ?? false;
   const loadedAt = loaded?.loadedAt ?? null;
+  const question = editingQuery(edited, loaded);
+  const client = useQueryClient();
 
   const { errorUpdateCount, refetch } = useQuery({
-    ...editingQuery(edited, loaded),
+    ...question,
     enabled: loaded !== null,
     refetchInterval: isHeld && !isTaking ? WHILE_HELD_MS : false,
     refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
+    refetchOnWindowFocus: false,
   });
+
+  const askAnew = useEffectEvent(async (isBack: boolean) => {
+    if (isBack && loaded) {
+      await client.cancelQueries({ queryKey: question.queryKey });
+      await refetch();
+    }
+  });
+
+  useEffect(
+    () => focusManager.subscribe((isBack) => runDetached(askAnew(isBack))),
+    [],
+  );
 
   const [fields] = useAllFormFields();
   const modified = useFormModified();
