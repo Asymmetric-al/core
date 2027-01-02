@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { turnOn } from "../issue-2557/harness";
-import { realWorld } from "../issue-2557/real-world";
+import { besideFewLargerImports, realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import {
   EFFECTS,
@@ -878,6 +878,43 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
 
       expect(rows).toEqual([{ emptied: false }]);
     });
+  });
+
+  describe("a page of corrections", () => {
+    it.each(["generic", "custom"])(
+      "finds each of them by its own row while only other organizations are known, with %s plans",
+      async (plans) => {
+        await besideFewLargerImports(db, EFFECTS);
+        await older.wrote();
+        await newer.wrote();
+        await db.query(`analyze ${EFFECTS}`);
+
+        const members = Array.from({ length: 100 }, (_, index) =>
+          personAt(index + 1),
+        );
+
+        const effects: JsonObject[] = [];
+
+        for (const member of members) {
+          const { effects: own } = await newer.writes.person(member);
+          effects.push(...own);
+        }
+
+        await newer.wrote(...effects);
+        const reversalId = await newer.prepared(newer.revision);
+        await newer.confirm(reversalId);
+        await db.query(`set local plan_cache_mode = 'force_${plans}_plan'`);
+
+        const [page, reads] = await withReads(
+          db,
+          EFFECTS,
+          async () => await newer.page(reversalId, members.length),
+        );
+
+        expect(page.examined).toBe(members.length);
+        expect(reads).toBeLessThan(members.length * 10);
+      },
+    );
   });
 
   describe("a person whom the import created", () => {

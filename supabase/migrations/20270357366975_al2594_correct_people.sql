@@ -69,12 +69,16 @@ GRANT EXECUTE ON FUNCTION tenant_guard.earlier_value(public.imports_migration_im
 
 -- Stored corrections as their owner gets them: who confirmed and who acts, the delivery, the write that has to
 -- be the last one, and the value that stood before. A value that is no longer stored is missing there, and "complete" is
--- false. The owner may answer only "erased" to such a change.
+-- false. The owner may answer only "erased" to such a change. Each write is read by its key. Without
+-- enable_sort off, the first import of an organization was read whole for every correction until the
+-- statistics knew it.
 CREATE FUNCTION tenant_guard.reversal_changes(p_attempt public.imports_migration_import_reversals, p_items public.imports_migration_reversal_items[], p_dispatch_request_id uuid, p_fencing_token bigint)
  RETURNS TABLE (item_no bigint, work_rank smallint, action text, complete boolean, change jsonb)
  LANGUAGE plpgsql
  STABLE
  SET search_path TO ''
+ SET enable_sort TO 'off'
+ SET jit TO 'off'
 AS $function$
 DECLARE
   v_records uuid[];

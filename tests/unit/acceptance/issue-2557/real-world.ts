@@ -434,10 +434,16 @@ export async function withoutTriggers(
   }
 }
 
-export async function besideManySmallImports(
+interface OtherImports {
+  readonly imports: number;
+  readonly organizations: number;
+  readonly rowsOfEach: number;
+}
+
+export async function besideImports(
   db: Client,
   table: string,
-  rowsOfEach = 15,
+  { imports, organizations, rowsOfEach }: OtherImports,
 ) {
   await withoutTriggers(db, [table], async () => {
     await db.query("set local session_replication_role = replica");
@@ -445,15 +451,15 @@ export async function besideManySmallImports(
       `insert into ${table} overriding system value
        select small.*
          from (select t as line, to_jsonb(t) as facts from ${table} t limit 1) known
-        cross join generate_series(1, 600) import
-        cross join generate_series(1, $1::int) n
+        cross join generate_series(1, $1::int) import
+        cross join generate_series(1, $2::int) n
         cross join lateral jsonb_populate_record(known.line, jsonb_build_object(
-                'tenant_id', md5('organization ' || import % 200)::uuid, 'import_id', md5('import ' || import)::uuid,
-                'row_number', n + 1, 'position', n)
+                'tenant_id', md5('organization ' || import % $3::int)::uuid,
+                'import_id', md5('import ' || import)::uuid, 'row_number', n + 1, 'position', n)
              || case when known.facts ? 'content'
                      then jsonb_build_object('content', known.facts -> 'content' || jsonb_build_object('ordinal', n + 1))
                      else '{}' end) as small`,
-      [rowsOfEach],
+      [imports, rowsOfEach, organizations],
     );
     await db.query("set local session_replication_role = origin");
   });
@@ -463,6 +469,24 @@ export async function besideManySmallImports(
     [table],
   );
 }
+
+export const besideManySmallImports = async (
+  db: Client,
+  table: string,
+  rowsOfEach = 15,
+) =>
+  await besideImports(db, table, {
+    imports: 600,
+    organizations: 200,
+    rowsOfEach,
+  });
+
+export const besideFewLargerImports = async (db: Client, table: string) =>
+  await besideImports(db, table, {
+    imports: 30,
+    organizations: 3,
+    rowsOfEach: 600,
+  });
 
 export const forgetColumnsTogether = async (db: Client, table: string) =>
   await db.query(

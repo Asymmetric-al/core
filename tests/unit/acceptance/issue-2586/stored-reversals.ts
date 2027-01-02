@@ -22,7 +22,8 @@ export const STEPS = T("reversal_steps");
 export const TURNS = T("job_turns");
 export const REVERSAL_TABLES = [REVERSALS, ITEMS, RESULTS, STEPS, TURNS];
 
-const CHOOSE_AS_FOR_A_LARGE_TABLE = "set local enable_seqscan = off";
+const CHOOSE_AS_FOR_A_LARGE_TABLE =
+  "set local enable_seqscan = off; set local jit = off";
 
 export const withReads = async <Answer>(
   db: Client,

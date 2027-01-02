@@ -66,6 +66,18 @@ const OUTCOMES = T("row_outcomes");
 const PLANS = T("plan_revisions");
 const ROWS = T("staged_rows");
 
+interface Known {
+  readonly statistics: "empty" | "filled";
+  readonly plans: "custom" | "generic";
+}
+
+const KNOWN: readonly Known[] = [
+  { statistics: "filled", plans: "generic" },
+  { statistics: "filled", plans: "custom" },
+  { statistics: "empty", plans: "generic" },
+  { statistics: "empty", plans: "custom" },
+];
+
 const WRONG_DECISIONS: readonly (readonly [string, JsonObject])[] = [
   ["the rows themselves", { p_rows: [2, 3] }],
   ["one of the rows", { p_rows: [2] }],
@@ -190,6 +202,21 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("rollback");
       }
+    };
+
+    const besideSmallImports = async (
+      tables: readonly string[],
+      { statistics, plans }: Known,
+    ) => {
+      for (const table of tables) {
+        await besideManySmallImports(db, table);
+
+        if (statistics === "empty") {
+          await forgetColumnsTogether(db, table);
+        }
+      }
+
+      await db.query(`set local plan_cache_mode = 'force_${plans}_plan'`);
     };
 
     beforeAll(async () => {
@@ -474,89 +501,98 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
 
-      it("looks only for the outcomes of its own rows, also beside many small imports", async () => {
-        const { world, file } = await opened();
-        const { id } = await file.plan([{ first_name: "Eve" }]);
-        await file.start(id);
-        const held = await claimImport(world, id);
-        await handOut(world, held);
+      it.each(KNOWN)(
+        "reads only the rows of its own batch and their outcomes beside many small imports, with $statistics statistics and $plans plans",
+        async (known) => {
+          const { world, file } = await opened();
+          const { id } = await file.plan([{ first_name: "Eve" }]);
+          await file.start(id);
+          const held = await claimImport(world, id);
+          await handOut(world, held);
 
-        await withCopies(id, 2, 99, async () => {
-          await withoutTriggers(db, [OUTCOMES], async () => {
-            await db.query(
-              `insert into ${OUTCOMES} (tenant_id, environment, import_id, row_number, outcome, added_record_id,
-                                        retention_class, chunk_key, captured_effects)
-               select i.tenant_id, i.environment, i.id, n, 'added', gen_random_uuid(), 'run_evidence', 9, 1
-                 from ${IMPORTS} i cross join generate_series(1001, 3000) n where i.id = $1`,
-              [id],
+          await withCopies(id, 2, 2000, async () => {
+            await withoutTriggers(db, [OUTCOMES], async () => {
+              await db.query(
+                `insert into ${OUTCOMES} (tenant_id, environment, import_id, row_number, outcome, added_record_id,
+                                          retention_class, chunk_key, captured_effects)
+                 select i.tenant_id, i.environment, i.id, n, 'added', gen_random_uuid(), 'run_evidence', 9, 1
+                   from ${IMPORTS} i cross join generate_series(1001, 3000) n where i.id = $1`,
+                [id],
+              );
+            });
+
+            await besideSmallImports([ROWS, OUTCOMES], known);
+
+            const [[answer, outcomesRead], rowsRead] = await withReads(
+              db,
+              ROWS,
+              async () =>
+                await withReads(
+                  db,
+                  OUTCOMES,
+                  async () =>
+                    await service("read_import_chunk", {
+                      p_dispatch_request_id: held.request,
+                      p_fencing_token: held.token,
+                    })(db),
+                ),
             );
-          });
-          await besideManySmallImports(db, OUTCOMES);
-          await db.query("set local plan_cache_mode = 'force_generic_plan'");
 
-          const [answer, reads] = await withReads(
-            db,
-            OUTCOMES,
-            async () =>
-              await service("read_import_chunk", {
-                p_dispatch_request_id: held.request,
-                p_fencing_token: held.token,
-              })(db),
+            expect(chunk.parse(answer).data.rows).toHaveLength(100);
+            expect(outcomesRead).toBeLessThan(200);
+            expect(rowsRead).toBeLessThan(1000);
+          });
+        },
+      );
+
+      it.each(KNOWN)(
+        "stores what became of each row by its own number beside many small imports, with $statistics statistics and $plans plans",
+        async (known) => {
+          const { world, file } = await opened();
+          await file.importedBefore();
+
+          const { id } = await file.plan(
+            FILE.map((row) => ({ ...row, employer: "North" })),
           );
 
-          expect(chunk.parse(answer).data.rows).toHaveLength(100);
-          expect(reads).toBeLessThan(2000);
-        });
-      });
+          const answers: unknown[] = [];
+          const read: number[] = [];
 
-      it("stores what became of each row by its own number, also beside many small imports", async () => {
-        const { world, file } = await opened();
-        await file.importedBefore();
+          await file.run(
+            id,
+            [],
+            watching(world, "record_import_outcomes", async (args) => {
+              const outcomes = outcomeRows.parse(args.p_outcomes);
 
-        const { id } = await file.plan(
-          FILE.map((row) => ({ ...row, employer: "North" })),
-        );
+              await withCopies(
+                id,
+                2,
+                2000,
+                async () => {
+                  await besideSmallImports([ROWS], known);
 
-        const answers: unknown[] = [];
-        const read: number[] = [];
+                  const [answer, reads] = await withReads(
+                    db,
+                    ROWS,
+                    async () =>
+                      await service("record_import_outcomes", {
+                        ...args,
+                        p_outcomes: outcomes.slice(1),
+                      })(db),
+                  );
 
-        await file.run(
-          id,
-          [],
-          watching(world, "record_import_outcomes", async (args) => {
-            const outcomes = outcomeRows.parse(args.p_outcomes);
+                  answers.push(answer);
+                  read.push(reads);
+                },
+                `jsonb_build_object('file_source_id', 'D-9' || n)`,
+              );
+            }),
+          );
 
-            await withCopies(
-              id,
-              2,
-              2000,
-              async () => {
-                await besideManySmallImports(db, ROWS);
-                await db.query(
-                  "set local plan_cache_mode = 'force_generic_plan'",
-                );
-
-                const [answer, reads] = await withReads(
-                  db,
-                  ROWS,
-                  async () =>
-                    await service("record_import_outcomes", {
-                      ...args,
-                      p_outcomes: outcomes.slice(1),
-                    })(db),
-                );
-
-                answers.push(answer);
-                read.push(reads);
-              },
-              `jsonb_build_object('file_source_id', 'D-9' || n)`,
-            );
-          }),
-        );
-
-        expect(answers).toMatchObject([{ data: { outcome: "recorded" } }]);
-        expect(Math.max(...read)).toBeLessThan(200);
-      });
+          expect(answers).toMatchObject([{ data: { outcome: "recorded" } }]);
+          expect(Math.max(...read)).toBeLessThan(200);
+        },
+      );
 
       it("stores nobody as restored whom the decision isn't about", async () => {
         const { world, file } = await opened();

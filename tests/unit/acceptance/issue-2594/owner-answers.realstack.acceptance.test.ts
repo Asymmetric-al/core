@@ -53,6 +53,7 @@ const STEP = [
 
 const LOOKED_UP_IN_ORDER = new Set([
   "household_is_emptied",
+  "reversal_changes",
   "waiting_households",
 ]);
 

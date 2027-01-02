@@ -689,7 +689,8 @@ BEGIN
        AND s.import_id = v_import.id
        AND s.plan_revision = v_import.plan_revision
        AND s.position > v_from
-       AND s.position <= v_from + v_lease.chunk_size);
+       AND s.position <= v_from + v_lease.chunk_size
+     ORDER BY s.position OFFSET 0);
 
   IF pg_catalog.cardinality(v_chunk_rows) <> greatest(0, least(v_lease.chunk_size, v_import.row_count - v_from)) THEN
     -- The sweep took the plan, or a part of it. The chunk key of each outcome is left. One outcome

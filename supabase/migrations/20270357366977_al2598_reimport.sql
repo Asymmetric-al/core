@@ -33,6 +33,8 @@
 --    ones, and a decision about 100 rows or more calls it too. Two tables get statistics about the columns of an
 --    import together. Without them PostgreSQL expects one row for an import as soon as it knows many small ones.
 -- 10. count_household_people counts the people of each household of a batch by the index of the households.
+-- 11. read_import_chunk finds the rows of its batch by their position and what became of them by their number. So
+--     a batch costs the same whatever the statistics say, also right after this step, when they are still empty.
 --
 -- Lock order: as before. One table gets one column and three indexes, two tables get statistics.
 --
@@ -1681,6 +1683,8 @@ CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk(p_tenant_id uuid, p_di
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO ''
+ SET enable_sort TO 'off'
+ SET jit TO 'off'
 AS $function$
 DECLARE
   v_held record;
@@ -1760,29 +1764,34 @@ BEGIN
   SELECT pg_catalog.jsonb_object_agg(w.record_id, w.fields)
     INTO v_asked_for
     FROM tenant_guard.import_person_restrictions(v_import, ARRAY(
-      SELECT DISTINCT s.record_id
-        FROM public.imports_migration_staged_rows AS s
-       WHERE s.tenant_id = v_import.tenant_id
-         AND s.environment = v_import.environment
-         AND s.import_id = v_import.id
-         AND s.plan_revision = v_import.plan_revision
-         AND s.position > v_from
-         AND s.position <= v_from + v_lease.chunk_size
-         AND s.reason_code = 'archived_by_import'
-         AND s.decision = 'use_match')) AS w;
+      SELECT DISTINCT b.record_id
+        FROM (
+          SELECT s.record_id, s.reason_code, s.decision
+            FROM public.imports_migration_staged_rows AS s
+           WHERE s.tenant_id = v_import.tenant_id
+             AND s.environment = v_import.environment
+             AND s.import_id = v_import.id
+             AND s.plan_revision = v_import.plan_revision
+             AND s.position > v_from
+             AND s.position <= v_from + v_lease.chunk_size
+           ORDER BY s.position OFFSET 0) AS b
+       WHERE b.reason_code = 'archived_by_import' AND b.decision = 'use_match')) AS w;
 
   SELECT coalesce(v_asked_for, '{}'::jsonb) || coalesce(pg_catalog.jsonb_object_agg(w.row_number, w.fields), '{}'::jsonb)
     INTO v_asked_for
     FROM tenant_guard.import_new_person_restrictions(v_import, ARRAY(
-      SELECT s.row_number
-        FROM public.imports_migration_staged_rows AS s
-       WHERE s.tenant_id = v_import.tenant_id
-         AND s.environment = v_import.environment
-         AND s.import_id = v_import.id
-         AND s.plan_revision = v_import.plan_revision
-         AND s.position > v_from
-         AND s.position <= v_from + v_lease.chunk_size
-         AND s.planned = 'new')) AS w;
+      SELECT b.row_number
+        FROM (
+          SELECT s.row_number, s.planned
+            FROM public.imports_migration_staged_rows AS s
+           WHERE s.tenant_id = v_import.tenant_id
+             AND s.environment = v_import.environment
+             AND s.import_id = v_import.id
+             AND s.plan_revision = v_import.plan_revision
+             AND s.position > v_from
+             AND s.position <= v_from + v_lease.chunk_size
+           ORDER BY s.position OFFSET 0) AS b
+       WHERE b.planned = 'new')) AS w;
 
   v_households := tenant_guard.count_household_people(v_import, v_from, v_from + v_lease.chunk_size);
 
@@ -1883,7 +1892,17 @@ BEGIN
                               'restores', coalesce(
                                 s.reason_code = 'archived_by_import' AND s.decision = 'use_match', false)) END END
                ORDER BY s.position), '[]'::jsonb)
-        FROM public.imports_migration_staged_rows AS s
+        FROM (
+          SELECT p.*
+            FROM public.imports_migration_staged_rows AS p
+           WHERE v_import.finished_at IS NULL
+             AND p.tenant_id = v_import.tenant_id
+             AND p.environment = v_import.environment
+             AND p.import_id = v_import.id
+             AND p.plan_revision = v_import.plan_revision
+             AND p.position > v_from
+             AND p.position <= LEAST(v_from + v_lease.chunk_size, v_import.handed_out_to)
+           ORDER BY p.position OFFSET 0) AS s
        CROSS JOIN LATERAL (
          SELECT ARRAY(
            SELECT w.field_key
@@ -1893,21 +1912,16 @@ BEGIN
                          THEN v_asked_for -> s.record_id::text END) AS w (field_key)
             WHERE NOT tenant_guard.import_row_restrictions(s.content, v_restrictions) ? w.field_key
             ORDER BY w.field_key) AS fields) AS others
-       WHERE v_import.finished_at IS NULL
-         AND s.tenant_id = v_import.tenant_id
-         AND s.environment = v_import.environment
-         AND s.import_id = v_import.id
-         AND s.plan_revision = v_import.plan_revision
-         AND s.position > v_from
-         AND s.position <= LEAST(v_from + v_lease.chunk_size, v_import.handed_out_to)
-         AND (s.planned IN ('new', 'fill_in')
+       WHERE (s.planned IN ('new', 'fill_in')
               OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
-         AND NOT EXISTS (
-           SELECT FROM public.imports_migration_row_outcomes AS o
+         AND (
+           SELECT 1
+             FROM public.imports_migration_row_outcomes AS o
             WHERE o.tenant_id = s.tenant_id
               AND o.environment = s.environment
               AND o.import_id = s.import_id
-              AND o.row_number = s.row_number)));
+              AND o.row_number BETWEEN s.row_number AND s.row_number
+            ORDER BY o.row_number LIMIT 1) IS NULL));
 END;
 $function$;
 
