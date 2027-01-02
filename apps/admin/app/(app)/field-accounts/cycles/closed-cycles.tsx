@@ -64,7 +64,7 @@ function Account({
         <Figures side={statement} currency={currency}>
           <Fact term="Support balance now">
             {balanceNow === null ? (
-              "Today's balance isn't shown while gifts wait to be counted."
+              "Today’s balance isn’t shown while gifts wait to be counted."
             ) : (
               <Amount minor={balanceNow} currency={currency} />
             )}

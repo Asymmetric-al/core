@@ -6,6 +6,15 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+DO $order$
+BEGIN
+  IF to_regclass('private.field_account_starts') IS NOT NULL OR
+     to_regclass('private.field_account_opening_shadows') IS NOT NULL THEN
+    RAISE EXCEPTION 'Undo later Field Accounts migrations first. Repair started accounts forward.' USING ERRCODE = '23514';
+  END IF;
+END;
+$order$;
+
 CREATE OR REPLACE FUNCTION private.field_account_opening_package(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_through_date DATE,
   OUT causes JSONB, OUT time_zone TEXT, OUT boundary_at TIMESTAMPTZ, OUT content TEXT

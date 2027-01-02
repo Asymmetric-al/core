@@ -5,6 +5,15 @@
 -- that row security would keep from seeing one.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $order$
+BEGIN
+  IF to_regclass('private.field_account_starts') IS NOT NULL OR
+     (SELECT strpos(prosrc, 'v_boundary_at') > 0 FROM pg_proc WHERE oid = 'tenant_guard.save_field_account_opening'::regproc) THEN
+    RAISE EXCEPTION 'Undo later Field Accounts migrations first. Repair started accounts forward.' USING ERRCODE = '23514';
+  END IF;
+END;
+$order$;
 SET LOCAL row_security = off;
 
 LOCK TABLE private.field_account_opening_manifests IN ACCESS EXCLUSIVE MODE;

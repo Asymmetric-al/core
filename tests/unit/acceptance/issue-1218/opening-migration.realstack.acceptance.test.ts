@@ -99,6 +99,50 @@ describe.skipIf(!ADMIN_URL)("AL-1218 rolling the migrations back", () => {
       ]),
     );
 
+  it.each(MIGRATIONS)("refuses %s while its successor is installed", (file) =>
+    inTx(db, async () => {
+      for (const later of undoing(filesFrom(LATER))) {
+        if (later === `rollback_${LATER}` && file === WORKER_FUNDS) {
+          break;
+        }
+
+        await db.query(sql(later));
+      }
+
+      for (const next of MIGRATIONS.slice(
+        MIGRATIONS.indexOf(file) + 2,
+      ).toReversed()) {
+        await db.query(down(next));
+      }
+
+      await expect(attempt(db, down(file))).resolves.toMatchObject({
+        ok: false,
+        code: "23514",
+      });
+    }),
+  );
+
+  it.each([
+    "private.field_account_closes",
+    "private.field_account_close_lines",
+  ])("names every reader and writer of %s", async (table) => {
+    const registry = readFileSync(
+      "docs/security/rls-deny-by-default-exceptions.json",
+      "utf-8",
+    );
+
+    const { rows } = await db.query(
+      `SELECT ARRAY(SELECT DISTINCT format('%s.%s (SECURITY %s, owner %s)',p.pronamespace::regnamespace,p.proname,
+           CASE WHEN p.prosecdef THEN 'DEFINER' ELSE 'INVOKER' END,pg_get_userbyid(p.proowner)) AS path
+           FROM pg_proc p WHERE strpos(p.prosrc,$1)>0 ORDER BY path) AS actual,
+        ARRAY(SELECT jsonb_array_elements_text(e->'code_paths') AS path FROM jsonb_array_elements($2::jsonb->'entries') e WHERE e->>'table'=$1 ORDER BY path) AS named`,
+      [table, registry],
+    );
+
+    const { actual, named } = readRow(rows[0]);
+    expect(named).toEqual(actual);
+  });
+
   it("removes everything it added, and only that", () =>
     withoutLater(async () => {
       const applied = await catalog();

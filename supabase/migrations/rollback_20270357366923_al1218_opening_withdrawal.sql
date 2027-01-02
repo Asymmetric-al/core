@@ -4,6 +4,15 @@
 -- prepared an opening. Run it before the rollback of 20270357366922.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $order$
+BEGIN
+  IF to_regclass('private.field_account_starts') IS NOT NULL OR
+     to_regprocedure('public.read_field_account_openings(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Undo later Field Accounts migrations first. Repair started accounts forward.' USING ERRCODE = '23514';
+  END IF;
+END;
+$order$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 

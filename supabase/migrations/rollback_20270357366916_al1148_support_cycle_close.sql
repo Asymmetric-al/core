@@ -106,7 +106,7 @@ DROP FUNCTION private.field_account_cycle_unlinked(UUID, UUID, TEXT, DATE, DATE,
 DROP FUNCTION private.field_account_settlement(UUID, UUID[], TIMESTAMPTZ);
 DROP FUNCTION private.field_account_gift_gaps(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT);
 DROP FUNCTION private.field_account_uncounted_gifts(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT);
-DROP FUNCTION private.field_account_misplaced_gifts(UUID, UUID[]);
+DROP FUNCTION private.field_account_misplaced_gifts(UUID, UUID[], UUID[]);
 DROP FUNCTION private.field_account_late_sources(UUID, UUID);
 DROP FUNCTION private.field_account_opening_faults(UUID, UUID, TEXT, BOOLEAN);
 DROP FUNCTION private.field_account_opening_history(UUID, UUID, TEXT, TIMESTAMPTZ);

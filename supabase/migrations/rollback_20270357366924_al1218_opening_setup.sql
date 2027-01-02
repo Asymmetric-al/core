@@ -5,6 +5,15 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+DO $order$
+BEGIN
+  IF to_regclass('private.field_account_starts') IS NOT NULL OR
+     (SELECT strpos(prosrc, 'w.missionary_id') > 0 FROM pg_proc WHERE oid = 'private.field_account_opening_package'::regproc) THEN
+    RAISE EXCEPTION 'Undo later Field Accounts migrations first. Repair started accounts forward.' USING ERRCODE = '23514';
+  END IF;
+END;
+$order$;
+
 ALTER FUNCTION public.save_field_account_opening(
   UUID, UUID, TEXT, BIGINT, TEXT, DATE, TEXT, BOOLEAN, UUID, UUID
 ) RESET statement_timeout;

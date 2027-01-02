@@ -30,6 +30,7 @@ import {
   recordedResults,
   recording,
   releasingHold,
+  utcMoment,
 } from "./records-harness";
 
 const KIND = "support_participant";
@@ -50,7 +51,7 @@ describe.skipIf(!ADMIN_URL)("AL-1217 the result of a record", () => {
 
     const { rows } = await db.query(
       `SELECT record_key, sequence::int, schedule, schedule_version::int AS version, choice_version::int AS choice,
-              to_jsonb(started_at) AS from, to_jsonb(keep_until) AS until, to_jsonb(keep_no_longer_than) AS most, held
+              ${utcMoment("started_at")} AS from, ${utcMoment("keep_until")} AS until, ${utcMoment("keep_no_longer_than")} AS most, held
          FROM private.field_records_results WHERE tenant_id = $1 ORDER BY started_at, sequence`,
       [tenant],
     );

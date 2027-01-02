@@ -55,6 +55,7 @@ import {
   statesAfter,
   takingPart,
   timeOf,
+  utcMoment,
 } from "./records-harness";
 
 const OPENINGS = "opening_manifest";
@@ -121,7 +122,7 @@ async function timesOf(
   await role(db, null);
 
   const { rows } = await db.query(
-    `SELECT currency || ':' || version AS key, to_jsonb(${time}) AS at
+    `SELECT currency || ':' || version AS key, ${utcMoment(time)} AS at
        FROM private.${table} WHERE tenant_id = $1`,
     [tenant],
   );
@@ -739,7 +740,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const { rows } = await db.query(
-          `SELECT to_jsonb(withdrawn_at) AS at FROM authz.assignment_support_grants
+          `SELECT ${utcMoment("withdrawn_at")} AS at FROM authz.assignment_support_grants
             WHERE membership_id = $1 AND support_assignment_id = $2`,
           [reader.assignment, x],
         );
