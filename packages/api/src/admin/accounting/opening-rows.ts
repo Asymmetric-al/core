@@ -88,6 +88,26 @@ const disputePartRow = z
       : { withoutProgramFund: part.without_program_fund }),
   }));
 
+const notReadRow = z
+  .object({ read: z.literal(false) })
+  .transform(() => ({ state: "not_read" }));
+
+const heldRow = z
+  .object({
+    read: z.literal(true),
+    amount: z.number(),
+    undecided: z.number(),
+    on_its_way: z.number(),
+    payouts: z.number(),
+  })
+  .transform((row) => ({
+    state: "read",
+    amount: row.amount,
+    undecided: row.undecided,
+    onItsWay: row.on_its_way,
+    payouts: row.payouts,
+  }));
+
 export const openingReviewRow = z
   .object({
     outcome: z.literal("found"),
@@ -197,6 +217,9 @@ export const openingReviewRow = z
           parts: row.parts,
         })),
     ),
+    at_the_processor: z
+      .discriminatedUnion("read", [notReadRow, heldRow])
+      .nullish(),
     version: z.number(),
     versions: z.array(versionRow),
   })
@@ -218,6 +241,9 @@ export const openingReviewRow = z
     files: row.files,
     giftsBefore: row.gifts_before,
     openDisputes: row.open_disputes,
+    ...(row.at_the_processor !== undefined && {
+      atTheProcessor: row.at_the_processor,
+    }),
     version: row.version,
     versions: row.versions,
   }))

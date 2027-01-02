@@ -45,7 +45,7 @@ import {
   month,
   softClose,
 } from "../issue-3702/accounting-periods-harness";
-import { DISPUTES_MIGRATION } from "../issue-3702/dispute-books-harness";
+import { filesFrom, undoing } from "../issue-3702/books-files";
 import { commitOf, graphFrom } from "../issue-3702/missionary-gifts-harness";
 import type { Graph } from "../issue-3702/missionary-gifts-harness";
 import { released } from "../issue-3702/posted-gifts-harness";
@@ -353,11 +353,9 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           ).rows,
         );
 
-      const up = [FEES_MIGRATION, DISPUTES_MIGRATION].map(sqlOf).join("\n");
-
-      const down = [DISPUTES_MIGRATION, FEES_MIGRATION]
-        .map((name) => sqlOf(`rollback_${name}`))
-        .join("\n");
+      const later = filesFrom(FEES_MIGRATION);
+      const up = later.map(sqlOf).join("\n");
+      const down = undoing(later).map(sqlOf).join("\n");
 
       it("goes back and forward while the books hold nothing", async () => {
         const now = await definitions();

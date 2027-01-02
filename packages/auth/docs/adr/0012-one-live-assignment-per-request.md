@@ -116,6 +116,21 @@ passing database error must not have that effect.
    [plan section 12, WP2, "Interim rules until WP3"](../../../../docs/audits/core-crm-cms-database-target-architecture.md#wp2--membership-as-the-only-authority);
    AL-2675; JB12.
 
+   **Checkout on Core's donor host is the one exception** (2 January 2027,
+   AL-2676). A fund or a worker belongs to one organization, so the designation
+   decides and the person is not asked to. For the paths an app lists in
+   `designationPaths` (the donor app lists `/checkout`), and for a sign-in that
+   returns to one, the proxy's role check uses `donorAssignmentPerOrganization`:
+   it opens the page for a person with one live donor row at each of several
+   organizations, and still refuses two rows at one organization, no donor row
+   and a failed read. The proxy selects no organization and passes none on. The
+   gift commands read it from the designation and hold the person's live donor
+   row there (`private.lock_donor_assignment`), so a person with none gets
+   `403 no_donor_account`, as a person with one account elsewhere always did.
+   `sourceSiteId` and the referrer never choose. On an organization's own
+   address or verified name the exception does not apply. `selectAssignment`
+   and every portal page keep the rule above.
+
 ### What the request acts under
 
 9. **A signed-in person with no assignment is not authenticated for the

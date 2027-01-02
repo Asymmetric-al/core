@@ -594,7 +594,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
 
       const migration = (
         prefix: string,
-        name = "20270357366917_al1354_large_moves",
+        name = "20270357366923_al1354_large_moves",
       ) =>
         readFileSync(
           `supabase/migrations/${prefix}${name}.sql`,

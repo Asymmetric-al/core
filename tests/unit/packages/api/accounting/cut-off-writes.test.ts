@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { POST as START } from "../../../../../packages/api/src/admin/accounting";
 import { POST as CONFIRM_CORRECTIONS } from "../../../../../packages/api/src/admin/accounting/corrections";
 import { POST as RELEASE_COSTS } from "../../../../../packages/api/src/admin/accounting/cost-releases";
+import { POST as LINK_DESTINATION } from "../../../../../packages/api/src/admin/accounting/payout-destinations";
+import { POST as RELEASE_PAYOUTS } from "../../../../../packages/api/src/admin/accounting/payout-releases";
 import { POST as CONFIRM } from "../../../../../packages/api/src/admin/accounting/policy";
 import { POST as RELEASE_REFUNDS } from "../../../../../packages/api/src/admin/accounting/refund-releases";
 import { POST as RELEASE } from "../../../../../packages/api/src/admin/accounting/releases";
@@ -35,6 +37,21 @@ const RELEASED_COSTS = {
   reason: RELEASED.reason,
 };
 
+const RELEASED_PAYOUTS = {
+  factIds: [randomUUID()],
+  treatment: null,
+  reviewSha256: RELEASED.reviewSha256,
+  reason: RELEASED.reason,
+};
+
+const LINKED_DESTINATION = {
+  settlementAccountId: randomUUID(),
+  destinationId: "ba_checking",
+  bankAccountId: randomUUID(),
+  reason: "The last four digits are the same.",
+  expectedRevision: 0,
+};
+
 const CONFIRMED = {
   choices: {
     refunds: "within_contribution_income",
@@ -59,6 +76,18 @@ const WRITES = [
     RELEASE_COSTS,
     RELEASED_COSTS,
     "create_accounting_release",
+  ],
+  [
+    "a release of the payment processor's payouts",
+    RELEASE_PAYOUTS,
+    RELEASED_PAYOUTS,
+    "create_accounting_release",
+  ],
+  [
+    "the bank account of the payouts",
+    LINK_DESTINATION,
+    LINKED_DESTINATION,
+    "link_payout_destination",
   ],
   [
     "the start of the setup",

@@ -207,7 +207,7 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
       throw new Error("Missing page migration");
     }
 
-    const largeMoves = "20270357366917_al1354_large_moves";
+    const largeMoves = "20270357366923_al1354_large_moves";
     await db.query(down);
     await db.query(core("rollback_", largeMoves));
     await db.query(core("rollback_"));
