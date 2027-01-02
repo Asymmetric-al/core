@@ -8,6 +8,7 @@ import {
   setProofsSql,
 } from "../unit/acceptance/issue-2676/site-fixture";
 
+import { waitForHydratedControl } from "./helpers/auth-mail";
 import {
   createGivingWorld,
   journeyAccounts,
@@ -889,19 +890,10 @@ async function tabTo(page: Page, target: Locator, mostPresses: number) {
   await expect(target).toBeFocused();
 }
 
-test("AL-2671: at phone width a menu link to a place on the page, followed by keyboard, leaves the next Tab at that place and the page where it is", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+async function followGivingMenu(page: Page) {
   const menu = page.getByRole("dialog", { name: "Main navigation" });
-
-  const firstInPlace = supportPlace(page).getByRole("link", {
-    name: `Give to ${FRAME_WORDS.orgFund}`,
-  });
-
-  await page.goto(at("/"));
   await expectRouterKnowsEntry(page);
-  await expect(firstInPlace).toBeVisible();
+  await expect(orgFundLink(page)).toBeVisible();
 
   await tabTo(page, page.getByRole("button", { name: "Open menu" }), 6);
   await page.keyboard.press("Enter");
@@ -911,6 +903,101 @@ test("AL-2671: at phone width a menu link to a place on the page, followed by ke
 
   await expect(menu).toBeHidden();
   await expect(page).toHaveURL(at("/#support-our-ministry"));
+}
+
+async function openWithPendingFooter(page: Page) {
+  const response = await page.goto(at("/"));
+  const footer = page.getByRole("contentinfo");
+  const portal = footer.getByRole("link", { name: "Donor Portal" });
+  await waitForHydratedControl(portal);
+
+  const showFooter = await footer.evaluateHandle(
+    (ready, html) => {
+      const sent = new DOMParser().parseFromString(html, "text/html");
+      const pending = sent.querySelector(".app-root > footer");
+      const marker = pending?.previousElementSibling;
+
+      if (!pending || !(marker instanceof HTMLTemplateElement)) {
+        throw new Error("Expected the temporary footer in the initial page");
+      }
+
+      ready.replaceWith(marker, pending);
+
+      return () => {
+        marker.remove();
+        pending.replaceWith(ready);
+      };
+    },
+    (await response?.text()) ?? "",
+  );
+
+  return {
+    portal,
+    finish: async () => {
+      await showFooter.evaluate((show) => show());
+      await expect(portal).toBeVisible();
+    },
+  };
+}
+
+test("AL-2671: Giving menu lands at the list while the footer is still on its way", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { finish, portal } = await openWithPendingFooter(page);
+  await followGivingMenu(page);
+  await expect(portal).toHaveCount(0);
+
+  const distance = await page
+    .locator("#main-content #support-our-ministry")
+    .evaluate(
+      (place) =>
+        place.getBoundingClientRect().top -
+        Number.parseFloat(getComputedStyle(place).scrollMarginTop),
+    );
+
+  expect(Math.abs(Math.round(distance))).toBe(0);
+  await finish();
+  await expectPageRestsAtSupportPlace(page);
+});
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 600, height: 900 },
+  { width: 1920, height: 1080 },
+]) {
+  test(`AL-2671: in a window of ${viewport.width} by ${viewport.height} a footer that is still on its way keeps no more room than the finished one takes`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const { finish, portal } = await openWithPendingFooter(page);
+    await expectRouterKnowsEntry(page);
+    await expect(orgFundLink(page)).toBeVisible();
+
+    await page.evaluate(() => {
+      window.location.hash = "support-our-ministry";
+    });
+
+    await expect(page.locator("#support-our-ministry:target")).toBeVisible();
+    await expect(portal).toHaveCount(0);
+
+    const pageHeight = () =>
+      page.evaluate(() => document.documentElement.scrollHeight);
+
+    const pending = await pageHeight();
+    await finish();
+
+    expect(pending).toBeLessThanOrEqual(await pageHeight());
+  });
+}
+
+test("AL-2671: at phone width a menu link to a place on the page, followed by keyboard, leaves the next Tab at that place and the page where it is", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const firstInPlace = orgFundLink(page);
+  await page.goto(at("/"));
+  await followGivingMenu(page);
   await expectPageRestsAtSupportPlace(page);
   const restsAt = await page.evaluate(() => window.scrollY);
   expect(restsAt).toBeGreaterThan(0);
