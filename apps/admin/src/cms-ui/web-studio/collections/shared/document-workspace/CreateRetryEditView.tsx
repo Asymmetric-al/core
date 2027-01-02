@@ -44,6 +44,7 @@ export function CreateRetryEditView({
 }: DocumentViewClientProps & { collection: "forms" | "navigation" }) {
   const { id } = useDocumentInfo();
   const problem = useCreateProblem(`/${collection}`, id);
+  const isCorrecting = problem?.reason === "correcting";
 
   return (
     <NativeCollectionEditView
@@ -54,9 +55,8 @@ export function CreateRetryEditView({
           <>
             {props.BeforeDocumentMeta}
             <Alert
-              variant={
-                problem.reason === "correcting" ? "default" : "destructive"
-              }
+              variant={isCorrecting ? "default" : "destructive"}
+              role={isCorrecting ? "status" : "alert"}
               data-create-retry=""
             >
               <AlertDescription>{saveAdvice(problem)}</AlertDescription>

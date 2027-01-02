@@ -114,6 +114,7 @@ function byConvention(rows: LaneRow[], schema: "tenant_guard" | "platform") {
   expect(pre.failures).toEqual([]);
 
   return rows.flatMap((row) =>
+    row.fn !== "tenant_guard.erase_person(uuid,uuid,uuid,text)" &&
     row.owner === owner &&
     row.definer &&
     (pre.allowed.has(row.signature) ||

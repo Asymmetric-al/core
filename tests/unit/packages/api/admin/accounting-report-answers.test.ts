@@ -14,6 +14,10 @@ import {
   reportResultOf,
 } from "../../../../../packages/api/src/admin/accounting/reports-results";
 import {
+  reportGapsRow,
+  reportLinesRow,
+} from "../../../../../packages/api/src/admin/accounting/reports-rows";
+import {
   ACCOUNTING_REPORT_GAPS_READ,
   ACCOUNTING_REPORT_READ,
 } from "../../../../../packages/api/src/command-registry/accounting";
@@ -63,6 +67,7 @@ const FOUND = {
   outcome: "found",
   first_month: "2026-01-01",
   last_month: "2026-01-01",
+  period_revision: 4,
   mark: { entry_id: "e", entries: 1 },
   cash_definition: "accepted",
   roles: [{ account_role: "bank", account_class: "asset" }],
@@ -135,7 +140,7 @@ const REPORT = [
     "a report",
     said(FOUND),
     200,
-    `{"state":"found","report":${BOOKS},"firstMonth":"2026-01-01","lastMonth":"2026-01-01","mark":{"entryId":"e","entries":1},"cashDefinition":"accepted","roles":[{"accountRole":"bank","accountClass":"asset"}],"accounts":[{"accountId":"a","accountRole":"bank","number":"1000","name":"Bank","retired":false}],"funds":[{"fundId":"f","name":null,"closed":true}],"designations":[{"designationId":"d","name":"Repairs","amountCents":5}],"figures":[{"accountId":"a","fundId":"f","donorRestriction":"not_applicable","expenseFunction":null,"beforeCents":-1,"debitCents":2,"creditCents":3}]}}`,
+    `{"state":"found","report":${BOOKS},"firstMonth":"2026-01-01","lastMonth":"2026-01-01","periodRevision":4,"mark":{"entryId":"e","entries":1},"cashDefinition":"accepted","roles":[{"accountRole":"bank","accountClass":"asset"}],"accounts":[{"accountId":"a","accountRole":"bank","number":"1000","name":"Bank","retired":false}],"funds":[{"fundId":"f","name":null,"closed":true}],"designations":[{"designationId":"d","name":"Repairs","amountCents":5}],"figures":[{"accountId":"a","fundId":"f","donorRestriction":"not_applicable","expenseFunction":null,"beforeCents":-1,"debitCents":2,"creditCents":3}]}}`,
   ],
   [
     "months before the books",
@@ -231,6 +236,51 @@ describe("the answers of the two report reads", () => {
       ),
     };
   }
+
+  it("preserves the earlier report and its lines without a period revision", () => {
+    const { period_revision: _revision, ...earlier } = FOUND;
+    const given = reportAnswerOf(reportResultOf(said(earlier)));
+
+    expect(given).toMatchObject({
+      outcome: "answered",
+      answer: { state: "found" },
+    });
+    expect(given).not.toHaveProperty("answer.report.periodRevision");
+
+    const page = reportLinesRow.parse({
+      outcome: "found",
+      legal_entity_id: ENTITY,
+      newer: 0,
+      count: 0,
+      debits: 0,
+      credits: 0,
+      more: false,
+      lines: [],
+    });
+
+    expect(page).not.toHaveProperty("periodRevision");
+  });
+
+  it("keeps unreported counts distinct from zero through each upgrade", () => {
+    const {
+      fees_not_released: _fees,
+      payouts_not_released: _payouts,
+      ...first
+    } = GAPS_FOUND;
+
+    const fees = { ...first, fees_not_released: 0 };
+    const payouts = { ...fees, payouts_not_released: 0 };
+
+    expect(reportGapsRow.parse(first)).not.toHaveProperty("feesNotReleased");
+    expect(reportGapsRow.parse(fees)).toMatchObject({ feesNotReleased: 0 });
+    expect(reportGapsRow.parse(fees)).not.toHaveProperty("payoutsNotReleased");
+    expect(reportGapsRow.parse(payouts)).toMatchObject({
+      payoutsNotReleased: 0,
+    });
+    expect(
+      reportGapsRow.safeParse({ ...first, payouts_not_released: 1 }).success,
+    ).toBe(false);
+  });
 
   it.each(REPORT)(
     "gives %s through the report route, byte for byte",

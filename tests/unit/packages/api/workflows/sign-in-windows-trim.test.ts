@@ -9,6 +9,7 @@ vi.hoisted(() => {
 });
 
 const state = {
+  recoverIdentity: vi.fn(async () => undefined),
   trim: vi.fn<() => Promise<number>>(),
   trimCredentials: vi.fn<() => Promise<number>>(),
   scan: vi.fn(async () => ({
@@ -59,6 +60,7 @@ const receivedMail = {
 };
 
 const dispatchRecoveryScan = createDispatchRecoveryScan({
+  recoverIdentity: state.recoverIdentity,
   trimCredentials: state.trimCredentials,
   recoverMail: async () => receivedMail,
   requestSweeps: async () => ({ requested: 0, failed: 0 }),
@@ -79,6 +81,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", trimRequest);
   state.trim.mockReset().mockResolvedValue(4);
   state.trimCredentials.mockReset().mockResolvedValue(3);
+  state.recoverIdentity.mockClear();
   state.scan.mockReset();
   state.client.mockReset();
 });
@@ -128,6 +131,21 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
       refunds: { scanned: 0, adopted: 0, failed: 0, outcomes: [] },
       receivedMail,
     });
+  });
+
+  it("runs the identity sweep once and isolates its failures from the dispatch result", async () => {
+    const report = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    state.recoverIdentity.mockRejectedValueOnce(
+      new Error("private login error"),
+    );
+
+    const { result } = await oneTick();
+    expect(result).toMatchObject({ failed: 0 });
+    expect(state.recoverIdentity).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      "[auth] identity_cleanup_failed",
+    );
   });
 
   it("a trim that fails does not fail the scan, and is logged with a countable code (AL-2681 part C-2b fix round F2: the result also carries the refund sweep)", async () => {

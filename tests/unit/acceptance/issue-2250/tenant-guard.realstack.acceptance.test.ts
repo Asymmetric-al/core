@@ -125,6 +125,8 @@ const GRANTEES = `(select coalesce(string_agg(distinct case when a.grantee = 0 t
 const GUARD_REACH = readGuardReach();
 
 const RUN_BY_THEIR_OWNER_ONLY = new Set([
+  "public.erase_person",
+  "tenant_guard.erase_person",
   "public.create_imported_person",
   "tenant_guard.create_imported_person",
 ]);
