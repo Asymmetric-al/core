@@ -1,6 +1,6 @@
 -- Rollback for 20270357366942_al2687_accounting_names.sql.
 --
--- Restores the 22 functions byte for byte and drops the helper. Accounting then shows
+-- Restores the 23 functions byte for byte and drops the helper. Accounting then shows
 -- the profile's name of a protected worker again, so take this only to undo a fault.
 -- No stored fact is changed.
 
@@ -16,6 +16,7 @@ BEGIN
   FOR v_reader IN
     SELECT * FROM (VALUES
       ('private.accounting_staff_name(uuid,uuid)', '527e8b7edc634b86636b3457cdb30982'),
+      ('private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer)', '4041028af8ce04649068ae0e0ebed0c1'),
       ('private.bank_evidence_page(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', '20c40efcc8bc166266139be1a67cc024'),
       ('private.native_book_check_shown(text,integer)', '22b5b0350cadd597ec70e1439b0d9d70'),
       ('tenant_guard.read_accounting_book_changes(uuid,uuid)', '77d33b51ded7b8d1a59237f0090b7f39'),
@@ -58,6 +59,7 @@ DECLARE
 BEGIN
   FOR v_reader IN
     SELECT * FROM (VALUES
+      ('private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer)', 2, 'p_tenant_id'),
       ('private.bank_evidence_page(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', 1, 'p_tenant_id'),
       ('private.native_book_check_shown(text,integer)', 1, '(SELECT tenant_guard.current_tenant_id())')
     ) AS r (signature, times, tenant)
@@ -136,6 +138,7 @@ DECLARE
 BEGIN
   FOR v_reader IN
     SELECT * FROM (VALUES
+      ('private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer)', 'c694ac68b26baf383b749c9f064d77f2'),
       ('private.bank_evidence_page(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', '878844e3b8b2e40bd3a33a81d1dee3ad'),
       ('private.native_book_check_shown(text,integer)', '4e86aba49b29f8f575ca43c18af0f0bb'),
       ('tenant_guard.read_accounting_book_changes(uuid,uuid)', '4e90c714a344629b690d86ad3aff40f8'),

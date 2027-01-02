@@ -11,11 +11,13 @@
 --    This is the rule of the CRM notes (private.crm_note_author_names). Every other login
 --    keeps the name it has today. Outside the organization's own command it returns
 --    nothing.
--- 2. The 22 functions below ask it instead of private.profile_display_name(...), in 26
+-- 2. The 23 functions below ask it instead of private.profile_display_name(...), in 28
 --    places. Three of them came with the check after a restore (AL-3702) and a change of
---    books (AL-1051), and read_bank_evidence_changes(...) with the close of a year
---    (AL-3702). private.native_book_check_shown(...) is not told the organization, so it
---    asks for the one of the command. Nothing else in them changes: each must have the
+--    books (AL-1051), read_bank_evidence_changes(...) with the close of a year (AL-3702),
+--    and private.accounting_placed_gifts(...) with the gifts that staff placed (AL-3702):
+--    who took a payment in or changed its split, and who decided about it.
+--    private.native_book_check_shown(...) is not told the organization, so it asks for
+--    the one of the command. Nothing else in them changes: each must have the
 --    exact body and number of lookups, and only the start of the call is replaced.
 --    CREATE OR REPLACE keeps each owner, grant, setting and comment. It runs as the owner
 --    of each function, so tenant_guard may create in its schema until the last block ends.
@@ -24,12 +26,14 @@
 -- fields, and private.profile_display_name(...), which care and the agents also use.
 -- tenant_guard.read_expense_program(...), read_submitted_expenses(...) and
 -- read_reimbursements(...) already name a protected member this way, by any login of
--- theirs (AL-1184, AL-1185, AL-1212). Names of workers' funds were never shown in these
+-- theirs (AL-1184, AL-1185, AL-1212). So does
+-- private.field_account_close_summary(...), who closed a support cycle (AL-1148), with its
+-- own lookup, because Field Accounts never ask Accounting. Names of workers' funds were never shown in these
 -- readers.
 --
 -- Running release: the names stay text or null, so its code reads the same answers.
 --
--- Locks. Catalog locks on the 22 functions, bounded by lock_timeout = '5s'. No table.
+-- Locks. Catalog locks on the 23 functions, bounded by lock_timeout = '5s'. No table.
 --
 -- Recovery. This file runs in one transaction. A second run stops at CREATE FUNCTION
 -- with SQLSTATE 42723 (duplicate_function) and changes nothing. The check is true only
@@ -83,6 +87,7 @@ DECLARE
 BEGIN
   FOR v_reader IN
     SELECT * FROM (VALUES
+      ('private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer)', 'c694ac68b26baf383b749c9f064d77f2'),
       ('private.bank_evidence_page(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', '878844e3b8b2e40bd3a33a81d1dee3ad'),
       ('private.native_book_check_shown(text,integer)', '4e86aba49b29f8f575ca43c18af0f0bb'),
       ('tenant_guard.read_accounting_book_changes(uuid,uuid)', '4e90c714a344629b690d86ad3aff40f8'),
@@ -125,6 +130,7 @@ DECLARE
 BEGIN
   FOR v_reader IN
     SELECT * FROM (VALUES
+      ('private.accounting_placed_gifts(uuid,uuid,date,uuid,boolean,integer)', 2, 'p_tenant_id'),
       ('private.bank_evidence_page(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', 1, 'p_tenant_id'),
       ('private.native_book_check_shown(text,integer)', 1, '(SELECT tenant_guard.current_tenant_id())')
     ) AS r (signature, times, tenant)
