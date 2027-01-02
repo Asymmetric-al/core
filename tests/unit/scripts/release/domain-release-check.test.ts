@@ -622,10 +622,26 @@ describe("AL-2676 domain release check: the release command", () => {
       }
 
       if (url.pathname.endsWith("/api/health")) {
+        if (
+          serveUnderPaths &&
+          (url.hostname.startsWith("admin.") ||
+            url.hostname.startsWith("missionary."))
+        ) {
+          return new Response(null, { status: 403 });
+        }
+
+        let surface = url.hostname.split(".")[0];
+
+        if (url.pathname.startsWith("/admin/")) {
+          surface = "admin";
+        } else if (url.pathname.startsWith("/missionary/")) {
+          surface = "missionary";
+        }
+
         return Response.json({
           status: "ok",
           observability: {
-            surface: url.hostname.split(".")[0],
+            surface,
             release: { commit: RELEASE_SHA },
           },
         });
@@ -828,7 +844,7 @@ describe("AL-2676 domain release check: the release command", () => {
     );
   });
 
-  it("asks the dashboards under their paths when the release serves them there", async () => {
+  it("routes prefixed dashboard health through the donor front and keeps migration health on each project when serving under paths", async () => {
     const request = hosted({ serveUnderPaths: true });
 
     await runCli(
@@ -839,8 +855,24 @@ describe("AL-2676 domain release check: the release command", () => {
     );
 
     const asked = request.mock.calls.map(([input]) => urlOf(input));
-    expect(asked).toContain("https://admin.asymmetric.al/admin/api/health");
+    expect(asked).toContain("https://donor.asymmetric.al/admin/api/health");
+    expect(asked).toContain(
+      "https://donor.asymmetric.al/missionary/api/health",
+    );
     expect(asked).toContain("https://donor.asymmetric.al/api/health");
+    expect(asked).toContain(
+      "https://admin.asymmetric.al/admin/api/health/migrations",
+    );
+    expect(asked).toContain(
+      "https://missionary.asymmetric.al/missionary/api/health/migrations",
+    );
+    expect(asked).toContain(
+      "https://donor.asymmetric.al/api/health/migrations",
+    );
+    expect(asked).not.toContain("https://admin.asymmetric.al/admin/api/health");
+    expect(asked).not.toContain(
+      "https://missionary.asymmetric.al/missionary/api/health",
+    );
   });
 
   it("says in words when sign-in itself was not proved", async () => {

@@ -940,7 +940,7 @@ name, an IP address, a local name, plain `http`, a port or a path in
 
 **What it checks**
 
-- **Health:** `/api/health` and `/api/health/migrations` on the three production names.
+- **Health:** `/api/health` and `/api/health/migrations` on the three production names. With `CORE_SERVE_UNDER_PATHS=1`, `/admin/api/health` and `/missionary/api/health` are requested through the donor front (so the front stamps them for dashboard admission), while each project's `/api/health/migrations` stays on that project's own origin.
 - **Sign-in on Core's name:** `/login` on the donor name answers a page. With the test account it also signs in, reads the session and signs out. A sign-out that fails is a failure, because the test session may still be open. So is a sign-in whose answer is lost: the failure then says to check the test account and end its sessions.
 - **The website:** the public page answers `200` with HTML and sets no cookie, once without cookies and once with made-up session cookies. Every address in `SITE_REFUSALS` (`scripts/release/domain-release-check.mjs`) answers `404` with `no-store`, no `Location` and no cookie. The list starts with the activation proof's own (`packages/api/src/domains/website-refusals.ts`) and uses its rule. It asks:
   - sign-in and recovery pages: `GET /login`, `/register`, `/forgot-password`;

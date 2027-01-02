@@ -374,12 +374,13 @@ async function checkHealth({
   ask,
   app,
   base,
+  healthBase = base,
   pathPrefix,
   bypassSecret,
   expected,
 }) {
   const [health, migrations] = await Promise.all([
-    ask(base, `${pathPrefix}/api/health`),
+    ask(healthBase, `${pathPrefix}/api/health`),
     ask(base, `${pathPrefix}/api/health/migrations`, {
       headers: bypassSecret
         ? { "x-vercel-protection-bypass": bypassSecret }
@@ -388,7 +389,7 @@ async function checkHealth({
   ]);
 
   const problems = {
-    "/api/health": healthProblem(health, { app, base, expected }),
+    "/api/health": healthProblem(health, { app, base: healthBase, expected }),
     "/api/health/migrations": migrationProblem(migrations, {
       app,
       base,
@@ -606,16 +607,19 @@ export async function runDomainReleaseCheck(options) {
 
   const [health, signIn, website] = await Promise.all([
     Promise.all(
-      Object.entries(core).map(([app, base]) =>
-        checkHealth({
+      Object.entries(core).map(([app, base]) => {
+        const pathPrefix = pathPrefixes[app] ?? "";
+
+        return checkHealth({
           ask,
           app,
           base,
-          pathPrefix: pathPrefixes[app] ?? "",
+          healthBase: serveUnderPaths && pathPrefix ? core.donor : base,
+          pathPrefix,
           bypassSecret: bypassSecrets[app],
           expected: { sha, projectRef, serveUnderPaths },
-        }),
-      ),
+        });
+      }),
     ),
     checkSignIn({
       ask,
