@@ -50,7 +50,6 @@ import {
   useState,
 } from "react";
 
-import { runDetached } from "../../../../../lib/detached";
 import { isJsonBodyArray, isString } from "../../../../../lib/value-guards";
 import { sameInstant } from "../../../../cms/stale-document";
 import { isLockedByAnotherEditor } from "../../collections/shared/document-workspace/editor-state";
@@ -66,8 +65,9 @@ import {
   rowsFromFields,
   updateRow,
 } from "./menu-editor";
-import { MenuDestination, useMenuPages } from "./MenuDestination";
+import { MenuDestination } from "./MenuDestination";
 import { FROM_MENU, useMenuPlacements } from "./menu-placements";
+import { useMenuPages } from "./use-menu-pages";
 import { UndoRemoval } from "../../collections/shared/document-workspace/UndoRemoval";
 
 import type { MenuAction, MenuGroup, MenuRow } from "./menu-editor";
@@ -347,51 +347,19 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const groups = items.filter((item) => item.kind === "group");
   const button = items.find((item) => item.kind === "link" && item.prominent);
 
-  const pages = useMenuPages(site);
   const updatedAt: unknown = data?.updatedAt;
   const savedAt = isString(updatedAt) ? updatedAt : null;
+  const linkedPages = links.flatMap(({ page }) => (page ? [page] : []));
 
-  const refusedPage = Object.entries(fields).find(
-    ([path, { valid }]) => path.endsWith(".page") && valid === false,
-  )?.[1];
-
-  const readPagesAgain = useEffectEvent(async () => {
-    const first = pages.isPending ? await pages.refetch() : null;
-
-    if (!first?.isPending) {
-      await pages.refetch();
-    }
+  const pages = useMenuPages(site, linkedPages, {
+    savedAt,
+    refusedPage: Object.entries(fields).find(
+      ([path, { valid }]) => path.endsWith(".page") && valid === false,
+    )?.[1],
   });
-
-  const isPageMissing = links.some((item) =>
-    Boolean(item.page && pages.choices?.every((page) => page.id !== item.page)),
-  );
-
-  const recheckAfterSave = useEffectEvent(() => {
-    if (isPageMissing || pages.isFetching) {
-      runDetached(readPagesAgain());
-    }
-  });
-
-  const checkedSave = useRef(savedAt);
-
-  useEffect(() => {
-    if (refusedPage) {
-      runDetached(readPagesAgain());
-    }
-  }, [refusedPage]);
-
-  useEffect(() => {
-    if (checkedSave.current !== savedAt) {
-      checkedSave.current = savedAt;
-      recheckAfterSave();
-    }
-  }, [savedAt]);
 
   const publication = usePagePublication(
-    links.flatMap((item) =>
-      item.page ? [{ id: item.page, updatedAt: null }] : [],
-    ),
+    linkedPages.map((page) => ({ id: page, updatedAt: null })),
   );
 
   const full = items.length >= limit;

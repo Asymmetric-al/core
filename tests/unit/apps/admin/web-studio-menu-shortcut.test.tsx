@@ -83,6 +83,7 @@ const guide = {
 type Server = {
   pages: (typeof page)[];
   listed: Promise<undefined> | null;
+  listStatus: number;
   lists: number;
   withdrawn: boolean;
   home: boolean;
@@ -96,6 +97,7 @@ type Server = {
 const working: Server = {
   pages: [page],
   listed: null,
+  listStatus: 200,
   lists: 0,
   withdrawn: false,
   home: false,
@@ -188,10 +190,10 @@ beforeEach(() => {
 
     if (pathname.endsWith("/api/pages")) {
       server.lists += 1;
-      const docs = server.pages;
+      const { pages: docs, listStatus: status } = server;
       await server.listed;
 
-      return Response.json({ docs, hasNextPage: false });
+      return Response.json({ docs, hasNextPage: false }, { status });
     }
 
     return await studio(input, init);
@@ -601,6 +603,15 @@ const press = (name: string) =>
 
 const target = (id: string) => ({ page: id, sitePath: null });
 
+async function renameGuideAndSave(label: string) {
+  fireEvent.change(row(/^Link 2/).getByRole("textbox", { name: "Label" }), {
+    target: { value: label },
+  });
+  await pass(100);
+  press("Save");
+  await pass(500);
+}
+
 async function saveWithRefusal(path: string) {
   network.answers.push(
     failed(400, {
@@ -615,12 +626,7 @@ async function saveWithRefusal(path: string) {
     }),
   );
 
-  fireEvent.change(row(/— Guide$/).getByRole("textbox", { name: "Label" }), {
-    target: { value: "Our guide" },
-  });
-  await pass(100);
-  press("Save");
-  await pass(500);
+  await renameGuideAndSave("Our guide");
 }
 
 test.each([
@@ -737,29 +743,77 @@ test("leaves a link unmarked when a list from before an accepted save arrives af
   expect(marked()).toEqual([]);
 });
 
-test("reads the pages again when a save is accepted before their first list arrives", async () => {
+async function saveDuringFirstList(pages: Server["pages"], names: string[]) {
   const first = Promise.withResolvers<undefined>();
-  server.pages = [guide];
+  server.pages = pages;
   server.listed = first.promise;
   await openMenu("", [
     link("a", "Team", target(PAGE)),
     link("b", "Guide", target(guide.id)),
   ]);
 
+  for (const name of names) {
+    await renameGuideAndSave(name);
+  }
+
+  expect(network.saves).toHaveLength(names.length);
+  expect(server.lists).toBe(1);
   server.pages = [page, guide];
   server.listed = null;
-  fireEvent.change(row(/— Guide$/).getByRole("textbox", { name: "Label" }), {
-    target: { value: "Our guide" },
-  });
-  await pass(100);
-  press("Save");
-  await pass(500);
-  expect(network.saves).toHaveLength(1);
 
+  return first;
+}
+
+test("keeps loading instead of calling a page gone until a list from after the accepted save arrives", async () => {
+  const first = await saveDuringFirstList([guide], ["Our guide"]);
+  const second = Promise.withResolvers<undefined>();
+  server.listed = second.promise;
   first.resolve(undefined);
   await pass(500);
+  expect(server.lists).toBe(2);
   expect(marked()).toEqual([]);
+  expect(row(/— Team$/).getByText(/^Loading the page/)).toBeTruthy();
+
+  second.resolve(undefined);
+  await pass(500);
+  expect(row(/— Team$/).getByText("Team · /team")).toBeTruthy();
+  expect(row(/— Team$/).queryByText(/^Loading the page/)).toBeNull();
 });
+
+test("says that a list failed instead of calling a page gone when none from after the accepted save arrives", async () => {
+  const first = await saveDuringFirstList([guide], ["Our guide"]);
+  server.listStatus = 503;
+  first.resolve(undefined);
+  await pass(500);
+  expect(server.lists).toBe(2);
+  expect(marked()).toEqual([]);
+  expect(
+    row(/— Team$/).getByText(/^We couldn’t load the page’s title and address/),
+  ).toBeTruthy();
+
+  server.listStatus = 200;
+  await renameGuideAndSave("The guide");
+  expect(server.lists).toBe(3);
+  expect(row(/— Team$/).getByText("Team · /team")).toBeTruthy();
+});
+
+test.each([
+  ["once more when it lacks a linked page", [guide], 2],
+  ["only then when it has every linked page", [page, guide], 1],
+])(
+  "ten saves during the first list read the pages %s",
+  async (_, pages, lists) => {
+    const first = await saveDuringFirstList(
+      pages,
+      Array.from({ length: 10 }, (_item, index) => `Guide ${index + 1}`),
+    );
+
+    first.resolve(undefined);
+    await pass(500);
+    expect(server.lists).toBe(lists);
+    expect(row(/— Team$/).getByText("Team · /team")).toBeTruthy();
+  },
+);
 
 test("asks for no more pages once the editor is closed", async () => {
   const first = Promise.withResolvers<undefined>();
