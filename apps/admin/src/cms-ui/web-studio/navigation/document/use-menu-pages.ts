@@ -127,10 +127,7 @@ export function useMenuPages(
     isPending,
     isReadAfterSave: data?.savedAt === savedAt,
     hasFailedAfterRefusal:
-      isError &&
-      !isFetching &&
-      refusal.savedAt === savedAt &&
-      data?.refusals !== refusals,
+      isError && refusal.savedAt === savedAt && data?.refusals !== refusals,
     refetch,
   };
 }
