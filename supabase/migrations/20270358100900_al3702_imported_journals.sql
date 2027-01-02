@@ -142,6 +142,29 @@ GRANT EXECUTE ON FUNCTION private.accounting_journal_lines(JSONB,BOOLEAN) TO ten
 COMMENT ON FUNCTION private.accounting_journal_lines(JSONB,BOOLEAN) IS
   'What remains per account, Fund, function, region, restriction, key and worker (AL-3702).';
 
+-- A correction to the classification leaves the bill itself unchanged.
+-- Only a move inside accounts and Funds needs the finer comparison.
+CREATE FUNCTION private.accounting_bill_lines(p_balance JSONB)
+RETURNS JSONB LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
+  WITH net AS (
+    SELECT l."accountId", l."fundId", l.purpose, l.region,
+           GROUPING(l.purpose) AS level, pg_catalog.sum(l.cents) AS cents
+      FROM pg_catalog.jsonb_to_recordset(p_balance) AS l(
+        "accountId" UUID, "fundId" UUID, purpose TEXT, region TEXT, cents NUMERIC)
+     GROUP BY l."accountId", l."fundId", GROUPING SETS ((), (l.purpose, l.region))
+    HAVING pg_catalog.sum(l.cents) <> 0
+  )
+  SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+           'accountId', n."accountId", 'fundId', n."fundId", 'purpose', n.purpose,
+           'region', n.region, 'cents', n.cents)
+           ORDER BY n."accountId", n."fundId", n.purpose, n.region)
+    FROM net AS n GROUP BY n.level ORDER BY n.level DESC LIMIT 1;
+$$;
+REVOKE ALL ON FUNCTION private.accounting_bill_lines(JSONB) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_bill_lines(JSONB) TO tenant_guard;
+COMMENT ON FUNCTION private.accounting_bill_lines(JSONB) IS
+  'Compare a bill by account and Fund, or an internal move by function and region (AL-3702).';
+
 CREATE FUNCTION private.accounting_journal_matches(
   p_tenant_id UUID, p_entity UUID, p_plans JSONB[], p_undo UUID DEFAULT NULL, p_lines JSONB DEFAULT NULL
 )
@@ -179,7 +202,7 @@ LANGUAGE sql STABLE SET search_path = '' SET jit = off AS $$
      WHERE a.parent IS NULL AND r.balance IS NOT NULL
   ), asked AS MATERIALIZED (
     -- An accrual's offset carries the reference of the original day.
-    SELECT p.*,p.ref<>p.journal_day::TEXT AND NOT (
+    SELECT p.*,private.accounting_bill_lines(p.balance) AS bill,p.ref<>p.journal_day::TEXT AND NOT (
       (p.date_order IS DISTINCT FROM 'ymd' AND p.ref ~ '^[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{4}$'
        AND (COALESCE(p.date_order,'dmy')='dmy' AND pg_catalog.translate(p.ref,'./-','')=pg_catalog.to_char(p.journal_day,'DDMMYYYY')
          OR COALESCE(p.date_order,'mdy')='mdy' AND pg_catalog.translate(p.ref,'./-','')=pg_catalog.to_char(p.journal_day,'MMDDYYYY')))
@@ -241,15 +264,19 @@ LANGUAGE sql STABLE SET search_path = '' SET jit = off AS $$
     SELECT c.root,e.id,c.depth+1 FROM chain c
       JOIN private.accounting_entries e ON e.tenant_id=p_tenant_id AND e.corrects_entry_id=c.id
   ), amounts AS (
-    SELECT c.root,pg_catalog.sum(COALESCE(l.debit_amount,-l.credit_amount)) AS net
+    SELECT c.root,GROUPING(l.expense_function,l.donor_restriction) AS level,
+           pg_catalog.sum(COALESCE(l.debit_amount,-l.credit_amount)) AS net
       FROM chain c JOIN private.accounting_entry_lines l ON l.tenant_id=p_tenant_id AND l.entry_id=c.id
-     GROUP BY c.root,l.account_id,l.fund_id,l.expense_function,l.activity_region,l.donor_restriction,l.restriction_key,l.missionary_id
+     GROUP BY c.root,l.account_id,l.fund_id, GROUPING SETS (
+       (), (l.expense_function,l.activity_region),
+       (l.expense_function,l.activity_region,l.donor_restriction,l.restriction_key,l.missionary_id))
   ), possible AS MATERIALIZED (
-    SELECT root FROM amounts GROUP BY root
+    SELECT root FROM amounts GROUP BY root,level
     HAVING pg_catalog.sum(net) FILTER (WHERE net>0) IN (
       SELECT pg_catalog.sum(l.cents) FROM asked a
-       CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(a.balance) l(cents NUMERIC)
-       WHERE l.cents>0 GROUP BY a.n,a.side)
+       CROSS JOIN LATERAL (VALUES (a.balance,1),(a.bill,2)) AS b(lines,level)
+       CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(b.lines) l(cents NUMERIC)
+       WHERE l.cents>0 GROUP BY a.n,a.side,b.level)
     UNION
     SELECT id FROM named
     UNION
@@ -265,6 +292,8 @@ LANGUAGE sql STABLE SET search_path = '' SET jit = off AS $$
      GROUP BY c.root
   ), standing AS MATERIALIZED (
     SELECT t.*,e.entry_date AS day,private.accounting_journal_key(e.reference) AS ref,
+           private.accounting_bill_lines(t.balance) AS bill,
+           e.origin='by_hand' AND j.entry_id IS NULL AS by_hand,
            COALESCE(j.separate_from,e.hand_separate_from) AS separate_from,i.source_key AS source,
            j.entry_id,j.turn_id,e.reference,j.facts,j.lines_sha256,e.entry_kind AS kind,
            EXISTS (SELECT 1 FROM private.accounting_entries x
@@ -280,25 +309,27 @@ LANGUAGE sql STABLE SET search_path = '' SET jit = off AS $$
                   WHEN same.content THEN 'already_imported' ELSE 'reference_changed' END
                 WHEN p.id IS NOT NULL THEN 'payment_booked' ELSE 'same_journal' END AS reason,
            CASE WHEN p_undo IS NOT NULL THEN
-                  CASE WHEN a.day=s.day AND a.balance=s.balance THEN 'amounts'
+                  CASE WHEN a.day=s.day AND (a.balance=s.balance OR same.bill) THEN 'amounts'
                        WHEN p.id IS NOT NULL THEN 'payment' ELSE 'reference' END
                 WHEN a.day<>s.day THEN 'date' WHEN a.original<>s.lines_sha256 THEN 'lines'
                 WHEN a.kind<>s.kind THEN 'kind' WHEN NOT s.facts @> a.facts THEN 'payment' ELSE 'offset' END AS difference
       FROM asked a CROSS JOIN standing s
       LEFT JOIN payments p ON p.n=a.n AND p.entry_id=s.root
       CROSS JOIN LATERAL (SELECT (a.day,a.original,a.kind,a.paired)=(s.day,s.lines_sha256,s.kind,s.turn_id IS NOT NULL)
-                      AND s.facts @> a.facts AND NOT s.corrected AS content) same
+                      AND s.facts @> a.facts AND NOT s.corrected AS content,
+                   (s.by_hand OR (a.own IS NOT NULL AND a.journal IS NULL))
+                     AND (a.ref IS NULL OR s.ref IS NULL OR a.ref=s.ref)
+                     AND a.bill=s.bill AS bill) same
      WHERE (p_undo IS NULL OR (
          -- An import and its offset share a journal. Two entries by hand have
          -- no journal id, so compare their roots and the bill being restored.
          (a.journal IS DISTINCT FROM s.entry_id
           OR (a.journal IS NULL AND s.entry_id IS NULL AND a.own <> s.root
-              AND a.day=s.day AND a.balance=s.balance
-              AND (a.ref IS NULL OR s.ref IS NULL OR a.ref=s.ref)))
+              AND a.day=s.day AND same.bill))
          AND NOT COALESCE(s.root=ANY(a.separate) OR a.own=ANY(s.separate_from),FALSE)))
        AND ((a.source=s.source AND a.ref=s.ref AND a.side=1 AND (s.root=s.entry_id OR s.corrected))
          OR (a.day=s.day AND a.ref=s.ref AND a.meaningful)
-         OR (a.day=s.day AND a.balance=s.balance)
+         OR (a.day=s.day AND (a.balance=s.balance OR same.bill))
          OR p.id IS NOT NULL)
   )
   SELECT h.n,h.reason,h.latest,
@@ -355,6 +386,7 @@ DECLARE
   v_checked RECORD;
   v_matches JSONB;
   v_history JSONB;
+  v_bill JSONB;
 BEGIN
   SELECT * INTO v_checked
     FROM private.native_entry_check(
@@ -368,42 +400,40 @@ BEGIN
     RETURN;
   END IF;
 
-  -- A change of wording or region cannot distinguish the same bill. Follow all
-  -- corrections, and show only the latest entry of each chain whose money still stands.
-  WITH RECURSIVE chain(root, id, depth) AS (
-    SELECT e.id, e.id, 0 FROM private.accounting_entries AS e
+  v_bill := private.accounting_bill_lines(private.accounting_journal_lines(lines));
+
+  -- Follow the corrections to the latest standing entry. Keep the history
+  -- of a named bill and of a matching charge even if it was taken back.
+  WITH RECURSIVE chain(root, id, depth, named) AS (
+    SELECT e.id, e.id, 0, e.reference IS NOT NULL AND entry.reference IS NOT NULL
+      FROM private.accounting_entries AS e
      WHERE e.tenant_id = p_tenant_id AND e.legal_entity_id = p_legal_entity_id
        AND e.native_preparation = entry.native_preparation
        AND e.entry_date = entry.entry_date AND e.corrects_entry_id IS NULL
        AND (e.reference IS NULL OR entry.reference IS NULL
             OR private.accounting_journal_key(e.reference) = private.accounting_journal_key(entry.reference))
     UNION ALL
-    SELECT c.root, e.id, c.depth + 1 FROM chain AS c
+    SELECT c.root, e.id, c.depth + 1, c.named FROM chain AS c
       JOIN private.accounting_entries AS e ON e.tenant_id = p_tenant_id AND e.corrects_entry_id = c.id
-  ), amounts AS (
-    SELECT c.root, l.account_id, l.fund_id, l.expense_function,
-           pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) AS net
+  ), parts AS (
+    SELECT c.*, pg_catalog.jsonb_build_object(
+             'accountId', l.account_id, 'fundId', l.fund_id, 'purpose', l.expense_function,
+             'region', l.activity_region, 'cents', COALESCE(l.debit_amount, -l.credit_amount)) AS line
       FROM chain AS c JOIN private.accounting_entry_lines AS l
         ON l.tenant_id = p_tenant_id AND l.entry_id = c.id
-     GROUP BY c.root, l.account_id, l.fund_id, l.expense_function
-    UNION ALL
-    SELECT NULL::UUID, l.account_id, l.fund_id, l.expense_function,
-           pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount))
-      FROM pg_catalog.jsonb_to_recordset(lines) AS l(
-             account_id UUID, fund_id UUID, expense_function TEXT, debit_amount BIGINT, credit_amount BIGINT)
-     GROUP BY l.account_id, l.fund_id, l.expense_function
-  ), balances AS (
-    SELECT a.root, pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(a.account_id, a.fund_id, a.expense_function, a.net)
-             ORDER BY a.account_id, a.fund_id, a.expense_function) AS balance
-      FROM amounts AS a WHERE a.net <> 0 GROUP BY a.root
+  ), balances AS MATERIALIZED (
+    SELECT c.root, private.accounting_bill_lines(pg_catalog.jsonb_agg(c.line)) AS bill,
+           c.named OR (pg_catalog.max(c.depth) > 0 AND
+             private.accounting_bill_lines(pg_catalog.jsonb_agg(c.line) FILTER (WHERE c.depth = 0)) = v_bill) AS known
+      FROM parts AS c GROUP BY c.root, c.named
   ), latest AS (
     SELECT DISTINCT ON (c.root) c.root, c.id FROM chain AS c ORDER BY c.root, c.depth DESC
   )
   SELECT COALESCE(pg_catalog.jsonb_agg(l.id ORDER BY l.id) FILTER (
-           WHERE b.balance = (SELECT a.balance FROM balances AS a WHERE a.root IS NULL)), '[]'::JSONB),
-         pg_catalog.jsonb_agg(l.id ORDER BY l.id)
+           WHERE b.bill = v_bill), '[]'::JSONB),
+         pg_catalog.jsonb_agg(l.id ORDER BY l.id) FILTER (WHERE b.known OR b.bill = v_bill)
     INTO v_matches, v_history
-    FROM latest AS l LEFT JOIN balances AS b ON b.root = l.root;
+    FROM latest AS l JOIN balances AS b ON b.root = l.root;
 
   IF v_history IS NOT NULL OR p_request ? 'separate' THEN
     basis_sha256 := private.accounting_journal_digest(

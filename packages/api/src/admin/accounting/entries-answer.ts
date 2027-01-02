@@ -456,7 +456,7 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "Your organization asks for two people here. Asym can’t yet pass an entry to a second person, so this one can’t be posted.",
   entry_unknown: "This entry isn’t in these books.",
   same_by_hand:
-    "The same day, reference, accounts, funds and amounts are already in the books. If this is a separate event, say so below.",
+    "The same day, accounts, funds and amounts are already in the books. If this is a separate event, say so below.",
   separate_changed:
     "The earlier entry changed. Go back and check this entry again.",
   entry_replaced: "An entry with the same day and amounts is in the books.",

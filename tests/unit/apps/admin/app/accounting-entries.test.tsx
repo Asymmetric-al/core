@@ -1105,6 +1105,9 @@ describe("AL-3702: an entry by hand", () => {
       ],
     });
     const view = await checking();
+    expect(view.container.textContent).toContain(
+      "The same day, accounts, funds and amounts are already in the books.",
+    );
     expect(view.getByRole("button", { name: "Open that entry" })).toBeTruthy();
     expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
     answers.check = checked({});

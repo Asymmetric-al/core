@@ -65,6 +65,7 @@ import {
   accountFor,
 } from "./chart-of-accounts-harness";
 import { decided, NO_WORDS_TO_A_FUND } from "./missionary-gifts-harness";
+import { confirmNativePolicy } from "./native-books-harness";
 import { postedFor, released, sqlOf } from "./posted-gifts-harness";
 import { behindTheGuards, faultsIn } from "./restore-check-harness";
 import { restrictionBooks, WITH } from "./restrictions-harness";
@@ -183,6 +184,12 @@ const opposite = ([program, management]: Split): Split => [
 const equalSplit = (a: Split, b: Split) => a[0] === b[0] && a[1] === b[1];
 const empty = (split: Split) => equalSplit(split, [0, 0]);
 
+const sameBill = (a: Split, b: Split) => {
+  const total = a[0] + a[1];
+
+  return total === 0 ? equalSplit(a, b) : total === b[0] + b[1];
+};
+
 const hasCorrection = (all: Booking[], book: Booking) =>
   all.some(
     (other) => other.journal === book.journal && other.root !== other.latest,
@@ -222,12 +229,18 @@ function offer(
     }
 
     const named = ref !== day && ref === held.ref;
+    const manual = !held.from && (!held.ref || held.ref === ref);
 
     if (
-      (held.day === day && (named || equalSplit(held.net, money))) ||
+      (held.day === day &&
+        (named ||
+          equalSplit(held.net, money) ||
+          (manual && sameBill(held.net, money)))) ||
       (paired &&
         held.day === month(0) &&
-        (named || equalSplit(held.net, opposite(money))))
+        (named ||
+          equalSplit(held.net, opposite(money)) ||
+          (manual && sameBill(held.net, opposite(money)))))
     ) {
       ask.add(held);
     }
@@ -266,7 +279,7 @@ function conflicts(books: Booking[], book: Booking, after: Split) {
       return (
         other.day === book.day &&
         (!book.ref || !other.ref || shared) &&
-        equalSplit(other.net, after)
+        sameBill(other.net, after)
       );
     }
 
@@ -279,7 +292,11 @@ function conflicts(books: Booking[], book: Booking, after: Split) {
     return (
       identity ||
       (other.day === book.day &&
-        (equalSplit(other.net, after) || (shared && book.ref !== day)))
+        (equalSplit(other.net, after) ||
+          (shared && book.ref !== day) ||
+          ((!book.from || !other.from) &&
+            (!book.ref || !other.ref || shared) &&
+            sameBill(other.net, after))))
     );
   });
 }
@@ -1673,7 +1690,7 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       .flatMap((book) =>
         book.day === day &&
         (!ref || !book.ref || book.ref === ref) &&
-        equalSplit(book.net, money)
+        sameBill(book.net, money)
           ? [book.latest]
           : [],
       )
@@ -3392,6 +3409,195 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
         });
       }),
   );
+
+  it.each(["function", "region"])(
+    "checks the same bill after changing its %s, with and without a reference",
+    async (choice) =>
+      await run(async (b) => {
+        await confirmNativePolicy(db, b.org, {
+          foreign_activity_location: "where_the_work_was_done",
+        });
+        const first = await posted(db, b.org, entryOf(b));
+
+        const classification =
+          choice === "function"
+            ? { expense_function: "management" }
+            : { activity_region: "europe" };
+
+        for (const reference of ["INV-204", null]) {
+          const again = entryOf(b, {
+            reference,
+            lines: [
+              handLine(b.expense, b.general, "debit", 12_500, classification),
+              handLine(b.bank, b.general, "credit", 12_500),
+            ],
+          });
+
+          await expect(previewHand(db, b.org, again)).resolves.toMatchObject({
+            refusals: [{ reason: "same_by_hand", entry_id: first }],
+          });
+        }
+      }),
+  );
+
+  it.each(["check", "restore"])(
+    "compares randomized bills by hand and file after a change of function or region at %s",
+    async (action) =>
+      await run(async (b) => {
+        await confirmNativePolicy(db, b.org, {
+          foreign_activity_location: "where_the_work_was_done",
+        });
+        const { pick } = sequence(361);
+
+        for (const route of ["hand to hand", "file to hand", "hand to file"]) {
+          for (const changed of ["function", "region"]) {
+            for (const missing of [false, true]) {
+              await db.query("SAVEPOINT history");
+              const firstByFile = route === "file to hand";
+              const againByFile = route === "hand to file";
+              const amount = pick([12_500, 7700, 100_000, 1305]);
+              const ref = pick(["INV-204", "Office rent", "Utilities"]);
+              const reference = missing ? null : ref;
+              const file = fileOf(b, [rent(ref, amount)]);
+
+              const first = firstByFile
+                ? idOf(await postFile(db, b, file))
+                : await posted(
+                    db,
+                    b.org,
+                    entryOf(b, {
+                      reference,
+                      lines: spending(b, b.general, amount),
+                    }),
+                  );
+
+              const purpose = changed === "function" ? "management" : "program";
+
+              const region =
+                changed === "region"
+                  ? pick(["europe", "south_asia"])
+                  : "united_states";
+
+              const asked = entryOf(b, {
+                reference,
+                lines: [
+                  handLine(b.expense, b.general, "debit", amount, {
+                    expense_function: purpose,
+                    activity_region: region,
+                  }),
+                  handLine(b.bank, b.general, "credit", amount),
+                ],
+              });
+
+              const another = fileOf(b, [
+                {
+                  ...rent(ref, amount),
+                  lines: [
+                    {
+                      ...line(
+                        2,
+                        "cost",
+                        amount,
+                        "A",
+                        purpose === "program" ? "P" : "M",
+                      ),
+                      region,
+                    },
+                    line(3, "cash", -amount),
+                  ],
+                },
+              ]);
+
+              const path = [route, changed, reference, amount].join(" ");
+
+              const check = async () => {
+                if (action === "restore") {
+                  const back = await posted(db, b.org, reversing(first));
+
+                  const replacement = againByFile
+                    ? idOf(await postFile(db, b, another))
+                    : await posted(db, b.org, asked);
+
+                  const result = await previewHand(db, b.org, reversing(back));
+
+                  return {
+                    found: result.refusals,
+                    answer: { reason: "entry_replaced", entry_id: replacement },
+                  };
+                }
+
+                if (againByFile) {
+                  const result = await preview(db, b, another);
+
+                  return {
+                    found: result.problems,
+                    answer: { reason: "same_journal", entryId: first },
+                  };
+                }
+
+                const result = await previewHand(db, b.org, asked);
+
+                return {
+                  found: result.refusals,
+                  answer: { reason: "same_by_hand", entry_id: first },
+                };
+              };
+
+              const { found, answer } = await check();
+              expect.soft(found, path).toMatchObject([answer]);
+              await expect(spent(b)).resolves.toBe(amount);
+              await db.query("ROLLBACK TO SAVEPOINT history");
+            }
+          }
+        }
+      }),
+    120_000,
+  );
+
+  it("checks a move between two regions of one expense account", async () =>
+    await run(async (b) => {
+      await confirmNativePolicy(db, b.org, {
+        foreign_activity_location: "where_the_work_was_done",
+      });
+
+      const asked = entryOf(b, {
+        lines: [
+          handLine(b.expense, b.general, "debit", 900, {
+            activity_region: "europe",
+          }),
+          handLine(b.expense, b.general, "credit", 900, {
+            activity_region: "united_states",
+          }),
+        ],
+      });
+
+      const first = await posted(db, b.org, asked);
+      await expect(previewHand(db, b.org, asked)).resolves.toMatchObject({
+        refusals: [{ reason: "same_by_hand", entry_id: first }],
+      });
+    }));
+
+  it("keeps a hand check without a reference after unrelated entries on the same day", async () =>
+    await run(async (b) => {
+      const asked = entryOf(b, { reference: null });
+      const before = await posting(db, b.org, asked);
+      await posted(db, b.org, hand(b, 77));
+      await posted(db, b.org, entryOf(b, { lines: spending(b, b.relief) }));
+      await expect(send(db, b.org, before)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+    }));
+
+  it("expires a hand check when the same unreferenced bill came and went", async () =>
+    await run(async (b) => {
+      const asked = entryOf(b, { reference: null });
+      const before = await posting(db, b.org, asked);
+      const first = await posted(db, b.org, asked);
+      await posted(db, b.org, reversing(first));
+      await expect(send(db, b.org, before)).resolves.toMatchObject({
+        outcome: "stale",
+      });
+    }));
 
   it("keeps separate hand entries distinct when either reversal is undone", async () =>
     await run(async (b) => {

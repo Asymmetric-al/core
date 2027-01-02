@@ -245,6 +245,7 @@ DROP FUNCTION private.accounting_hand_request(JSONB);
 DROP FUNCTION private.accounting_entry_classes();
 DROP FUNCTION private.accounting_journal_lines(JSONB,BOOLEAN);
 DROP FUNCTION private.accounting_journal_matches(UUID,UUID,JSONB[],UUID,JSONB);
+DROP FUNCTION private.accounting_bill_lines(JSONB);
 DROP FUNCTION private.accounting_journal_digest(JSONB);
 DROP TABLE private.accounting_imported_journals;
 DROP TABLE private.accounting_journal_imports;

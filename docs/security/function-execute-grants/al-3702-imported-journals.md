@@ -4,6 +4,7 @@
 | -------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `public.import_accounting_journals(uuid, uuid, jsonb, uuid, uuid)`                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.import_accounting_journals(uuid, uuid, jsonb, uuid, uuid)`                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `private.accounting_bill_lines(jsonb)`                                                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_entry_classes()`                                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_hand_check(uuid, uuid, text, tenant_guard.command_context, jsonb)`                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_hand_request(jsonb)`                                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
@@ -29,7 +30,8 @@ For an entry by hand, the request and audit keep the IDs the person reviewed.
 The guard can read `private.accounting_entries.hand_separate_from`, which holds
 the original entries behind those IDs. This keeps the decision in force across
 later adjustments without granting the guard access to the audit log.
-The check compares the date, accounts, Funds, expense functions and amounts
-within the same books. Two different references distinguish hand entries.
+The check compares the date and the amounts by account and Fund within the
+same books. Only a move that nets to zero in every account and Fund needs its
+functions and regions compared too. Two different references distinguish hand entries.
 An import checks matching amounts even when the references differ. A new match
 expires the earlier approval.

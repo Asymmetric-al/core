@@ -3,6 +3,7 @@
     "AL-3702. The guard checks a journal file, its fingerprint and its evidence in the entered tenant. For a hand entry the guard also checks the request against earlier entries and verifies the exact matches the person approved. The writer is the write half of post_native_entry, shared with imports after native_entry_check under the books lock."
   ],
   "entries": [
+    "private.accounting_bill_lines(jsonb) EXECUTE",
     "private.accounting_entry_classes() EXECUTE",
     "private.accounting_hand_check(uuid,uuid,text,tenant_guard.command_context,jsonb) EXECUTE",
     "private.accounting_hand_request(jsonb) EXECUTE",
