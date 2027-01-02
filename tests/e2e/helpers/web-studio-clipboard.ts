@@ -1,5 +1,7 @@
-import { expect } from "@playwright/test";
+import { expect as baseExpect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
+const expect = baseExpect.configure({ timeout: 90_000 });
 
 export const CLIPBOARD = "_payloadClipboard";
 

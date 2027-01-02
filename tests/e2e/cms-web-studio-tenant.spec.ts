@@ -2133,6 +2133,32 @@ async function expectAccessible(page: Page, region: string) {
   ).toEqual([]);
 }
 
+const expectToFit = (box: Locator) =>
+  expect
+    .poll(() => box.evaluate((node) => node.scrollWidth <= node.clientWidth))
+    .toBe(true);
+
+const expectWholeName = (name: Locator) =>
+  expect
+    .poll(() =>
+      name.evaluate((node) => {
+        const box =
+          getComputedStyle(node).display === "inline"
+            ? (node.parentElement ?? node)
+            : node;
+
+        return box.clientWidth > 0 && box.scrollWidth <= box.clientWidth;
+      }),
+    )
+    .toBe(true);
+
+const showNames = (names: Locator, texts: readonly string[]) =>
+  names.evaluateAll((nodes, values) => {
+    for (const [index, node] of nodes.entries()) {
+      node.textContent = values[index] ?? "";
+    }
+  }, texts);
+
 async function inspectAccountMenu(page: Page) {
   const menu = page.getByRole("menu");
 
@@ -2147,24 +2173,68 @@ async function inspectAccountMenu(page: Page) {
     await page.screenshot({
       path: test.info().outputPath(`account-menu-${width}.png`),
     });
-    await expect
-      .poll(() =>
-        page
-          .locator("html")
-          .evaluate((node) => node.scrollWidth <= node.clientWidth),
-      )
-      .toBe(true);
+    await expectToFit(page.locator("html"));
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
   }
 }
 
+const choiceRegion = {
+  header: "[data-web-studio-shell] > header",
+  main: "main",
+  preview: "main",
+};
+
+async function inspectLongNames(page: Page) {
+  const preview = page.locator(choiceRegion.preview);
+  const names = preview.locator("p [title]");
+  const long = "summer-camps.harbor-light-mission-north.example.org";
+  await expect(names).toHaveCount(2);
+  await showNames(names, [long, long]);
+
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 940 });
+    await expectWholeName(names.first());
+    await expectWholeName(names.last());
+    await expectToFit(preview);
+    await page.screenshot({
+      path: test.info().outputPath(`long-names-${width}.png`),
+    });
+  }
+}
+
+async function inspectCompactNames(page: Page) {
+  const names = page.locator(choiceRegion.header).locator("p [title]");
+  await expect(names).toHaveCount(2);
+  const shown = await names.allTextContents();
+  await page.setViewportSize({ width: 1024, height: 940 });
+
+  for (const website of [
+    "missioninternational.org",
+    "missioninternational.net",
+  ]) {
+    await showNames(names, ["OM", website]);
+    await expectWholeName(names.first());
+    await expectWholeName(names.last());
+  }
+
+  await showNames(names, [
+    "Harbor Light Mission International Fellowship",
+    "Site 1",
+  ]);
+  await expectWholeName(names.last());
+
+  await page.screenshot({
+    path: test.info().outputPath("compact-names-1024.png"),
+  });
+  await showNames(names, shown);
+}
+
 async function inspectWebsiteChoice(
   page: Page,
-  element: "header" | "main" | "preview",
+  element: keyof typeof choiceRegion,
 ) {
-  const region =
-    element === "header" ? "[data-web-studio-shell] > header" : "main";
+  const region = choiceRegion[element];
 
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 940 });
@@ -2176,22 +2246,26 @@ async function inspectWebsiteChoice(
         surface.getByText("Test system", { exact: true }),
       ).toBeVisible();
       await expect(surface.getByText("English", { exact: true })).toBeVisible();
+      await expectWholeName(surface.locator("p [title]").last());
     }
 
     await expect(surface).toContainText(
       /Site 1|harbor-light-mission\.localhost/,
     );
-    await expect
-      .poll(() =>
-        surface.evaluate((node) => node.scrollWidth <= node.clientWidth),
-      )
-      .toBe(true);
-
+    await expectToFit(surface);
     await expectAccessible(page, region);
 
     await page.screenshot({
       path: test.info().outputPath(`website-${element}-${width}.png`),
     });
+  }
+
+  if (element === "header") {
+    await inspectCompactNames(page);
+  }
+
+  if (element === "preview") {
+    await inspectLongNames(page);
   }
 }
 

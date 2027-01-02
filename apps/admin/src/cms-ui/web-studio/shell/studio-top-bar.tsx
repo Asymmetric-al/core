@@ -340,7 +340,10 @@ export function StudioTopBar({
           </div>
         </div>
 
-        <StudioOrganizationName className="max-sm:order-last max-sm:basis-full max-sm:px-1 max-sm:text-xs sm:max-w-96" />
+        <StudioOrganizationName
+          compact
+          className="max-sm:order-last max-sm:basis-full max-sm:px-1 max-sm:text-xs sm:max-w-96 xl:max-w-md 2xl:max-w-xl"
+        />
         <Badge variant="outline">Staff only</Badge>
       </div>
       <div className="shrink-0 max-sm:w-11">
