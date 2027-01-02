@@ -13,6 +13,7 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 import { RECEIVING_NEWEST_FIRST } from "../issue-2681/support-address-migrations";
+import { runRemainingStaffReaders } from "../issue-2687/retained-author-names-harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const PR1_MIGRATION =
@@ -555,6 +556,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
+      await runRemainingStaffReaders(db, true);
       const caseLog = await caseLogDefinition(db);
       const summary = await rollBackLaterSupport(db);
       await db.query(extractDownSql(WAVE3_MIGRATION));

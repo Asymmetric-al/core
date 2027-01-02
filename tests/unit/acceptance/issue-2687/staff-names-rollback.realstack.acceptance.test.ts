@@ -11,6 +11,7 @@ import {
 } from "vitest";
 
 import {
+  runRemainingStaffReaders,
   runRetainedAuthorNames,
   runWithheldLogins,
 } from "./retained-author-names-harness";
@@ -34,6 +35,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeEach(async () => {
       await db.query("begin");
+      await runRemainingStaffReaders(db, true);
       await runRetainedAuthorNames(db, true);
       await runWithheldLogins(db, true);
     });

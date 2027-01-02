@@ -19,6 +19,7 @@ import { readText } from "../issue-2681/postgres-result";
 import type { readRow } from "../issue-2681/postgres-result";
 import { ACCOUNTING_NAME_LOOKUPS } from "./accounting-names-harness";
 import {
+  runRemainingStaffReaders,
   runRetainedAuthorNames,
   runWithheldLogins,
 } from "./retained-author-names-harness";
@@ -56,6 +57,7 @@ describe.skipIf(!ADMIN_URL)("AL-2687 FR-124: accounting names go back", () => {
 
   beforeEach(async () => {
     await db.query("begin");
+    await runRemainingStaffReaders(db, true);
     await runRetainedAuthorNames(db, true);
     await runWithheldLogins(db, true);
   });

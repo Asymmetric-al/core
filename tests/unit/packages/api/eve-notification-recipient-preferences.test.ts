@@ -94,7 +94,7 @@ function tenantWithManyPreferenceRows() {
 }
 
 describe("Eve notification recipients read every preference row (WP2c)", () => {
-  it("finds an administrator's preference after more rows than one response holds", async () => {
+  it("finds an administrator's preference, and reads no login name, after more rows than one response holds", async () => {
     const client = tenantWithManyPreferenceRows();
 
     const admin = createFakeSupabaseClient(async (request, init) => {
@@ -171,12 +171,12 @@ describe("Eve notification recipients read every preference row (WP2c)", () => {
         tenantId: TENANT,
         profileId: ADMIN.profile,
         email: "admin@example.org",
-        displayName: "Administrator",
         role: "tenant_admin",
         enabled: true,
         optedOut: false,
       },
     ]);
+    expect(client.calls).not.toContain("from:profiles");
     // Two pages of preference rows, then the empty page that ends the read.
     expect(
       client.calls.filter(
