@@ -135,6 +135,12 @@ const PROVIDER_ITEMS: [string, CloseItem][] = [
     fromProvider("opening", "opening_not_read", "processor_clearing"),
   ],
   [
+    "$65.92 · At your payment processor when your books opened · Asym can’t tell whether 2 payouts reached your bank before your books opened. Check the deposit dates on your bank statement against your opening balances. Contact support to reconcile the payouts.",
+    fromProvider("opening", "payout_arrival_unclear", "payout_in_transit", {
+      unclearPayouts: 2,
+    }),
+  ],
+  [
     "$65.92 · Payout left your payment processor · Not released yet",
     fromProvider("payout", "exact", "payout_left"),
   ],
