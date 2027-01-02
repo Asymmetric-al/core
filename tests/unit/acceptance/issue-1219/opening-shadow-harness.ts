@@ -234,7 +234,14 @@ export async function posted(
   db: Client,
   org: Scope,
   lines: readonly PostedLine[],
-  { on = "2026-03-09", at = "2026-03-09T15:00:00Z" } = {},
+  {
+    on = "2026-03-09",
+    at = "2026-03-09T15:00:00Z",
+    feeCover = lines.reduce(
+      (sum, line) => sum + (line.fee ? line.amount : 0),
+      0,
+    ),
+  } = {},
 ) {
   await role(db, null);
   const donor = await addDonor(db, org.tenant);
@@ -242,9 +249,9 @@ export async function posted(
   await db.query(
     `INSERT INTO public.posted_gifts
        (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id, amount,
-        currency, gift_date, receipt_eligibility, posted_by_mode, posted_at)
+        currency, gift_date, receipt_eligibility, posted_by_mode, posted_at, fee_cover_amount_cents)
      VALUES ($1::uuid, $2, 'manual:' || $1::uuid::text, 'manual', $3, $4, $5, 'usd', $6, 'eligible',
-             'human', $7)`,
+             'human', $7, $8)`,
     [
       gift,
       org.tenant,
@@ -253,6 +260,7 @@ export async function posted(
       lines.reduce((sum, line) => sum + line.amount, 0),
       on,
       at,
+      feeCover,
     ],
   );
 

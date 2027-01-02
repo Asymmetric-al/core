@@ -165,6 +165,29 @@ AS $$
      WHERE p.tenant_id = p_tenant_id ORDER BY p.version DESC LIMIT 1
   ), waiting AS MATERIALIZED (
     SELECT * FROM private.field_account_waiting_changes(p_tenant_id, p_gift_id)
+  ), excluded AS MATERIALIZED (
+    -- Follow the same designation history as the live gift. A missing
+    -- currency account or an unassigned worker still requires review.
+    SELECT w.*, e.source_key
+      FROM waiting AS w CROSS JOIN gift AS g
+      JOIN public.posted_gift_lines AS l ON l.tenant_id = p_tenant_id AND l.posted_gift_id = g.id
+       AND l.id = w.posted_gift_line_id
+      LEFT JOIN public.posted_gift_entries AS e ON e.tenant_id = l.tenant_id AND e.posted_gift_id = g.id
+       AND e.id = (w.coverage -> 0 ->> 'source_id')::UUID
+      LEFT JOIN LATERAL (
+        SELECT m.fund_id, m.created_at
+          FROM public.posted_gift_successors AS m
+          JOIN public.posted_gift_entries AS a ON a.tenant_id = m.tenant_id AND a.posted_gift_id = m.posted_gift_id
+           AND a.entry_kind = 'correction_delta' AND a.source_key = m.id::TEXT || ':to'
+         WHERE m.tenant_id = l.tenant_id AND m.posted_gift_id = g.id
+           AND m.posted_gift_line_id = l.id AND m.action = 'fund_correction'
+           AND COALESCE(a.entry_number, 0) <= COALESCE(e.entry_number, 0) AND e.id IS NOT NULL
+         ORDER BY m.revision DESC LIMIT 1
+      ) AS moved ON true
+      JOIN public.funds AS f ON f.tenant_id = l.tenant_id AND f.id = COALESCE(moved.fund_id, l.fund_id)
+      LEFT JOIN LATERAL private.field_support_target_link(
+        l.tenant_id, 'fund', f.id, COALESCE(moved.created_at, g.posted_at)) AS link ON true
+     WHERE w.field_account_id IS NULL AND f.missionary_id IS NULL AND link.id IS NULL
   ), placements AS MATERIALIZED (
     -- Only Finance's counted original or a counted arrival establishes a
     -- line on an account. A pending credit or reinstatement never does.
@@ -187,7 +210,14 @@ AS $$
                       AND ((o.kind = 'gift' AND k.source_kind = 'line')
                         OR (o.kind = 'gift_moved' AND k.source_kind = 'successor'))))
   ), changes AS MATERIALIZED (
-    SELECT c.*, w.recorded_at, p.field_account_id AS opened, a.label,
+    SELECT c.*, w.recorded_at, EXISTS (
+             SELECT 1 FROM excluded AS x JOIN public.posted_gift_entries AS e
+               ON e.tenant_id = p_tenant_id AND e.posted_gift_id = p_gift_id
+              AND e.id = (c.coverage -> 0 ->> 'source_id')::UUID
+              AND x.source_key = pg_catalog.split_part(e.source_key, ':', 1) ||
+                  CASE WHEN c.minor < 0 THEN ':to' ELSE ':from' END
+              WHERE c.kind = 'gift_moved' AND x.kind = c.kind AND x.posted_gift_line_id = c.line_id
+                AND x.amount_minor = -c.minor) AS crosses_support, p.field_account_id AS opened, a.label,
            a.id AS assignment_id, a.created_at AS assigned_at, prior.counted,
            pg_catalog.min(c.ordinal) FILTER (WHERE c.minor > 0 AND c.kind IN ('gift_reinstated','gift_correction'))
              OVER (PARTITION BY c.line_id, c.account_id) AS first_waiting_credit,
@@ -224,14 +254,14 @@ AS $$
   ), holders AS (
     -- Finance reviews the whole timeline. Every move must leave the last
     -- arrival in that timeline, starting from an opened original or a
-    -- counted placement. A missing link anywhere invalidates the batch.
+    -- counted placement. An excluded source proves an arrival from outside support.
     SELECT c.*, pg_catalog.lag(c.account_id) OVER (PARTITION BY c.line_id ORDER BY c.ordinal) AS prior_holder
       FROM changes AS c
      WHERE c.minor > 0 AND (c.kind = 'gift_moved' OR (c.ordinal = 0 AND c.kind = 'gift' AND c.opened IS NOT NULL))
   ), arrivals AS MATERIALIZED (
     SELECT c.line_id, c.account_id, c.ordinal
       FROM holders AS c CROSS JOIN gift AS g
-      JOIN changes AS d ON d.ordinal = c.ordinal AND d.line_id = c.line_id
+      LEFT JOIN changes AS d ON d.ordinal = c.ordinal AND d.line_id = c.line_id
        AND d.kind = 'gift_moved' AND d.minor = -c.minor
        AND CASE WHEN c.prior_holder IS NULL THEN d.counted IS NOT NULL ELSE d.account_id = c.prior_holder END
       JOIN public.posted_gift_successors AS s
@@ -240,12 +270,13 @@ AS $$
        AND c.coverage -> 1 ->> 'source_kind' = 'successor' AND s.id = (c.coverage -> 1 ->> 'source_id')::UUID
       JOIN LATERAL private.field_support_target_link(s.tenant_id, 'fund', s.fund_id, s.created_at) AS link
         ON link.legal_entity_id = g.legal_entity_id AND link.support_assignment_id = c.assignment_id
-     WHERE c.kind = 'gift_moved' AND (c.opened IS NOT NULL OR
+     WHERE c.kind = 'gift_moved' AND (c.crosses_support OR d.ordinal IS NOT NULL) AND (c.opened IS NOT NULL OR
        (c.assigned_at BETWEEN g.boundary_at AND s.created_at AND s.created_at >= g.posted_at))
   ), candidates AS (
     SELECT c.*, pg_catalog.bool_and(c.counted IS NOT NULL AND c.minor < 0
-             AND c.kind IN ('gift_reversal','gift_correction')
-             AND (c.first_waiting_move IS NULL OR c.ordinal < c.first_waiting_move))
+             AND ((c.kind IN ('gift_reversal','gift_correction')
+               AND (c.first_waiting_move IS NULL OR c.ordinal < c.first_waiting_move))
+               OR (c.crosses_support AND c.ordinal = c.first_waiting_move AND c.counted >= -c.minor)))
              OVER (PARTITION BY c.ordinal) AS debit
       FROM changes AS c
   ), debit_shares AS MATERIALIZED (
@@ -277,8 +308,10 @@ AS $$
   ), events AS (
     SELECT c.ordinal, c.line_id, c.minor, c.account_id, d.adverse,
            c.recorded_at IS NULL OR c.kind IS NULL OR (c.ordinal > 0 AND c.happened_at IS NULL)
-             OR (c.kind = 'gift_moved' AND (pg_catalog.count(*) OVER (PARTITION BY c.ordinal) <> 2
-               OR NOT EXISTS (SELECT 1 FROM arrivals AS a WHERE a.ordinal = c.ordinal)))
+             OR (c.kind = 'gift_moved' AND (pg_catalog.count(*) OVER (PARTITION BY c.ordinal)
+                 <> CASE WHEN c.crosses_support THEN 1 ELSE 2 END
+               OR (NOT (c.crosses_support AND c.minor < 0)
+                   AND NOT EXISTS (SELECT 1 FROM arrivals AS a WHERE a.ordinal = c.ordinal))))
              OR (c.opened IS NULL AND CASE
                WHEN c.kind = 'gift' THEN TRUE
                WHEN c.kind = 'gift_moved' AND c.minor > 0 THEN FALSE
@@ -303,6 +336,9 @@ AS $$
   )
   SELECT pg_catalog.jsonb_build_object(
     'giftDay', g.day, 'postedAt', g.posted_at, 'discoveredAt', g.first_seen,
+    'excluded', (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'reason', 'not_linked', 'lineId', x.posted_gift_line_id, 'amountMinor', x.amount_minor::TEXT,
+      'sourceId', x.coverage -> 0 -> 'source_id') ORDER BY x.posted_gift_line_id, x.coverage) FROM excluded AS x),
     'facts', p.facts, 'adverse', p.adverse, 'policyId', (SELECT id FROM policy),
     'cause', CASE
       WHEN EXISTS (SELECT 1 FROM private.field_account_occurrences AS o
@@ -310,12 +346,16 @@ AS $$
                       AND NOT EXISTS (SELECT 1 FROM private.field_account_opening_corrections AS k
                         WHERE k.tenant_id = o.tenant_id AND k.occurrence_id = o.id)) THEN 'overlap'
       WHEN g.reason IS NOT NULL AND g.reason <> 'needs_opening' THEN 'giving_review'
-      WHEN EXISTS (SELECT 1 FROM waiting WHERE field_account_id IS NULL) THEN 'missing_link'
+      WHEN (SELECT pg_catalog.count(*) FROM waiting WHERE field_account_id IS NULL)
+        <> (SELECT pg_catalog.count(*) FROM excluded) THEN 'missing_link'
+      WHEN p.facts IS NULL AND EXISTS (SELECT 1 FROM excluded) THEN 'not_linked'
       WHEN (SELECT method FROM policy) IS DISTINCT FROM 'no_assessment' THEN 'policy_changed'
-      WHEN (g.posted_at >= g.boundary_at AND g.day < g.through_date) IS NOT TRUE THEN 'coverage_gap'
+      WHEN (g.day < g.through_date AND (g.posted_at >= g.boundary_at OR NOT EXISTS (
+        SELECT 1 FROM changes AS c WHERE c.counted IS NULL AND NOT EXISTS (
+          SELECT 1 FROM arrivals AS a WHERE a.line_id = c.line_id AND a.ordinal <= c.ordinal)))) IS NOT TRUE THEN 'coverage_gap'
       WHEN g.reason IS NULL OR p.missing OR p.facts IS NULL
         OR private.field_account_test_payment(p_tenant_id, g.payment_account_binding_id)
-        OR (SELECT pg_catalog.count(*) FROM waiting) <> pg_catalog.jsonb_array_length(p.facts)
+        OR (SELECT pg_catalog.count(*) FROM waiting WHERE field_account_id IS NOT NULL) <> pg_catalog.jsonb_array_length(p.facts)
         OR EXISTS (
           SELECT 1 FROM public.posted_gift_successors AS s
            LEFT JOIN public.posted_gift_entries AS d
@@ -419,10 +459,14 @@ BEGIN
             SELECT 1 FROM private.field_account_opening_corrections AS c
              WHERE c.tenant_id = o.tenant_id AND c.occurrence_id = o.id)))
   ), page AS MATERIALIZED (
-    SELECT id FROM candidates WHERE p_after_id IS NULL OR id > p_after_id ORDER BY id LIMIT 11
+    SELECT c.id, p.proof FROM (SELECT id FROM candidates WHERE p_after_id IS NULL OR id > p_after_id ORDER BY id) AS c
+     CROSS JOIN LATERAL (
+       SELECT private.field_account_correction_proof(p_tenant_id, c.id, v_root.manifest_id, v_root.zone) AS proof OFFSET 0
+     ) AS p
+     WHERE p.proof ->> 'cause' IS DISTINCT FROM 'not_linked'
+     ORDER BY c.id LIMIT 11
   ), proofs AS MATERIALIZED (
-    SELECT id, private.field_account_correction_proof(p_tenant_id, id, v_root.manifest_id, v_root.zone) AS proof
-      FROM (SELECT id FROM page ORDER BY id LIMIT 10) AS shown
+    SELECT id, proof FROM page ORDER BY id LIMIT 10
   )
   SELECT pg_catalog.jsonb_build_object(
     'outcome', 'found', 'version', v_root.version, 'firstDay', v_root.first_day, 'timeZone', v_root.zone,
@@ -431,7 +475,8 @@ BEGIN
     'after', CASE WHEN (SELECT pg_catalog.count(*) FROM page) > 10 THEN (SELECT id FROM proofs ORDER BY id DESC LIMIT 1) END,
     'gaps', ARRAY(SELECT DISTINCT e.reason FROM earlier AS e WHERE e.family <> 'gift_lines' ORDER BY e.reason),
     'items', COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-      'giftId', p.id, 'giftDay', p.proof -> 'giftDay', 'cause', p.proof -> 'cause',
+      'giftId', p.id, 'contributionId', (SELECT g.donation_id FROM public.posted_gifts AS g
+        WHERE g.tenant_id = p_tenant_id AND g.id = p.id), 'giftDay', p.proof -> 'giftDay', 'cause', p.proof -> 'cause',
       'reviewedSha256', CASE WHEN p.proof ->> 'cause' IS NULL THEN private.field_account_correction_digest(
         v_root.manifest_id, v_root.previous_sha256, p.id, p.proof, v_epoch) END,
       'changes', CASE WHEN p.proof ->> 'cause' IS NULL THEN (
@@ -573,7 +618,7 @@ BEGIN
     'version', v_root.version + 1, 'previousSha256', v_root.previous_sha256, 'giftId', p_gift_id,
     'reviewedSha256', v_digest, 'giftDay', v_proof -> 'giftDay', 'recordedAt', v_now,
     'discoveredAt', v_proof -> 'discoveredAt', 'commandId', p_command_id,
-    'authority', v_epoch, 'disposition', 'exact_history', 'policyId', v_proof -> 'policyId',
+    'excluded', v_proof -> 'excluded', 'authority', v_epoch, 'disposition', 'exact_history', 'policyId', v_proof -> 'policyId',
     'facts', (SELECT pg_catalog.jsonb_agg(f.value - 'label' - 'providerSource' - 'evidence' ORDER BY f.ordinality)
                 FROM pg_catalog.jsonb_array_elements(v_proof -> 'facts') WITH ORDINALITY AS f))::TEXT;
   INSERT INTO private.field_account_opening_successors (
@@ -685,6 +730,7 @@ RETURNS JSONB LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SE
 AS $$
 DECLARE
   v_prior private.field_account_opening_successors;
+  v_status TEXT;
   v_result JSONB;
 BEGIN
   IF private.field_account_correction_authority(p_tenant_id, p_legal_entity_id, p_actor_id, p_assignment_id)
@@ -725,7 +771,14 @@ BEGIN
   v_result := private.append_field_account_correction(p_tenant_id, p_legal_entity_id, p_currency, p_gift_id,
     p_actor_id, p_assignment_id, p_command_id, p_reviewed_sha256);
   IF v_result ->> 'outcome' = 'applied' THEN
-    IF private.process_field_account_gift(p_tenant_id, p_gift_id, TRUE) IS DISTINCT FROM 'settled' THEN
+    v_status := private.process_field_account_gift(p_tenant_id, p_gift_id, TRUE);
+    -- Keep Giving's late marks for a future first link. Only proven
+    -- exclusions may remain after the reviewed entries are counted.
+    IF v_status IS DISTINCT FROM 'settled' AND NOT (v_status IS NOT DISTINCT FROM 'needs_opening' AND EXISTS (
+      SELECT 1 FROM private.field_account_correction_root(p_tenant_id, p_legal_entity_id, p_currency) AS r
+       WHERE private.field_account_correction_proof(p_tenant_id, p_gift_id, r.manifest_id, r.zone)
+             ->> 'cause' = 'not_linked'
+    )) THEN
       RAISE EXCEPTION 'field_account_correction_changed' USING ERRCODE = '40001';
     END IF;
   END IF;

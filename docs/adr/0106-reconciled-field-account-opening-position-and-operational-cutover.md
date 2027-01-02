@@ -108,6 +108,16 @@ correction requires fresh finance and source proof and cannot silently uplift a
 balance. Mandatory adverse corrections remain continuous. After activation,
 smallest-scope containment applies without suppressing those adverse effects.
 
+A late gift follows the same designation history as a live gift. Count each
+linked share and leave a general Fund without a link out as `not_linked`.
+Record that reason and amount with the correction. A general Fund needs no
+link to release other shares or to close the cycle. A move out of support
+removes the counted amount immediately. A move into support from an excluded
+Fund requires Finance review and counts on the day of the move, even if the
+original gift predates the opening. A later refund or dispute follows the
+then-current designation. A missing worker link or a linked assignment with
+no account in the currency still requires review.
+
 Phase 29 owns private byte identity, storage/access mechanics, malware hygiene,
 and access audit. Phase 30 owns import-session/upload UX, replaceable transport
 and parsing, mapping mechanics, and resumable staging. Phase 21 alone owns

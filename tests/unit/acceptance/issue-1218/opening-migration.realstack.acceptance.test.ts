@@ -125,6 +125,9 @@ describe.skipIf(!ADMIN_URL)("AL-1218 rolling the migrations back", () => {
   it.each([
     "private.field_account_closes",
     "private.field_account_close_lines",
+    "private.field_account_opening_corrections",
+    "private.field_account_opening_successors",
+    "private.field_account_starts",
   ])("names every reader and writer of %s", async (table) => {
     const registry = readFileSync(
       "docs/security/rls-deny-by-default-exceptions.json",

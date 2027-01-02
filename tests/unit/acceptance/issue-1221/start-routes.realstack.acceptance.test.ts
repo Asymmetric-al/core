@@ -26,7 +26,12 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { shadowOrg, scope, posted } from "../issue-1219/opening-shadow-harness";
+import {
+  shadowOrg,
+  scope,
+  posted,
+  withdrawn,
+} from "../issue-1219/opening-shadow-harness";
 
 import { reviewed, sampleSchedules } from "./start-harness";
 
@@ -102,6 +107,18 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
+
+    it("names the withdrawn preparation when a start loses its opening", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        await sampleSchedules(db);
+        const { command } = await reviewed(db, org);
+        await withdrawn(db, org);
+        signIn(org.finance);
+        const refusal = await answered(await start(command));
+        expect(refusal.status).toBe(409);
+        expect(refusal.error).toMatch(/prepare the opening again/iu);
+      }));
 
     it("explains why a newly selected missionary view requires another review", () =>
       inTx(db, async () => {

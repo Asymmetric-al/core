@@ -2275,6 +2275,19 @@ describe("late gifts after the opening", () => {
     expect(screen.queryByRole("region", region)).toBeNull();
   });
 
+  it("links to the gift when Finance can open its details", async () => {
+    corrections.mockReturnValueOnce(Response.json(proof));
+    show(<SetUpPage />, [
+      ...rights,
+      "admin.gifts.manage",
+      "contributions.view_detail",
+    ]);
+    const pane = await screen.findByRole("region", region);
+    expect(within(pane).getByRole("link").getAttribute("href")).toContain(
+      `/contributions?gift=${SECOND}`,
+    );
+  });
+
   it("explains gaps without exposing a gift identifier or offering an unsafe correction", async () => {
     corrections.mockReturnValueOnce(
       Response.json({
@@ -2288,6 +2301,8 @@ describe("late gifts after the opening", () => {
 
     const pane = await screen.findByRole("region", region);
     expect(pane.textContent).toMatch(/already counted/u);
+    expect(within(pane).queryByRole("link")).toBeNull();
+    expect(pane.textContent).not.toContain("Ask Finance");
     expect(pane.textContent).not.toContain(SECOND);
     expect(within(pane).queryByRole("button")).toBeNull();
   });

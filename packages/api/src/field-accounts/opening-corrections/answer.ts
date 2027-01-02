@@ -18,6 +18,7 @@ const change = z.strictObject({
 const item = z
   .strictObject({
     giftId: z.guid(),
+    contributionId: z.guid().nullish(),
     giftDay: z.iso.date(),
     cause: z
       .enum([

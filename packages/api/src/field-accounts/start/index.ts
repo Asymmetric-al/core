@@ -23,6 +23,10 @@ function nextStep(cause: string) {
       return "Asym changed after the review. Reload the page and save a new review.";
     }
 
+    case "rehearsal_unavailable": {
+      return "The prepared opening is no longer available. Prepare the opening again, compare gifts and save a new review.";
+    }
+
     case "manifest_not_current":
     case "shadow_not_current": {
       return "The opening or comparison changed. Check the first day and compare the gifts again.";

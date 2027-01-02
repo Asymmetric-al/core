@@ -20,12 +20,15 @@ import {
   resultFor,
 } from "../issue-1219/opening-shadow-harness";
 import {
+  attempt,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   inTx,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 
+import { migration } from "../issue-1217/records-harness";
+import { MIGRATIONS } from "../issue-1218/opening-harness";
 import { reviewed, sampleSchedules, startFacts } from "./start-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -54,6 +57,21 @@ describe.skipIf(!ADMIN_URL)("AL-1221 starting Field Accounts", () => {
       expect(calls).toEqual(["read_field_account_start"]);
       await expect(storedRows(db, [org.tenant])).resolves.toEqual(before);
     }));
+
+  it.each(MIGRATIONS)("protects started accounts from rollback of %s", (file) =>
+    inTx(db, async () => {
+      const org = await shadowOrg(db);
+      await sampleSchedules(db);
+      const { command } = await reviewed(db, org);
+      await expect(
+        fieldAccountsFor(db, org.finance).service.startFieldAccounts(command),
+      ).resolves.toMatchObject({ outcome: "applied" });
+      await role(db, null);
+      await expect(
+        attempt(db, migration("rollback_", file)),
+      ).resolves.toMatchObject({ ok: false, code: "23514" });
+    }),
+  );
 
   it("never starts from preparation, a comparison or a caller's assertion alone", () =>
     inTx(db, async () => {

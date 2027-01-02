@@ -1,5 +1,6 @@
 "use client";
 
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useMC } from "@asym/lib/mission-control/context";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,14 +18,13 @@ import type { Correction } from "./opening-corrections-api";
 import type { OpeningScope } from "./opening-shadow-api";
 
 const CAUSES = {
-  policy_changed:
-    "Ask Finance to verify the assessment rules for this legal entity.",
+  policy_changed: "Verify the assessment rules for this legal entity.",
   overlap:
-    "A share may have been counted twice. Ask Finance to compare the gift with the amount already counted.",
+    "A share may have been counted twice. Compare the gift with the amount already counted.",
   missing_link:
-    "A share has no field account. Ask Finance to check which fund or worker it belongs to and verify the link.",
+    "A share has no field account. Check which fund or worker it belongs to and verify the link.",
   coverage_gap:
-    "The opening doesn’t show where every share belongs. Ask Finance to check the original gift against the opening records.",
+    "The opening doesn’t show where every share belongs. Check the original gift against the opening records.",
   giving_review:
     "Giving hasn’t confirmed every change. Ask the Giving team to check the source entries.",
 };
@@ -32,9 +32,9 @@ const CAUSES = {
 const GAPS = {
   gift_not_posted:
     "Ask the Giving team to check an earlier gift that hasn’t been recorded yet.",
-  payment_open: "Ask Finance to confirm the outcome of an earlier payment.",
+  payment_open: "Confirm the outcome of an earlier payment.",
   reimbursement_paid:
-    "Ask Finance to check an earlier reimbursement against the opening records.",
+    "Check an earlier reimbursement against the opening records.",
 };
 
 const KIND = {
@@ -86,13 +86,30 @@ function Gift({
   record: (digest: string) => void;
 }) {
   const details = useId();
+  const { capabilities } = useMC();
+
+  const canOpen =
+    capabilities.includes("admin.gifts.manage") &&
+    capabilities.includes("contributions.view_detail");
+
   const { reviewedSha256 } = item;
 
   return (
     <li className="flex min-w-0 flex-col items-start gap-2 border-t py-3">
       <div id={details} className="max-w-full space-y-1 wrap-anywhere">
         <h3 className="font-medium">
-          Gift of <Day on={item.giftDay} />
+          {canOpen ? (
+            <Link
+              href={`/contributions?gift=${encodeURIComponent(item.contributionId ?? item.giftId)}`}
+              className="underline underline-offset-4"
+            >
+              Open the gift of <Day on={item.giftDay} />
+            </Link>
+          ) : (
+            <>
+              Gift of <Day on={item.giftDay} />
+            </>
+          )}
         </h3>
         {item.cause ? (
           <p>
@@ -243,6 +260,7 @@ function Review(scope: OpeningScope) {
           {data.after ? (
             <Button
               variant="outline"
+              focusableWhenDisabled
               disabled={busy}
               onClick={() => setAfter(data.after)}
             >
@@ -252,6 +270,7 @@ function Review(scope: OpeningScope) {
           {after ? (
             <Button
               variant="outline"
+              focusableWhenDisabled
               disabled={busy}
               onClick={() => setAfter(null)}
             >

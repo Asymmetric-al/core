@@ -357,9 +357,12 @@ describe.skipIf(!ADMIN_URL)("AL-1219 opening shadow", () => {
 
       await movedWithoutMoney(db, org, halfMoved, org.loose);
 
-      const feeOnly = await posted(db, org, [
-        { amount: 30, fund: org.fee, fee: true },
-      ]);
+      const feeOnly = await posted(
+        db,
+        org,
+        [{ amount: 30, fund: org.fee, fee: true }],
+        { feeCover: 0 },
+      );
 
       const { failed } = await resultFor(db, org, opening);
 
