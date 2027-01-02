@@ -384,7 +384,7 @@ test.skipIf(!ADMIN_URL)(
       const allClaims = z
         .array(
           z.object({
-            site: z.string(),
+            site: z.string().nullable(),
             kind: z.string(),
             path: z.string().nullable(),
             disposition: z.string(),
