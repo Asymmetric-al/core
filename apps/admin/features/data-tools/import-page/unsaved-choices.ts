@@ -70,7 +70,7 @@ export function unsavedChoices(
   }
 
   const closed = closedSteps(view);
-  const { row, columns, apart, resetsEdits } = kept;
+  const { row, columns, apart, keepsApart, resetsEdits } = kept;
   const needsTick = columns?.mapping.hasEdits === true && !resetsEdits;
 
   const choicesOf = (
@@ -106,7 +106,8 @@ export function unsavedChoices(
         false,
       ),
       isApart: row?.apart !== undefined,
-      hasWork: row?.unsaved !== undefined || row?.apart !== undefined,
+      closeApart: row?.apart && row.closeApart,
+      hasWork: row?.unsaved !== undefined || row?.keepsApart === true,
     },
     columns: {
       ...choicesOf(
@@ -116,9 +117,10 @@ export function unsavedChoices(
         needsTick,
       ),
       isApart: apart !== undefined,
+      closeApart: apart && kept.closeApart,
       hasWork:
         columns?.waiting !== undefined ||
-        apart !== undefined ||
+        keepsApart ||
         decided.some(({ typed }) => typed.trim() !== ""),
     },
     values: picked("values", valueSaves(picks), false),
@@ -147,7 +149,7 @@ export function useEarlierChoices(importId: string) {
   const person = useFixedDocumentScope();
   const [waiting, setWaiting] = useState<Waiting>();
   const earlier = waiting?.earlier;
-  const asks = earlier !== undefined && earlier.finished.length > 0;
+  const asks = earlier?.isUnsaved === true;
 
   if (
     waiting !== undefined &&
@@ -166,6 +168,10 @@ export function useEarlierChoices(importId: string) {
         setWaiting(undefined);
       } else if (left !== undefined) {
         const signedIn = getDocumentScope();
+
+        if (signedIn === null) {
+          left.onTaken();
+        }
 
         setWaiting({
           importId,

@@ -4,6 +4,7 @@ import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { PAGE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import {
@@ -66,6 +67,15 @@ const stopping = running(100, {
   end: null,
 });
 
+const stoppedHalfway = (changes: Partial<ImportAnswer> = {}) =>
+  running(100, {
+    status: { code: "needs_attention", label: "Needs attention" },
+    notice: "This import stopped because Kim no longer had permission.",
+    end: null,
+    resume: { remaining: 50 },
+    ...changes,
+  });
+
 const reviewHeading = () =>
   screen.getByRole("heading", { name: "Review and import" });
 
@@ -87,6 +97,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+const alerts = () =>
+  screen
+    .queryAllByRole("alert")
+    .map(({ textContent }) => textContent)
+    .filter((text) => text !== "");
 
 describe("#2576 ending an import from its page", () => {
   it("cancels it, says so, and keeps the focus on the page", async () => {
@@ -274,7 +290,7 @@ describe("#2576 ending an import from its page", () => {
     expect(screen.queryByText(message)).toBeNull();
   });
 
-  it("clears a lost Cancel answer when Stop replaces it while still importing", async () => {
+  it("says that Cancel came too late when Stop replaces it after the lost answer", async () => {
     server.shows(running(0));
     server.on("POST end", () => {
       throw new TypeError("Failed to fetch");
@@ -282,14 +298,133 @@ describe("#2576 ending an import from its page", () => {
     await openReview(server);
     await press(button(CANCEL));
     await pass(4000);
-
-    const message = /We didn't get an answer/u;
-
-    expect(screen.getByText(message)).toBeDefined();
+    expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
     server.shows(running(100));
     await readAgain();
+
+    const { reason, nextStep } = OUTCOMES.import_has_started_saving;
+
     expect(button(STOP)).toBeDefined();
-    expect(screen.queryByText(message)).toBeNull();
+    expect(alerts()).toEqual([`${reason}${nextStep}`]);
+  });
+
+  describe("when no answer comes and the import moves on meanwhile", () => {
+    const WAITING = {
+      status: { code: "waiting_to_start", label: "Waiting to start" },
+    } as const;
+
+    const goesUnanswered = async (
+      before: ImportAnswer,
+      label: string,
+      after: ImportAnswer,
+      address = "POST end",
+    ) => {
+      const reached = Promise.withResolvers<null>();
+      server.shows(before);
+      server.on(address, async () => {
+        await reached.promise;
+
+        return refuse("temporarily_unavailable");
+      });
+      await openReview(server);
+      await press(button(label));
+      server.shows(after);
+      await readAgain();
+      expect(alerts()).toEqual([]);
+      reached.resolve(null);
+      await pass(8000);
+      expect(server.askedFor(address)).toHaveLength(4);
+
+      return alerts();
+    };
+
+    it("says that Cancel came too late, and what the person can still do", async () => {
+      const told = await goesUnanswered(
+        running(0, WAITING),
+        CANCEL,
+        running(100),
+      );
+
+      const { reason, nextStep } = OUTCOMES.import_has_started_saving;
+
+      expect(told).toEqual([`${reason}${nextStep}`]);
+      expect(button(STOP)).toBeDefined();
+    });
+
+    it.each([
+      ["Cancel", CANCEL, 0],
+      ["Stop", STOP, 100],
+    ])(
+      "says so beside %s as long as it is still offered",
+      async (_what, label, written) => {
+        const told = await goesUnanswered(
+          running(written, WAITING),
+          label,
+          running(written),
+        );
+
+        expect(told).toEqual([PAGE_WORDS.notKnown]);
+        expect(button(label)).toBeDefined();
+      },
+    );
+
+    it.each([
+      ["Cancel", CANCEL, 0],
+      ["Stop", STOP, 100],
+    ])(
+      "goes on saying so beside %s when the status changes afterwards",
+      async (_what, label, written) => {
+        server.shows(running(written, WAITING));
+        server.on("POST end", () => refuse("temporarily_unavailable"));
+        await openReview(server);
+        await press(button(label));
+        await pass(4000);
+        expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
+        server.shows(running(written));
+        await readAgain();
+        expect(button(label)).toBeDefined();
+        expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
+
+        server.shows(cancelled);
+        await readAgain();
+        expect(alerts()).toEqual([]);
+      },
+    );
+
+    it("says no more about Stop after the import stopped, also when it goes on again", async () => {
+      server.shows(running(100));
+      server.on("POST end", () => refuse("temporarily_unavailable"));
+      await openReview(server);
+      await press(button(STOP));
+      await pass(4000);
+      expect(alerts()).toEqual([PAGE_WORDS.notKnown]);
+      server.shows(stopping);
+      await readAgain();
+      expect(alerts()).toEqual([]);
+      server.shows(running(100));
+      await readAgain();
+
+      expect(button(STOP)).toBeDefined();
+      expect(alerts()).toEqual([]);
+    });
+
+    it("leaves it at the status when the import is stopping or over", async () => {
+      await expect(
+        goesUnanswered(running(100), STOP, stopping),
+      ).resolves.toEqual([]);
+      cleanup();
+      server.asked.splice(0);
+      await expect(
+        goesUnanswered(running(0, WAITING), CANCEL, cancelled),
+      ).resolves.toEqual([]);
+    });
+
+    it("leaves it at the status when the import goes on already", async () => {
+      await expect(
+        goesUnanswered(stoppedHalfway(), RESUME, running(100), "POST resume"),
+      ).resolves.toEqual([]);
+      expect(button(STOP)).toBeDefined();
+    });
   });
 
   it.each([
@@ -441,17 +576,6 @@ describe("#2576 ending an import from its page", () => {
     expect(second?.sent.operationId).toBe(first?.sent.operationId);
     expect(screen.queryByRole("button", { name: STOP })).toBeNull();
   });
-
-  const notice = "This import stopped because Kim no longer had permission.";
-
-  const stoppedHalfway = (changes: Partial<ImportAnswer> = {}) =>
-    running(100, {
-      status: { code: "needs_attention", label: "Needs attention" },
-      notice,
-      end: null,
-      resume: { remaining: 50 },
-      ...changes,
-    });
 
   const refuseResume = async (
     code: OutcomeCode,

@@ -1,8 +1,10 @@
 import type {
+  ClearAction,
   ColumnMode,
   LeftOutReason,
 } from "@asym/api/admin/imports-migration/column-labels";
 import {
+  broughtInAnswer,
   confirmedAnswer,
   editedAnswer,
   editRefusalAnswer,
@@ -44,6 +46,7 @@ import {
   writeRouteWithRefusal,
   writeRouteNoContent,
 } from "@/features/mission-control/route-answer";
+import type { DownloadForm } from "./use-download";
 
 const ROUTE = "/api/admin/data-tools";
 
@@ -55,6 +58,9 @@ export const importScope = (importId: string) =>
 
 export const importKey = (importId: string, hidden: boolean) =>
   [...importScope(importId), { hidden }] as const;
+
+export const resultRowsKey = (importId: string, hidden: boolean) =>
+  [...importKey(importId, hidden), "results"] as const;
 
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
@@ -92,6 +98,7 @@ type Body = Readonly<
     | boolean
     | null
     | undefined
+    | readonly HeldChoice[]
     | readonly ColumnChoice[]
     | readonly string[]
     | ImportSource
@@ -243,18 +250,26 @@ export async function readRows(
   );
 }
 
-export type DecisionAsked = {
-  readonly operationId: string;
-  readonly planRevision: number;
-  readonly choice: Offered["choice"];
-} & (
+export type DecisionAsked =
   | {
       readonly row: number;
-      readonly seenDecision: number | null;
-      readonly recordId?: string | undefined;
+      readonly keepsAddress: true;
+      readonly seenAddress: number;
+      readonly operationId: string;
+      readonly planRevision: number;
     }
-  | { readonly reason: string; readonly seenRevision: number }
-);
+  | ({
+      readonly operationId: string;
+      readonly planRevision: number;
+      readonly choice: Offered["choice"];
+    } & (
+      | {
+          readonly row: number;
+          readonly seenDecision: number | null;
+          readonly recordId?: string | undefined;
+        }
+      | { readonly reason: string; readonly seenRevision: number }
+    ));
 
 export const decideRows = async (importId: string, asked: DecisionAsked) =>
   await writeRoute(
@@ -297,6 +312,40 @@ export const readHeldRows = async (
     heldRowsAnswer,
     signal,
   );
+
+export interface HeldChoice {
+  readonly row: number;
+  readonly previewId: string;
+}
+
+export const bringInHeldRows = async (
+  importId: string,
+  asked: {
+    readonly operationId: string;
+    readonly planRevision: number;
+    readonly items: readonly HeldChoice[];
+  },
+) =>
+  await writeRoute(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/held-rows`, {
+        ...jsonOf({ ...asked, choice: "bring_in" }),
+        method: "POST",
+      }),
+    broughtInAnswer,
+    CHANGE_FAILED,
+  );
+
+export const stopHeldReview = async (
+  importId: string,
+  planRevision: number,
+  requestId: string,
+) =>
+  await post(`${importRoute(importId)}/held-rows`, {
+    choice: "stop",
+    planRevision,
+    requestId,
+  });
 
 export const leaveOutHeldRow = async (
   importId: string,
@@ -496,6 +545,28 @@ export const chooseMode = async (
   },
 ) => await post(`${importRoute(importId)}/mode`, { ...edit, ...choice });
 
+export const clearColumn = async (
+  { importId, ...edit }: Edit,
+  {
+    planRevision,
+    column,
+    action,
+    values,
+  }: {
+    readonly planRevision: number;
+    readonly column: number;
+    readonly action: ClearAction;
+    readonly values?: number | undefined;
+  },
+) =>
+  await post(`${importRoute(importId)}/clear`, {
+    ...edit,
+    planRevision,
+    column,
+    action,
+    ...(values !== undefined && { values }),
+  });
+
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
 
@@ -606,14 +677,14 @@ export const changedAt = (error: Error | null) =>
     ? editRefusalAnswer.safeParse(error.payload).data?.present?.changedAt
     : undefined;
 
-export async function downloadRows(
-  importId: string,
-  planRevision: number,
-  group: string | undefined,
+async function downloadFile(
+  address: string,
+  body: Body,
+  fileName: string,
   signal: AbortSignal,
 ) {
-  const response = await ownApiFetch(`${importRoute(importId)}/download`, {
-    ...jsonOf({ planRevision, group }),
+  const response = await ownApiFetch(address, {
+    ...jsonOf(body),
     method: "POST",
     cache: "no-store",
     signal,
@@ -635,9 +706,40 @@ export async function downloadRows(
   try {
     const link = document.createElement("a");
     link.href = url;
-    link.download = "import-rows.xlsx";
+    link.download = fileName;
     link.click();
   } finally {
     URL.revokeObjectURL(url);
   }
 }
+
+export const downloadRows = async (
+  importId: string,
+  planRevision: number,
+  group: string | undefined,
+  signal: AbortSignal,
+) => {
+  await downloadFile(
+    `${importRoute(importId)}/download`,
+    { planRevision, group },
+    "import-rows.xlsx",
+    signal,
+  );
+};
+
+export const downloadResults = async (
+  importId: string,
+  wanted: {
+    readonly planRevision: number;
+    readonly results: RowOutcome | undefined;
+    readonly form: DownloadForm;
+  },
+  signal: AbortSignal,
+) => {
+  await downloadFile(
+    `${importRoute(importId)}/download-results`,
+    wanted,
+    `import-results.${wanted.form}`,
+    signal,
+  );
+};
