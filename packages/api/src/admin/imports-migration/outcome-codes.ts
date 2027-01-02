@@ -4,7 +4,11 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
-import { SIGNED_OUT, SUSPENDED_IMPORT } from "./data-tools-words";
+import {
+  HELD_ROW_REFUSALS,
+  SIGNED_OUT,
+  SUSPENDED_IMPORT,
+} from "./data-tools-words";
 
 export interface Outcome {
   readonly status: number;
@@ -330,6 +334,21 @@ export const OUTCOMES = {
     reason: "You don't have permission to replace existing values.",
     nextStep: "Ask a person who may replace values to do this.",
   },
+  column_cannot_clear: {
+    status: 409,
+    reason: "Asym can't clear the values of this column.",
+    nextStep: "Keep this column on Fill empty only.",
+  },
+  clear_not_held: {
+    status: 403,
+    reason: "You don't have permission to clear stored values.",
+    nextStep: "Ask a person who may clear values to do this.",
+  },
+  clear_not_confirmed: {
+    status: 409,
+    reason: "A Clear isn't confirmed for this number.",
+    nextStep: "Confirm the Clear again.",
+  },
   restriction_blank: {
     status: 409,
     reason: "Treating this text as blank could hide a restriction.",
@@ -339,6 +358,11 @@ export const OUTCOMES = {
     status: 409,
     reason: "Do these addresses come from a change-of-address service?",
     nextStep: "Answer this question in the Columns step.",
+  },
+  address_in_too_many_rows: {
+    status: 422,
+    reason: "More than 500 rows have the same email address.",
+    nextStep: "Remove it from those rows in your file.",
   },
   source_not_named: {
     status: 409,
@@ -426,6 +450,14 @@ export const OUTCOMES = {
     reason: "We couldn't find this row.",
     nextStep: "Reload this page to see the rows you can review.",
   },
+  held_row_has_closed_column: {
+    status: 403,
+    ...HELD_ROW_REFUSALS.held_row_has_closed_column,
+  },
+  held_row_cannot_be_used: {
+    status: 409,
+    ...HELD_ROW_REFUSALS.held_row_cannot_be_used,
+  },
   held_row_already_reviewed: {
     status: 409,
     reason: "Somebody has already reviewed this row.",
@@ -455,6 +487,17 @@ export const OUTCOMES = {
     status: 409,
     reason: "Someone has already continued this import.",
     nextStep: "Refresh the page to follow its progress.",
+  },
+  export_limit_reached: {
+    status: 403,
+    reason:
+      "This download goes over your limit for downloads with data from Asym.",
+    nextStep: "Choose fewer results.",
+  },
+  no_results_to_download: {
+    status: 409,
+    reason: "There are no results to download.",
+    nextStep: "Look at the results on this page.",
   },
   rows_no_longer_kept: {
     status: 409,

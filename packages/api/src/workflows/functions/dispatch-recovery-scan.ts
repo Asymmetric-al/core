@@ -1,5 +1,7 @@
 import { sweepAgedPendingContributionRefunds } from "../../admin/contribution-operations/pending-refund-sweep";
 import { trimAgentCredentials } from "../../agents/database";
+import { identityService } from "../../identity/obligation-store";
+import { runIdentityWork } from "../../identity/obligations";
 import { trimSignInWindows } from "../../identity/sign-in-limits";
 import { logApiError } from "../../shared/http-errors";
 import { requireWorkflowAdminClient } from "../admin-client";
@@ -46,6 +48,10 @@ async function settleRecovery<Summary>(
   }
 }
 
+async function recoverIdentityWork({ client }: { client: WorkflowClient }) {
+  await runIdentityWork(identityService(client));
+}
+
 async function trimEndedSignInWindows(): Promise<void> {
   try {
     await trimSignInWindows();
@@ -80,6 +86,7 @@ export function createDispatchRecoveryScan({
   requestWaiting = requestWaitingImports,
   reportWaitingFailure = reportWaitingImportFailure,
   trimCredentials = trimAgentCredentials,
+  recoverIdentity = recoverIdentityWork,
   recoverMail = recoverReceivedMail,
   reportMailFailure = reportReceivedMailFailure,
 } = {}) {
@@ -104,14 +111,25 @@ export function createDispatchRecoveryScan({
         try {
           const client = requireClient("workflow_recovery");
 
-          const [dispatch, { chunks, waiting }, refunds, sweeps, mail] =
-            await Promise.all([
-              settleRecovery(client, scan),
-              recoverAndRequestWaiting(client),
-              sweep({ supabaseAdmin: client }),
-              settleRecovery(client, requestSweeps),
-              settleRecovery(client, recoverMail),
-            ]);
+          const [
+            dispatch,
+            { chunks, waiting },
+            refunds,
+            sweeps,
+            identity,
+            mail,
+          ] = await Promise.all([
+            settleRecovery(client, scan),
+            recoverAndRequestWaiting(client),
+            sweep({ supabaseAdmin: client }),
+            settleRecovery(client, requestSweeps),
+            settleRecovery(client, recoverIdentity),
+            settleRecovery(client, recoverMail),
+          ]);
+
+          if (!identity.ok) {
+            console.error("[auth] identity_cleanup_failed");
+          }
 
           if (!sweeps.ok || sweeps.value.failed > 0) {
             reportSweepFailure();

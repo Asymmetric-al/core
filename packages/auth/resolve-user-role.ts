@@ -1,6 +1,7 @@
 import { reportAccessDiagnostic } from "./access-diagnostics";
 import { isDonorAccountZoneSet } from "./donor-account-zone";
 import {
+  donorAssignmentPerOrganization,
   readActiveAssignments,
   resolveActiveAssignment,
 } from "./principal/assignment";
@@ -16,7 +17,12 @@ import type {
   SuspendedDonorAssignmentRpcClient,
 } from "./principal/reader";
 import type { RoleSnapshot } from "./permissions";
-import type { RoleClass } from "./principal/types";
+import type {
+  ActiveAssignment,
+  AssignmentDenyReason,
+  AssignmentReader,
+  RoleClass,
+} from "./principal/types";
 
 type OperatorReader = {
   readonly rpc: (
@@ -156,13 +162,44 @@ interface RoleRequest {
   userId: string;
   roleClass: RoleClass | null;
   nameTenantId?: string;
+  designationDecides?: true;
+}
+
+type RoleAssignments =
+  | { readonly ok: true; readonly assignments: readonly ActiveAssignment[] }
+  | { readonly ok: false; readonly reason: AssignmentDenyReason };
+
+async function readRoleAssignments(
+  {
+    userId,
+    roleClass,
+    nameTenantId,
+    designationDecides,
+  }: RoleRequest & {
+    roleClass: RoleClass;
+  },
+  reader: AssignmentReader,
+): Promise<RoleAssignments> {
+  if (designationDecides && roleClass === "donor" && !nameTenantId) {
+    const read = await readActiveAssignments(userId, reader);
+
+    return read.ok ? donorAssignmentPerOrganization(read.assignments) : read;
+  }
+
+  const result = await resolveActiveAssignment(
+    nameTenantId
+      ? { userId, roleClass, expectedTenantId: nameTenantId, nameTenantId }
+      : { userId, roleClass },
+    reader,
+  );
+
+  return result.ok ? { ok: true, assignments: [result.assignment] } : result;
 }
 
 export async function resolveUserRoleFromAssignments({
-  userId,
   supabase,
   roleClass,
-  nameTenantId,
+  ...request
 }: RoleRequest & {
   supabase: AssignmentRpcClient;
 }): Promise<RoleSnapshot | null> {
@@ -177,12 +214,7 @@ export async function resolveUserRoleFromAssignments({
       createRpcAssignmentReader(supabase),
     );
 
-    const result = await resolveActiveAssignment(
-      nameTenantId
-        ? { userId, roleClass, expectedTenantId: nameTenantId, nameTenantId }
-        : { userId, roleClass },
-      reader,
-    );
+    const result = await readRoleAssignments({ ...request, roleClass }, reader);
 
     if (!result.ok) {
       if (result.reason === "reader_error") {
@@ -194,18 +226,14 @@ export async function resolveUserRoleFromAssignments({
       return null;
     }
 
-    const { assignment } = result;
-
     return {
-      memberships: [
-        {
-          tenantId: assignment.tenantId,
-          role: assignment.membershipRole,
-          staffRole: assignment.staffRole,
-          isActive: true,
-          isTenantAdmin: assignment.isTenantAdmin,
-        },
-      ],
+      memberships: result.assignments.map((assignment) => ({
+        tenantId: assignment.tenantId,
+        role: assignment.membershipRole,
+        staffRole: assignment.staffRole,
+        isActive: true,
+        isTenantAdmin: assignment.isTenantAdmin,
+      })),
     };
   } catch (error) {
     reportAccessDiagnostic("resolver_exception", error);

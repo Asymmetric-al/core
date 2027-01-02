@@ -11,6 +11,7 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/remembered-mappings/route";
 import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
 import { POST as downloadRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
+import { POST as downloadResults } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download-results/route";
 import {
   PATCH as keepColumns,
   POST as sendColumns,
@@ -36,6 +37,7 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { POST as discardImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/discard/route";
 import { POST as renameImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
+import { POST as clearColumn } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/clear/route";
 import { POST as chooseMode } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/mode/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
 import {
@@ -63,6 +65,11 @@ import {
 import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migration/import-bindings";
 import { createImportPlanJob } from "../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
+import {
+  guardReview,
+  reviewOwner,
+} from "../../unit/acceptance/issue-2579/review-owner";
+import { createHeldReviewJob } from "../../../packages/api/src/admin/imports-migration/held-review-job";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
 import { runWithOperationResources } from "../../../packages/api/src/shared/with-operation";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
@@ -78,6 +85,10 @@ import {
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
 import type { Stage } from "../../unit/acceptance/issue-2557/harness";
+import {
+  ORIGIN,
+  rowsOfManifest,
+} from "../../unit/acceptance/issue-2584/file-parts";
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
@@ -113,6 +124,7 @@ const ROUTES = {
   "PATCH columns": keepColumns,
   "POST columns": sendColumns,
   "POST mode": chooseMode,
+  "POST clear": clearColumn,
   "POST plan": checkRows,
   "GET values": readValues,
   "PATCH values": chooseValue,
@@ -120,6 +132,7 @@ const ROUTES = {
   "POST decisions": decideRows,
   "POST edits": editRows,
   "POST download": downloadRows,
+  "POST download-results": downloadResults,
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
@@ -153,6 +166,7 @@ const routeName = z.enum([
   "PATCH columns",
   "POST columns",
   "POST mode",
+  "POST clear",
   "POST plan",
   "GET values",
   "PATCH values",
@@ -160,6 +174,7 @@ const routeName = z.enum([
   "POST decisions",
   "POST edits",
   "POST download",
+  "POST download-results",
   "GET problems",
   "POST confirm",
   "POST end",
@@ -225,6 +240,10 @@ function answerFrom(world: World): typeof fetch {
         ]);
       }
 
+      case "/rest/v1/field_policies": {
+        return Response.json(rowsOfManifest());
+      }
+
       default: {
         return await answerRpc(
           world.backend,
@@ -288,18 +307,17 @@ export async function serveImports(
 ) {
   const bound = boundSources();
 
-  const listed = listWorldOn(
-    cellWorld(
-      TENANTS.demo,
-      PROFILE,
-      {
-        assignmentId: ASSIGNMENT,
-        userId: USER,
-      },
-      (): Date => staged.permissions.ports.now(),
-    ),
+  const memory = cellWorld(
+    TENANTS.demo,
+    PROFILE,
+    {
+      assignmentId: ASSIGNMENT,
+      userId: USER,
+    },
+    (): Date => staged.permissions.ports.now(),
   );
 
+  const listed = listWorldOn(memory);
   const staged = stage(listed.world, [], bound, datasource());
 
   const s = {
@@ -384,6 +402,17 @@ export async function serveImports(
     registry: REGISTRY,
   });
 
+  const review = createHeldReviewJob({
+    owners: reviewOwner(s, {
+      bindings: bound.owners,
+      guard: (batch) => guardReview(s, batch),
+      committed: memory.reviewCommitted,
+    }).owners,
+    sources: bound.sources,
+    access: s.ports.access,
+    registry: REGISTRY,
+  });
+
   const ports = {
     ...s.ports,
     hidesValues: async (request: NextRequest) =>
@@ -400,7 +429,7 @@ export async function serveImports(
     const run = () =>
       runWithImportPorts(ports, async () => await route(request));
 
-    if (route !== downloadRows) {
+    if (route !== downloadRows && route !== downloadResults) {
       return await run();
     }
 
@@ -420,7 +449,7 @@ export async function serveImports(
           },
         }),
         getAdminClient: () => {
-          throw new Error("The workbook must use the request's access.");
+          throw new Error("The file must use the request's access.");
         },
       },
       run,
@@ -449,6 +478,8 @@ export async function serveImports(
   const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
   globalThis.fetch = answerFrom(s.world);
+  const usualOrigin = process.env.NEXT_PUBLIC_APP_URL;
+  process.env.NEXT_PUBLIC_APP_URL = ORIGIN;
 
   const nameOf = async (request: NextRequest, id: string, seat: string) => {
     const response = await ask(
@@ -633,6 +664,13 @@ export async function serveImports(
     ...s,
     downloadAudits,
     limit,
+    mayExport: () => {
+      s.permissions.grant(
+        s.world.personOf(TENANTS.demo),
+        "export_records",
+        terms,
+      );
+    },
     asColleague: async () => {
       revoke();
       await s.handToColleague();
@@ -699,6 +737,7 @@ export async function serveImports(
       holding.checks = true;
     },
     finishChecks,
+    finishReview: () => finishOnly(review),
     holdFiles: () => {
       holding.files = true;
     },
@@ -768,6 +807,13 @@ export async function serveImports(
         server.close(resolve);
       });
       globalThis.fetch = usual;
+
+      if (usualOrigin === undefined) {
+        delete process.env.NEXT_PUBLIC_APP_URL;
+      } else {
+        process.env.NEXT_PUBLIC_APP_URL = usualOrigin;
+      }
+
       stopExcelReader();
     },
   };

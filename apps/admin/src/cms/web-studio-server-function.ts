@@ -136,7 +136,6 @@ export const WEB_STUDIO_SERVER_FUNCTIONS: ReadonlySet<string> = new Set([
   "render-widget",
   "slugify",
   "switch-language",
-  "table-state",
 ]);
 
 export async function runNamedServerFunction<T>(

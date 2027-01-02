@@ -31,10 +31,10 @@ import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { addDonor } from "../issue-3702/native-books-harness";
 
 export const MIGRATIONS = [
-  "20270357366922_al1218_opening_manifest.sql",
-  "20270357366923_al1218_opening_withdrawal.sql",
-  "20270357366924_al1218_opening_setup.sql",
-  "20270357366925_al1218_opening_worker_funds.sql",
+  "20270357366974_al1218_opening_manifest.sql",
+  "20270357366975_al1218_opening_withdrawal.sql",
+  "20270357366976_al1218_opening_setup.sql",
+  "20270357366977_al1218_opening_worker_funds.sql",
 ] as const;
 
 export const FIRST_DAY = "2026-03-01";

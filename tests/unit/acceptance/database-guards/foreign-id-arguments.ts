@@ -330,6 +330,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
     "read_public_old_address.path": "former address:path",
     "read_public_page_trail.path": "nested page:path",
+    "web_studio_links_to_page.hrefs": "former address:path",
     "web_studio_page_links.paths": "former address:path",
     "read_public_project_frame.path": "project page:path",
     "read_public_project_frame.release_id": "project page",
@@ -688,6 +689,8 @@ const NEW_ROW_ID = new Map(
     "record_data_import_file.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "record_data_import_columns.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "set_data_import_column_clear.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "set_data_import_column_mode.operation_id":
       "public.imports_migration_import_steps:operation_id",
@@ -1226,6 +1229,9 @@ const VALUES = new Map<string, Json>(
     "set_card_fee_setting.choice": "off",
     "set_card_fee_setting.rate_bps": 220,
     "set_contribution_approval_policy.mode": "separation_of_duties",
+    "set_data_import_column_clear.action": "take_back",
+    "set_data_import_column_clear.column": 1,
+    "set_data_import_column_clear.values": null,
     "set_data_import_column_mode.column": 1,
     "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",

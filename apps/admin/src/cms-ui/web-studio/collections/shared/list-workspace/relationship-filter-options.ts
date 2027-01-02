@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useConfig } from "@payloadcms/ui";
 import { isFieldDisabled } from "payload/shared";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
@@ -20,7 +21,7 @@ import type { FilterOption } from "@asym/ui/components/shadcn/data-table";
 import type { ClientField } from "payload";
 
 /** Enough documents to choose from in a filter (tenants, authors…). */
-const OPTION_LIMIT = 100;
+const OPTION_LIMIT = budgetLimit("studio.listRows");
 
 export type RelationshipFieldInput = ClientField | JsonBodyValue;
 

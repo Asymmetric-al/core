@@ -7,6 +7,8 @@ export interface DataToolsTab {
 
 export const IMPORTS_ADDRESS = "/data-tools/imports";
 
+export const importAddress = (id: string) => `${IMPORTS_ADDRESS}/${id}`;
+
 export const NEW_IMPORT_ADDRESS = `${IMPORTS_ADDRESS}/new`;
 
 export const newImportAddress = (kind: string) =>

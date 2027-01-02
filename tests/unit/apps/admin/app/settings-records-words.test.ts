@@ -17,7 +17,7 @@ import { integrityCauseSchema } from "@asym/api/field-accounts/checks/answer";
 import { recordFamilySchema } from "@asym/api/field-accounts/records/answer";
 
 const MIGRATIONS = "supabase/migrations";
-const FIRST = "20270357366921";
+const FIRST = "20270357366973";
 
 const NAMES = {
   support_assignment: ["Support assignments", "Support assignment"],

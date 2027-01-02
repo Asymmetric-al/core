@@ -32,6 +32,7 @@ import {
   startCheck,
   target,
   toColumns,
+  toReview,
   turnOn,
   upload,
 } from "../issue-2557/harness";
@@ -45,6 +46,7 @@ import {
   recordIdOf,
 } from "../issue-2561/people";
 import type { KindName } from "../issue-2561/people";
+import { boundSources } from "../issue-2569/people";
 
 const HELD_WORDS =
   "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.";
@@ -287,6 +289,46 @@ export function describeHeldRows(
           );
           expect(s.reported).toEqual([]);
         });
+      });
+
+      describe.each([
+        ["several_people", STAFF, HIDDEN],
+        ["shared_mailbox", DECEASED, ELSEWHERE],
+      ] as const)("when a row fits %s", (found, visible, unseen) => {
+        it.each(["first", "last"])(
+          "holds for the unseen person when the visible protected person comes %s",
+          async (order) => {
+            const s = stage(world, undefined, boundSources());
+            const people = knownPeople(s);
+            visible.mark(people, "Visible");
+            unseen.mark(people, "Unseen");
+
+            const seen = {
+              id: recordIdOf("Visible"),
+              revision: "r1",
+              firstName: "agrees",
+            } as const;
+
+            const hidden = {
+              id: recordIdOf("Unseen"),
+              revision: "r2",
+              firstName: "agrees",
+            } as const;
+
+            s.answers.find = () => ({
+              found,
+              records: order === "first" ? [seen, hidden] : [hidden, seen],
+            });
+
+            const { id } = await toReview(s, fileOf(["Mailbox"]), 1);
+
+            await expect(world.heldRows(id)).resolves.toMatchObject([
+              { row_number: 2, record_id: hidden.id, record_revision: "r2" },
+            ]);
+            expect(s.reported).toMatchObject([{ row: 2, recordId: hidden.id }]);
+            expect(s.validated).toEqual([]);
+          },
+        );
       });
 
       it("leaves a match that names no record with the person who decides", async () => {

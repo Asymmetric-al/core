@@ -1,6 +1,7 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { z } from "zod";
 
-export const DASHBOARD_DOCUMENTS_PAGE_SIZE = 5;
+export const DASHBOARD_DOCUMENTS_PAGE_SIZE = budgetLimit("studio.activityRows");
 
 export type DocumentsTab = "pinned" | "recents";
 

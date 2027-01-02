@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { WEB_STUDIO_API_PATH, WEB_STUDIO_PATH } from "@asym/auth/web-studio";
 import { SCOPE_GENERATION_HEADER } from "@asym/auth/request-headers";
 import {
@@ -112,7 +113,7 @@ export function documentSaveOf({
   return null;
 }
 
-const SAVE_TIME_LIMIT_MS = 30_000;
+const SAVE_TIME_LIMIT_MS = budgetLimit("save.requestTime");
 
 export const CONNECTION_FAILED_MESSAGE =
   "Couldn't save. Check your connection and try again.";

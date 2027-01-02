@@ -7,6 +7,7 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 
+import { PageConflict } from "../pages/document/PageConflict";
 import { loadedSaveKey, useStaleDocument } from "./web-studio-loaded-save";
 import {
   useWebStudioRefusalNotice,
@@ -59,14 +60,18 @@ export function WebStudioStaleDocumentNotice() {
           {confirmed
             ? `Your last change was saved. After that, somebody else saved this ${DOCUMENT_NAMES[stale.collection]}. Copy anything else you want to keep, then reload.`
             : message}
-          <Button
-            className="mt-2"
-            size="sm"
-            variant="outline"
-            onClick={() => reloadWebStudioDocument()}
-          >
-            Reload
-          </Button>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {stale.collection === "pages" ? (
+              <PageConflict key={stale.id} id={stale.id} />
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => reloadWebStudioDocument()}
+            >
+              Reload
+            </Button>
+          </div>
         </AlertDescription>
       </Alert>
     </div>

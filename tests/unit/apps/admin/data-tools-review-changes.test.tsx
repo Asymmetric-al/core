@@ -3,7 +3,10 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { REASON_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  PAGE_WORDS,
+  REASON_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import {
@@ -212,13 +215,14 @@ describe("#2561 counts that may be old", () => {
       ).size,
     ).toBe(1);
     expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+    expect(screen.queryByText(NO_ANSWER)).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
+    await press(button(PAGE_WORDS.goOn));
     await press(button("Add 2 people"));
     expect(server.askedFor("POST confirm")).toEqual([]);
 
     later.resolve(answer(importWith({ new: 1 }, { confirm: "Add 1 person" })));
     await pass();
-    expect(screen.queryByText(NO_ANSWER)).toBeNull();
     await press(button("Add 1 person"));
     expect(server.askedFor("POST confirm")).toHaveLength(1);
   });
@@ -410,7 +414,7 @@ describe("#2561 a contested row", () => {
     expect(screen.queryByText(THEIRS)).toBeNull();
   });
 
-  it("stays under the search it was met under, and follows another one", async () => {
+  it("stays under the search it was met under, and is told above once another one hides it", async () => {
     waiting(server, waitingRow(5), waitingRow(9));
     await openReview(server, DECIDE);
     await searchFor("row5");
@@ -427,12 +431,16 @@ describe("#2561 a contested row", () => {
     expect(choiceIn(5, "Keep this decision")).toBeDefined();
     expect(choiceIn(5, "Add as a new person")).toBeDefined();
 
-    await searchFor("row9");
-    expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+    expect(screen.queryByText(PAGE_WORDS.maybeLost)).toBeNull();
 
     searchField().focus();
+    await searchFor("row9");
+    expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+    expect(screen.getByText(PAGE_WORDS.maybeLost)).toBeDefined();
+
     await searchFor("");
-    expect(within(rowNamed(5)).getByText(THEIRS)).toBeDefined();
+    expect(screen.queryByText(THEIRS)).toBeNull();
+    expect(screen.getByText(PAGE_WORDS.maybeLost)).toBeDefined();
     expect(document.activeElement).toBe(searchField());
   });
 

@@ -20,7 +20,7 @@
 | `private.field_account_opening_shadow_stale(uuid, uuid, integer)`                             | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_opening_rules_sha256()`                                                | INVOKER  | `postgres` (owner)                      |
 
-Migration `20270357366926_al1219_opening_shadow.sql` adds three human commands for assignments with `field_accounts.prepare_opening`, which only Finance staff hold. Each asks for the live assignment and an explicitly granted legal entity. Starting also requires the prepared opening and the version of the last comparison that the page showed.
+Migration `20270357366978_al1219_opening_shadow.sql` adds three human commands for assignments with `field_accounts.prepare_opening`, which only Finance staff hold. Each asks for the live assignment and an explicitly granted legal entity. Starting also requires the prepared opening and the version of the last comparison that the page showed.
 
 Each command goes through every gift since the first day, so its `public` wrapper sets `statement_timeout` to 60 seconds. PostgREST applies that in place of the 8 seconds of `authenticated`.
 

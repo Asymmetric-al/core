@@ -24,7 +24,7 @@ import {
   releasingHold,
 } from "./records-harness";
 
-const OPENING_RECORDS = "20270357366927_al1217_opening_records.sql";
+const OPENING_RECORDS = "20270357366979_al1217_opening_records.sql";
 
 const FACTS = {
   field_records_schedules: "kept_because",

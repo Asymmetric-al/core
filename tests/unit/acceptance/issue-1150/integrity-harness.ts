@@ -17,7 +17,7 @@ import { attempt, role } from "../issue-2681/wp8a-rest2a-harness";
 import { behindTheGuards } from "../issue-1148/support-cycle-gifts";
 
 export const INTEGRITY_MIGRATION =
-  "20270357366919_al1150_field_account_integrity.sql";
+  "20270357366931_al1150_field_account_integrity.sql";
 
 export const INTEGRITY_TABLES = [
   "private.field_account_integrity_cases",

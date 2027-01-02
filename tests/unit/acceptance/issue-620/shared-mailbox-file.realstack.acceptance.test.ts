@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import {
@@ -162,8 +163,8 @@ describe.skipIf(!ADMIN_URL)(
         [2, "needs_decision", "first_name_differs", "Mary Smith"],
         [3, "fill_in", null, "Karl Berg"],
         [4, "needs_decision", "first_name_differs", "Karl Berg"],
-        [5, "new", null, null],
-        [6, "new", null, null],
+        [5, "needs_decision", null, null],
+        [6, "needs_decision", null, null],
         [7, "new", null, null],
         [8, "new", null, null],
         [9, "new", null, null],
@@ -172,6 +173,16 @@ describe.skipIf(!ADMIN_URL)(
 
       await decide(first.id, 2, "add_as_new");
       await decide(first.id, 4, "leave_out");
+      await expect(
+        s.commands.decideHolder(s.caller(), {
+          operationId: randomUUID(),
+          importId: first.id,
+          planRevision: 1,
+          row: inFile(5),
+          seenAddress: first.revision,
+          keepsAddress: true,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
       await runImport(world, live, first.id);
 
       await expect(outcomes(first.id)).resolves.toEqual([
@@ -179,8 +190,8 @@ describe.skipIf(!ADMIN_URL)(
         [3, "filled_in", null, null],
         [5, "added", null, null],
         [6, "not_added", "email_taken", null],
-        [7, "not_added", "changed_since_check", null],
-        [8, "not_added", "changed_since_check", null],
+        [7, "not_added", "same_person_in_file", null],
+        [8, "not_added", "same_person_in_file", null],
         [9, "added", null, null],
         [10, "not_added", "email_taken", null],
       ]);

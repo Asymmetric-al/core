@@ -25,7 +25,7 @@ import {
   missedGift,
 } from "./integrity-harness";
 
-const MIGRATION = "20270357366928_al1150_integrity_records.sql";
+const MIGRATION = "20270357366980_al1150_integrity_records.sql";
 
 const inside = (file: string) =>
   readFileSync(`supabase/migrations/${file}`, "utf-8")

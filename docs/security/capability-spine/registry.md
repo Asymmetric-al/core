@@ -234,14 +234,14 @@ neither asks for a fresh sign-in proof.
 AL-1217 added `field_accounts.manage_records` (read how long a Legal Entity's
 support and expense records are kept, choose a period its reviewed records
 schedule offers, place and release a hold, and record the results that are
-due), with `20270357366921_al1217_field_records.sql`. The same two subjects
+due), with `20270357366973_al1217_field_records.sql`. The same two subjects
 hold it. It opens no record: the list names each record by what the holder may
 already read, and a kind whose own page the holder cannot open shows its name
 alone, with no policy and no count. It adds no schedule, deletes nothing and
 moves no money.
 
 AL-1218 adds `field_accounts.prepare_opening` to the finance bundle, with
-`20270357366922_al1218_opening_manifest.sql`. Its holder can look at everything
+`20270357366974_al1218_opening_manifest.sql`. Its holder can look at everything
 that Core holds from before a chosen first day, prepare an opening in which every
 Field Account of a Legal Entity in scope stands at zero, and withdraw it again.
 AL-1219 uses the same right to compare a prepared opening with the real gifts.
@@ -259,9 +259,9 @@ AL-1222 adds `field_accounts.correct_opening` to the finance bundle in
 Finance can check earlier gifts in scope and record a reviewed correction.
 This right grants no start, close, publication or authority over Giving.
 
-AL-1148 adds `field_accounts.close_cycles` to the finance bundle alone. It lets the holder review and close the support cycles of a Legal Entity in scope, read what its closed cycles say, and choose how often cycles close. The choice is for the whole organization, so it also needs every Legal Entity with Field Accounts in scope. Administrators do not get it. Migration `20270357366916_al1148_support_cycle_close.sql` adds the one line to the installed `authz.assignment_capabilities` and leaves the other lines as they are.
+AL-1148 adds `field_accounts.close_cycles` to the finance bundle alone. It lets the holder review and close the support cycles of a Legal Entity in scope, read what its closed cycles say, and choose how often cycles close. The choice is for the whole organization, so it also needs every Legal Entity with Field Accounts in scope. Administrators do not get it. Migration `20270357366928_al1148_support_cycle_close.sql` adds the one line to the installed `authz.assignment_capabilities` and leaves the other lines as they are.
 
-AL-1150 adds `field_accounts.view_integrity` and `field_accounts.repair_integrity` to the finance bundle alone. The first lets the holder read what the checks of the Field Accounts found for a Legal Entity in scope. The second lets the holder have a gift that a check found missing counted, once and the way every other gift is counted. Administrators get neither. Migration `20270357366919_al1150_field_account_integrity.sql` adds the two lines to the installed `authz.assignment_capabilities` and leaves the other lines as they are.
+AL-1150 adds `field_accounts.view_integrity` and `field_accounts.repair_integrity` to the finance bundle alone. The first lets the holder read what the checks of the Field Accounts found for a Legal Entity in scope. The second lets the holder have a gift that a check found missing counted, once and the way every other gift is counted. Administrators get neither. Migration `20270357366931_al1150_field_account_integrity.sql` adds the two lines to the installed `authz.assignment_capabilities` and leaves the other lines as they are.
 AL-1161 adds `field_accounts.manage_publication` to the finance bundle. It lets the holder preview and choose the missionary view for a Legal Entity in scope. It grants no access to any account.
 
 AL-1137 added `field_accounts.manage_people` (record who takes part in a

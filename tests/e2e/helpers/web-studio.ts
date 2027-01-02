@@ -144,6 +144,7 @@ export async function writeHeaders(page: Page, origin: string) {
   const scope = await webStudioScope(page);
 
   return {
+    ...NO_IDLE_CONNECTION,
     origin: new URL(origin).origin,
     "x-asym-tenant": scope.tenant ?? "",
     "x-asym-assignment": scope.assignment ?? "",

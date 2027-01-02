@@ -3,6 +3,7 @@ import { MODE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { isDocumentScopeRetired } from "@asym/database/document-scope";
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -28,10 +29,12 @@ import type {
   OwnPick,
   SentChoices,
 } from "./kept-step";
+import { keepAccess, tellAbove, useLostChanges } from "./own-changes";
 import type { OwnPicks } from "./own-picks";
+import { isWithdrawn } from "./polling";
 import { sourceOf } from "./source-question";
 import type { Prepared } from "./step-props";
-import { useImportChange } from "./use-import-change";
+import { Content, useImportChange } from "./use-import-change";
 
 import {
   isUnknownOutcome,
@@ -284,6 +287,7 @@ export interface StepChoices {
   readonly due: readonly ChoiceSave[];
   readonly changedMeanwhile: boolean;
   readonly isApart: boolean;
+  readonly closeApart?: (() => void) | undefined;
   readonly hasWork: boolean;
 }
 
@@ -294,8 +298,14 @@ interface OwnChoices {
   readonly picks: readonly OwnPick[];
 }
 
-export interface LeftChoices extends OwnChoices {
+interface OpenChoices extends OwnChoices {
   readonly finished: readonly ChoiceStep[];
+  readonly isUnsaved: boolean;
+}
+
+export interface LeftChoices extends OpenChoices {
+  readonly mayComeBack: () => boolean;
+  readonly onTaken: () => void;
 }
 
 export interface EarlierChoices extends LeftChoices {
@@ -331,10 +341,20 @@ export const hasOpenWork = (choices: UnsavedChoices): boolean =>
   CHOICE_STEPS.some((step) => choices[step].hasWork);
 
 interface Offered extends OwnChoices {
+  readonly staysBehind: boolean;
   readonly choices: UnsavedChoices;
 }
 
-const leftOf = (offered: Offered | null): LeftChoices | undefined =>
+const finishedIn = (choices: UnsavedChoices): readonly ChoiceSave[] =>
+  CHOICE_STEPS.flatMap((step) => choices[step].finished);
+
+export const hasApart = (choices: UnsavedChoices): boolean =>
+  CHOICE_STEPS.some((step) => choices[step].isApart);
+
+const isUnsaved = (choices: UnsavedChoices): boolean =>
+  finishedIn(choices).length > 0 || hasApart(choices);
+
+const leftOf = (offered: Offered | null): OpenChoices | undefined =>
   offered !== null && hasOpenWork(offered.choices)
     ? {
         draft: offered.draft,
@@ -342,13 +362,9 @@ const leftOf = (offered: Offered | null): LeftChoices | undefined =>
         finished: CHOICE_STEPS.filter(
           (step) => offered.choices[step].finished.length > 0,
         ),
+        isUnsaved: isUnsaved(offered.choices),
       }
     : undefined;
-
-const isUnsaved = (choices: UnsavedChoices): boolean =>
-  CHOICE_STEPS.some(
-    (step) => choices[step].finished.length > 0 || choices[step].isApart,
-  );
 
 export function askBeforeUnload() {
   const ask = (event: BeforeUnloadEvent) => {
@@ -364,13 +380,27 @@ export function askBeforeUnload() {
   };
 }
 
+const guardUntil = (ended: Promise<void>) => {
+  const stopAsking = askBeforeUnload();
+  const stopCounting = registerUnsavedWork(() => true);
+
+  runDetached(
+    ended.finally(() => {
+      stopAsking();
+      stopCounting();
+    }),
+  );
+};
+
 export function useChoiceSaves({
   importId,
+  isOpen,
   earlier,
   refresh,
   onRowAccess,
 }: {
   importId: string;
+  isOpen: boolean;
   earlier: EarlierChoices | undefined;
   refresh: () => Promise<void>;
   onRowAccess: (
@@ -384,10 +414,15 @@ export function useChoiceSaves({
   const seen = useRef(0);
   const links = useRef(new Map<number, number>());
   const sending = useRef<Promise<void>>(null);
+  const sent = useRef<symbol>(undefined);
+  const isForgotten = useRef(false);
   const rest = useRef<readonly ChoiceSave[]>([]);
-  const isLeft = useRef(false);
   const offered = useRef<Offered>(null);
+  const client = useQueryClient();
   const [access] = useState(() => new AbortController());
+  const isReplaced = useRef(false);
+  const isTaken = useRef(false);
+  const behind = useRef<symbol>(undefined);
   const [running, setRunning] = useState<SentChoices>();
   const [asks, setAsks] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
@@ -406,15 +441,89 @@ export function useChoiceSaves({
     ),
   );
 
+  const unsent = (): readonly ChoiceSave[] => {
+    const finished =
+      offered.current === null ? [] : finishedIn(offered.current.choices);
+
+    const onTheirWay = isOpen
+      ? rest.current.map(({ act }) => act)
+      : [sent.current];
+
+    return sending.current === null
+      ? finished
+      : finished.filter(({ act }) => !onTheirWay.includes(act));
+  };
+
+  const dropUnsent = () => {
+    const dropped = unsent();
+    const choices = offered.current?.choices;
+    const isSending = sending.current !== null;
+    offered.current = null;
+    setAsks(isSending);
+
+    if (!isOpen) {
+      rest.current = [];
+      isForgotten.current = isSending;
+    }
+
+    for (const each of dropped) {
+      each.drop();
+    }
+
+    for (const step of CHOICE_STEPS) {
+      choices?.[step].closeApart?.();
+    }
+  };
+
+  const { isLeft, lose, settle, mayComeBack, comeBack } = useLostChanges(
+    importId,
+    {
+      isThere: isOpen,
+      hasUnsaved: () =>
+        !isTaken.current &&
+        offered.current !== null &&
+        (unsent().length > 0 || hasApart(offered.current.choices)),
+      letGo: dropUnsent,
+    },
+  );
+
+  const back = isOpen && earlier?.mayComeBack() === true ? earlier : undefined;
+
   const endWithAccess = useCallback(
     (current: boolean, error?: Error | null) => {
-      if (!current) {
-        access.abort();
+      if (isReplaced.current) {
+        return;
       }
 
-      onRowAccess(current, error, leftOf(offered.current));
+      isReplaced.current = !current;
+
+      behind.current =
+        !current && offered.current?.staysBehind === true
+          ? sent.current
+          : undefined;
+
+      if (!current && error && isWithdrawn(error)) {
+        access.abort();
+        keepAccess(client, importId, error);
+      }
+
+      const left = leftOf(offered.current);
+
+      onRowAccess(
+        current,
+        error,
+        left && {
+          ...left,
+          isUnsaved: left.isUnsaved || sending.current !== null,
+          mayComeBack,
+          onTaken: () => {
+            isTaken.current = true;
+            settle();
+          },
+        },
+      );
     },
-    [access, onRowAccess],
+    [access, client, importId, mayComeBack, onRowAccess, settle],
   );
 
   const { isPending, mutateAsync } = useImportChange({
@@ -425,21 +534,21 @@ export function useChoiceSaves({
 
   useEffect(() => (asks ? askBeforeUnload() : undefined), [asks]);
   useEffect(
-    () => registerUnsavedWork(() => leftOf(offered.current) !== undefined),
+    () =>
+      registerUnsavedWork(
+        () => sending.current !== null || leftOf(offered.current) !== undefined,
+      ),
     [],
   );
 
-  useLayoutEffect(() => {
-    isLeft.current = false;
-
-    return () => {
-      isLeft.current = true;
-
+  useLayoutEffect(
+    () => () => {
       if (sending.current !== null) {
-        runDetached(sending.current.finally(askBeforeUnload()));
+        guardUntil(sending.current);
       }
-    };
-  }, []);
+    },
+    [],
+  );
 
   const end = useCallback(() => {
     offered.current = null;
@@ -453,6 +562,38 @@ export function useChoiceSaves({
     return after === undefined ? from : follow(after);
   };
 
+  const holdAtItsPlace = (save: ChoiceSave, error: Error) => {
+    const refusal = refusalOf(error);
+
+    const advice = refusal && {
+      happened: refusal.error,
+      nextStep: refusal.nextStep,
+    };
+
+    if (
+      advice !== undefined &&
+      save.refused &&
+      ABOUT_THE_CHOICE.has(refusal?.code)
+    ) {
+      save.refused(advice);
+    } else {
+      setRefusals((before) => ({
+        ...before,
+        [save.step]: { error, holds: true },
+      }));
+    }
+
+    if (!isUnknownOutcome(error)) {
+      save.setAside?.();
+    }
+
+    if (behind.current === save.act) {
+      tellAbove(client, importId);
+    } else if (isLeft.current && !isTaken.current) {
+      lose();
+    }
+  };
+
   const saveInTurn = async (
     save: ChoiceSave,
     newest: number,
@@ -462,12 +603,15 @@ export function useChoiceSaves({
 
     let revision = expectedRevision;
     let next: ChoiceSave | undefined;
+    sent.current = save.act;
     setRunning(save.sent);
 
     try {
       const answer = await mutateAsync({
-        same: `${expectedRevision}/${save.same}`,
+        same: `choice/${expectedRevision}`,
+        content: new Content(save.same),
         isForColumn: save.sent.pick !== undefined,
+        losesNothing: true,
         carryOut: async (operationId) => {
           access.signal.throwIfAborted();
 
@@ -509,24 +653,10 @@ export function useChoiceSaves({
       const error =
         error_ instanceof Error ? error_ : new Error("No known answer");
 
-      const refusal = refusalOf(error);
-
-      const advice = refusal && {
-        happened: refusal.error,
-        nextStep: refusal.nextStep,
-      };
-
-      if (
-        advice !== undefined &&
-        save.refused &&
-        ABOUT_THE_CHOICE.has(refusal?.code)
-      ) {
-        save.refused(advice);
+      if (isForgotten.current) {
+        tellAbove(client, importId);
       } else {
-        setRefusals((before) => ({
-          ...before,
-          [save.step]: { error, holds: true },
-        }));
+        holdAtItsPlace(save, error);
       }
 
       setHasSaved(false);
@@ -534,10 +664,10 @@ export function useChoiceSaves({
       if (isUnknownOutcome(error)) {
         save.lost?.(expectedRevision);
         runDetached(refresh());
-      } else {
-        save.setAside?.();
       }
     }
+
+    isForgotten.current = false;
 
     if (next === undefined) {
       sending.current = null;
@@ -550,6 +680,7 @@ export function useChoiceSaves({
   };
 
   return {
+    back,
     refusals,
     running,
     isSaving: isPending,
@@ -570,13 +701,22 @@ export function useChoiceSaves({
     },
     offer: (
       revision: number,
-      left: OwnChoices,
+      left: Omit<Offered, "choices">,
       choices: UnsavedChoices,
       waits: boolean,
     ) => {
+      if (!comeBack()) {
+        return;
+      }
+
       offered.current = { ...left, choices };
-      rest.current = SAVE_ORDER.flatMap((step) => choices[step].due);
-      setAsks(isUnsaved(choices));
+      back?.onTaken();
+
+      if (!isLeft.current) {
+        rest.current = SAVE_ORDER.flatMap((step) => choices[step].due);
+      }
+
+      setAsks(isUnsaved(choices) || sending.current !== null);
 
       for (const step of CHOICE_STEPS) {
         if (settled(refusals[step], choices[step]) !== refusals[step]) {

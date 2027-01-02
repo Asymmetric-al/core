@@ -32,6 +32,7 @@ import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
 import { pageAddressFromParts } from "../../../cms/page-address";
+import { FOLDER_UUID_PATTERN } from "../../../cms/folders/name-rules";
 import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
@@ -55,6 +56,7 @@ import {
   useStudioFieldErrors,
 } from "./studio-flow-frame";
 import { StudioFlowLoading } from "./studio-flow-loading";
+import { NewPageFolderLine, useNewPageFolder } from "./new-page-folder";
 import { fetchStudioFunds } from "./studio-funds";
 import {
   fetchStudioMissionaries,
@@ -291,6 +293,14 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
+  const rawFolderParam = searchParams.get("folder") ?? "";
+  const rawSiteParam = searchParams.get("site") ?? "";
+
+  const folderParam = FOLDER_UUID_PATTERN.test(rawFolderParam)
+    ? rawFolderParam
+    : null;
+
+  const siteParam = FOLDER_UUID_PATTERN.test(rawSiteParam) ? rawSiteParam : "";
   const openRefusal = useWebStudioRefusalNotice();
   const retryMessage = useTemplateRetry();
   const retry = Boolean(retryMessage);
@@ -304,7 +314,7 @@ function StandardPageFromTemplateViewContent() {
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
-  const [chosenSite, setChosenSite] = useState("");
+  const [chosenSite, setChosenSite] = useState(siteParam);
   const [chosenParent, setChosenParent] = useState<string | null>(null);
   const [parentPickerOpened, setParentPickerOpened] = useState(false);
   const [reference, setReference] = useState(missionaryParam);
@@ -349,6 +359,13 @@ function StandardPageFromTemplateViewContent() {
     : "";
 
   const siteId = activeChosenSite || defaultSiteId;
+
+  const folder = useNewPageFolder({
+    noun: article ? "article" : "page",
+    folderId: ordinary ? folderParam : null,
+    folderSiteId: siteParam || siteId,
+    chosenSiteId: siteId,
+  });
 
   const noSite = sitesData !== undefined && sitesData.length === 0;
   const siteDisabled = sitesFailure.blocking !== null || noSite;
@@ -499,6 +516,7 @@ function StandardPageFromTemplateViewContent() {
           family: "article" | "standard";
           articleDate?: string | null;
           parentPage?: string;
+          folderId?: string;
         }
       | { missionaryId: string }
       | { fundId: string };
@@ -510,6 +528,7 @@ function StandardPageFromTemplateViewContent() {
         family,
         articleDate: article ? value.articleDate || null : undefined,
         ...(activeParent ? { parentPage: activeParent } : undefined),
+        ...(folder?.idToSend ? { folderId: folder.idToSend } : undefined),
       };
     } else if (family === "missionary") {
       targetPayload = { missionaryId: activeReference };
@@ -559,9 +578,13 @@ function StandardPageFromTemplateViewContent() {
         return;
       }
 
-      const { ok, body } = await readJsonBody(res);
+      const { ok, status, body } = await readJsonBody(res);
 
       if (!ok) {
+        if (status === 404 && folder?.idToSend) {
+          await folder.checkAgain();
+        }
+
         const refusal = draftRefusalSchema.safeParse(body).data;
         const slug = refusal?.fieldErrors?.slug?.[0];
         const parentError = refusal?.fieldErrors?.parentPage?.[0];
@@ -654,7 +677,13 @@ function StandardPageFromTemplateViewContent() {
           ? "The date appears above the title when you publish."
           : "A template is copied once. Later changes to it don't change your page."
       }
-      cancelHref="/web-studio/collections/pages"
+      cancelHref={
+        folderParam
+          ? `/web-studio/collections/pages?folder=${encodeURIComponent(folderParam)}${
+              siteParam ? `&site=${encodeURIComponent(siteParam)}` : ""
+            }`
+          : "/web-studio/collections/pages"
+      }
       error={retryMessage ?? submitError ?? unavailable}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
@@ -910,6 +939,12 @@ function StandardPageFromTemplateViewContent() {
                 />
               )}
             </form.Field>
+          ) : null}
+          {folder ? (
+            <NewPageFolderLine
+              folder={folder}
+              disabled={retry || isSubmitting}
+            />
           ) : null}
         </>
       ) : (

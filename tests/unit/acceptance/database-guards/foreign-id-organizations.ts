@@ -1405,6 +1405,26 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "public.donation_saga_outbox": ({ rows }) => ({
       donor_id: rows.get("public.donors")?.id,
     }),
+    "private.person_erasures": ({ rows, staff: actor }) => ({
+      party_id: rows.get("erased person")?.id,
+      actor_id: actor.user,
+      request_key: randomUUID(),
+      outcome: { outcome: "erased" },
+    }),
+    "private.erased_parties": ({ rows }) => ({
+      party_id: rows.get("erased person")?.id,
+      erasure_id: rows.get("private.person_erasures")?.id,
+    }),
+    "private.identity_obligations": ({ side, donor }) => ({
+      kind: "remove_images",
+      cause: "erasure",
+      cause_id: randomUUID(),
+      user_id: donor.user,
+      bucket: "private-files",
+      target: `avatars/${side.tenant}/${donor.user}/`,
+      lease: randomUUID(),
+      lease_until: minutesFromNow(30),
+    }),
     "public.account_claim_requests": ({ marker, donor }) => ({
       email: `${marker.toLowerCase()}-claim@example.test`,
       requested_by: donor.user,
@@ -1443,6 +1463,23 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       target: "people_import",
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
+    }),
+    "public.imports_migration_held_review_requests": ({
+      rows,
+      staff: reviewer,
+    }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      plan_revision: 1,
+      import_revision: 1,
+      actor_id: reviewer.user,
+      assignment_id: reviewer.assignment,
+      profile_id: randomUUID(),
+      operation_id: randomUUID(),
+      request_id: randomUUID(),
+      asked_at: new Date().toISOString(),
+      rows: [1],
+      refused: [],
     }),
     "public.imports_migration_held_reviews": ({ rows }) => ({
       ...runEvidence,
@@ -2264,6 +2301,17 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     }),
   ],
   ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
+  [
+    "erased person",
+    "public.parties",
+    () => ({
+      display_name: "Erased",
+      party_kind: "person",
+      party_kind_source: "staff",
+      security_level: "standard",
+      security_level_source: "manual",
+    }),
+  ],
   [
     "duplicate partner party",
     "public.parties",
@@ -3633,6 +3681,17 @@ async function seedOrganization(
   );
 
   organization.rows.set("former address", { path: formerPath });
+  const images = seededRow(organization, "private.identity_obligations");
+  await db.query(
+    "INSERT INTO storage.objects (id, bucket_id, name, created_at) VALUES ($1, $2, $3, $4)",
+    [
+      randomUUID(),
+      images.bucket,
+      `${readText(images.target)}${marker}.png`,
+      images.owed_at,
+    ],
+  );
+
   await db.query(
     `INSERT INTO private.site_page_addresses (tenant_id, site_id, locale, path_key, path, page_id, reach)
       SELECT tenant_id, site_id, locale, sha256(convert_to(path,'UTF8')), path, doc_id, reach
