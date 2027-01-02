@@ -359,6 +359,9 @@ export function createReconciliationService(
             date: item.date,
             reference: item.reference.trim(),
             amount: item.amountCents,
+            ...(item.missingFrom !== undefined && {
+              missing_from: item.missingFrom,
+            }),
           })),
         },
         p_expected_revision: command.expectedRevision,

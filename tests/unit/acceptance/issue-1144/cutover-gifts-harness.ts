@@ -9,6 +9,7 @@ import { addFund, addMissionary } from "../issue-1055/fund-mapping-harness";
 import { postingKit } from "../issue-2681/donor-giving-posting-harness";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import {
+  readInteger,
   readRow,
   readRowId,
   readRows,
@@ -34,12 +35,16 @@ import {
 
 const STARTS = "private.al1144_fixture_starts";
 
+export const HOLD = "SELECT private.hold_field_account_gifts($1,$2,'usd')";
+
+export const HOLD_SCOPE = "SELECT private.hold_field_account_gifts($1,$2,$3)";
+
 export const kitOf = (
   client: Client,
   paidAt = () => Math.floor(Date.now() / 1000),
 ) => postingKit(client, paidAt);
 
-async function functionBody(db: Client, signature: string) {
+export async function functionBody(db: Client, signature: string) {
   const { rows } = await db.query<{ body: string }>(
     "SELECT pg_get_functiondef($1::regprocedure) AS body",
     [signature],
@@ -106,6 +111,8 @@ export async function organization(db: Client) {
 
 export type Organization = Awaited<ReturnType<typeof organization>>;
 
+export type Places = Awaited<ReturnType<typeof ground>>;
+
 export async function ground(db: Client, { A, admin }: Organization) {
   return await committed(db, async () => {
     const org = { ...A, finance: admin };
@@ -136,7 +143,12 @@ export async function ground(db: Client, { A, admin }: Organization) {
   });
 }
 
-async function stageGift(db: Client, side: Side, who: Staff, lines: Line[]) {
+export async function stageGift(
+  db: Client,
+  side: Side,
+  who: Staff,
+  lines: Line[],
+) {
   return await committed(db, () => kitOf(db).stage(side, who, { lines }));
 }
 
@@ -240,6 +252,29 @@ export async function importGifts(
   return rows.map(readRowId);
 }
 
+export async function linkTo(
+  client: Client,
+  { A, admin }: Organization,
+  assignment: string | null,
+  target: ReturnType<typeof source>,
+) {
+  const saved = await setDirectly(
+    client,
+    admin,
+    settingArguments(A, assignment, [target]),
+  );
+
+  expect(saved.data).toMatchObject({ outcome: "applied" });
+}
+
+export const linkFund = (
+  client: Client,
+  org: Organization,
+  assignment: string | null,
+  fund: string,
+  version = 0,
+) => linkTo(client, org, assignment, source("fund", fund, version));
+
 export async function linesOf(db: Client, gift: string) {
   const { rows } = await db.query(
     "SELECT id FROM public.posted_gift_lines WHERE posted_gift_id=$1 ORDER BY line_number",
@@ -253,6 +288,48 @@ export async function firstLine(db: Client, gift: string) {
   const [line] = await linesOf(db, gift);
 
   return readText(line);
+}
+
+export async function takeBack(
+  client: Client,
+  side: Side,
+  gift: string,
+  line: string | null,
+  cents: number,
+) {
+  const { rows } = await client.query(
+    `INSERT INTO public.posted_gift_entries
+       (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+        entry_kind, amount_delta_cents, source_key)
+     VALUES ($1,$2,$3,$4,'usd','refund_reversal',$5,$6) RETURNING created_at::text AS at`,
+    [
+      side.tenant,
+      gift,
+      line,
+      side.entity,
+      -cents,
+      `re_${randomUUID().replaceAll("-", "")}/${line}`,
+    ],
+  );
+
+  return readText(readRow(rows[0]).at);
+}
+
+export async function enterProduction(client: Client, livemode?: Side) {
+  await client.query(
+    `CREATE OR REPLACE FUNCTION private.environment_kind()
+     RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+     AS $$ SELECT 'production'::TEXT $$`,
+  );
+
+  if (livemode) {
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      "UPDATE public.payment_account_bindings SET livemode=true WHERE id=$1",
+      [livemode.binding],
+    );
+    await client.query("SET LOCAL session_replication_role = origin");
+  }
 }
 
 export async function instant(db: Client) {
@@ -273,6 +350,28 @@ export async function writeStart(
     currency,
     boundary,
   ]);
+}
+
+export async function sweep(client: Client, side: Side, currency = "usd") {
+  const { rows } = await client.query(
+    "SELECT private.queue_field_account_gifts_since_start($1,$2,$3)::int AS queued",
+    [side.tenant, side.entity, currency],
+  );
+
+  return readInteger(readRow(rows[0]).queued);
+}
+
+export async function openStart(
+  client: Client,
+  side: Side,
+  boundary: string,
+  currency = "usd",
+) {
+  await client.query("BEGIN");
+  await client.query(HOLD_SCOPE, [side.tenant, side.entity, currency]);
+  await writeStart(client, side, boundary, currency);
+
+  return await sweep(client, side, currency);
 }
 
 export async function runWorker(db: Client, gift: string) {
@@ -306,6 +405,31 @@ export async function stateOf(db: Client, gift: string) {
     waiting: readRows(queued.rows).map(({ reason }) => reason),
     counted: readRows(counted.rows),
   };
+}
+
+export async function changesOf(db: Client, side: Side, gift: string) {
+  const { rows } = await db.query(
+    `SELECT a.support_assignment_id AS account, c.kind, c.amount_minor::int AS cents
+       FROM private.field_account_waiting_changes($1,$2) WITH ORDINALITY AS c
+       LEFT JOIN private.field_accounts AS a ON a.id=c.field_account_id
+      ORDER BY c.ordinality`,
+    [side.tenant, gift],
+  );
+
+  return readRows(rows);
+}
+
+export async function lateFactsOf(db: Client, side: Side, gift: string) {
+  const { rows } = await db.query(
+    `SELECT COALESCE(COALESCE(l.amount, e.amount_delta_cents)::text, 'gift') AS fact
+       FROM private.field_account_late_sources($1,$2) AS s(id)
+       LEFT JOIN public.posted_gift_lines AS l ON l.id=s.id
+       LEFT JOIN public.posted_gift_entries AS e ON e.id=s.id
+      ORDER BY e.entry_number NULLS FIRST, l.line_number`,
+    [side.tenant, gift],
+  );
+
+  return readRows(rows).map(({ fact }) => fact);
 }
 
 export async function balanceOf(db: Client, assignment: string) {

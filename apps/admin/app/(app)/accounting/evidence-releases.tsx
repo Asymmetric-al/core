@@ -99,6 +99,7 @@ export function EvidenceReleases<Review extends Shown>({
   months,
   change,
   above,
+  instead,
   children,
 }: {
   words: EvidenceWords;
@@ -122,6 +123,7 @@ export function EvidenceReleases<Review extends Shown>({
     reset: () => void;
   };
   above?: ReactNode;
+  instead?: ReactNode;
   children: (review: Review, step: EvidenceStep) => ReactNode;
 }) {
   const nameOf = useMonthName();
@@ -174,88 +176,95 @@ export function EvidenceReleases<Review extends Shown>({
         </h2>
         <p className="text-sm text-muted-foreground">{words.about}</p>
       </div>
-      {failed ? (
-        <ReadingFailed
-          title={titleOf(review !== null)}
-          old={review !== null}
-          onRetry={retry}
-        />
-      ) : null}
-      {change.saved}
-      {above}
-      {review ? (
+      {instead ?? (
         <>
-          {review.monthStart && months.length > 1 ? (
-            <MonthSelect
-              label={`Month of the ${names.many}`}
-              items={months.map(({ monthStart, state, count }) => ({
-                value: monthStart,
-                label: `${nameOf(monthStart)}${CLOSED[state]}: ${words.counted(count)}`,
-              }))}
-              chosen={review.monthStart}
-              disabled={pending}
-              onChoose={(monthStart) => {
-                change.reset();
-                startAt(monthStart);
-              }}
+          {failed ? (
+            <ReadingFailed
+              title={titleOf(review !== null)}
+              old={review !== null}
+              onRetry={retry}
             />
           ) : null}
-          <Fragment key={`${place.after}-${round}`}>
-            {children(review, {
-              checking,
-              chosen: here.treatment,
-              onChoose: (treatment) => {
-                startOver();
-                setPlace({ ...here, treatment });
-              },
-              onCheck: () => setPlace(here),
-              onStartOver: startOver,
-            })}
-          </Fragment>
-          {review.inTheOpening > 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {words.beforeTheBooks(review.inTheOpening)}
-            </p>
+          {change.saved}
+          {above}
+          {review ? (
+            <>
+              {review.monthStart && months.length > 1 ? (
+                <MonthSelect
+                  label={`Month of the ${names.many}`}
+                  items={months.map(({ monthStart, state, count }) => ({
+                    value: monthStart,
+                    label: `${nameOf(monthStart)}${CLOSED[state]}: ${words.counted(count)}`,
+                  }))}
+                  chosen={review.monthStart}
+                  disabled={pending}
+                  onChoose={(monthStart) => {
+                    change.reset();
+                    startAt(monthStart);
+                  }}
+                />
+              ) : null}
+              <Fragment key={`${place.after}-${round}`}>
+                {children(review, {
+                  checking,
+                  chosen: here.treatment,
+                  onChoose: (treatment) => {
+                    startOver();
+                    setPlace({ ...here, treatment });
+                  },
+                  onCheck: () => setPlace(here),
+                  onStartOver: startOver,
+                })}
+              </Fragment>
+              {review.inTheOpening > 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {words.beforeTheBooks(review.inTheOpening)}
+                </p>
+              ) : null}
+              {review.inOtherCurrency > 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {words.inOtherCurrency(review.inOtherCurrency)}
+                </p>
+              ) : null}
+              <Evidence names={names} evidence={review.evidence} />
+              {review.nextAfter || place.after ? (
+                <div className="flex flex-col gap-2 text-sm">
+                  <p className="text-muted-foreground">{words.part(review)}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {place.after ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={pending}
+                        onClick={() => walkTo(null)}
+                      >
+                        First {names.many}
+                      </Button>
+                    ) : null}
+                    {review.nextAfter ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={pending}
+                        onClick={() => walkTo(review.nextAfter)}
+                      >
+                        Next {names.many}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </>
           ) : null}
-          {review.inOtherCurrency > 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {words.inOtherCurrency(review.inOtherCurrency)}
-            </p>
-          ) : null}
-          <Evidence names={names} evidence={review.evidence} />
-          {review.nextAfter || place.after ? (
-            <div className="flex flex-col gap-2 text-sm">
-              <p className="text-muted-foreground">{words.part(review)}</p>
-              <div className="flex flex-wrap gap-2">
-                {place.after ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={pending}
-                    onClick={() => walkTo(null)}
-                  >
-                    First {names.many}
-                  </Button>
-                ) : null}
-                {review.nextAfter ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={pending}
-                    onClick={() => walkTo(review.nextAfter)}
-                  >
-                    Next {names.many}
-                  </Button>
-                ) : null}
-              </div>
+          {review || failed ? null : (
+            <div
+              role="status"
+              aria-label={`Loading the ${names.many} to release`}
+            >
+              <Skeleton className="h-24 rounded-lg" />
             </div>
-          ) : null}
+          )}
         </>
-      ) : null}
-      {review || failed ? null : (
-        <div role="status" aria-label={`Loading the ${names.many} to release`}>
-          <Skeleton className="h-24 rounded-lg" />
-        </div>
       )}
     </section>
   );

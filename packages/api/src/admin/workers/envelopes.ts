@@ -5,15 +5,14 @@ import {
   INVITATION_REFUSAL_CODES,
 } from "../../auth/invitation-delivery";
 import { STAFF_REFUSAL_CODES } from "../../identity/staff-refusal-codes";
+import { SECURITY_LEVELS } from "../../projection/security-level";
 
-export const SECURITY_LEVELS = [
-  "standard",
-  "sensitive",
-  "restricted",
-  "high_risk",
-] as const;
+export {
+  SECURITY_LEVELS,
+  isIdentityProtected,
+} from "../../projection/security-level";
 
-export type SecurityLevel = (typeof SECURITY_LEVELS)[number];
+export type { SecurityLevel } from "../../projection/security-level";
 
 export const LEVEL_SOURCES = [
   "manual",

@@ -4,7 +4,8 @@ import { Button } from "@asym/ui/components/shadcn/button";
 
 import { inDollars } from "./amounts";
 import { ChoiceField } from "./choice-field";
-import { restrictionLabel } from "./restrictions-words";
+import { useDayName } from "./moment";
+import { restrictionLabel, sinceWords } from "./restrictions-words";
 import { LoadingChoice } from "./use-entries";
 import { useRestrictions, useTermsShown } from "./use-restrictions";
 
@@ -26,6 +27,7 @@ export function RestrictionField({
   problem: string | undefined;
 }) {
   const { terms } = useTermsShown();
+  const dayName = useDayName();
   const reading = useRestrictions({ legalEntityId }, fundId);
 
   if (reading.failed && reading.first === null) {
@@ -64,6 +66,7 @@ export function RestrictionField({
           value: one.restrictionKey,
           label: [
             restrictionLabel(one, terms),
+            sinceWords(one, dayName),
             one.restricted ? null : "no longer restricts",
             `holds ${inDollars(one.heldCents)}`,
           ]

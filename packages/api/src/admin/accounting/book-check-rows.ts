@@ -19,6 +19,8 @@ const findingRow = z
     period_start: z.string().nullish(),
     to_state: z.string().nullish(),
     guard: z.string().nullish(),
+    fund_id: z.string().nullish(),
+    decision_id: z.string().nullish(),
   })
   .transform((row) => ({
     fault: row.fault,
@@ -31,6 +33,8 @@ const findingRow = z
     periodStart: row.period_start ?? null,
     toState: row.to_state ?? null,
     guard: row.guard ?? null,
+    fundId: row.fund_id ?? null,
+    decisionId: row.decision_id ?? null,
   }));
 
 const newestRow = z.object({

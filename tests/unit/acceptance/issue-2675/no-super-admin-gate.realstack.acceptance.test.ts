@@ -75,6 +75,16 @@ const named = (r: Result) =>
         .map((f) => `${f.code} ${f.table ?? f.function}`)
         .sort();
 
+function checkedGate(sql: string, condition: string) {
+  return gate(`${sql}
+    do $check$
+    begin
+      if (${condition}) is not true then
+        raise exception 'Missing catalog fixture';
+      end if;
+    end $check$;`);
+}
+
 const TENANT = "tenant_id = (select authz.current_tenant_id())";
 
 const ROOT = (body: string) =>
@@ -202,13 +212,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("(d) counts a permissive policy alongside a restrictive one", () => {
-      expect(
-        named(
-          gate(
-            `${planted} create policy acc2675b_p on public.acc2675b_r for select to authenticated using (${TENANT} and (select authz.staff_read()));`,
-          ),
-        ),
-      ).toEqual([]);
+      const result = checkedGate(
+        `${planted} create policy acc2675b_p on public.acc2675b_r for select to authenticated using (${TENANT} and (select authz.staff_read()));`,
+        `(select count(*) = 2 from pg_policy where polrelid = 'public.acc2675b_r'::regclass
+          and ((polname = 'acc2675b' and not polpermissive) or (polname = 'acc2675b_p' and polpermissive)))
+          and has_table_privilege('authenticated', 'public.acc2675b_r', 'select')`,
+      );
+
+      expect(named(result)).toEqual([]);
+      expect(result.ok).toBe(true);
     });
 
     it("(e) finds a new table scoped through a parent row by its foreign key, outside the constant list", () => {
@@ -267,6 +279,48 @@ describe.skipIf(!ADMIN_URL)(
         named(gate(`${READS_TENANT_CLAIM} ${ROOT(`select ${call}`)}`)),
         call,
       ).toEqual(["TENANT_HELPER_READS_CLAIM private.acc2675b_token_tenant()"]);
+    });
+
+    it("follows helper and policy calls in non-ASCII bodies", () => {
+      expect(
+        named(
+          gate(`${READS_TENANT_CLAIM}
+            ${ROOT("/* é */ select private.acc2675b_token_tenant()")}
+            create function private.acc2675b_role_test() returns boolean language sql stable set search_path = '' as $f$
+              select exists (select 1 from public.profiles where role = 'super_admin')
+            $f$;
+            create function private.acc2675b_can_read() returns boolean language sql stable set search_path = '' as $f$
+              /* é */ select private.acc2675b_role_test()
+            $f$;
+            create policy acc2675b on public.donors for select to authenticated using (${TENANT} and (select private.acc2675b_can_read()));`),
+        ),
+      ).toEqual([
+        "DIRECT_READ_WIDENED donors",
+        "POLICY_SUPER_ADMIN_BRANCH donors",
+        READS_CLAIM("acc2675b_token_tenant()"),
+      ]);
+    });
+
+    const staffCaller = (name: string, call: string) =>
+      `create function private.${name}() returns boolean language sql stable set search_path = '' as $f$
+         select private.staff_session_is_current(null, null)
+       $f$;
+       create function private.acc2675b_caller() returns boolean language sql immutable set search_path = '' as $f$
+         select ${call}
+       $f$;`;
+
+    it("follows a staff call to a quoted function name", () => {
+      expect(
+        named(
+          gate(staffCaller('"Acc2675b_Staff"', 'private."Acc2675b_Staff"()')),
+        ),
+      ).toEqual(["STAFF_SESSION_MARKED_STRICTER private.acc2675b_caller()"]);
+    });
+
+    it("follows a staff call written in capitals", () => {
+      expect(
+        named(gate(staffCaller("acc2675b_staff", "PRIVATE.ACC2675B_STAFF()"))),
+      ).toEqual(["STAFF_SESSION_MARKED_STRICTER private.acc2675b_caller()"]);
     });
 
     it("(h) by call class: follows a helper's call written in upper case to a plain name", () => {
@@ -367,17 +421,31 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("(b) accepts auth.uid() without a search path", () => {
-      expect(named(gate(ROOT("select auth.uid()")))).toEqual([]);
+      const result = checkedGate(
+        ROOT("select auth.uid()"),
+        `exists (select 1 from pg_proc where oid = 'authz.current_tenant_id(uuid)'::regprocedure
+          and trim(prosrc) = 'select auth.uid()')
+          and not exists (select 1 from pg_proc p, unnest(p.proconfig) cfg
+            where p.oid = 'auth.uid()'::regprocedure and cfg like 'search_path=%')`,
+      );
+
+      expect(named(result)).toEqual([]);
+      expect(result.ok).toBe(true);
     });
 
     it("(g) reads a policy's roles as Postgres applies them (USAGE): a role held WITH INHERIT FALSE does not reach it", () => {
-      expect(
-        named(
-          gate(`create role acc2675b_noinherit nologin;
-            grant acc2675b_noinherit to authenticated with inherit false;
-            create policy acc2675b on public.donors for select to acc2675b_noinherit using (true);`),
-        ),
-      ).toEqual([]);
+      const result = checkedGate(
+        `create role acc2675b_noinherit nologin;
+          grant acc2675b_noinherit to authenticated with inherit false;
+          create policy acc2675b on public.donors for select to acc2675b_noinherit using (true);`,
+        `exists (select 1 from pg_policy where polrelid = 'public.donors'::regclass and polname = 'acc2675b'
+          and 'acc2675b_noinherit'::regrole = any(polroles))
+          and pg_has_role('authenticated', 'acc2675b_noinherit', 'MEMBER')
+          and not pg_has_role('authenticated', 'acc2675b_noinherit', 'USAGE')`,
+      );
+
+      expect(named(result)).toEqual([]);
+      expect(result.ok).toBe(true);
     });
 
     it("(g) includes inherited policy roles", () => {

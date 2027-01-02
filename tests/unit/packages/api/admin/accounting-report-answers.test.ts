@@ -104,11 +104,19 @@ const GAPS_FOUND = {
   gifts_not_released: 2,
   gifts_changed: 3,
   terms_not_decided: 4,
+  placed_gifts_not_decided: 9,
   gifts_without_terms: 5,
   shared_cost_months: 6,
   fees_not_released: 7,
   payouts_not_released: 8,
   activity_location: "not_decided",
+};
+
+const WITH_MONTHS = {
+  ...GAPS_FOUND,
+  currency: "usd",
+  shared_cost_month_starts: ["2026-08-01", "2026-03-01"],
+  more_shared_cost_months: true,
 };
 
 const MISSING =
@@ -141,6 +149,12 @@ const REPORT = [
     said(FOUND),
     200,
     `{"state":"found","report":${BOOKS},"firstMonth":"2026-01-01","lastMonth":"2026-01-01","periodRevision":4,"mark":{"entryId":"e","entries":1},"cashDefinition":"accepted","roles":[{"accountRole":"bank","accountClass":"asset"}],"accounts":[{"accountId":"a","accountRole":"bank","number":"1000","name":"Bank","retired":false}],"funds":[{"fundId":"f","name":null,"closed":true}],"designations":[{"designationId":"d","name":"Repairs","amountCents":5}],"figures":[{"accountId":"a","fundId":"f","donorRestriction":"not_applicable","expenseFunction":null,"beforeCents":-1,"debitCents":2,"creditCents":3}]}}`,
+  ],
+  [
+    "a report with the currency of the books",
+    said({ ...FOUND, currency: "usd", figures: [] }),
+    200,
+    `{"state":"found","report":${BOOKS},"currency":"usd","firstMonth":"2026-01-01","lastMonth":"2026-01-01","periodRevision":4,"mark":{"entryId":"e","entries":1},"cashDefinition":"accepted","roles":[{"accountRole":"bank","accountClass":"asset"}],"accounts":[{"accountId":"a","accountRole":"bank","number":"1000","name":"Bank","retired":false}],"funds":[{"fundId":"f","name":null,"closed":true}],"designations":[{"designationId":"d","name":"Repairs","amountCents":5}],"figures":[]}}`,
   ],
   [
     "months before the books",
@@ -186,7 +200,23 @@ const MISSING_FROM_IT = [
     "the counts",
     said(GAPS_FOUND),
     200,
-    '{"gaps":{"legalEntityId":"44444444-4444-4444-8444-444444444444","entries":1,"openingRecorded":true,"giftsNotReleased":2,"giftsChanged":3,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
+    '{"gaps":{"legalEntityId":"44444444-4444-4444-8444-444444444444","entries":1,"openingRecorded":true,"giftsNotReleased":2,"giftsChanged":3,"termsNotDecided":4,"placedGiftsNotDecided":9,"giftsWithoutTerms":5,"sharedCostMonths":6,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
+  ],
+  [
+    "the counts with the currency and the undivided months",
+    said(WITH_MONTHS),
+    200,
+    '{"gaps":{"legalEntityId":"44444444-4444-4444-8444-444444444444","currency":"usd","entries":1,"openingRecorded":true,"giftsNotReleased":2,"giftsChanged":3,"termsNotDecided":4,"placedGiftsNotDecided":9,"giftsWithoutTerms":5,"sharedCostMonths":6,"sharedCostMonthStarts":["2026-08-01","2026-03-01"],"moreSharedCostMonths":true,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
+  ],
+  [
+    "the day the books start, for a month before it",
+    said({
+      outcome: "refused",
+      reason: "month_unknown",
+      opening_date: "2025-05-01",
+    }),
+    422,
+    '{"code":"before_opening","error":"Your books start on 1 May 2025. Choose that month or a later one."}',
   ],
   ...(
     [
@@ -265,6 +295,7 @@ describe("the answers of the two report reads", () => {
     const {
       fees_not_released: _fees,
       payouts_not_released: _payouts,
+      placed_gifts_not_decided: _placed,
       ...first
     } = GAPS_FOUND;
 
@@ -277,6 +308,12 @@ describe("the answers of the two report reads", () => {
     expect(reportGapsRow.parse(payouts)).toMatchObject({
       payoutsNotReleased: 0,
     });
+    expect(reportGapsRow.parse(payouts)).not.toHaveProperty(
+      "placedGiftsNotDecided",
+    );
+    expect(
+      reportGapsRow.safeParse({ ...fees, placed_gifts_not_decided: 0 }).success,
+    ).toBe(false);
     expect(
       reportGapsRow.safeParse({ ...first, payouts_not_released: 1 }).success,
     ).toBe(false);

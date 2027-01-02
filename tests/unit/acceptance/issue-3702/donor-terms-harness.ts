@@ -77,6 +77,27 @@ const ARGUMENTS = {
     "p_ends_by",
     "p_ends_on",
   ],
+  read_accounting_placed_gifts: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_fund_id",
+    "p_toward_missionaries",
+    "p_skip",
+  ],
+  decide_accounting_placed_gifts: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_fund_id",
+    "p_lines",
+    "p_donor_restriction",
+    "p_support_condition",
+    "p_held_as",
+    "p_reason",
+    "p_command_id",
+    "p_correlation_id",
+    "p_ends_by",
+    "p_ends_on",
+  ],
 } as const;
 
 type TermsCall = keyof typeof ARGUMENTS;
@@ -88,8 +109,11 @@ export const termsSql = (call: TermsCall) =>
     .map((name, index) => `${name} => $${index + 1}`)
     .join(", ")}) AS r`;
 
+const valueOf = (name: string, args: JsonObject) =>
+  name === "p_lines" ? JSON.stringify(args[name]) : (args[name] ?? null);
+
 export const termsParams = (call: TermsCall, args: JsonObject) =>
-  ARGUMENTS[call].map((name) => args[name] ?? null);
+  ARGUMENTS[call].map((name) => valueOf(name, args));
 
 export async function callTerms(
   db: Client,
@@ -119,7 +143,7 @@ export async function callTerms(
     `SELECT public.${name}(${given
       .map((argument, index) => `${argument} => $${index + 1}`)
       .join(", ")}) AS r`,
-    given.map((argument) => args[argument] ?? null),
+    given.map((argument) => valueOf(argument, args)),
   );
 
   return answer.ok

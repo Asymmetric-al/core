@@ -18,6 +18,7 @@ export const bookFaultSchema = z.enum([
   "reversal_differs",
   "corrected_entry_missing",
   "source_differs",
+  "terms_decision_differs",
   "audit_log_differs",
   "gift_entry_missing",
   "gift_posted_twice",
@@ -54,6 +55,8 @@ const bookFindingSchema = z.object({
   periodStart: z.iso.date().nullable(),
   toState: periodStateSchema.nullable(),
   guard: z.string().nullable(),
+  fundId: z.string().nullable(),
+  decisionId: z.string().nullable(),
 });
 
 export type BookFinding = z.infer<typeof bookFindingSchema>;

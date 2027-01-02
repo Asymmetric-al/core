@@ -79,6 +79,7 @@ export const accountingChartSchema = z.object({
   designations: z.array(designationSchema),
   designatedCents: z.string().regex(/^\d+$/u),
   funds: z.array(fundSchema),
+  feeCoverFund: fundSchema.omit({ restrictionClass: true }).nullable(),
   policy: z
     .object({
       confirmed: z.boolean(),
@@ -105,6 +106,7 @@ export const chartRefusalSchema = z.enum([
   "role_unknown",
   "role_needs_account",
   "role_has_account",
+  "account_holds_money",
   "role_is_fixed",
   "account_number_invalid",
   "account_name_invalid",
@@ -131,6 +133,8 @@ export const CHART_REFUSED: Record<ChartRefusal, string> = {
     "Your books need at least one account for this. Add another one first.",
   role_has_account:
     "Your books keep exactly one account for this. Change its number or name instead.",
+  account_holds_money:
+    "Your books still show money in this bank account, in all or in one of the funds. First move every fund’s balance to the account that has the money now. If you don’t know where it is, link the bank account under Reconciliation and finish its statement first.",
   role_is_fixed:
     "What an account is for can’t change once it is used or retired, or while a bank account is linked to it.",
   account_number_invalid:

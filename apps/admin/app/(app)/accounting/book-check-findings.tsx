@@ -7,12 +7,21 @@ import { inDollars } from "./amounts";
 import { faultWords } from "./book-check-words";
 import { Day, useMonthName } from "./moment";
 
-const idsOf = ({ entryId, postingIntentId, releaseId, guard }: BookFinding) =>
+const idsOf = ({
+  entryId,
+  postingIntentId,
+  releaseId,
+  guard,
+  fundId,
+  decisionId,
+}: BookFinding) =>
   [
     ["Entry", entryId],
     ["Gift posting", postingIntentId],
     ["Release", releaseId],
     ["Protection", guard],
+    ["Fund", fundId],
+    ["Decision", decisionId],
   ].flatMap(([name, id]) => (name && id ? [`${name} ${id}`] : []));
 
 function Finding({ finding }: { finding: BookFinding }) {

@@ -17,6 +17,7 @@ import {
 } from "../../../../packages/api/tests/fixtures/fake-stripe-client";
 import type { JsonObject } from "@asym/database/types";
 import {
+  readInteger,
   readRow,
   readRowId,
   readRows,
@@ -41,6 +42,7 @@ import { donorScreen } from "./donor-screen";
 import { rpcOver } from "./rpc";
 import type { SampleOrganization } from "./sample-organization";
 import { tellStory } from "./story";
+import type { Story } from "./story";
 import { asServiceRole } from "./webhook-client";
 
 const CARD_OF =
@@ -63,6 +65,7 @@ function stripeWith(account: string, newCard: Card) {
   const invoices = new Map<string, (expand: string[]) => JsonObject>();
   const setup = stripeId("seti");
   const told: string[] = [];
+  const charged: string[] = [];
 
   function answerTo(what: string, id: string, expand: string[]) {
     if (what === "setup_intents") {
@@ -114,17 +117,19 @@ function stripeWith(account: string, newCard: Card) {
       }
     }
 
+    if (what === "invoices" && request.method === "POST") {
+      return Response.json(
+        { error: { type: "api_error", message: "Try again later." } },
+        { status: 503 },
+      );
+    }
+
     return Response.json(answerTo(what, id, [...searchParams.values()]));
   };
 
-  function simulatePaidInvoice(
-    sub: string,
-    invoice: JsonObject,
-    pi: string,
-    paymentCard?: Card,
-  ) {
-    const subscriptionCard = requiredFixture(cards.get(sub));
-    const method = paymentCard?.id ?? subscriptionCard.id;
+  function simulatePaidInvoice(sub: string, invoice: JsonObject, pi: string) {
+    const { id: method, card } = requiredFixture(cards.get(sub));
+    charged.push(`${sub} ${readInteger(invoice.amount_paid)} on ${card.last4}`);
     invoices.set(readText(invoice.id), (expand) => ({
       ...invoice,
       parent: {
@@ -134,7 +139,7 @@ function stripeWith(account: string, newCard: Card) {
             ? {
                 id: sub,
                 object: "subscription",
-                default_payment_method: subscriptionCard,
+                default_payment_method: requiredFixture(cards.get(sub)),
               }
             : sub,
         },
@@ -158,7 +163,7 @@ function stripeWith(account: string, newCard: Card) {
     }));
   }
 
-  return { answer, told, cards, simulatePaidInvoice };
+  return { answer, told, charged, cards, simulatePaidInvoice };
 }
 
 const BANQUET_DAY = 5;
@@ -176,15 +181,30 @@ function monthsFromNext(today: string, day: number, months: number) {
   );
 }
 
+const OCCURRENCES = {
+  draft: "invoiced",
+  open: "invoiced",
+  payment_failed: "failed",
+  paid: "paid",
+} as const;
+
 type ReportedPayment = Pick<Renewal<Monthly>, "paid" | "paidAt" | "pi"> & {
   opening?: ProviderEvent[];
+  daysLate?: number;
 };
+
+function daysAfter(date: string, days: number) {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + days);
+
+  return day.toISOString().slice(0, 10);
+}
 
 function billsFor(today: string, gift: Monthly, day: number, cents: number) {
   return (
     month: "signup" | -1 | 0 | 1,
-    { paid, paidAt, pi, opening = [] }: ReportedPayment,
-    status: "open" | "paid" = "paid",
+    { paid, paidAt, pi, opening = [], daysLate = 0 }: ReportedPayment,
+    status: keyof typeof OCCURRENCES = "paid",
   ) => {
     const signup = month === "signup";
     const date = monthsFromNext(today, day, signup ? -2 : month);
@@ -198,7 +218,7 @@ function billsFor(today: string, gift: Monthly, day: number, cents: number) {
       invoice_id: id,
       reason: signup ? "subscription_create" : "subscription_cycle",
       scheduled_date: signup ? today : date,
-      occurrence: settled ? "paid" : "invoiced",
+      occurrence: OCCURRENCES[status],
       expected_cents: cents,
       invoice_status: status,
       due_cents: cents,
@@ -218,7 +238,7 @@ function billsFor(today: string, gift: Monthly, day: number, cents: number) {
             cents,
             gift_payment: pi,
             gift_cents: cents,
-            gift_date: date,
+            gift_date: daysAfter(date, daysLate),
             paid_at: paidAt,
             event: paid.id,
           }
@@ -277,7 +297,17 @@ async function invoiceState(db: Client, tenant: string, expected: Bill[]) {
   return readRow(totals);
 }
 
-async function run(db: Client, sample: SampleOrganization) {
+const HOUR = 3600;
+
+const WAITING = {
+  draft: { told: 1, daysLate: 0 },
+  open: { told: 2, daysLate: 0 },
+  payment_failed: { told: 3, daysLate: 2 },
+} as const;
+
+type Waiting = keyof typeof WAITING;
+
+async function run(db: Client, sample: SampleOrganization, waitingAs: Waiting) {
   const { ours } = sample;
   const monthly = monthlyKit(db);
   const giver = await monthly.newGiver(ours);
@@ -417,33 +447,50 @@ async function run(db: Client, sample: SampleOrganization) {
 
   const askedToChange = await donorReads();
 
+  const { told, daysLate } = WAITING[waitingAs];
+
   const { invoice, pi, paid, paidAt } = renewalOf(
     banquet,
     monthsFromNext(today, BANQUET_DAY, 0),
-    60,
+    HOUR + daysLate * 24 * HOUR,
   );
 
-  const creation = providerEvent(
-    ours,
-    "invoice.created",
-    invoice,
-    invoice.created,
-  );
+  const unpaid = { ...invoice, status: "open" };
 
-  const finalization = providerEvent(
-    ours,
-    "invoice.finalized",
-    { ...invoice, status: "open" },
-    invoice.created + 30,
-  );
+  const lifecycle = [
+    providerEvent(ours, "invoice.created", invoice, invoice.created),
+    providerEvent(ours, "invoice.finalized", unpaid, invoice.created + 30),
+    ...(waitingAs === "payment_failed"
+      ? [
+          providerEvent(
+            ours,
+            "invoice.payment_failed",
+            unpaid,
+            invoice.created + 60,
+          ),
+        ]
+      : []),
+  ];
 
-  const created = await stripeReports(creation);
-  const opened = await stripeReports(finalization);
-  const pending = { pi, paid, paidAt, opening: [creation, finalization] };
+  const reports: Awaited<ReturnType<typeof stripeReports>>[] = [];
 
-  const open = [...history, banquetBill(0, pending, "open")];
-  const beforeChange = await invoiceState(db, ours.tenant, open);
-  const whileOpen = await donorReads();
+  async function reported(events: ProviderEvent[]) {
+    for (const event of events) {
+      reports.push(await stripeReports(event));
+    }
+  }
+
+  const earlier = lifecycle.slice(0, told);
+  await reported(earlier);
+  const pending = { pi, paid, paidAt, daysLate };
+
+  const unsettled = [
+    ...history,
+    banquetBill(0, { ...pending, opening: earlier }, waitingAs),
+  ];
+
+  const beforeChange = await invoiceState(db, ours.tenant, unsettled);
+  const whileWaiting = await donorReads();
 
   const waiting = await asService(
     db,
@@ -465,20 +512,26 @@ async function run(db: Client, sample: SampleOrganization) {
   }
 
   const changed = await donorReads();
-  const afterChange = await invoiceState(db, ours.tenant, open);
-  provider.simulatePaidInvoice(banquet.sub, paid.object, pi, oldCard);
+  const afterChange = await invoiceState(db, ours.tenant, unsettled);
+  const chargedByTheChange = provider.charged.length - history.length;
+  await reported(lifecycle.slice(told));
+  provider.simulatePaidInvoice(banquet.sub, paid.object, pi);
 
-  const settled = await stripeReports(paid);
-  const replayed = await stripeReports(paid);
-
-  const repeated = await stripeReports({
-    ...paid,
+  const again = (event: ProviderEvent) => ({
+    ...event,
     id: stripeId("evt"),
-    created: paid.created + 5,
+    created: event.created + 5,
   });
 
-  const throughReplay = [...history, banquetBill(0, pending)];
+  await reported([paid, paid, again(paid), again(previousBanquet.paid)]);
+
+  const throughReplay = [
+    ...history,
+    banquetBill(0, { ...pending, opening: lifecycle }),
+  ];
+
   const afterReplay = await invoiceState(db, ours.tenant, throughReplay);
+  const readAgain = await donorReads();
   const nextWells = await simulatePayment(wells, WELLS_DAY, 0);
   const throughNextPayments = [...throughReplay, wellsBill(0, nextWells)];
   const nextBooks = await invoiceState(db, ours.tenant, throughNextPayments);
@@ -491,20 +544,23 @@ async function run(db: Client, sample: SampleOrganization) {
       .replace(banquet.sub, "banquet")
       .replace(wells.sub, "wells")
       .replace(newCard.id, "the new card")
+      .replace(invoice.id, "the failed invoice")
       .replace(banquet.customer, "the donor");
 
   return {
     oneCustomer: wells.customer === banquet.customer,
     atFirst,
     askedToChange,
-    reports: [created, opened, settled, replayed, repeated].map(
+    reports: reports.map(
       ({ status, outcome }) => `${status} ${String(outcome)}`,
     ),
     beforeChange,
-    whileOpen,
+    whileWaiting,
     afterChange,
     changed,
+    chargedByTheChange,
     afterReplay,
+    readAgain,
     nextBooks,
     afterTheNextPayments,
     followingMonth: await donorReads(),
@@ -517,6 +573,7 @@ async function run(db: Client, sample: SampleOrganization) {
       (a, b) => b.given - a.given,
     ),
     stripeWasTold: provider.told.map(named),
+    stripeCharged: provider.charged.map(named),
     providerWork: await monthly.rows(
       `select request_kind, status from public.recurring_provider_ops
         where tenant_id = $1 order by request_kind`,
@@ -547,7 +604,7 @@ const BANQUET_GIFT = {
 
 const WELLS_GIFT = { given: 2500, refunded: 0, kept: [["Wells", 2500]] };
 
-const OPEN = {
+const UNPAID = {
   occurrences: 5,
   donations: 4,
   gifts: 4,
@@ -566,9 +623,20 @@ const BOTH_GIFTS: unknown = expect.arrayContaining([
   newCardOn("wells"),
 ]);
 
-tellStory({
-  title:
-    "one card is replaced while an invoice opens for one of two monthly gifts sharing the card",
+const STOP = {
+  lifecycle: ["payment_failed"],
+  told: ["invoices the failed invoice auto_advance=false"],
+  work: [
+    { request_kind: "disable_invoice_auto_advance", status: "retry_wait" },
+  ],
+};
+
+const replacedWhile = (
+  waitingAs: Waiting,
+  title: string,
+  { lifecycle = [], told = [], work = [] }: Partial<typeof STOP>,
+): Story => ({
+  title: `one of two monthly gifts sharing a card gets a new one while its invoice ${title}`,
   expected: {
     oneCustomer: true,
     atFirst: { banquet: banquetOn("4242", null), wells: WELLS },
@@ -576,14 +644,18 @@ tellStory({
     reports: [
       "200 recorded",
       "200 recorded",
+      ...lifecycle.map(() => "200 recorded"),
       "200 applied",
       "200 processed",
       "200 already_recorded",
+      "200 already_recorded",
     ],
-    beforeChange: OPEN,
-    whileOpen: { banquet: banquetOn("4242", "pending"), wells: WELLS },
-    afterChange: OPEN,
+    beforeChange: UNPAID,
+    whileWaiting: { banquet: banquetOn("4242", "pending"), wells: WELLS },
+    afterChange: UNPAID,
     changed: { banquet: banquetOn("1881", "succeeded"), wells: WELLS },
+    chargedByTheChange: 0,
+    readAgain: { banquet: banquetOn("1881", "succeeded"), wells: WELLS },
     afterReplay: {
       occurrences: 5,
       donations: 5,
@@ -620,14 +692,25 @@ tellStory({
       WELLS_GIFT,
       WELLS_GIFT,
     ],
-    stripeWasTold: [FORM, newCardOn("banquet")],
+    stripeWasTold: [FORM, ...told, newCardOn("banquet")],
+    stripeCharged: [
+      "banquet 4000 on 4242",
+      "wells 2500 on 4242",
+      "banquet 4000 on 4242",
+      "wells 2500 on 4242",
+      "banquet 4000 on 1881",
+      "wells 2500 on 4242",
+      "banquet 4000 on 1881",
+      "wells 2500 on 4242",
+    ],
     providerWork: [
       { request_kind: "create_subscription", status: "linked" },
       { request_kind: "create_subscription", status: "linked" },
+      ...work,
       { request_kind: "set_payment_method", status: "linked" },
     ],
   },
-  run,
+  run: async (db, sample) => await run(db, sample, waitingAs),
   fault: "a new card is put on every monthly gift of the same donor",
   plant: async (db) => {
     await db.query(`
@@ -657,5 +740,27 @@ tellStory({
     },
     afterTheNextPayments: { wells: { card: "1881" } },
     stripeWasTold: BOTH_GIFTS,
+    stripeCharged: [
+      "banquet 4000 on 4242",
+      "wells 2500 on 4242",
+      "banquet 4000 on 4242",
+      "wells 2500 on 4242",
+      "banquet 4000 on 1881",
+      "wells 2500 on 1881",
+      "banquet 4000 on 1881",
+      "wells 2500 on 1881",
+    ],
   },
 });
+
+tellStory(replacedWhile("draft", "is a draft", {}));
+
+tellStory(replacedWhile("open", "is open", {}));
+
+tellStory(
+  replacedWhile(
+    "payment_failed",
+    "has failed and Stripe retries it before Core can stop that",
+    STOP,
+  ),
+);

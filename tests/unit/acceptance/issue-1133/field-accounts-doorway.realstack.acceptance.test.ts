@@ -1,4 +1,4 @@
-import { filesFrom } from "./field-files";
+import { filesFrom, redoing } from "./field-files";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -510,7 +510,7 @@ describe.skipIf(!ADMIN_URL)(
           fieldAccountsFor(db, org.finance).service.getDoorway({}),
         ).resolves.toMatchObject({ outcome: "found" });
 
-        for (const later of LATER_MIGRATIONS.toReversed()) {
+        for (const later of redoing(LATER_MIGRATIONS.toReversed())) {
           await db.query(insideOneTransaction(later));
         }
       });

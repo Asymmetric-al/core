@@ -1,3 +1,4 @@
+import { lostPosting } from "./lost-posting-harness";
 import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
@@ -16,10 +17,16 @@ import {
   posting,
   readEntry,
   reversing,
+  stored,
   send,
 } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
-import { auditsOf } from "./chart-of-accounts-harness";
+import {
+  accountFor,
+  auditsOf,
+  change as rename,
+  changing,
+} from "./chart-of-accounts-harness";
 import {
   REVIEWS,
   centsHeld,
@@ -430,6 +437,20 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("undoing a release", () => {
+      it("refuses the old preview after the release went through and was reversed", () =>
+        withWells(async (books, wells) => {
+          const { org, relief } = books;
+          const cost = await spent(db, books, relief, 5000);
+          const proof = [{ entry: cost, cents: 5000 }];
+          const before = await releasing(db, org, releaseOf(wells, proof));
+          const id = await releasedFrom(db, org, wells, proof);
+          await posted(db, org, reversing(id, { entry_date: TODAY }));
+          await expect(sendRelease(db, org, before)).resolves.toMatchObject({
+            outcome: "stale",
+          });
+          await releasedFrom(db, org, wells, proof);
+        }));
+
       it("frees the expense and fills the restriction again, once", () =>
         withWells(async (books, wells) => {
           const { org, relief } = books;
@@ -528,6 +549,33 @@ describe.skipIf(!ADMIN_URL)(
               refusalFor(books, wells, [{ entry: cost, cents: 5000 }]),
             ).resolves.toStrictEqual(refusals);
           }
+        }));
+
+      it("keeps one release if the form is filled in again after the release account was renamed", () =>
+        withWells(async (books, wells) => {
+          const { org, relief } = books;
+          const cost = await spent(db, books, relief, 5000);
+          const release = releaseOf(wells, [{ entry: cost, cents: 2000 }]);
+          const command = await releasing(db, org, release);
+          const lost = lostPosting(command);
+          const first = await sendRelease(db, org, lost.first);
+          expect(first).toMatchObject(APPLIED);
+          await settleAll(db);
+          const once = await stored(db, org);
+          const account = await accountFor(db, org, "release_from_restriction");
+          await expect(
+            rename(
+              db,
+              org,
+              changing(org, account, { p_name: "Released funds" }),
+            ),
+          ).resolves.toMatchObject(APPLIED);
+          const newer = await releasing(db, org, release);
+          expect(newer.p_preview_sha256).not.toBe(command.p_preview_sha256);
+          await expect(
+            sendRelease(db, org, lost.retry(newer)),
+          ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+          await expect(stored(db, org)).resolves.toEqual(once);
         }));
 
       it("posts one command once and refuses a release that is no longer the one checked", () =>

@@ -55,6 +55,7 @@ export const OPENING_FINDINGS = [
   "gift_change_unfinished",
   "gifts_on_one_line",
   "dispute_not_carried",
+  "dispute_above_the_gift",
   "dispute_not_recorded",
   "dispute_without_program_fund",
   "lines_missing",
@@ -97,6 +98,12 @@ const disputePartSchema = z.union([
 
 const atTheProcessorSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("not_read") }),
+  z.object({
+    state: z.literal("payout_arrival_unclear"),
+    amount: z.number().int(),
+    undecided: z.number().int(),
+    unclearPayouts: z.number().int().positive(),
+  }),
   z.object({
     state: z.literal("read"),
     amount: z.number().int(),

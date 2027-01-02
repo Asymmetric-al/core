@@ -42,6 +42,7 @@ export {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  isIdentityProtected,
   workerSchema,
   type AliasSource,
   type AliasWarning,

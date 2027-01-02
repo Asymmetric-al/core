@@ -1,5 +1,6 @@
 import type { FieldPolicySet } from "../field-policies/reader";
 import type { Surface } from "../field-policies/taxonomy";
+import type { SecurityLevel } from "./security-level";
 
 export type ProjectionPrimitive = boolean | number | string | null | undefined;
 
@@ -138,6 +139,36 @@ export type ProjectionPredicate = (
   }>,
 ) => PredicateResult;
 
+export type IdentityAccess =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{
+      kind: "clearance";
+      principalId: string;
+      tenantId: string;
+      active: boolean;
+    }>
+  | Readonly<{
+      kind: "grant";
+      principalId: string;
+      tenantId: string;
+      recordId: string;
+      state: "requested" | "granted" | "denied" | "expired" | "revoked";
+      membershipActive: boolean;
+      expiresAt: string | null;
+      evaluatedAt: string;
+    }>;
+
+export type SecurityScope =
+  | NotApplicable
+  | (Readonly<{
+      kind: "applicable";
+      level: string | null;
+      ceiling: SecurityLevel;
+      team: NotApplicable | Readonly<{ kind: "applicable"; related: boolean }>;
+      access: IdentityAccess;
+    }> &
+      FieldRestriction);
+
 /** All six dispositions are required and qualified by the enclosing exact source binding. */
 export type RowScope = Readonly<{
   binding: ProjectionBinding;
@@ -170,6 +201,7 @@ export type RowScope = Readonly<{
     | NotApplicable
     | (Readonly<{ kind: "applicable"; value: "open" | "settled" | "locked" }> &
         FieldRestriction);
+  security?: SecurityScope;
   predicates: readonly ProjectionPredicate[];
 }>;
 
