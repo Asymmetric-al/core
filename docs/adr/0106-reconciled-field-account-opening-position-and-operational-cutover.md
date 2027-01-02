@@ -121,10 +121,14 @@ amount and reason for each unlinked share. A worker’s unlinked Fund stays
 visible with instructions to link it. Neither a general Fund nor a worker’s
 Fund without a link holds the close. A first link makes the newly supported
 history due on its original dates and holds the close until Finance records it.
-A move to any Fund without an account removes the counted amount immediately.
+A Fund linked to an assignment without an account in the gift’s currency
+follows the same rule until that account opens. A move to a Fund without
+an account removes the counted amount as soon as the departure can stand
+without overdrawing an earlier waiting change.
 A move between accounts waits intact for Finance. A refund or dispute that
 depends on a waiting credit or move waits as one event across all its shares.
-Splitting it would lose the single occurrence that identifies the event.
+Shares that become supported later use the original recorded date for
+the same refund or dispute, including its reinstatement.
 
 Phase 29 owns private byte identity, storage/access mechanics, malware hygiene,
 and access audit. Phase 30 owns import-session/upload UX, replaceable transport

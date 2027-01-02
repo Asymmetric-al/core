@@ -13,6 +13,7 @@ import {
 } from "../issue-1148/support-cycle-harness";
 import {
   link,
+  linkWithoutAccount,
   posted,
   scope,
   serviceFor,
@@ -69,6 +70,30 @@ async function prepare(db: Client) {
     [own, worker],
   );
   await link(db, org, org.x, source("fund", other));
+  const prior = await addFund(db, org, "Before the opening");
+  const outside = await addFund(db, org, "Still outside");
+  const mirror = await addFund(db, org, "Live unlinked");
+
+  const old = await posted(
+    db,
+    org,
+    [
+      { amount: 10_000, fund: prior },
+      { amount: 5000, fund: prior },
+    ],
+    { on: "2026-02-10", at: "2026-02-10T15:00:00Z" },
+  );
+
+  await transfer(
+    db,
+    org,
+    old.gift,
+    readText(old.lines[1]),
+    prior,
+    outside,
+    5000,
+    "2026-02-15",
+  );
   await sampleSchedules(db);
   const { command } = await reviewed(db, org);
   await expect(
@@ -76,7 +101,7 @@ async function prepare(db: Client) {
   ).resolves.toMatchObject({ outcome: "applied" });
   await flush(db);
 
-  return { ...org, other, own };
+  return { ...org, other, own, prior, outside, mirror, old };
 }
 
 async function compare(
@@ -85,6 +110,7 @@ async function compare(
   late: string,
   live: string,
   label: string,
+  finish = false,
 ) {
   const service = serviceFor(db, org.finance);
   const list = await service.readOpeningCorrections(scope(org));
@@ -121,9 +147,226 @@ async function compare(
 
   expect(rows, label).toEqual([]);
   expect(item?.cause ?? null, label).not.toBe("coverage_gap");
-  const { holds } = await cyclesFor(db, org).review();
-  expect(holds, label).toEqual([]);
+  const cycles = cyclesFor(db, org);
+  const review = await cycles.review();
+  expect(review.holds, label).toEqual([]);
+
+  if (finish) {
+    await expect(cycles.close(review), label).resolves.toMatchObject({
+      outcome: "applied",
+    });
+  }
+
   await role(db, null);
+}
+
+type World = Awaited<ReturnType<typeof prepare>>;
+
+type Gift = Awaited<ReturnType<typeof posted>>;
+
+async function shared(
+  db: Client,
+  org: World,
+  gift: Gift,
+  amounts: number[],
+  kind: string,
+  key: string,
+  day: string,
+) {
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.posted_gift_entries
+  (tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key,created_at,effective_at)
+  SELECT $1,$2,s.line,$3,'usd',$4,s.delta,$5||'/'||s.line::text,$6,$6
+  FROM unnest($7::uuid[],$8::bigint[]) s(line,delta) WHERE s.delta<>0`,
+    [
+      org.tenant,
+      gift.gift,
+      org.entity,
+      kind,
+      key,
+      `${day}T15:00:00Z`,
+      gift.lines,
+      amounts,
+    ],
+  );
+}
+
+async function delayed(db: Client, org: World, seed: number) {
+  let state = seed * 7919 + 13;
+
+  const draw = (n: number) => {
+    state = (state * 48_271) % 2_147_483_647;
+
+    return state % n;
+  };
+
+  const mode = draw(4);
+  const old = mode === 3;
+  const noAccount = mode === 2;
+  const loose = draw(2) === 0 ? org.loose : org.own;
+  const second = mode === 0 ? org.water : loose;
+  const firstAmount = old ? 10_000 : 100 + draw(9901);
+  const amounts = [firstAmount, old ? 5000 : 100 + draw(4901)];
+
+  const lines = [
+    { amount: amounts[0] ?? 0, fund: org.water },
+    { amount: amounts[1] ?? 0, fund: second },
+  ];
+
+  const late = old
+    ? org.old
+    : await posted(db, org, lines, { on: "2026-02-25" });
+
+  const live = await posted(
+    db,
+    org,
+    old ? lines.map((line) => ({ ...line, fund: org.mirror })) : lines,
+  );
+
+  const gifts = [late, live];
+  const label = `seed ${seed} mode ${mode}`;
+  let revision = 0;
+
+  const move = async (from: string, to: string, day: string) => {
+    revision += 1;
+
+    for (const gift of gifts) {
+      await transfer(
+        db,
+        org,
+        gift.gift,
+        readText(gift.lines[0]),
+        old && gift === live && revision === 1 ? org.mirror : from,
+        to,
+        firstAmount,
+        day,
+        revision + Number(old && gift === late),
+      );
+    }
+  };
+
+  if (old) {
+    await move(org.prior, org.water, "2026-03-10");
+    await link(db, org, org.x, source("fund", org.outside));
+  }
+
+  if (noAccount) {
+    await linkWithoutAccount(db, org, source("fund", loose));
+  }
+
+  await flush(db);
+  await compare(db, org, late.gift, live.gift, label);
+
+  if (mode === 0 || old) {
+    await move(org.water, org.other, "2026-03-11");
+
+    if (draw(4) === 0) {
+      await compare(db, org, late.gift, live.gift, label);
+    }
+
+    await move(org.other, org.water, "2026-03-12");
+  }
+
+  if (noAccount) {
+    await move(org.water, loose, "2026-03-12");
+    await compare(db, org, late.gift, live.gift, label);
+  }
+
+  const addLink = async () => {
+    if (noAccount) {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO private.field_accounts
+      SELECT (jsonb_populate_record(a,jsonb_build_object('id',gen_random_uuid(),'support_assignment_id',s.id,'command_id',gen_random_uuid(),'created_at',now()))).*
+      FROM private.field_accounts a JOIN private.field_support_assignments s ON s.tenant_id=a.tenant_id AND s.label='Field abroad' WHERE a.id=$1`,
+        [org.x],
+      );
+    } else {
+      await link(db, org, org.x, source("fund", loose));
+    }
+
+    for (const gift of gifts) {
+      await settleAgain(db, org.tenant, gift.gift);
+    }
+  };
+
+  const earlyLink = mode === 1 && draw(4) === 0;
+
+  if (earlyLink) {
+    await addLink();
+  }
+
+  for (let ending = 0; ending < 5; ending++) {
+    await db.query("SAVEPOINT finish");
+    const event = draw(2) === 0 ? "refund" : "dispute";
+    const keys = gifts.map(() => randomUUID());
+    const full = ending === 0 || (ending >= 2 && ending !== 4 && draw(2) === 0);
+
+    const parts = amounts.map((amount, i) => {
+      if (i === 1 && (old || mode === 0)) {
+        return 0;
+      }
+
+      return full ? amount : 1 + draw(amount - 1);
+    });
+
+    const post = async (restore: boolean, day: string) => {
+      for (const [i, gift] of gifts.entries()) {
+        await shared(
+          db,
+          org,
+          gift,
+          parts.map((amount) => (restore ? amount : -amount)),
+          event + (restore ? "_reinstatement" : "_reversal"),
+          readText(keys[i]),
+          day,
+        );
+      }
+
+      await flush(db);
+    };
+
+    if ((mode === 0 || old) && ending === 4) {
+      await move(org.water, loose, "2026-03-13");
+    } else {
+      await post(false, "2026-03-13");
+
+      if (ending === 2 || ending === 3) {
+        await post(true, "2026-03-14");
+
+        if (ending === 3) {
+          for (const gift of gifts) {
+            await shared(
+              db,
+              org,
+              gift,
+              [-firstAmount, 0],
+              "refund_reversal",
+              randomUUID(),
+              "2026-03-15",
+            );
+          }
+
+          await flush(db);
+        }
+      }
+    }
+
+    if ((noAccount || mode === 1) && !earlyLink) {
+      await addLink();
+    }
+
+    await compare(
+      db,
+      org,
+      late.gift,
+      live.gift,
+      `${label} ending ${ending}`,
+      true,
+    );
+    await db.query("ROLLBACK TO finish; RELEASE finish");
+  }
 }
 
 async function history(
@@ -307,13 +550,14 @@ async function history(
       late.gift,
       live.gift,
       `seed ${seed} ending ${branch}`,
+      true,
     );
     await db.query("ROLLBACK TO ending; RELEASE ending");
   }
 }
 
 test.skipIf(!ADMIN_URL).concurrent.each([0, 1, 2, 3, 4])(
-  "matches a live gift after each step of 200 histories, batch %i",
+  "matches live gifts and closes 200 histories, batch %i",
   async (batch) => {
     expect.hasAssertions();
     const copy = await copyOfDatabase();
@@ -328,10 +572,16 @@ test.skipIf(!ADMIN_URL).concurrent.each([0, 1, 2, 3, 4])(
         const org = await prepare(db);
 
         for (let offset = 0; offset < 8; offset++) {
-          const seed = batch * 8 + offset;
+          const seed = offset * 5 + batch;
 
           await db.query("SAVEPOINT twins");
-          await history(db, org, seed);
+
+          const run = [8, 17, 19, 30, 31].includes(seed % 40)
+            ? history
+            : delayed;
+
+          await run(db, org, seed);
+
           await db.query("ROLLBACK TO twins; RELEASE twins");
         }
       });

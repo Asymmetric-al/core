@@ -152,6 +152,15 @@ AS $$
      CROSS JOIN LATERAL private.field_account_correction_root(g.tenant_id, g.legal_entity_id, g.currency) AS r
      WHERE g.tenant_id = p_tenant_id AND g.id = p_gift_id
        AND g.posted_at < r.first_day::TIMESTAMP AT TIME ZONE r.zone
+       -- Counting a move clears its transient work row. Its recorded arrival
+       -- still proves that the move entered support after the zero opening.
+       AND NOT EXISTS (
+         SELECT 1 FROM private.field_account_coverage AS k
+           JOIN public.posted_gift_entries AS e
+             ON e.tenant_id = k.tenant_id AND e.posted_gift_id = k.posted_gift_id AND e.id = k.source_id
+          WHERE p_move_id IS NOT NULL AND k.tenant_id = g.tenant_id AND k.posted_gift_id = g.id
+            AND k.posted_gift_line_id = p_line_id AND k.source_kind = 'entry'
+            AND e.source_key = p_move_id::TEXT || ':to')
        AND NOT EXISTS (
          SELECT 1 FROM private.field_account_late_sources(g.tenant_id, g.id) AS late(id)
           WHERE late.id = p_line_id OR (p_move_id IS NOT NULL AND EXISTS (
@@ -214,7 +223,7 @@ AS $$
   ), excluded AS MATERIALIZED (
     -- Identify the unlinked Fund at the time of each waiting fact.
     -- A worker's share stays visible while the linked shares can count.
-    SELECT w.*, f.missionary_id IS NOT NULL AS worker
+    SELECT w.*, link.id IS NOT NULL OR f.missionary_id IS NOT NULL OR l.missionary_id IS NOT NULL AS needs_link
       FROM waiting AS w CROSS JOIN gift AS g
       JOIN public.posted_gift_lines AS l ON l.tenant_id = p_tenant_id AND l.posted_gift_id = g.id
        AND l.id = w.posted_gift_line_id
@@ -230,10 +239,10 @@ AS $$
            AND COALESCE(a.entry_number, 0) <= COALESCE(e.entry_number, 0) AND e.id IS NOT NULL
          ORDER BY m.revision DESC LIMIT 1
       ) AS moved ON true
-      JOIN public.funds AS f ON f.tenant_id = l.tenant_id AND f.id = COALESCE(moved.fund_id, l.fund_id)
+      LEFT JOIN public.funds AS f ON f.tenant_id = l.tenant_id AND f.id = COALESCE(moved.fund_id, l.fund_id)
       LEFT JOIN LATERAL private.field_support_target_link(
         l.tenant_id, 'fund', f.id, COALESCE(moved.created_at, g.posted_at)) AS link ON true
-     WHERE w.field_account_id IS NULL AND link.id IS NULL
+     WHERE w.field_account_id IS NULL
   ), placements AS MATERIALIZED (
     SELECT e.posted_gift_line_id AS line_id, e.field_account_id AS account_id,
            pg_catalog.sum(e.amount_minor) AS counted
@@ -250,13 +259,16 @@ AS $$
            COALESCE(prior.counted, 0) AS counted,
            pg_catalog.sum(c.minor) OVER (
              PARTITION BY c.line_id, c.account_id ORDER BY c.ordinal) + COALESCE(prior.counted, 0) AS balance,
-           CASE WHEN c.provider_kind IS NULL THEN c.happened ELSE (
+           CASE WHEN c.provider_kind IS NULL THEN c.happened ELSE COALESCE((
+             SELECT k.happened_at FROM private.field_account_provider_dates AS k
+              WHERE k.tenant_id = p_tenant_id AND k.posted_gift_id = p_gift_id
+                AND k.entry_kind = c.provider_kind AND k.provider_source = c.provider_source), (
              SELECT pg_catalog.min(private.gift_change_happened_at(e))
                FROM public.posted_gift_entries AS e
               WHERE e.tenant_id = p_tenant_id AND e.posted_gift_id = p_gift_id
                 AND e.entry_kind = c.provider_kind
                 AND private.gift_change_source(e.entry_kind, e.source_key) = c.provider_source
-           ) END AS happened_at,
+           )) END AS happened_at,
            CASE WHEN c.provider_kind IN ('refund_reversal', 'refund_reinstatement') THEN (
              SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a) ORDER BY a.told_at, pg_catalog.to_jsonb(a))
                FROM private.gift_refunds AS r CROSS JOIN LATERAL private.gift_refund_answers(r) AS a
@@ -307,7 +319,12 @@ AS $$
            CASE WHEN e.admit THEN prior.debits || e.updated ELSE prior.debits END
       FROM decisions AS prior
      CROSS JOIN LATERAL (
-       SELECT d.ordinal, pg_catalog.bool_and(d.counted + s.total >= 0) AS admit,
+       SELECT d.ordinal, pg_catalog.bool_and(d.counted + s.total >= 0 AND NOT EXISTS (
+                -- An earlier change that still waits must keep enough money on this account.
+                SELECT 1 FROM changes AS h
+                 WHERE h.line_id::TEXT || ':' || h.account_id::TEXT = d.share AND h.ordinal < d.ordinal
+                   AND h.balance + (SELECT pg_catalog.sum(x.minor) FROM debit_shares AS x
+                                     WHERE x.share = d.share AND x.ordinal > h.ordinal AND x.ordinal <= d.ordinal) < 0)) AS admit,
               pg_catalog.jsonb_object_agg(d.share, s.total) AS updated
          FROM debit_shares AS d
         CROSS JOIN LATERAL (
@@ -346,22 +363,15 @@ AS $$
                       AND NOT EXISTS (SELECT 1 FROM private.field_account_opening_corrections AS k
                         WHERE k.tenant_id = o.tenant_id AND k.occurrence_id = o.id)) THEN 'overlap'
       WHEN g.reason IS NOT NULL AND g.reason <> 'needs_opening' THEN 'giving_review'
-      WHEN (SELECT pg_catalog.count(*) FROM waiting WHERE field_account_id IS NULL)
-        <> (SELECT pg_catalog.count(*) FROM excluded) THEN 'missing_link'
-      WHEN p.facts IS NULL AND EXISTS (SELECT 1 FROM excluded WHERE worker) THEN 'missing_link'
+      WHEN p.facts IS NULL AND EXISTS (SELECT 1 FROM excluded WHERE needs_link) THEN 'missing_link'
       WHEN p.facts IS NULL AND NOT EXISTS (SELECT 1 FROM waiting WHERE field_account_id IS NOT NULL)
         AND (g.posted_at < g.boundary_at OR EXISTS (SELECT 1 FROM excluded)) THEN 'not_linked'
       WHEN (SELECT method FROM policy) IS DISTINCT FROM 'no_assessment' THEN 'policy_changed'
       WHEN g.day >= g.through_date OR g.reason IS NULL OR p.overdrawn OR p.facts IS NULL
         OR (g.posted_at < g.boundary_at AND EXISTS (SELECT 1 FROM changes WHERE ordinal = 0))
         OR private.field_account_test_payment(p_tenant_id, g.payment_account_binding_id)
-        OR (SELECT pg_catalog.count(*) FROM waiting WHERE field_account_id IS NOT NULL) <> pg_catalog.jsonb_array_length(p.facts)
         OR EXISTS (SELECT 1 FROM differences GROUP BY line_id, account_id
                     HAVING pg_catalog.sum(minor) <> 0 OR pg_catalog.bool_or(minor IS NULL))
-        OR EXISTS (
-          SELECT 1 FROM changes AS c
-           CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(c.coverage) AS fact(source_kind TEXT, source_id UUID)
-           GROUP BY c.line_id, fact.source_kind, fact.source_id HAVING pg_catalog.count(*) > 1)
         OR EXISTS (
           SELECT 1 FROM public.posted_gift_successors AS s
            LEFT JOIN public.posted_gift_entries AS d
@@ -693,7 +703,8 @@ BEGIN
         (tenant_id, posted_gift_id, legal_entity_id, currency, entry_kind, provider_source,
          occurrence_id, happened_at, cutover_tz, evidence)
       VALUES (p_tenant_id, p_gift_id, p_legal_entity_id, p_currency, v_event."providerKind",
-        v_event."providerSource", v_occurrence, v_event."happenedAt", v_root.zone, COALESCE(v_event.evidence, '[]'::JSONB));
+        v_event."providerSource", v_occurrence, v_event."happenedAt", v_root.zone, COALESCE(v_event.evidence, '[]'::JSONB))
+      ON CONFLICT (tenant_id, posted_gift_id, entry_kind, provider_source) DO NOTHING;
     END IF;
   END LOOP;
   IF NOT FOUND THEN RAISE EXCEPTION 'empty_opening_correction' USING ERRCODE = '23514'; END IF;

@@ -56,6 +56,7 @@ import {
 } from "../issue-1148/support-cycle-harness";
 import { denied, migration } from "../issue-1217/records-harness";
 import {
+  changedFunction,
   colleague,
   otherPolicy,
   link,
@@ -489,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
           org.finance.user,
           org.finance.assignment,
           revision,
-          `${day}T15:00:00Z`,
+          day.includes("T") ? day : `${day}T15:00:00Z`,
           org.entity,
           amount,
         ],
@@ -1709,27 +1710,215 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toEqual([{ allowed: true }]);
     });
 
-    it("refuses a balanced move that would make a share negative", () =>
+    it.each([15_000, 3000, -15_000])(
+      "keeps one date for a shared Giving refund of %i across a first link",
+      (cents) =>
+        inTx(db, async () => {
+          const org = await withAccounts(
+            db,
+            await effectsKit(db).books({ ready: false, confirmed: false }),
+          );
+
+          await start(org);
+
+          const gift = await giftOn(db, org, "2026-02-25", [
+            { amount: 10_000, fund: org.water },
+            { amount: 5000, fund: org.loose },
+          ]);
+
+          await flush(db);
+          await count(org);
+
+          const id = await refunded(
+            db,
+            org,
+            gift,
+            Math.abs(cents),
+            "2026-03-17",
+          );
+
+          await flush(db);
+
+          if (cents < 0) {
+            await refundFailed(db, org, gift, -cents, "2026-03-18", id);
+            await flush(db);
+            await count(org);
+          }
+
+          await link(db, org, org.x, source("fund", org.loose));
+          await flush(db);
+          await role(db, null);
+          await db.query("SAVEPOINT provider_day");
+          await changedFunction(db, "private.gift_change_happened_at", [
+            "SELECT COALESCE(CASE",
+            "SELECT interval '2 days' + COALESCE(CASE",
+          ]);
+
+          const list = await serviceFor(db, org.finance).readOpeningCorrections(
+            scope(org),
+          );
+
+          if (list.outcome !== "found") {
+            throw new Error("The shared refund was not available for review");
+          }
+
+          expect(
+            list.items[0]?.changes.find(
+              (entry) => entry.kind === "gift_reversal",
+            )?.day,
+          ).toBe("2026-03-17");
+          await db.query("ROLLBACK TO provider_day");
+          await count(org);
+          await expect(settledBalances(org)).resolves.toEqual({
+            [org.y]: String(10_000 - (2 * Math.max(0, cents)) / 3),
+            [org.x]: String(5000 - Math.max(0, cents) / 3),
+          });
+
+          const { rows } = await db.query(
+            "SELECT entry_kind FROM private.field_account_provider_dates WHERE tenant_id=$1 ORDER BY entry_kind",
+            [org.tenant],
+          );
+
+          expect(rows).toHaveLength(cents < 0 ? 2 : 1);
+          await cyclesFor(db, org).closeNext();
+        }),
+    );
+
+    it("remembers a counted move stamped just before midnight after the work row clears", () =>
       inTx(db, async () => {
         const org = await shadowOrg(db);
+
+        const g = await posted(db, org, [{ amount: 5000, fund: org.loose }], {
+          on: "2026-02-10",
+          at: "2026-02-10T15:00:00Z",
+        });
+
+        await flush(db);
+        await start(org);
+        await transfer(
+          org,
+          g.gift,
+          readText(g.lines[0]),
+          org.loose,
+          org.water,
+          5000,
+          "2026-03-01T05:59:58Z",
+        );
+        await count(org);
+        await settleAgain(db, org.tenant, g.gift);
+        await link(db, org, org.x, source("fund", org.loose));
+        await settleAgain(db, org.tenant, g.gift);
+        await flush(db);
+        await expect(settledBalances(org)).resolves.toEqual({
+          [org.x]: "0",
+          [org.y]: "5000",
+        });
+        await cyclesFor(db, org).closeNext();
+      }));
+
+    it("keeps an old move outside when a sibling share is counted and the destination gets a link", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        const other = await addFund(db, org, "General work");
+
+        const g = await posted(
+          db,
+          org,
+          [
+            { amount: 5000, fund: org.loose },
+            { amount: 4500, fund: org.loose },
+          ],
+          { on: "2026-02-10", at: "2026-02-10T15:00:00Z" },
+        );
+
+        await transfer(
+          org,
+          g.gift,
+          readText(g.lines[0]),
+          org.loose,
+          other,
+          5000,
+          "2026-02-15",
+        );
+        await start(org);
+        await transfer(
+          org,
+          g.gift,
+          readText(g.lines[1]),
+          org.loose,
+          org.water,
+          4500,
+          "2026-03-12",
+          2,
+        );
+        await count(org);
+        await link(db, org, org.x, source("fund", other));
+        await flush(db);
+        await expect(settledBalances(org)).resolves.toEqual({
+          [org.x]: "0",
+          [org.y]: "4500",
+        });
+        await cyclesFor(db, org).closeNext();
+      }));
+
+    it("refuses a round trip that overdraws a share even when both final balances agree", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        const other = await addFund(db, org, "Other work");
+        await link(db, org, org.x, source("fund", other));
         await start(org);
         const g = await lateGift(org);
         await count(org);
-        const gift = { gift: g.gift, lines: [g.line] };
-        const at = "2026-03-16T15:00:00Z";
-        const move = await movedWithoutMoney(db, org, gift, org.loose, at);
-        await recorded(db, org, gift, -7320, { at, key: `${move}:from` });
-        await recorded(db, org, gift, 7320, { at, key: `${move}:to` });
-        await flush(db);
+        await transfer(
+          org,
+          g.gift,
+          g.line,
+          org.water,
+          other,
+          7320,
+          "2026-03-12",
+        );
+        await transfer(
+          org,
+          g.gift,
+          g.line,
+          other,
+          org.water,
+          7320,
+          "2026-03-13",
+          2,
+        );
         await expect(
           serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
         ).resolves.toMatchObject({
           items: [{ cause: "coverage_gap", reviewedSha256: null }],
         });
-        await expect(balances(db, org.tenant)).resolves.toMatchObject({
-          [org.y]: "7319",
-        });
       }));
+
+    it.each([7320, 7318])(
+      "refuses a balanced departure of %i that disagrees with the share",
+      (amount) =>
+        inTx(db, async () => {
+          const org = await shadowOrg(db);
+          await start(org);
+          const g = await lateGift(org);
+          await count(org);
+          const gift = { gift: g.gift, lines: [g.line] };
+          const at = "2026-03-16T15:00:00Z";
+          const move = await movedWithoutMoney(db, org, gift, org.loose, at);
+          await recorded(db, org, gift, -amount, { at, key: `${move}:from` });
+          await recorded(db, org, gift, amount, { at, key: `${move}:to` });
+          await flush(db);
+          await expect(
+            serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
+          ).resolves.toMatchObject({
+            items: [{ cause: "coverage_gap", reviewedSha256: null }],
+          });
+          await expect(balances(db, org.tenant)).resolves.toMatchObject({
+            [org.y]: "7319",
+          });
+        }),
+    );
 
     it("refuses unequal halves of a move even when the destination is outside", () =>
       inTx(db, async () => {
