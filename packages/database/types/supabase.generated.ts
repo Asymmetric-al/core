@@ -21504,11 +21504,11 @@ export type Database = {
         };
         Returns: Json;
       };
-      check_ins_offered: { Args: { p_tenant_id: string }; Returns: boolean };
       check_field_account_integrity: {
         Args: { p_currency: string | null; p_legal_entity_id: string | null };
         Returns: Json;
       };
+      check_ins_offered: { Args: { p_tenant_id: string }; Returns: boolean };
       check_posted_gifts_contract: {
         Args: { p_legal_entity_id: string | null };
         Returns: Json;
