@@ -4,6 +4,7 @@ export const SECTIONS = {
   refunds: "accounting-refunds",
   costs: "accounting-cost-releases",
   payouts: "accounting-payout-releases",
+  processorMoney: "accounting-processor-money",
   periods: "accounting-periods",
   entries: "accounting-entries",
   restrictions: "accounting-restrictions",

@@ -23,6 +23,7 @@ import {
 import { readRow } from "../issue-2681/postgres-result";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
 import { month } from "./accounting-periods-harness";
+import { advance } from "./instant-payouts-harness";
 import {
   AGAIN,
   ARRIVED,
@@ -81,27 +82,6 @@ async function twoGiftsAndFees(db: Client, { org, water, meals }: PayoutBooks) {
 
   return { gifts, charges, processor };
 }
-
-const lentOn = (
-  date: string,
-  amount: number,
-  type: "advance" | "advance_funding",
-  available: string,
-) =>
-  chargeOn(
-    date,
-    amount,
-    0,
-    {
-      type,
-      reporting_category: type,
-      source_id: null,
-      source_kind: null,
-      payment_intent: null,
-      available_on: secondsOn(available),
-    },
-    -60,
-  );
 
 const feeOfTheTransfer = (paid: PayoutFacts, cents: number, type: string) =>
   chargeOn(LEFT, -paid.amount, cents, {
@@ -297,8 +277,8 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       const fast = byHand(LEFT, LEFT, 34_130, { method: "instant" });
       const over = byHand(BACK, BACK, 100, { method: "instant" });
       await processor.counts(
-        lentOn(LEFT, 5000, "advance", LEFT),
-        lentOn(LEFT, -5000, "advance_funding", AGAIN),
+        advance(LEFT, 5000, "advance", secondsOn(LEFT), fast),
+        advance(LEFT, -5000, "advance_funding", secondsOn(AGAIN), fast),
       );
       await processor.pays(fast, []);
       await processor.pays(over, []);
@@ -340,8 +320,8 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       const fast = byHand(LEFT, LEFT, 28_830, { method: "instant" });
       await processor.counts(
         providerFeeOn(LEFT, 300, -60),
-        lentOn(LEFT, 2000, "advance", LEFT),
-        lentOn(LEFT, -2000, "advance_funding", AGAIN),
+        advance(LEFT, 2000, "advance", secondsOn(LEFT)),
+        advance(LEFT, -2000, "advance_funding", secondsOn(AGAIN)),
       );
       await processor.pays(fast, []);
       await released(db, org, {}, month(-1));
@@ -490,9 +470,21 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         available_on: secondsOn(AGAIN),
       };
 
-      const funding = lentOn(LEFT, -5000, "advance_funding", AGAIN);
-      await processor.counts(charge, lentOn(LEFT, 5000, "advance", LEFT));
-      await processor.pays(byHand(LEFT, LEFT, 5000, { method: "instant" }), []);
+      const fast = byHand(LEFT, LEFT, 5000, { method: "instant" });
+
+      const funding = advance(
+        LEFT,
+        -5000,
+        "advance_funding",
+        secondsOn(AGAIN),
+        fast,
+      );
+
+      await processor.counts(
+        charge,
+        advance(LEFT, 5000, "advance", secondsOn(LEFT), fast),
+      );
+      await processor.pays(fast, []);
       await processor.pays(paidOn(AGAIN, AGAIN, 4700), [charge, funding]);
       await releaseAll(db, org);
       await expect(money(db, org)).resolves.toStrictEqual([

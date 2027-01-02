@@ -220,13 +220,28 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map(({ name }) => name);
 
+      await expect(naming("append_field_account_occurrence")).resolves.toEqual([
+        "private.settle_field_account_gift",
+      ]);
       await expect(
         naming("append_field_account_occurrence|field_accounts_started_at"),
       ).resolves.toEqual([
+        "private.check_field_account_integrity",
+        "private.field_account_close_faults",
+        "private.field_account_close_proved",
+        "private.field_account_cycle_review",
+        "private.field_account_integrity_findings",
+        "private.field_account_integrity_objections",
+        "private.field_account_late_sources",
         "private.field_account_live_balance",
+        "private.field_account_opening_faults",
+        "private.field_account_opening_sha256",
+        "private.field_account_scope_has_started",
         "private.field_accounts_have_started",
         "private.field_support_notice_objection",
+        "private.hold_field_account_gifts",
         "private.published_support_account",
+        "private.queue_field_account_gifts_since_start",
         "private.settle_field_account_gift",
         "private.unlinked_field_account_gifts",
       ]);
@@ -235,18 +250,37 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual([
         "private.accounting_earlier_activity",
         "private.append_field_account_occurrence",
+        "private.capture_field_account_ingestion",
         "private.check_field_account_occurrence",
+        "private.field_account_after_giving",
+        "private.field_account_close_faults",
+        "private.field_account_cycle_review",
+        "private.field_account_cycle_unlinked",
+        "private.field_account_gift_gaps",
+        "private.field_account_gift_scope",
+        "private.field_account_integrity_findings",
         "private.field_account_line_changes",
         "private.field_account_live_balance",
+        "private.field_account_misplaced_gifts",
         "private.field_account_occurrence_closed",
         "private.field_account_occurrence_complete",
+        "private.field_account_occurrence_fault",
+        "private.field_account_open_occurrences",
+        "private.field_account_opening_faults",
+        "private.field_account_settlement",
+        "private.field_account_unbalanced",
+        "private.field_account_uncounted_gifts",
+        "private.field_account_waiting_changes",
         "private.field_support_notice_objection",
         "private.published_support_account",
         "private.settle_field_account_gift",
+        "private.staff_field_account_integrity",
       ]);
       await expect(naming("check_field_account_occurrence")).resolves.toEqual([
         "private.append_field_account_occurrence",
         "private.field_account_occurrence_complete",
+        "private.field_account_occurrence_fault",
+        "private.field_account_occurrence_holds",
       ]);
       await expect(naming("accounting_earlier_activity\\(")).resolves.toEqual([
         "private.native_books_refusal",

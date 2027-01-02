@@ -8,7 +8,7 @@ import {
   evidenceReviewSchema,
   monthDecisionSchema,
 } from "./evidence-review-answer";
-import { PAYOUT_EVENTS } from "./processor-payouts";
+import { BY_HAND_CAUSES, PAYOUT_EVENTS } from "./processor-payouts";
 import { RELEASE_BLOCKED } from "./releases-answer";
 
 import type { ReleaseBlock } from "./releases-answer";
@@ -18,10 +18,12 @@ export const MOVEMENT_WAITS = [
   "other_currency",
   "before_the_opening",
   "movement_not_ready",
+  "opening_gift_unknown",
   "payment_failed",
   "identity_differs",
   "repeated",
   "not_in_giving",
+  "gift_given_back",
   "cost_not_ready",
   "cost_not_released",
   "payout_not_released",
@@ -45,8 +47,10 @@ export const PAYOUT_WAITS = [
   "movements_waiting",
   "balance_not_read",
   "balance_differs",
+  "later_payout_booked",
   "opening_holds_less",
   "payout_crosses_the_opening",
+  "payout_arrival_unclear",
   "payout_not_left",
   "destination_missing",
   "destination_not_linked",
@@ -71,6 +75,14 @@ export type LatePayout = (typeof LATE_PAYOUTS)[number];
 
 const cents = z.number().int();
 
+const payoutShareSchema = z.object({
+  fundId: z.string(),
+  fundName: z.string().nullable(),
+  amount: cents,
+});
+
+export type PayoutShare = z.infer<typeof payoutShareSchema>;
+
 const reviewedPayoutSchema = z.object({
   factId: z.string(),
   payoutId: z.string(),
@@ -90,17 +102,18 @@ const reviewedPayoutSchema = z.object({
   waits: z.array(
     z.object({
       reason: z.enum(MOVEMENT_WAITS),
+      gift: z.string().optional(),
       count: z.number().int().positive(),
       amount: cents,
     }),
   ),
-  shares: z.array(
-    z.object({
-      fundId: z.string(),
-      fundName: z.string().nullable(),
-      amount: cents,
-    }),
-  ),
+  shares: z.array(payoutShareSchema),
+  byHand: z
+    .object({
+      because: z.enum(BY_HAND_CAUSES),
+      known: z.array(payoutShareSchema),
+    })
+    .nullable(),
   bank: z
     .object({
       label: z.string(),
@@ -117,16 +130,16 @@ const reviewedPayoutSchema = z.object({
 
 export type ReviewedPayout = z.infer<typeof reviewedPayoutSchema>;
 
-const decisionSchema = monthDecisionSchema(z.enum(LATE_PAYOUTS));
+export const payoutDecisionSchema = monthDecisionSchema(z.enum(LATE_PAYOUTS));
 
-export type PayoutDecision = z.infer<typeof decisionSchema>;
+export type PayoutDecision = z.infer<typeof payoutDecisionSchema>;
 
 export const payoutReviewSchema = evidenceReviewSchema.extend({
   stoppedBy: z.enum(["payouts", "lines"]).nullable(),
   months: z.array(
     evidenceMonthSchema.extend({ payouts: z.number().int().positive() }),
   ),
-  decision: decisionSchema.nullable(),
+  decision: payoutDecisionSchema.nullable(),
   payouts: z.array(reviewedPayoutSchema),
 });
 

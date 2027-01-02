@@ -89,8 +89,22 @@ const disputePartRow = z
   }));
 
 const notReadRow = z
-  .object({ read: z.literal(false) })
+  .object({ read: z.literal(false), unclear_payouts: z.never().optional() })
   .transform(() => ({ state: "not_read" }));
+
+const unclearRow = z
+  .object({
+    read: z.literal(false),
+    unclear_payouts: z.number().int().positive(),
+    amount: z.number(),
+    undecided: z.number(),
+  })
+  .transform((row) => ({
+    state: "payout_arrival_unclear",
+    amount: row.amount,
+    undecided: row.undecided,
+    unclearPayouts: row.unclear_payouts,
+  }));
 
 const heldRow = z
   .object({
@@ -217,9 +231,7 @@ export const openingReviewRow = z
           parts: row.parts,
         })),
     ),
-    at_the_processor: z
-      .discriminatedUnion("read", [notReadRow, heldRow])
-      .nullish(),
+    at_the_processor: z.union([notReadRow, unclearRow, heldRow]).nullish(),
     version: z.number(),
     versions: z.array(versionRow),
   })

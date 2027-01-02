@@ -1,0 +1,20 @@
+{
+  "reasons": [
+    "AL-3702: a person may say whose money a payout is that Core can't book, or take such an entry back. The preview and the command ask one postgres-owned private function what would be booked and every reason why it can't be, and a few helpers. All but one run as their caller, so the guard sees only what its own rights show. accounting_movements_undone runs as its owner, because it asks for the steps of a dispute that wait for an entry, and answers only for the organization that is entered. accounting_payout_candidate takes what a person says as one more argument, so its older form is gone. accounting_store_release is the end of create_accounting_release, word for word, in a function that both commands call: it adds the release, its entries and its evidence with the rights the guard had. No table grant changes."
+  ],
+  "entries": [
+    "private.accounting_account_holds(uuid,uuid,jsonb,jsonb) EXECUTE",
+    "private.accounting_costs_to_release(uuid,uuid,text[]) EXECUTE",
+    "private.accounting_movements_undone(uuid,uuid,date,uuid[],text[]) EXECUTE",
+    "private.accounting_payout_by_hand(tenant_guard.command_context,uuid,jsonb,text) EXECUTE",
+    "private.accounting_payout_by_hand_text(private.accounting_posting_intents) EXECUTE",
+    "private.accounting_payout_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,uuid[],text,text,jsonb) EXECUTE",
+    "private.accounting_payout_choice_valid(jsonb) EXECUTE",
+    "private.accounting_payout_for_a_person(text,text,jsonb) EXECUTE",
+    "private.accounting_payout_review(uuid,uuid,jsonb,jsonb,jsonb) EXECUTE",
+    "private.accounting_payout_undo_problem(private.accounting_posting_intents) EXECUTE",
+    "private.accounting_payout_undoing(private.accounting_posting_intents) EXECUTE",
+    "private.accounting_payout_undone(uuid,uuid) EXECUTE",
+    "private.accounting_store_release(tenant_guard.command_context,private.accounting_releases,uuid[],uuid) EXECUTE"
+  ]
+}

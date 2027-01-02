@@ -4,11 +4,12 @@ import {
 } from "@asym/api/admin/accounting/reconciliation-answer";
 import type {
   BookSide,
+  OpeningItem,
   Reconciliation,
   ReconciliationFigures,
 } from "@asym/api/admin/accounting/reconciliation-answer";
 
-import { centsOf, inDollars } from "../amounts";
+import { inDollars } from "../amounts";
 import { counted } from "../bank-words";
 
 import type { ReconciliationAsked } from "./reconciliation-api";
@@ -91,13 +92,6 @@ export function fundRows(funds: ReconciliationFigures["funds"]) {
 export const moneyWords = (cents: number) =>
   `${cents < 0 ? "Money out" : "Money in"} ${inDollars(Math.abs(cents))}`;
 
-export function signedCentsOf(text: string) {
-  const [, minus, amount = ""] = /^\s*([-−])?(.*)$/su.exec(text) ?? [];
-  const cents = centsOf(amount);
-
-  return cents === null || cents === 0 || !minus ? cents : -cents;
-}
-
 export const bookKey = ({
   entryId,
   ordinal,
@@ -122,8 +116,28 @@ export const offWords = (offCents: number, what: string) =>
     ? "This adds up."
     : `Off by ${inDollars(Math.abs(offCents))}: ${what} ${offCents > 0 ? "more" : "less"} than the statement.`;
 
-export function openWords(cents: number) {
-  return cents < 0 ? "Payment not cashed yet" : "Deposit on the way";
+export const AT_BANK = "Already at the bank, missing in your books";
+
+export function openWords(
+  { amountCents, openItemId }: Pick<BookSide, "amountCents" | "openItemId">,
+  items: readonly OpeningItem[],
+  { hasOpening }: Pick<ReconciliationFigures, "hasOpening">,
+) {
+  if (openItemId !== null) {
+    const side = items.find(
+      (item) => item.openItemId === openItemId,
+    )?.missingFrom;
+
+    if (side === "books") {
+      return AT_BANK;
+    }
+
+    if (!hasOpening && side !== "bank") {
+      return "From before your books began";
+    }
+  }
+
+  return amountCents < 0 ? "Payment not cashed yet" : "Deposit on the way";
 }
 
 export const pageWords = (offset: number, shown: number, total: number) =>

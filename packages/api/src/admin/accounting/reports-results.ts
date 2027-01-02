@@ -20,11 +20,11 @@ import type {
   ReportAnswer,
   ReportGaps,
   ReportGapsAnswer,
-  ReportRefusal,
+  Refusal,
 } from "./reports-answer";
 import type { NotFound, PolicyBlocked, Unavailable } from "./service-answers";
 
-type Refused = { readonly outcome: "refused"; readonly reason: ReportRefusal };
+type Refused = { readonly outcome: "refused" } & Refusal;
 
 type ReportRefused =
   | Refused
@@ -71,9 +71,7 @@ export function reportRefusalOf(data: Json): ReportRefused | null {
 
   const refused = reportRefusedRow.safeParse(data);
 
-  return refused.success
-    ? { outcome: "refused", reason: refused.data.reason }
-    : null;
+  return refused.success ? { outcome: "refused", ...refused.data } : null;
 }
 
 export function reportResultOf({ data, error }: DatabaseAnswer): ReportResult {

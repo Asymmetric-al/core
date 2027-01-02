@@ -694,7 +694,7 @@ describe.skipIf(!ADMIN_URL)(
           [],
         );
         await saved(db, org, simple(org.fund), { attested: true });
-        await expect(opening(org)).resolves.toMatchObject(CHANGED);
+        await expect(opening(org)).resolves.toMatchObject(APPLIED);
       });
     });
   },

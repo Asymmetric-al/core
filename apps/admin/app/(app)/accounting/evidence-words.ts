@@ -94,3 +94,9 @@ export const TREATMENT_WORDS = {
   reopen_own_month: () => "Their own month, once a person reopens it",
   own_date: () => "Their own days",
 } satisfies Record<MonthTreatment, (month: string | null) => string>;
+
+export const ONE_TREATMENT_WORDS: typeof TREATMENT_WORDS = {
+  first_open_month: TREATMENT_WORDS.first_open_month,
+  reopen_own_month: () => "Its own month, once a person reopens it",
+  own_date: () => "Its own day",
+};

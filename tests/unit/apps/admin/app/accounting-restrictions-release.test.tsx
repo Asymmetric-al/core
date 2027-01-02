@@ -11,6 +11,8 @@ import {
   PUMP,
   REASON,
   RELEASE,
+  RELEASED,
+  json,
   ROUTE,
   SHA,
   TITLE,
@@ -101,6 +103,29 @@ describe("AL-3702: a release from the page", () => {
     await expect(
       view.findByText("These restrictions may be old"),
     ).resolves.toBeTruthy();
+  });
+
+  it("recognizes the first release after Cancel and a new check", async () => {
+    const view = await checking();
+    answers.release = lost;
+    click(view, "Post release");
+    await view.findByText("The release isn’t confirmed");
+    click(view, "Cancel");
+    fireEvent.click(await view.findByRole("button", { name: RELEASE }));
+    await view.findByText("What it was spent on");
+    type(view, REASON, WHY);
+    answers.release = json({
+      outcome: "exact_replay",
+      legalEntityId: ENTITY,
+      entryId: RELEASED,
+    });
+    click(view, "Check release");
+    await view.findByRole("heading", { name: "Check this release" });
+    click(view, "Post release");
+    await view.findByText("The release was already posted");
+    const ids = bodyTo("/releases").map(({ commandId }) => commandId);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(1);
   });
 
   it("posts a release once when the answer got lost and it is sent again", async () => {

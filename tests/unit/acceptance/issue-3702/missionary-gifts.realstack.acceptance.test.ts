@@ -32,6 +32,7 @@ import {
   closeFund,
   mappingOf,
 } from "../issue-1055/fund-mapping-harness";
+import { MIGRATION as STATEMENT_MIGRATION } from "../issue-2681/al695-missionary-words-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -53,8 +54,6 @@ import {
 } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
 import { filesFrom } from "./books-files";
-import { newestFirst } from "../issue-1133/field-files";
-import { MIGRATION as STATEMENT_MIGRATION } from "../issue-2681/al695-missionary-words-harness";
 import { accountFor } from "./chart-of-accounts-harness";
 import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
@@ -590,10 +589,10 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }));
 
-      it("counts a gift toward a missionary whose split staff changed among those nobody can decide here", () =>
+      it("asks about a gift toward a missionary whose split staff changed by itself, in the Fund of the program", () =>
         inTx(db, async () => {
           const kit = termsKit(db);
-          const { org, ada } = await missionBooks(db);
+          const { org, program, ada } = await missionBooks(db);
 
           const gift = await giftIn(db, org, -1, [
             { amount: 2000, missionary: ada },
@@ -605,8 +604,20 @@ describe.skipIf(!ADMIN_URL)(
           );
           await expect(termsOf(db, org)).resolves.toMatchObject({
             sets: [],
-            other_waiting: [{ gifts: 1, amount: 2000 }],
+            other_waiting: [],
           });
+          await expect(
+            decided(db, org, program, NO_WORDS_TO_MISSIONARIES),
+          ).rejects.toThrow("terms_not_found");
+          await decided(
+            db,
+            org,
+            program,
+            `missionary:line:${await kit.lineId(gift, 1)}`,
+          );
+          await expect(statesOf(db, org)).resolves.toStrictEqual([
+            ["in", null],
+          ]);
         }));
 
       it("counts a gift whose Fund became a missionary's before anybody decided among those nobody can decide here, and shows no words", () =>
@@ -1198,11 +1209,10 @@ describe.skipIf(!ADMIN_URL)(
     describe("the migration", () => {
       const files = [
         MISSIONARY_MIGRATION,
+        STATEMENT_MIGRATION,
         DISPUTE_FUND_MIGRATION,
         LOCKS_MIGRATION,
-        ...newestFirst(filesFrom(STEPS_MIGRATION), [
-          STATEMENT_MIGRATION,
-        ]).toReversed(),
+        ...filesFrom(STEPS_MIGRATION),
       ];
 
       const up = files.map(sqlOf).join("\n");

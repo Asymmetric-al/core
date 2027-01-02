@@ -225,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("no longer lists a removed missionary after a loss since the opening day, which refuses that opening by itself", async () => {
+    it("drops a removed missionary after a later loss that the books can post against the opening hold", async () => {
       await inTx(db, async () => {
         const at = await world("directly");
         await at.map({});
@@ -250,7 +250,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT private.accounting_gift_changes_since($1, $2, $3) AS changed",
             [at.org.tenant, at.org.entity, OPENING],
           ),
-        ).resolves.toEqual([{ changed: true }]);
+        ).resolves.toEqual([{ changed: false }]);
       });
     });
 
