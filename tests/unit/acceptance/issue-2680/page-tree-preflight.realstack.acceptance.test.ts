@@ -394,6 +394,12 @@ test.skipIf(!ADMIN_URL)(
         )
         .parse(report.claims);
 
+      expect(
+        allClaims.filter(
+          (row) => row.site === null && row.reason !== "missing page",
+        ),
+      ).toEqual([]);
+
       const claims = allClaims.filter((row) => row.site === site);
 
       const closedLinks = allClaims.filter(
