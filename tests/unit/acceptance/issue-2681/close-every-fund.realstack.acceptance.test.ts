@@ -5,6 +5,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { filesFrom, undoing } from "../issue-3702/books-files";
 import { postingKit } from "./donor-giving-posting-harness";
 import {
   readInteger,
@@ -605,6 +606,13 @@ describe.skipIf(!ADMIN_URL)("closing every kind of fund (AL-696)", () => {
 
     it("rolls back to the exact earlier texts with the same owners and grants, and runs again", () =>
       inTx(db, async () => {
+        const current = await state();
+        const later = filesFrom("20270358101000_al3702_fee_fund.sql");
+
+        for (const file of undoing(later)) {
+          await db.query(insideTransaction(file));
+        }
+
         const forward = await state();
         expect(forward.functions).toHaveLength(REPLACED.length);
 
@@ -633,6 +641,12 @@ describe.skipIf(!ADMIN_URL)("closing every kind of fund (AL-696)", () => {
         await expect(state()).resolves.toEqual(forward);
         await db.query(insideTransaction(MIGRATION));
         await expect(state()).resolves.toEqual(forward);
+
+        for (const file of later) {
+          await db.query(insideTransaction(file));
+        }
+
+        await expect(state()).resolves.toEqual(current);
       }));
 
     it("stops while a fund is being changed, having changed nothing", async () => {

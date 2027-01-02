@@ -54,14 +54,19 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
-import { useCallback, useId, useRef, useState } from "react";
+import {
+  Component,
+  Suspense,
+  lazy,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode, RefObject, SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
-import { ENTRIES_QUERY_KEY } from "../../accounting/accounting-api";
-import { inDollars } from "../../accounting/amounts";
-import { loadLoans, loanAnchor } from "../../accounting/transfers-api";
 
 import {
   DeductibilityDefaultsSection,
@@ -693,41 +698,25 @@ function VisibilityDialog({
   );
 }
 
-function OpenLoans({ entity, fundId }: { entity: string; fundId: string }) {
-  const { capabilities } = useMC();
-  const canRead = capabilities.includes("accounting.view");
+const FundLoanNotice = lazy(() => import("../../accounting/fund-loan-notice"));
 
-  const { data, isError } = useQuery({
-    queryKey: [...ENTRIES_QUERY_KEY, "loans", entity],
-    queryFn: ({ signal }) => loadLoans(entity, signal),
-    enabled: canRead,
-    retry: false,
-  });
+interface NoticeProps {
+  children: ReactNode;
+}
 
-  if (!canRead || isError || !data || data.legalEntityId !== entity) {
-    return null;
+class OptionalNotice extends Component<NoticeProps, { failed: boolean }> {
+  constructor(props: NoticeProps) {
+    super(props);
+    this.state = { failed: false };
   }
 
-  return data.loans
-    .filter(
-      (loan) =>
-        loan.openCents > 0 &&
-        (loan.lenderId === fundId || loan.borrowerId === fundId),
-    )
-    .map((loan) => (
-      <li key={loan.loanId}>
-        {inDollars(loan.openCents)} will still be due on the{" "}
-        <Link
-          className="underline underline-offset-2"
-          href={`/accounting#${loanAnchor(loan.loanId)}`}
-        >
-          {loan.borrowerId === fundId
-            ? `loan from ${loan.lender}`
-            : `loan to ${loan.borrower}`}
-        </Link>{" "}
-        after closing.
-      </li>
-    ));
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 function CloseFundDialog({
@@ -802,7 +791,14 @@ function CloseFundDialog({
             <li>Closing removes any shortcut from Home, Reports and search.</li>
           ) : null}
           {fund.legal_entity_id ? (
-            <OpenLoans fundId={fund.id} entity={fund.legal_entity_id} />
+            <OptionalNotice key={fund.id}>
+              <Suspense fallback={null}>
+                <FundLoanNotice
+                  fundId={fund.id}
+                  entity={fund.legal_entity_id}
+                />
+              </Suspense>
+            </OptionalNotice>
           ) : null}
           <li>
             You can’t close a fund yet while it has an active monthly gift,

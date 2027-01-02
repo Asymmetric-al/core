@@ -5,6 +5,8 @@
 | `public.import_accounting_journals(uuid, uuid, jsonb, uuid, uuid)`                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.import_accounting_journals(uuid, uuid, jsonb, uuid, uuid)`                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `private.accounting_entry_classes()`                                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_hand_check(uuid, uuid, text, tenant_guard.command_context, jsonb)`                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_hand_request(jsonb)`                                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_journal_key(text)`                                                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_journal_matches(uuid, uuid, jsonb[], uuid, jsonb)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_journal_lines(jsonb, boolean)`                                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
@@ -22,3 +24,7 @@ rows only in the entered organization. The writer is the write portion of
 the same locks and audit. The checker, `private.native_entry_content`,
 `private.native_expense_problems`, `private.native_entry_faults`, the original
 posting function and the entry detail reader keep their owners, modes and grants.
+
+For an entry by hand, the request keeps the IDs of matching entries the user
+reviewed. The check compares the date, reference, accounts, Funds and amounts
+with standing entries inside the same books. A new match expires that approval.

@@ -44,6 +44,12 @@ const TRANSACTIONAL_FILES = [
   "20270358100400_al3702_money_at_the_processor.sql",
   "20270358100500_al3702_payout_own_costs.sql",
   "20270358100600_al3702_gift_terms_and_kinds.sql",
+] as const;
+
+export const UNCLAIMED_MAIL_INDEX =
+  "20270357366859_al1806_unclaimed_mail_index.sql";
+
+const JOURNAL_FILES = [
   "20270358100800_al3702_auditor_export.sql",
   "20270358100900_al3702_imported_journals.sql",
   "20270358101000_al3702_fee_fund.sql",
@@ -53,13 +59,12 @@ const TRANSACTIONAL_FILES = [
   "20270358101400_al3702_field_activity_lookup.sql",
 ] as const;
 
-export const UNCLAIMED_MAIL_INDEX =
-  "20270357366859_al1806_unclaimed_mail_index.sql";
+const ALL_FILES = [...TRANSACTIONAL_FILES, ...JOURNAL_FILES] as const;
 
-export type FieldFile = (typeof TRANSACTIONAL_FILES)[number];
+export type FieldFile = (typeof ALL_FILES)[number];
 
 export const filesFrom = (first: FieldFile): readonly string[] =>
-  TRANSACTIONAL_FILES.slice(TRANSACTIONAL_FILES.indexOf(first));
+  ALL_FILES.slice(ALL_FILES.indexOf(first));
 
 export const DONOR_MOVE_DEPENDENTS = [
   ...TRANSACTIONAL_FILES.filter((file) =>
