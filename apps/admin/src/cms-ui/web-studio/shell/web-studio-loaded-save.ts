@@ -197,10 +197,13 @@ export function noteGone(key: string, question: number): void {
 }
 
 export const isGone = (key: string): boolean => {
-  const { heldBy, isHeld } = readLoadedSave(key) ?? NEVER_LOADED;
+  const { editing, heldBy, isHeld } = readLoadedSave(key) ?? NEVER_LOADED;
 
-  return isHeld && heldBy === "gone";
+  return isHeld && !editing && heldBy === "gone";
 };
+
+export const hasHeardGone = (key: string): boolean =>
+  isGone(key) && !readLoadedSave(key)?.opensByItself;
 
 export function noteDeletion(key: string, deletion: Deletion | null): void {
   const current = readLoadedSave(key);
@@ -513,6 +516,14 @@ export function useIsDocumentHeld(
   otherEditor: Editing | null = null,
 ): boolean {
   return useLoadedSaveOf(key)?.isHeld ?? otherEditor !== null;
+}
+
+export function useHasHeardGone(key: string | null): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => key !== null && hasHeardGone(key),
+    () => false,
+  );
 }
 
 export function useLoadedSave(

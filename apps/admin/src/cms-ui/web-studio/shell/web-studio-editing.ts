@@ -9,6 +9,7 @@ import {
   editingAnswer,
 } from "../../../cms/editor-calls";
 import {
+  hasHeardGone,
   isLastQuestion,
   loadedSaveKey,
   noteEditing,
@@ -96,7 +97,15 @@ export async function askWhoEdits(
   const answer = await ask(edited);
   const open = readLoadedSave(key);
 
-  if (!answer || open?.owner !== asked?.owner) {
+  if (open?.owner !== asked?.owner) {
+    return null;
+  }
+
+  if (hasHeardGone(key) && open?.heard !== asked?.heard) {
+    return "gone";
+  }
+
+  if (!answer) {
     return null;
   }
 
@@ -110,9 +119,7 @@ export async function askWhoEdits(
     return open.editing;
   }
 
-  const isFree = said === "gone" || !open.isHeld;
-
-  return open.heard === question && isFree ? said : null;
+  return open.heard === question && !open.isHeld ? said : null;
 }
 
 export function takeOverEditing(
