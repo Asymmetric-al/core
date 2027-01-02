@@ -6,11 +6,14 @@ type Edited = "menu" | "page";
 export const editingNotice = (page: Page, kind: Edited) =>
   page.getByRole("group", { name: new RegExp(`editing this ${kind}`) });
 
+export const isAboutEditing = (url: URL) =>
+  url.pathname.endsWith("/web-studio/editing");
+
 export function editingAnswer(page: Page, method: "GET" | "POST") {
   return page.waitForResponse(
     (response) =>
       response.request().method() === method &&
-      new URL(response.url()).pathname.endsWith("/web-studio/editing"),
+      isAboutEditing(new URL(response.url())),
   );
 }
 

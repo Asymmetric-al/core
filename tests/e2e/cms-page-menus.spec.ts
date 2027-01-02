@@ -24,6 +24,7 @@ import {
   comeBackTo,
   editingAnswer,
   editingNotice,
+  isAboutEditing,
   reloadWithoutMyWords,
   takeOverEditing,
 } from "./helpers/web-studio-editing";
@@ -591,15 +592,14 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
     await checkKeptWords(main, page, ["Policy"], title);
 
     await addFromPage(main, "Main menu");
-    const looks = (url: URL) => url.pathname.endsWith("/web-studio/editing");
-    await direct.route(looks, (route) => route.abort());
+    await direct.route(isAboutEditing, (route) => route.abort());
     await label(row(direct, "Policy")).fill("Our policy");
     await saveTogether([page, direct], main);
 
     expect(await Promise.all([save(page, main), save(direct, main)])).toEqual([
       200, 409,
     ]);
-    await direct.unroute(looks);
+    await direct.unroute(isAboutEditing);
     await comeBackTo(direct);
     await checkKeptWords(main, direct, ["Policy", title], "Our policy");
 

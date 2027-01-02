@@ -50,6 +50,7 @@ import {
   comeBackTo,
   editingAnswer,
   editingNotice,
+  isAboutEditing,
   reloadWithoutMyWords,
   takeOverEditing,
 } from "./helpers/web-studio-editing";
@@ -3628,6 +3629,7 @@ test("@cms a second person reads the page somebody is editing and takes over, an
 
     const other = await second.newPage();
     await signInAs(other, "admin", "demoAdmin", base);
+    await other.route(isAboutEditing, (route) => route.abort());
     await other.goto(address);
     await expect(editingNotice(other, "page")).toContainText(
       /@\S+ is editing this page\. Last activity: .+\. You can read it here\. If you take over, they can no longer save\./,
@@ -3635,6 +3637,7 @@ test("@cms a second person reads the page somebody is editing and takes over, an
     await expect(other.getByRole("dialog")).toHaveCount(0);
     await expect(titleIn(other)).toHaveValue(`First person ${stamp}`);
     await expect(titleIn(other)).toHaveJSProperty("readOnly", true);
+    await other.unroute(isAboutEditing);
     await takeOverEditing(other, "page");
     await expect(titleIn(other)).toBeFocused();
     await writes(other, `Second person ${stamp}`);
