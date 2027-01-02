@@ -1676,6 +1676,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     await expect(notice).toBeVisible();
     await expect(field).toHaveValue("Typed on the older text");
+    expect(questions).toEqual([]);
     await notice.getByRole("button", { name: "Reload" }).click();
     await expect(field).toHaveValue(newest);
     expect(questions.splice(0)).toEqual(["beforeunload"]);

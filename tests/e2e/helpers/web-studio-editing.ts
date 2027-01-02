@@ -1,4 +1,7 @@
 import { expect } from "@playwright/test";
+
+import { editingAnswer as editingState } from "../../../apps/admin/src/cms/editor-calls";
+
 import type { Page } from "@playwright/test";
 
 type Edited = "menu" | "page";
@@ -22,7 +25,11 @@ export async function takeOverEditing(page: Page, kind: Edited) {
   await page
     .getByRole("button", { name: "Take over editing", exact: true })
     .press("Enter");
-  expect((await answer).status()).toBe(200);
+  const response = await answer;
+  expect(response.status()).toBe(200);
+  const taken = editingState.parse(await response.json());
+  expect(taken.state).toBe("mine");
+  expect(taken.generation).toBeGreaterThan(0);
   await expect(editingNotice(page, kind)).toHaveCount(0);
 }
 
