@@ -11,7 +11,7 @@ export const ledgerDefinitions = async (db: Client) =>
                 ARRAY(SELECT a::text FROM unnest(p.proacl) AS a ORDER BY a::text COLLATE "C") AS acl
            FROM pg_proc AS p
           WHERE p.pronamespace::regnamespace::text IN ('private', 'tenant_guard', 'public')
-            AND p.proname ~ 'native_|accounting|settlement|payout'
+            AND p.proname ~ 'native_|accounting|settlement|payout|^close_'
          UNION ALL
          SELECT c.conrelid::regclass || '.' || c.conname, pg_get_constraintdef(c.oid), NULL, NULL, NULL
            FROM pg_constraint AS c

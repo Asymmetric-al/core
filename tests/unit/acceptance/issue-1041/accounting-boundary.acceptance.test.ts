@@ -38,12 +38,21 @@ const COSTS_SERVICE =
 const PAYOUT_RELEASES_SERVICE =
   "packages/api/src/admin/accounting/payout-releases-service.ts";
 
+const BY_HAND_SERVICE =
+  "packages/api/src/admin/accounting/payouts-by-hand-service.ts";
+
 const CLOSE_SERVICE = "packages/api/src/admin/accounting/close-service.ts";
 
 const DESTINATIONS_SERVICE =
   "packages/api/src/admin/accounting/payout-destinations-service.ts";
 
 const OPENING_SERVICE = "packages/api/src/admin/accounting/opening-service.ts";
+
+const MONEY_SERVICE =
+  "packages/api/src/admin/accounting/processor-money-service.ts";
+
+const PLACED_GIFTS_SERVICE =
+  "packages/api/src/admin/accounting/placed-gifts-service.ts";
 
 const RECONCILIATION_SERVICE =
   "packages/api/src/admin/accounting/reconciliation-service.ts";
@@ -88,7 +97,10 @@ describe("AL-1041: one way in to Accounting", () => {
       OPENING_SERVICE,
       DESTINATIONS_SERVICE,
       PAYOUT_RELEASES_SERVICE,
+      BY_HAND_SERVICE,
       PAYOUTS_SERVICE,
+      PLACED_GIFTS_SERVICE,
+      MONEY_SERVICE,
       RECONCILIATION_SERVICE,
       REFUNDS_SERVICE,
       RESTRICTIONS_SERVICE,
@@ -193,6 +205,11 @@ describe("AL-1041: one way in to Accounting", () => {
       CHANGES_SERVICE,
       "read_accounting_book_changes",
     ],
+    [
+      "the money at the payment processor",
+      MONEY_SERVICE,
+      "read_processor_money",
+    ],
   ])(
     "reads %s through their one command and writes nothing",
     (_what, file, command) => {
@@ -280,6 +297,31 @@ describe("AL-1041: one way in to Accounting", () => {
       ).toStrictEqual([`.rpc("${review}"`, '.rpc("create_accounting_release"']);
     },
   );
+
+  it("reads and decides the gifts staff placed through two commands alone", () => {
+    const service = read(PLACED_GIFTS_SERVICE);
+
+    expect(service).not.toMatch(/private\.|\.from\(/u);
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_accounting_placed_gifts"',
+      '.rpc("decide_accounting_placed_gifts"',
+    ]);
+  });
+
+  it("checks and posts a payout a person settles through two commands alone", () => {
+    const service = read(BY_HAND_SERVICE);
+
+    expect(service).not.toMatch(/private\.|\.from\(/u);
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual(['.rpc("preview_settled_payout"', '.rpc("settle_payout"']);
+  });
 
   it("reads what a month needs and closes it through two commands alone", () => {
     const service = read(CLOSE_SERVICE);
@@ -424,7 +466,15 @@ describe("AL-1041: one way in to Accounting", () => {
       ["releases/costs/review", "REVIEW as POST", "cost-releases"],
       ["releases/payouts", "POST", "payout-releases"],
       ["releases/payouts/review", "REVIEW as POST", "payout-releases"],
+      ["releases/payouts/by-hand", "POST", "payouts-by-hand"],
+      [
+        "releases/payouts/by-hand/preview",
+        "PREVIEW as POST",
+        "payouts-by-hand",
+      ],
       ["payout-destinations", "GET, POST", "payout-destinations"],
+      ["processor-money", "GET", "processor-money"],
+      ["terms/placed", "GET, POST", "placed-gifts"],
       ["releases/refunds", "POST", "refund-releases"],
       ["releases/refunds/review", "REVIEW as POST", "refund-releases"],
       ["releases/release", "GET", "release"],
@@ -447,7 +497,11 @@ describe("AL-1041: one way in to Accounting", () => {
       );
     }
 
-    for (const file of ["close.ts", "payout-destinations.ts"]) {
+    for (const file of [
+      "close.ts",
+      "payout-destinations.ts",
+      "payouts-by-hand.ts",
+    ]) {
       expect(read(`packages/api/src/admin/accounting/${file}`)).toContain(
         '{ capability: "accounting.manage_setup", roleClasses: ["staff"] }',
       );
@@ -633,10 +687,19 @@ describe("AL-1041: one way in to Accounting", () => {
       "payout-releases.ts",
       "payouts.ts",
       "payouts-answer.ts",
+      "payouts-by-hand-answer.ts",
+      "payouts-by-hand-rows.ts",
+      "payouts-by-hand.ts",
       "payouts-rows.ts",
       "periods.ts",
+      "placed-gifts-answer.ts",
+      "placed-gifts-rows.ts",
+      "placed-gifts.ts",
       "provider.ts",
       "processor-costs.ts",
+      "processor-money-answer.ts",
+      "processor-money-rows.ts",
+      "processor-money.ts",
       "processor-payouts.ts",
       "reconciled-balance.ts",
       "reconciliation.ts",
@@ -756,6 +819,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "opening-merge.ts",
       "opening-missing.tsx",
       "opening-processor.tsx",
+      "open-badge.tsx",
       "opening-words.ts",
       "opening.tsx",
       "page-client.tsx",
@@ -765,6 +829,16 @@ describe("AL-1041: one way in to Accounting", () => {
       "payout-release-words.ts",
       "payout-releases.tsx",
       "payout-review.tsx",
+      "payouts-by-hand-api.ts",
+      "payouts-by-hand-words.ts",
+      "payouts-by-hand.tsx",
+      "placed-gifts-api.ts",
+      "placed-gifts-item.tsx",
+      "placed-gifts-words.ts",
+      "placed-gifts.tsx",
+      "processor-money-api.ts",
+      "processor-money-words.ts",
+      "processor-money.tsx",
       "periods-words.ts",
       "periods.tsx",
       "posting-steps.tsx",
@@ -858,6 +932,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "use-entries.tsx",
       "use-fund-mapping.ts",
       "use-payout-destinations.ts",
+      "use-placed-gifts.ts",
       "use-periods.tsx",
       "use-releases.ts",
       "use-restrictions.ts",
@@ -881,6 +956,9 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/evidence-review-answer",
         "@asym/api/admin/accounting/payout-destinations-answer",
         "@asym/api/admin/accounting/payout-releases-answer",
+        "@asym/api/admin/accounting/payouts-by-hand-answer",
+        "@asym/api/admin/accounting/placed-gifts-answer",
+        "@asym/api/admin/accounting/processor-money-answer",
         "@asym/api/admin/accounting/processor-payouts",
         "@asym/api/admin/accounting/processor-costs",
         "@asym/api/admin/accounting/fund-transfers-answer",

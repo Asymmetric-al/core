@@ -684,6 +684,9 @@ describe("AL-2898: the endpoint for agents", () => {
           additionalProperties: false,
         });
         expect(serverKnownFields(described.inputSchema)).toEqual([]);
+        expect(JSON.stringify(described.outputSchema)).not.toContain(
+          "additionalProperties",
+        );
       }
     });
 
@@ -888,7 +891,7 @@ describe("AL-2898: the endpoint for agents", () => {
       [REPORT_TOOL, { firstMonth: "0000-01-01" }, "firstMonth"],
       [REPORT_TOOL, { legalEntityId: "x" }, "legalEntityId"],
       [GAPS_TOOL, {}, "lastMonth"],
-      [GAPS_TOOL, { lastMonth: "2026-01-01", limit: 5 }, "limit"],
+      [GAPS_TOOL, { lastMonth: "2026-01-01", limit: 501 }, "limit"],
     ])("names what is wrong with %s %o", async (name, args, field) => {
       const { code, message } = await refusedWith(call(name, args));
       expect(code).toBe("invalid_input");
@@ -940,8 +943,121 @@ describe("AL-2898: the endpoint for agents", () => {
       );
 
       expect(result.structuredContent).toMatchObject({
-        answer: { gaps: { entries: 2 } },
+        answer: {
+          gaps: {
+            entries: 2,
+            currency: "usd",
+            sharedCostMonths: 6,
+            sharedCostMonthStarts: ["2026-02-01", "2026-01-01"],
+            moreSharedCostMonths: true,
+          },
+        },
       });
+    });
+
+    it("gives each month once over two pages, and says on both that there are no older ones", async () => {
+      const months = Array.from(
+        { length: 10 },
+        (_, back) => `2026-${String(10 - back).padStart(2, "0")}-01`,
+      );
+
+      const reply = RECORDED.find(
+        (row) => row.handler === "accounting.report_gaps.read",
+      );
+
+      replies.set(
+        "agent_read_accounting_report_gaps",
+        says({
+          ...z.record(z.string(), z.unknown()).parse(reply?.database.data),
+          shared_cost_months: months.length,
+          shared_cost_month_starts: months,
+          more_shared_cost_months: false,
+        }),
+      );
+
+      const pageSchema = z.object({
+        answer: z.object({
+          gaps: z.object({
+            sharedCostMonths: z.number(),
+            sharedCostMonthStarts: z.array(z.string()),
+            moreSharedCostMonths: z.boolean(),
+          }),
+        }),
+        nextCursor: z.string().optional(),
+      });
+
+      const page = async (args: { cursor?: string }) => {
+        const { result } = await rpc(
+          await call(GAPS_TOOL, {
+            lastMonth: "2026-10-01",
+            limit: 5,
+            ...args,
+          }),
+        );
+
+        return pageSchema.parse(result.structuredContent);
+      };
+
+      const first = await page({});
+      const second = await page({ cursor: first.nextCursor });
+
+      expect(first.nextCursor).toBeDefined();
+      expect(second.nextCursor).toBeUndefined();
+      expect(
+        [first, second].map(
+          ({ answer }) => answer.gaps.sharedCostMonthStarts.length,
+        ),
+      ).toEqual([5, 5]);
+      expect(
+        [first, second].flatMap(
+          ({ answer }) => answer.gaps.sharedCostMonthStarts,
+        ),
+      ).toEqual(months);
+
+      for (const { answer } of [first, second]) {
+        expect(answer.gaps).toMatchObject({
+          sharedCostMonths: 10,
+          moreSharedCostMonths: false,
+        });
+      }
+    });
+
+    it.each([
+      [
+        "starts later",
+        { opening_date: "2025-05-01" },
+        {
+          code: "before_opening",
+          message:
+            "Your books start on 1 May 2025. Choose that month or a later one.",
+        },
+      ],
+      [
+        "hasn't come to yet",
+        {},
+        {
+          code: "month_unknown",
+          message: "Your books don’t have this month yet. Choose another one.",
+        },
+      ],
+    ])(
+      "says which month to ask for when the one asked for is one the books %s",
+      async (_which, more, said) => {
+        replies.set(
+          GAPS_READ,
+          says({ outcome: "refused", reason: "month_unknown", ...more }),
+        );
+        await expect(
+          refusedWith(call(GAPS_TOOL, { lastMonth: "2025-04-01" })),
+        ).resolves.toMatchObject(said);
+      },
+    );
+
+    it("says in plain words how to read an amount, and in which currency", async () => {
+      const { result } = await rpc(await POST(current("tools/list")));
+      const text = JSON.stringify(result);
+      expect(text).toContain("Amounts are in cents: 12345 means 123.45.");
+      expect(text).toContain("The answer names their currency.");
     });
 
     it("doesn't know a tool that belongs to a person", async () => {

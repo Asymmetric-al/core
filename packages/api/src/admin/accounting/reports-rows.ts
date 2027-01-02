@@ -7,6 +7,7 @@ import {
   reportGapsSchema,
   reportLinesSchema,
 } from "./reports-answer";
+import type { Refusal } from "./reports-answer";
 
 const placeColumns = {
   legal_entity_id: z.string(),
@@ -41,15 +42,23 @@ export const beforeOpeningRow = z
   .transform(placeOf)
   .pipe(beforeOpeningSchema);
 
-export const reportRefusedRow = z.object({
-  outcome: z.literal("refused"),
-  reason: z.enum(REPORT_REFUSALS),
-});
+export const reportRefusedRow = z
+  .object({
+    outcome: z.literal("refused"),
+    reason: z.enum(REPORT_REFUSALS),
+    opening_date: z.iso.date().optional(),
+  })
+  .transform(({ reason, opening_date: openingDate }): Refusal =>
+    reason === "month_unknown" && openingDate !== undefined
+      ? { reason: "before_opening", openingDate }
+      : { reason },
+  );
 
 export const accountingReportRow = z
   .object({
     outcome: z.literal("found"),
     ...placeColumns,
+    currency: z.string().optional(),
     first_month: z.string(),
     last_month: z.string(),
     period_revision: z.number().optional(),
@@ -132,6 +141,7 @@ export const accountingReportRow = z
   })
   .transform((row) => ({
     ...placeOf(row),
+    ...(row.currency !== undefined && { currency: row.currency }),
     firstMonth: row.first_month,
     lastMonth: row.last_month,
     ...(row.period_revision !== undefined && {
@@ -213,26 +223,40 @@ export const reportGapsRow = z
   .object({
     outcome: z.literal("found"),
     legal_entity_id: z.string(),
+    currency: z.string().optional(),
     entries: z.number(),
     opening_recorded: z.boolean(),
     gifts_not_released: z.number(),
     gifts_changed: z.number(),
     terms_not_decided: z.number(),
+    placed_gifts_not_decided: z.number().optional(),
     gifts_without_terms: z.number(),
     shared_cost_months: z.number(),
+    shared_cost_month_starts: z.array(z.string()).optional(),
+    more_shared_cost_months: z.boolean().optional(),
     fees_not_released: z.number().optional(),
     payouts_not_released: z.number().optional(),
     activity_location: z.string(),
   })
   .transform((row) => ({
     legalEntityId: row.legal_entity_id,
+    ...(row.currency !== undefined && { currency: row.currency }),
     entries: row.entries,
     openingRecorded: row.opening_recorded,
     giftsNotReleased: row.gifts_not_released,
     giftsChanged: row.gifts_changed,
     termsNotDecided: row.terms_not_decided,
+    ...(row.placed_gifts_not_decided !== undefined && {
+      placedGiftsNotDecided: row.placed_gifts_not_decided,
+    }),
     giftsWithoutTerms: row.gifts_without_terms,
     sharedCostMonths: row.shared_cost_months,
+    ...(row.shared_cost_month_starts !== undefined && {
+      sharedCostMonthStarts: row.shared_cost_month_starts,
+    }),
+    ...(row.more_shared_cost_months !== undefined && {
+      moreSharedCostMonths: row.more_shared_cost_months,
+    }),
     ...(row.fees_not_released !== undefined && {
       feesNotReleased: row.fees_not_released,
     }),

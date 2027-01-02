@@ -8,6 +8,7 @@ import {
   callReleases,
   giftIn,
   keptBooks,
+  listOf,
   release,
   releasing,
   reviewOf,
@@ -30,6 +31,11 @@ import {
 } from "../issue-1086/bank-evidence-harness";
 import { linkLogin, partyOf } from "../issue-1133/people-harness";
 import {
+  give,
+  monthStart,
+  startedOrg,
+} from "../issue-1148/support-cycle-harness";
+import {
   OWN_LOGINS,
   claimOrg,
   sentExpenses,
@@ -48,6 +54,7 @@ import {
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { worker } from "../issue-2681/wp8a-rest1-harness";
+import { monthlyKit } from "../issue-2685/al695-signup-terms-harness";
 import {
   listEntries,
   readEntry,
@@ -77,10 +84,18 @@ import {
   designate,
   designating,
 } from "../issue-3702/chart-of-accounts-harness";
-import { readTerms } from "../issue-3702/donor-terms-harness";
+import { readTerms, termsKit } from "../issue-3702/donor-terms-harness";
 import { closed } from "../issue-3702/hard-close-harness";
 import { booksOf } from "../issue-3702/native-books-harness";
 import { packageAt } from "../issue-3702/openings-harness";
+import {
+  answered,
+  changedInReview,
+  chargeTakenIn,
+  placedBooks,
+  placedIn,
+  takenInByStaff,
+} from "../issue-3702/placed-gifts-harness";
 import {
   checkAll,
   confirmCheck,
@@ -135,7 +150,7 @@ async function readAll(readers: readonly Reader[]) {
 const namesIn = (answers: [string, string][]) =>
   answers.flatMap(([reader, text]) =>
     Array.from(
-      text.matchAll(/"(\w+_by_name)":("[^"]*"|null)/gu),
+      text.matchAll(/"((?:\w+_)?by_name|closedBy)":("[^"]*"|null)/gu),
       ([, key, name]) => ({ field: `${reader}.${key}`, name }),
     ),
   );
@@ -162,9 +177,10 @@ async function linked(
   db: Client,
   org: Org,
   level: Parameters<typeof worker>[2],
+  user = org.finance.user,
 ) {
   const party = await partyOf(db, await worker(db, org, level, ALIAS));
-  await linkLogin(db, org.tenant, org.finance.user, party);
+  await linkLogin(db, org.tenant, user, party);
   await db.query("update public.parties set display_name = $2 where id = $1", [
     party,
     REAL,
@@ -178,9 +194,15 @@ async function onlyTheNameChanges(
   org: Org,
   readers: readonly Reader[],
   fields: string[],
+  people = [org.finance.user],
 ) {
-  await named(db, org.finance.user, REAL);
-  const party = await linked(db, org, "standard");
+  const parties: string[] = [];
+
+  for (const user of people) {
+    await named(db, user, REAL);
+    parties.push(await linked(db, org, "standard", user));
+  }
+
   const ordinary = await readAll(readers);
   const names = namesIn(ordinary);
 
@@ -193,8 +215,8 @@ async function onlyTheNameChanges(
 
   await role(db, null);
   await db.query(
-    "update public.parties set security_level = 'restricted' where id = $1",
-    [party],
+    "update public.parties set security_level = 'restricted' where id = any($1::uuid[])",
+    [parties],
   );
 
   await expect(readAll(readers)).resolves.toStrictEqual(
@@ -324,6 +346,96 @@ describe.skipIf(!ADMIN_URL)(
             "terms.decided_by_name",
           ],
         );
+      });
+    });
+
+    it("in the gifts that staff placed: who took each in or changed its split, and who decided", async () => {
+      await inTx(db, async () => {
+        const { org, relief } = await placedBooks(db);
+        const kit = termsKit(db);
+        const date = day(-1, 12);
+        const stage = await kit.intake(org, [{ fund: org.fund, amount: 7000 }]);
+        await changedInReview(db, org, stage, [{ amount: 7000, fund: relief }]);
+        await kit.approve(stage);
+        await takenInByStaff(db, org, date, relief);
+
+        const { donation } = await chargeTakenIn(
+          db,
+          org,
+          date,
+          [{ fund: relief, cents: 2500 }],
+          [2700],
+        );
+
+        await monthlyKit(db).post(org, org.admin, donation);
+        const waiting = await placedIn(db, org, relief);
+        await answered(
+          db,
+          org,
+          relief,
+          waiting.map(({ terms_key: key }) => String(key)),
+        );
+
+        await onlyTheNameChanges(
+          db,
+          org,
+          [asks("placed", async () => await placedIn(db, org, relief))],
+          ["placed.by_name", "placed.decided_by_name"],
+          [org.finance.user, org.admin.user],
+        );
+
+        const lines = await placedIn(db, org, relief);
+        expect(
+          lines
+            .flatMap(({ steps }) => listOf(steps))
+            .map(
+              ({ step, by_name: name }) => `${String(step)}: ${String(name)}`,
+            )
+            .toSorted(),
+        ).toStrictEqual([
+          `changed: ${ALIAS}`,
+          `taken_in: ${ALIAS}`,
+          `taken_in: ${ALIAS}`,
+        ]);
+        expect(
+          lines
+            .flatMap(({ decisions }) => listOf(decisions))
+            .map(({ decided_by_name: name }) => name),
+        ).toStrictEqual([ALIAS, ALIAS, ALIAS]);
+      });
+    });
+
+    it("in the closed support cycles of Field Accounts and their statements", async () => {
+      await inTx(db, async () => {
+        const from = monthStart(2);
+        const { org, ana, cycles } = await startedOrg(db, from);
+        await give(db, org, ana.fund, 5000, from);
+        await cycles.closeNext();
+
+        await onlyTheNameChanges(
+          db,
+          org,
+          [
+            asks("cycles", async () => {
+              const result = await cycles.read();
+
+              return result.outcome === "found" ? result.answer.closed : result;
+            }),
+            asks(
+              "statements",
+              async () =>
+                await cycles.service.readSupportCycleStatements({
+                  ...cycles.scope,
+                  number: "1",
+                }),
+            ),
+          ],
+          ["cycles.closedBy", "statements.closedBy"],
+        );
+
+        await expect(cycles.read()).resolves.toMatchObject({
+          answer: { closed: [{ closedBy: ALIAS }] },
+        });
       });
     });
 
@@ -539,12 +651,15 @@ describe.skipIf(!ADMIN_URL)(
         const { rows: left } = await db.query(
           `select p.oid::regprocedure::text as name from pg_proc p
             where p.prosrc ~ 'private\\.profile_display_name\\('
-              and p.proname ~ 'accounting|book|bank|opening|restriction|payout|expense|reimburse'
+              and p.proname ~ 'accounting|book|bank|opening|restriction|payout|expense|reimburse|field_account|support_cycle'
               and p.oid <> 'private.accounting_staff_name(uuid,uuid)'::regprocedure
             order by p.oid::regprocedure::text collate "C"`,
         );
 
         expect(left).toEqual([
+          {
+            name: "private.field_account_close_summary(private.field_account_closes)",
+          },
           { name: "tenant_guard.read_expense_program(uuid,uuid)" },
           { name: "tenant_guard.read_reimbursements(uuid,text,uuid,uuid)" },
           { name: "tenant_guard.read_submitted_expenses(uuid,uuid)" },

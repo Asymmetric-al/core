@@ -12,6 +12,7 @@ import {
 
 import {
   INTENTS,
+  TERMS_OWNER,
   copyWithTermsOwner,
 } from "../issue-1041/accounting-effects-harness";
 import { listOf, release } from "../issue-1041/accounting-release-harness";
@@ -40,6 +41,8 @@ import { accountFor } from "./chart-of-accounts-harness";
 import { commitOf, graphFrom } from "./missionary-gifts-harness";
 import type { Graph } from "./missionary-gifts-harness";
 import { ledgerDefinitions } from "./ledger-definitions";
+import { replacePayoutValues } from "./payout-replacements";
+import type { PayoutChange } from "./payout-replacements";
 import { sqlOf } from "./posted-gifts-harness";
 import { behindTheGuards } from "./restore-check-harness";
 import {
@@ -127,14 +130,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
     const replaced = (
       { graph, sources }: Planned,
-      ...words: [string, string][]
+      ...changes: PayoutChange[]
     ): Planned => {
-      let text = JSON.stringify({ graph, sources });
-
-      for (const [from, to] of words) {
-        expect(text).toContain(from);
-        text = text.replaceAll(from, to);
-      }
+      const text = replacePayoutValues(
+        JSON.stringify({ graph, sources }),
+        changes,
+      );
 
       const read = readRow(JSON.parse(text));
 
@@ -205,7 +206,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       it("refuses a cent that moved from one Fund's share to another's", async () => {
         const { plan } = await leaving();
         await expect(
-          committed(replaced(plan, ["6000", "5999"], ["3700", "3701"])),
+          committed(
+            replaced(
+              plan,
+              { fromCents: 6000, toCents: 5999 },
+              { fromCents: 3700, toCents: 3701 },
+            ),
+          ),
         ).resolves.toBe(EFFECT_REFUSED);
       });
 
@@ -330,7 +337,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         it("refuses a cent that moved from one Fund's part to another's", async () => {
           const { plan } = await booked();
           await expect(
-            committed(replaced(plan, ["3000", "2999"], ["2000", "2001"])),
+            committed(
+              replaced(
+                plan,
+                { fromCents: 3000, toCents: 2999 },
+                { fromCents: 2000, toCents: 2001 },
+              ),
+            ),
           ).resolves.toBe(EFFECT_REFUSED);
         });
 
@@ -558,7 +571,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
     describe("the migration", () => {
       const stack = filesFrom(PAYOUTS_MIGRATION);
-      const up = [...stack.map(sqlOf), "RESET search_path;"].join("\n");
+
+      const up = [...stack.map(sqlOf), "RESET search_path;", TERMS_OWNER].join(
+        "\n",
+      );
 
       const down = [...undoing(stack).map(sqlOf), "RESET search_path;"].join(
         "\n",

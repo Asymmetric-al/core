@@ -1,6 +1,8 @@
 const ACCOUNTING_NAME = new RegExp(
   [
     "accounting",
+    "^undo_20270357366921_before_20270357366909$",
+    "^undo_20270357366922_before_20270357366921$",
     "(?:^|_)native_(?!updated_at)",
     "(?:^|_)books(?:_|$)",
     "(?:^|_)bank_",
@@ -11,8 +13,8 @@ const ACCOUNTING_NAME = new RegExp(
     "fund_transfer",
     "opening_(?:file|package)",
     "posted_gifts_contract",
-    "processor_payout",
-    "(?:close|keep|read)_payout",
+    "processor_(?:money|payout)",
+    "(?:close|keep|read|settled?)_payout",
     "payout_destination",
     "reconciled_(?:balance|through)",
     "restriction_(?:release|evidence)",

@@ -691,7 +691,10 @@ file applied and not recorded, and the next run applies it again (see
    have published it again and then withdrawn it by hand for another reason,
    and the audit row then describes the earlier withdrawal. Then tell each
    organization which of its pages or menus are withdrawn now and why, so
-   they can change and publish them again.
+   they can change and publish them again. `20270357366915` adds its own
+   withdrawals to this total, although the line names only the first
+   migration. See
+   [Joining characters in protected names](#joining-characters-in-protected-names-al-2671-fr-226-20270357366915-and-20270357366916).
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
    gate (no recorded exception since WP6 part 2b dropped `cms.tenants`), the
    invalid-index gate (no index is invalid in a schema the migrations own;
@@ -2110,7 +2113,10 @@ the rollback. Only reverse changes in effect. Use the following order.
   `20270357366638`.
 
 Roll back search without accents (`20270357366401`) last. Before it, roll back
-each of these that is in effect, in this order:
+each of these that is in effect, in this order. Step 1 stops while a worker's
+legal name keeps its joiners, so first roll back `20270357366916` and then
+`20270357366915`
+([Joining characters in protected names](#joining-characters-in-protected-names-al-2671-fr-226-20270357366915-and-20270357366916)):
 
 1. names keep their joiners (`20270357366597`);
 2. the support source search (`20270357366585`);
@@ -2157,6 +2163,61 @@ These results come from local runs (PostgreSQL 17, all migrations through
 `20270357366597`, at most two test organizations). The ten migrations rolled
 back in the order above without an error. Applied again in the opposite order,
 they left the same schema and grants as before.
+
+### Joining characters in protected names (AL-2671 FR-226: `20270357366915` and `20270357366916`)
+
+**This release can take public pages and menus offline.** Before it commits,
+`20270357366915` compares every live page and menu again with the names of
+restricted and do-not-publish workers. It withdraws the ones that hold such a
+name in a spelling the earlier check missed: with a joining character (U+200C
+or U+200D), or with a space, a hyphen or nothing in its place. Visitors get a
+404 for a withdrawn page from the next request. Nothing is published, edited or
+deleted, and a name of one word is still not withheld.
+
+1. **Before the release**, apply both files to a private copy of the target
+   database and run the query of step 2 there. Tell each organization on the
+   list what will go offline. Such a copy holds protected names: keep it as
+   restricted as the database itself, and remove it afterwards.
+2. **After the release**, read what this migration withdrew. The answer holds no
+   name, address or text.
+
+   ```sql
+   SELECT a.tenant_id, a.resource_id AS head_id, a.details->>'doc_kind' AS doc_kind,
+          a.details->>'site_id' AS site_id, h.status, h.withdrawal_cause
+     FROM public.audit_logs AS a
+     LEFT JOIN public.site_release_heads AS h
+       ON h.tenant_id = a.tenant_id AND h.id::text = a.resource_id
+    WHERE a.action = 'site_release.withdrawn_on_rescreen'
+      AND a.details->>'migration' = '20270357366915'
+    ORDER BY a.tenant_id, a.resource_id;
+   ```
+
+   A head that is `live` again needs no message. For the others, tell the
+   organization's staff that the page or menu is offline because it names a
+   protected worker. They remove the name and publish again.
+
+3. Ask each organization's staff to look at the funds that
+   `public.fund_names_to_review` lists. The migration changes no fund.
+4. Legal names saved before `20270357366916` have already lost their joining
+   characters. Staff who type such a name again put them back, and the live
+   pages are then compared again, so more of them can go offline.
+
+While `20270357366915` compares the live pages again, publishing and restricting
+a worker wait across all organizations, including those with no live page or no
+protected worker, until it commits. A publish or restriction that began earlier
+finishes first, and its result is then compared. If one holds the lock for more
+than five seconds, the migration stops and changes nothing. Start the release
+again.
+
+**Rolling back.** Run the rollback of `20270357366916`, then that of
+`20270357366915`, and do both before the rollback of any earlier migration for
+publishing, workers or names. The rollbacks of `20270357366833`,
+`20270357366810` and `20270357366597` stop while these two are in effect. Those
+of `20270357366793`, `20270357366784` and `20270357366631` do not stop: they
+replace or drop functions that `20270357366915` changed, and its own rollback
+then refuses to run. Pages that were withdrawn stay withdrawn, because putting
+one back would show a protected name. Applying `20270357366915` again compares
+the live pages again.
 
 ### Applying a migration again after a rollback
 
@@ -4690,6 +4751,35 @@ does not fail for it. A list that was read to its end is kept in
 `problems` says why, finance staff see the difference, and Core asks again in the
 same rhythm. `in_another_payout` means that Stripe listed the same movement for two
 payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
+
+For Native books, from `20270357366921`, [Stripe’s advance and its repayment](https://docs.stripe.com/payouts/instant-payouts-with-advance-funding)
+can both name the instant payout. Neither means the payout came back. When an
+automatic payout goes by balance, compare it with the amount available at the
+time of the debit. For example, if an instant payout took $90 against $96.80
+due later, $6.80 is still unavailable. With $200 more available, a payout of
+$200 clears and one of $200.01 waits. The released payout records the $6.80
+as `unavailable` in cents. A list of new gifts alone still goes by its own
+movements.
+
+From `20270357366922`, an overdue payout can still be on its way when the
+books open. Check the bank statement against the expected day and the date in
+the books. If the provider's records leave the arrival unclear, ask support
+to compare the statement with the opening balances. When the first report
+says the payout failed, it cannot prove whether the bank received it first.
+
+The first hourly pass starts keeping a time for each pending or in-transit
+payout in `private.settlement_accounts.open_payout_reads`. Each saved page
+counts even if the pass stops or another payout fails. The time on the last
+successful request moves to `private.processor_payouts.open_read_until` when
+the payout becomes paid. No account-wide timestamp fills in a missing read.
+For standard payouts the expected bank day applies unless the first paid report
+precedes both the start of that day in UTC and the local opening. Instant
+payouts use the local opening time.
+
+From the first hourly pass that sees any pending or in-transit payout, repair
+forward. The rollback of 922 refuses to discard the saved observation, even
+before a release uses it. Also repair forward if a release has used the new
+rule. Otherwise undo 922, then 921, then 909 if you also undo the year close.
 
 From `20270357366724`, a verified balance pass or a separate retrieval of the named
 balance transaction can prove a payout's debit. The payout list may repeat

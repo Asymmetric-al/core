@@ -1,3 +1,4 @@
+import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
 import type {
   BeyondEvidence,
   DueRelease,
@@ -47,17 +48,54 @@ const OPENING = /^opening:(\d+)$/u;
 
 const NO_WORDS = "no words saved";
 
-export function kindWords(restrictionKey: string, terms: DonorTerms | null) {
+const PLACED = /^(?:missionary:)?line:([0-9a-f]{8})/u;
+
+const TEAM_PLACED = "A gift your team placed";
+
+export const isPlaced = (one: Named) =>
+  PLACED.test(firstOf(one).restrictionKey);
+
+export const placedMark = (termsKey: string) => PLACED.exec(termsKey)?.[1];
+
+function placedWords(restrictionKey: string) {
+  const mark = placedMark(restrictionKey);
+
+  return mark === undefined
+    ? null
+    : `${restrictionKey.startsWith("missionary:") ? "A gift toward a missionary that your team placed" : TEAM_PLACED} (${mark})`;
+}
+
+type NamedFund = Pick<AccountingChart["funds"][number], "fundId" | "name">;
+
+export function kindWords(
+  restrictionKey: string,
+  terms: DonorTerms | null,
+  funds: readonly NamedFund[] = [],
+) {
+  const placed = placedWords(restrictionKey);
+
+  if (placed !== null) {
+    return placed;
+  }
+
   const [, line] = OPENING.exec(restrictionKey) ?? [];
 
   if (line !== undefined) {
     return `From your opening, line ${line}`;
   }
 
-  const [, source] = MOVED.exec(restrictionKey) ?? [];
+  const [, source, key = ""] = MOVED.exec(restrictionKey) ?? [];
 
   if (source !== undefined) {
-    const name = terms?.sets.find(({ fundId }) => fundId === source)?.fundName;
+    const name =
+      funds.find(({ fundId }) => fundId === source)?.name ??
+      terms?.sets.find(({ fundId }) => fundId === source)?.fundName;
+
+    const mark = placedMark(key);
+
+    if (mark !== undefined) {
+      return `${TEAM_PLACED} in ${name ?? "another fund"} (${mark}), moved here`;
+    }
 
     return [
       `Gifts to ${name ?? "another fund"}, moved here`,
@@ -89,12 +127,21 @@ export function shortened(words: string) {
     : letters.join("");
 }
 
+export const sinceWords = (
+  one: Named & Partial<Pick<Restriction, "firstOn">>,
+  dayName: (on: string) => string,
+) =>
+  isPlaced(one) && one.firstOn !== undefined
+    ? `in these books since ${dayName(one.firstOn)}`
+    : null;
+
 export const restrictionLabel = (
   one: Named & Pick<Restriction, "purpose">,
   terms: DonorTerms | null,
+  funds?: readonly NamedFund[],
 ) =>
   [
-    kindWords(one.restrictionKey, terms),
+    kindWords(one.restrictionKey, terms, funds),
     shortened(one.purpose ?? wordsFor(terms, one) ?? ""),
   ]
     .filter(Boolean)

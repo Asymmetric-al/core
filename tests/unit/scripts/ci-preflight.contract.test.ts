@@ -85,6 +85,7 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
     id: "verify-cms-public-sole-entry",
     script: "verify:cms-public-sole-entry",
   },
+  { id: "verify-publication-firewall", script: "verify:publication-firewall" },
   { id: "verify-message-census", script: "verify:message-census" },
   {
     id: "verify-cms-override-inventory",
@@ -120,6 +121,7 @@ const FAST_STAGE_IDS = [
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
+  "verify-publication-firewall",
   "verify-message-census",
   "verify-cms-override-inventory",
   "verify-workspace-contract",
@@ -145,6 +147,7 @@ const SCOPED_STAGE_IDS = [
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
+  "verify-publication-firewall",
   "verify-message-census",
   "verify-cms-override-inventory",
   "verify-workspace-contract",
@@ -239,6 +242,12 @@ const STAGE_INPUT_SAMPLES = {
     "packages/api/src/admin/comments/comment.ts",
     "scripts/cms/seed-local.mjs",
     "scripts/verify/cms-override-inventory.mjs",
+  ],
+  "verify-publication-firewall": [
+    "apps/admin/src/cms/publish-serializer.ts",
+    "apps/donor/app/(public)/(solid)/privacy/page.tsx",
+    "packages/lib/locked-room.ts",
+    "scripts/verify/publication-firewall-sole-entry.mjs",
   ],
   "verify-cms-public-sole-entry": [
     "apps/admin/src/cms/preview/serialize-published-page.ts",
@@ -1408,7 +1417,11 @@ describe("fast profile stages scoped to their inputs", () => {
       expect(stage(code, id).skip, id).toMatch(/no change to its inputs/);
     }
 
-    for (const id of ["verify-data-boundary", "verify-cms-public-sole-entry"]) {
+    for (const id of [
+      "verify-data-boundary",
+      "verify-cms-public-sole-entry",
+      "verify-publication-firewall",
+    ]) {
       expect(stage(code, id).skip, id).toBeUndefined();
     }
   });

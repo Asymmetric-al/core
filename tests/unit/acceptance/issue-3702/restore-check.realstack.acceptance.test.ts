@@ -11,7 +11,7 @@ import {
   readCorrections,
   today,
 } from "../issue-1090/correction-policy-harness";
-import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
+import { copyOfDatabase } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { readInteger, readRow, readText } from "../issue-2681/postgres-result";
 import {
@@ -77,11 +77,11 @@ describe.skipIf(!ADMIN_URL)(
   "AL-3702: books that wait for the check after a restore",
   { timeout: 60_000 },
   () => {
-    let copy: Awaited<ReturnType<typeof copyWithTermsOwner>>;
+    let copy: Awaited<ReturnType<typeof copyOfDatabase>>;
     let db: Client;
 
     beforeAll(async () => {
-      copy = await copyWithTermsOwner();
+      copy = await copyOfDatabase();
       db = new Client({ connectionString: copy.url });
       await db.connect();
     }, 300_000);

@@ -142,6 +142,7 @@
     "verify:bun-lock-drift": "node scripts/verify/bun-lock-drift.mjs",
     "verify:data-boundary": "node scripts/verify/data-boundary-check.mjs",
     "verify:cms-public-sole-entry": "node scripts/verify/cms-public-sole-entry.mjs",
+    "verify:publication-firewall": "node scripts/verify/publication-firewall-sole-entry.mjs",
     "verify:message-census": "node scripts/verify/message-census.mts",
     "verify:cms-override-inventory": "node scripts/verify/cms-override-inventory.mjs",
     "cutover:assess:documents": "bun scripts/document-cutover/assess-document-cutover.ts",

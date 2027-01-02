@@ -279,7 +279,7 @@ export async function auditsOf(db: Client, tenant: string, action: string) {
     (
       await db.query(
         `SELECT action, user_id, resource_type, resource_id, details FROM public.audit_logs
-          WHERE tenant_id = $1 AND action LIKE $2 ORDER BY created_at, (details #>> '{after,revision}')::int`,
+          WHERE tenant_id = $1 AND action LIKE $2 ORDER BY created_at, (details #>> '{after,revision}')::int, cmin::text::int`,
         [tenant, action],
       )
     ).rows,

@@ -6,6 +6,7 @@ import { useId } from "react";
 
 import { inDollars } from "./amounts";
 import { counted } from "./bank-words";
+import { unclearArrival } from "./payout-release-words";
 import { accountTitle, balanceWords } from "./opening-words";
 
 type HeldRole = "processor_clearing" | "payout_in_transit";
@@ -57,21 +58,30 @@ export function HeldByTheProvider({ review, chart }: HeldProps) {
     return null;
   }
 
-  const places =
-    held.state === "read"
-      ? [
-          {
-            role: "processor_clearing" as const,
-            title: "Not paid out yet",
-            amount: held.amount,
-          },
-          {
-            role: "payout_in_transit" as const,
-            title: `On its way to your bank, ${counted(held.payouts, "payout")}`,
-            amount: held.onItsWay,
-          },
-        ]
-      : [];
+  const places: { role: HeldRole; title: string; amount: number }[] = [];
+
+  let explanation =
+    "Asym hasn’t read the provider’s records up to the opening date yet. Once it has, you can compare them with your lines here.";
+
+  if (held.state !== "not_read") {
+    places.push({
+      role: "processor_clearing",
+      title: "Not paid out yet",
+      amount: held.amount,
+    });
+
+    if (held.state === "read") {
+      places.push({
+        role: "payout_in_transit",
+        title: `On its way to your bank, ${counted(held.payouts, "payout")}`,
+        amount: held.onItsWay,
+      });
+      explanation =
+        "These are the provider’s records for the moment these books open. Check payouts against your bank statement. If the first report says a payout failed, Asym can’t tell whether it reached your bank first. Asym doesn’t change your lines.";
+    } else {
+      explanation = unclearArrival(held.unclearPayouts);
+    }
+  }
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
@@ -79,11 +89,7 @@ export function HeldByTheProvider({ review, chart }: HeldProps) {
         <h3 id={headingId} className="text-sm font-medium">
           What your payment provider held
         </h3>
-        <p className="text-sm text-muted-foreground">
-          {held.state === "read"
-            ? "These are the provider’s own records for the moment these books open. Later payouts take their money out of these two accounts. If your lines hold too little, a payout has to wait. If they hold too much, the rest stays there. Asym doesn’t change your lines."
-            : "Asym hasn’t read the provider’s records up to the opening date yet. Once it has, you can compare them with your lines here."}
-        </p>
+        <p className="text-sm text-muted-foreground">{explanation}</p>
       </div>
       {places.length > 0 ? (
         <ul
@@ -103,7 +109,7 @@ export function HeldByTheProvider({ review, chart }: HeldProps) {
           ))}
         </ul>
       ) : null}
-      {held.state === "read" && held.undecided !== 0 ? (
+      {held.state !== "not_read" && held.undecided !== 0 ? (
         <p className="text-sm">
           Another {inDollars(held.undecided)} was still being decided, such as a
           bank debit. It counts as a gift on the day it succeeds, so leave it

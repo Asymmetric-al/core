@@ -71,6 +71,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
     "Together with another line, more is owed on this gift in this fund than was left of it before the opening.",
   dispute_not_carried:
     "The money the payment provider keeps back in an open dispute has to be on a line that names the gift.",
+  dispute_above_the_gift:
+    "The payment provider keeps back more than was left of the gift. Put that part on a line for other assets that names the gift, or say on a line of 0.00 why nobody owes it to you.",
   dispute_not_recorded:
     "The payment provider reported a dispute that Asym hasn’t finished recording. These books can open once it has.",
   dispute_without_program_fund:
@@ -147,7 +149,10 @@ export function findingWords(
     return `${inDollars(amount)} of this dispute is for missionary gifts with no open fund assigned.`;
   }
 
-  if (reason === "dispute_not_carried" && amount !== null) {
+  if (
+    (reason === "dispute_not_carried" || reason === "dispute_above_the_gift") &&
+    amount !== null
+  ) {
     const missing = `${words} ${
       amount > 0
         ? `${inDollars(amount)} is missing.`
@@ -241,6 +246,7 @@ export const questionsOf = (role: AccountRole | null) => ({
   restricted: role === "net_assets_with_donor_restrictions",
   bills: role === "accrued_expense",
   gift: role !== null && GIFT_ROLES.has(role),
+  aboveGift: role === "other_asset",
 });
 
 export const fundNames = ({ funds, fundChoices }: OpeningReview) => {

@@ -10,11 +10,10 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
-import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, CircleCheck, CircleDashed } from "lucide-react";
+import { AlertCircle, CircleCheck } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
@@ -31,11 +30,16 @@ import {
   nameInWords,
   scopeInWords,
   otherGiftsInWords,
-  stateInWords,
+  openTerms,
+  termsFormWords,
   versionOf,
 } from "./donor-terms-words";
 import { Day } from "./moment";
+import { OpenBadge } from "./open-badge";
+import { PlacedGiftsSection } from "./placed-gifts";
+import { openIn } from "./placed-gifts-words";
 import { useDecideTerms } from "./use-donor-terms";
+import { usePlacedFunds } from "./use-placed-gifts";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -116,9 +120,8 @@ function OtherGifts({ terms }: { terms: DonorTerms }) {
     <div className="flex flex-col gap-1 text-sm">
       <p>{otherGiftsInWords(terms.otherWaiting)}</p>
       <p className="text-muted-foreground">
-        Your staff changed how these gifts are split, the fund became a
-        missionary’s after the gift, or Asym can’t tell which terms they were
-        given under. They keep waiting.
+        Their fund became a missionary’s after the gift, so Asym can’t show its
+        words here. They keep waiting: Asym has no way to decide them yet.
       </p>
     </div>
   ) : null;
@@ -134,6 +137,7 @@ function TermsContent({
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const id = useId();
+  const placed = usePlacedFunds();
   const [open, setOpen] = useState<Open | null>(null);
   const [overtaken, setOvertaken] = useState(false);
 
@@ -238,8 +242,8 @@ function TermsContent({
         {isOpen ? (
           <DonorTermsForm
             key={open.version}
-            set={set}
-            fund={names.get(set.fundId) ?? ""}
+            words={termsFormWords(set, names.get(set.fundId) ?? "")}
+            inForce={set.decisions.slice(0, 1)}
             pending={decide.isPending}
             onDecide={(choices, reason) =>
               decide.mutate({
@@ -278,7 +282,7 @@ function TermsContent({
           </AlertDescription>
         </Alert>
       ) : null}
-      {terms.sets.length === 0 ? (
+      {terms.sets.length === 0 && placed.read && !placed.found ? (
         <p className="text-sm">There are no donor terms to decide yet.</p>
       ) : null}
       {terms.waitingSince && terms.sets.length > 0 ? (
@@ -304,27 +308,20 @@ function TermsContent({
         render={item}
       />
       <OtherGifts terms={terms} />
+      <PlacedGiftsSection canDecide={canDecide} />
     </div>
   );
 }
 
 function StateBadge({ terms }: { terms: DonorTerms }) {
-  const open = stateInWords(terms);
+  const { read, found } = usePlacedFunds();
 
-  if (terms.sets.length === 0) {
-    return null;
-  }
-
-  return (
-    <Badge variant={open ? "outline" : "success"}>
-      {open ? (
-        <CircleDashed aria-hidden="true" />
-      ) : (
-        <CircleCheck aria-hidden="true" />
-      )}
-      {open ?? "All decided"}
-    </Badge>
-  );
+  return read && (found || terms.sets.length > 0) ? (
+    <OpenBadge
+      open={openTerms(terms) + openIn(found?.funds ?? [])}
+      done="All terms decided"
+    />
+  ) : null;
 }
 
 export function DonorTermsSection({
@@ -370,7 +367,8 @@ export function DonorTermsSection({
         <p className="text-sm text-muted-foreground">
           A gift goes into your books by the terms the donor accepted. Read what
           donors were shown for each fund, and decide with your accountant how
-          those gifts are treated.{" "}
+          those gifts are treated. Gifts your team placed are decided apart, at
+          the end.{" "}
           {keptInAsym
             ? "Gifts toward your missionaries are decided apart, once for each fund they go into. "
             : null}
