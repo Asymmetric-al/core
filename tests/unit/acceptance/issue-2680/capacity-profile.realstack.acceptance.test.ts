@@ -664,15 +664,17 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
     };
 
     const setVersion = async (change: string) => {
-      await db.query(
-        `alter table public.site_releases alter column capacity_profile ${change}`,
-      );
+      await db.query(`alter table public.site_releases ${change}`);
     };
 
-    const takeOffline = async () => {
+    const takeOffline = async (change?: string) => {
       const published = await receipt(
         fulfil(await intentOf(open({ parts: "page" })), "page"),
       );
+
+      if (change) {
+        await setVersion(change);
+      }
 
       await receipt(
         run(
@@ -728,7 +730,9 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
 
     it("gives a new record the raised version while an older record keeps its own", async () => {
       const older = await record("site_created");
-      await setVersion(`set default ${CAPACITY_PROFILE.version + 1}`);
+      await setVersion(
+        `alter column capacity_profile set default ${CAPACITY_PROFILE.version + 1}`,
+      );
       await record("site_created");
 
       const { rows } = await db.query(
@@ -744,31 +748,53 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
     });
 
     it.each([
-      ["has no version", "drop default"],
-      ["has a version that is not a plain number", "set default (2 + 2)"],
+      ["has no version", "alter column capacity_profile drop default"],
+      [
+        "has a version that is not a plain number",
+        "alter column capacity_profile set default (2 + 2)",
+      ],
+      [
+        "calculates the version from another column",
+        "drop column capacity_profile, add column capacity_profile smallint generated always as (octet_length(locale)) stored",
+      ],
     ])(
       "takes a page offline and records 0 while the database %s",
       async (_, change) => {
-        await setVersion(change);
-        await expect(takeOffline()).resolves.toEqual([
+        await expect(takeOffline(change)).resolves.toEqual([
           { status: "withdrawn", reason: "Wrong picture", profile: 0 },
         ]);
       },
     );
 
-    it("does not touch the releases to find the version", async () => {
-      const held = async () => {
-        const { rows } = await db.query<{ mode: string }>(
-          `select mode from pg_locks where pid = pg_backend_pid()
-              and relation = to_regclass('public.site_releases') order by mode`,
+    it("records the version while another session keeps the releases closed", async () => {
+      const holder = new Client({ connectionString: ADMIN_URL });
+      const writer = new Client({ connectionString: ADMIN_URL });
+
+      try {
+        await Promise.all([holder.connect(), writer.connect()]);
+        await Promise.all([holder.query("begin"), writer.query("begin")]);
+        await holder.query(
+          "lock table public.site_releases in access exclusive mode",
+        );
+        await writer.query("set local lock_timeout = '500ms'");
+        await expect(
+          writer.query("select from public.site_releases limit 0"),
+        ).rejects.toMatchObject({ code: "55P03" });
+        await writer.query("rollback");
+        await writer.query("begin");
+        await writer.query("set local lock_timeout = '500ms'");
+
+        const { rows } = await writer.query(
+          `insert into public.audit_logs (action, resource_type)
+           values ('site_release.withdrawn', 'test') returning details`,
         );
 
-        return rows;
-      };
-
-      const before = await held();
-      await record("site_release.withdrawn");
-      await expect(held()).resolves.toEqual(before);
+        expect(rows).toEqual([
+          { details: { database_profile: CAPACITY_PROFILE.version } },
+        ]);
+      } finally {
+        await Promise.all([holder.end(), writer.end()]);
+      }
     });
 
     it("keeps the function from every role and the purge version from every screen", async () => {

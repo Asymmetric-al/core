@@ -1,5 +1,5 @@
--- AL-1416. Every operation on a website names the version of the limits it ran under
--- (packages/lib/cms/capacity-profile.ts), in the record it already writes.
+-- AL-1416. The operations below name the version of the website limits
+-- (packages/lib/cms/capacity-profile.ts), in the record they already write.
 --
 -- The database writes its own version, in the same transaction:
 --   public.audit_logs.details, key database_profile, for eight actions: a page taken
@@ -11,9 +11,11 @@
 -- The application sends its version, and the database stores it:
 --   private.cms_media_intakes.app_profile, when a picture is prepared;
 --   public.media_purge_runs.app_profile, when a purge of pictures finishes.
--- A number is the version. 0 in database_profile means that the version could not be
--- read: the operation goes on. Empty means an older record, an earlier application, or a
--- purge that did not finish.
+-- A number is the version when the record was written. An upload keeps the version of its
+-- last checked step. 0 in database_profile means that the version could not be read: the
+-- operation goes on. Empty means an older record, an earlier application, an upload whose
+-- picture is not prepared yet, or a purge that did not finish. Such a purge can have
+-- deleted files.
 --
 -- No command is replaced. Two functions get one more assignment each. The running
 -- application works unchanged: it sends no version, so app_profile stays empty.
@@ -37,8 +39,9 @@
 --          WHERE oid = 'public.finish_media_purge_run(uuid,text,jsonb,text)'::regprocedure) > 0 AS committed;
 -- Check ends
 -- If people cannot take a page offline because of the trigger, run
--- rollback_20270357366969_al1416_operation_capacity.sql first. It always works, and it
--- keeps every recorded version.
+-- rollback_20270357366969_al1416_operation_capacity.sql first. It keeps every recorded
+-- version. If it waits five seconds for a lock, it stops and changes nothing: run it
+-- again.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -75,6 +78,7 @@ DECLARE
       JOIN pg_catalog.pg_attribute AS a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
      WHERE d.adrelid = pg_catalog.to_regclass('public.site_releases')
        AND a.attname = 'capacity_profile'
+       AND a.attgenerated = ''
   ), 0);
 BEGIN
   IF TG_TABLE_NAME = 'audit_logs' THEN
