@@ -625,7 +625,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
       await db.query("begin");
       await db.query("set local search_path = ''");
       const before = await schema();
-      const treeBudget = "20270357366918_al1416_folder_budget";
+      const treeBudget = "20270357366924_al1416_folder_budget";
 
       await db.query(migration("rollback_", treeBudget));
       const previous = await schema();
