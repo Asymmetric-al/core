@@ -6939,7 +6939,13 @@ $old$,
   ), assigned AS MATERIALIZED (
     -- A failure can arrive after the failure of a later try. When the books name the charge
     -- of the gift, name its own failure, even if a person already settled the other try.
-    SELECT t.*, NOT t.again AND COALESCE(b.source_id = t.source_id,
+    SELECT t.*,
+           -- The gift belongs to a different, successful try. Once neither half of this
+           -- failed try stands in the books, a payout between them needs no third entry.
+           b.source_id IS NOT NULL AND NOT EXISTS (
+             SELECT 1 FROM fell AS f WHERE f.account_id = t.account_id AND f.source_id = b.source_id
+           ) AS retry_booked,
+           NOT t.again AND COALESCE(b.source_id = t.source_id,
              t.last AND NOT (t.fallen AND t.stood)) AS for_gift
       FROM tried AS t
       LEFT JOIN (
@@ -6967,7 +6973,7 @@ $old$,
        $new$           -- A payout between the charge and its failure leaves the failure to explain.
            t.amount = 0 AND (n.account_id, n.source_id) NOT IN (
              SELECT h.account_id, h.source_id FROM halved AS h)
-             AND NOT (n.class = 'charge_failure' AND EXISTS (
+             AND NOT (n.class = 'charge_failure' AND NOT t.retry_booked AND EXISTS (
                SELECT 1 FROM pairs AS p WHERE p.account_id = n.account_id AND p.crossed
                  AND n.id IN (p.component_id, p.other_component_id))) AS undone,
            -- Then the other half needs one too, unless the gift's own entry is that half.
