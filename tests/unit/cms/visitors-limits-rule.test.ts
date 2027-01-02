@@ -116,10 +116,9 @@ test("every limit that a visitor's request reaches is read with its fixed number
   const readWithoutFixedNumber = [...visitorFiles()].flatMap(([file, source]) =>
     file === list
       ? []
-      : [
-          ...source.matchAll(/(?<!\bsafeLimit\(\s*)"([a-z]+\.[A-Za-z]+)"/g),
-        ].flatMap(([, name = ""]) =>
-          names.has(name) ? [`${path.relative(ROOT, file)}: ${name}`] : [],
+      : [...source.matchAll(/(?<!\bsafeLimit\(\s*)"([\w.]+)"/g)].flatMap(
+          ([, name = ""]) =>
+            names.has(name) ? [`${path.relative(ROOT, file)}: ${name}`] : [],
         ),
   );
 
