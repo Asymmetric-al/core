@@ -24,9 +24,11 @@ import type { SaveResult } from "./web-studio-save-status";
 import type { Data } from "payload";
 import type { RefObject } from "react";
 
+export type Holder = Extract<Editing["state"], "another" | "another_tab">;
+
 type DelayedAnswer = {
   attempt: number;
-  isHeld: boolean;
+  heldBy: Holder | null;
   key: string;
   result: SaveResult;
   savedAt: string | null;
@@ -36,13 +38,12 @@ type DelayedAnswer = {
 
 export type Deletion = "failed" | "sent";
 
-type Hold = { readonly editing: Editing | null } | null;
-
 export type LoadedSave = {
   readonly conflict: StaleDocument | null;
   readonly deletion: Deletion | null;
   readonly editing: Editing | null;
   readonly heard: number;
+  readonly heldBy: Holder;
   readonly isHeld: boolean;
   readonly refusals: number;
   readonly original?: Data | null;
@@ -53,11 +54,14 @@ export type LoadedSave = {
   readonly whileAway?: RefObject<DelayedAnswer | null>;
 };
 
+type Hold = Pick<LoadedSave, "editing" | "heldBy"> | null;
+
 const NEVER_LOADED: LoadedSave = {
   conflict: null,
   deletion: null,
   editing: null,
   heard: 0,
+  heldBy: "another",
   isHeld: false,
   refusals: 0,
   loadedAt: null,
@@ -121,7 +125,7 @@ export function numberQuestion(): number {
 export const isLastQuestion = (question: number): boolean =>
   question === lastQuestion;
 
-export const isElsewhere = ({ state }: Editing): boolean =>
+export const isElsewhere = ({ state }: Pick<Editing, "state">): boolean =>
   state === "another" || state === "another_tab";
 
 function keepTurn(key: string, { generation, state }: Editing) {
@@ -152,7 +156,7 @@ export function noteEditing(
   return editing;
 }
 
-export function refuseEditing(key: string, holds: boolean): void {
+export function refuseEditing(key: string, heldBy: Holder, holds = true): void {
   const current = readLoadedSave(key);
 
   if (current) {
@@ -160,6 +164,7 @@ export function refuseEditing(key: string, holds: boolean): void {
       ...current,
       editing: holds && !current.isHeld ? null : current.editing,
       heard: numberQuestion(),
+      heldBy,
       isHeld: holds || current.isHeld,
       refusals: current.refusals + 1,
     });
@@ -298,7 +303,9 @@ function closeLoadedSave(key: string, owner: symbol): Hold {
     publish(key, null);
   }
 
-  return current?.isHeld ? { editing: current.editing } : null;
+  return current?.isHeld
+    ? { editing: current.editing, heldBy: current.heldBy }
+    : null;
 }
 
 export function advanceLoadedSave(
@@ -405,8 +412,8 @@ export function resumeSave(key: string, hasTypedText: boolean): string | null {
     refuseLoadedSave(key, answer.stale);
   }
 
-  if (answer.isHeld) {
-    refuseEditing(key, true);
+  if (answer.heldBy) {
+    refuseEditing(key, answer.heldBy);
   }
 
   settleSave(
@@ -486,10 +493,10 @@ export function useLoadedSave(
 
   useEffect(() => {
     if (key && savedAt) {
-      const hold =
+      const hold: Hold =
         left.current?.key === key
           ? left.current.hold
-          : otherEditor && { editing: otherEditor };
+          : otherEditor && { editing: otherEditor, heldBy: "another" };
 
       openLoadedSave(key, owner, savedAt, whileAway, requests, hold, original);
     }

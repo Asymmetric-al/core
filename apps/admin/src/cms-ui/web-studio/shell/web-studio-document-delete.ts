@@ -39,7 +39,7 @@ export async function followDelete(
       response.status === 423 &&
       !response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
     ) {
-      refuseEditing(key, true);
+      refuseEditing(key, "another");
     }
 
     return response;

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
@@ -15,6 +16,8 @@ import {
   button,
   comeBackToTab,
   connectEditing,
+  KEPT,
+  KEPT_IN_TURNS,
   KIND,
   KINDS,
   looks,
@@ -27,6 +30,8 @@ import {
   river,
   SAM,
   save,
+  saveButton,
+  saves,
   takeovers,
 } from "./web-studio-takeover";
 
@@ -244,4 +249,137 @@ describe("coming back to the tab", () => {
     expect(notices()).toEqual([]);
     expect(editing.holder("pages", DOC)).toEqual(ME);
   });
+});
+
+describe("a save refused because my own other tab took over", () => {
+  const inMyOtherTab = (collection: EditedCollection) =>
+    `You’re editing this ${KIND[collection].name} in another tab. If you take over, that tab can no longer save. ${KEPT}`;
+
+  const secondTab = (collection: EditedCollection) =>
+    editing.somebody(ME, collection, DOC, "second-tab");
+
+  function leaveUnanswered(how: "fails" | "waits") {
+    const gate = Promise.withResolvers<undefined>();
+    const over = new AbortController();
+
+    const answer = async (serve: () => Response) => {
+      if (how === "fails" && !over.signal.aborted) {
+        return new Response(null, { status: 503 });
+      }
+
+      await gate.promise;
+
+      return serve();
+    };
+
+    for (let question = 0; question < 6; question += 1) {
+      editing.meet("GET", EDITING_PATH, answer);
+    }
+
+    return async () => {
+      over.abort();
+      gate.resolve(undefined);
+      await pass(1500);
+    };
+  }
+
+  async function loseToMyOtherTab(
+    collection: EditedCollection,
+    how: "fails" | "waits",
+  ) {
+    const { text } = KIND[collection];
+    await openDocument(collection);
+    type(text, "My words");
+    await save(collection);
+    secondTab(collection).takesOver();
+    const answer = leaveUnanswered(how);
+    type(text, "My words go on");
+    await save(collection);
+
+    return answer;
+  }
+
+  it.each(
+    KEPT_IN_TURNS.flatMap((collection) => [
+      [collection, "waits"] as const,
+      [collection, "fails"] as const,
+    ]),
+  )(
+    "names that tab in the %s while the question who is editing %s",
+    async (collection, how) => {
+      const heard = observeAnnouncements();
+      const answer = await loseToMyOtherTab(collection, how);
+      const notice = `${inMyOtherTab(collection)}Take over editingCompare changes`;
+      expect(noticeText()).toBe(notice);
+      await answer();
+      await pass(31_000);
+      heard.disconnect();
+      expect(noticeText()).toBe(notice);
+      expect(
+        heard.messages.filter((message) => message.includes("is editing")),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(KEPT_IN_TURNS)(
+    "takes the %s over from it with one press",
+    async (collection) => {
+      const answer = await loseToMyOtherTab(collection, "fails");
+      await answer();
+      await press(button("Take over editing"));
+      await pass(4000);
+      expect(notices()).toEqual([]);
+      expect(editing.read(collection, DOC).values[KIND[collection].text]).toBe(
+        "My words go on",
+      );
+    },
+  );
+
+  it.each(KEPT_IN_TURNS)(
+    "asks me again before it takes the %s from somebody else",
+    async (collection) => {
+      const answer = await loseToMyOtherTab(collection, "fails");
+      river(collection).takesOver();
+      await answer();
+      await press(button("Take over editing"));
+      await pass(1500);
+      expect(noticeText()).toContain(RIVER_EDITS);
+      expect(takeovers()).toEqual([]);
+      expect(editing.holder(collection, DOC)).toEqual(RIVER);
+    },
+  );
+
+  it.each(KEPT_IN_TURNS)(
+    "names that tab in the %s when the refusal came while I was away",
+    async (collection) => {
+      const { text } = KIND[collection];
+      const editor = await openDocument(collection);
+      const gate = Promise.withResolvers<undefined>();
+      editing.meet("PATCH", `/api/${collection}/`, async (serve) => {
+        await gate.promise;
+
+        return serve();
+      });
+      type(text, "My words");
+      await pass(700);
+
+      if (collection === "navigation") {
+        fireEvent.click(saveButton());
+      }
+
+      await pass(2000);
+      expect(saves(collection)).toHaveLength(1);
+      await editor.leave();
+      secondTab(collection).takesOver();
+      gate.resolve(undefined);
+      await pass(500);
+      leaveUnanswered("waits");
+      await editor.returnTo();
+      await pass(1500);
+      expect(field(text).value).toBe("My words");
+      expect(noticeText()).toBe(
+        `${inMyOtherTab(collection)}Take over editingCompare changes`,
+      );
+    },
+  );
 });

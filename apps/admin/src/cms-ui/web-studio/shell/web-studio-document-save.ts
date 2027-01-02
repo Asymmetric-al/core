@@ -53,7 +53,11 @@ import {
 import { content, nameSave, sendWithin } from "./web-studio-save-request";
 import { keepSavedForm, readForm } from "./web-studio-sent-form";
 
-import type { SaveCheckedCollection } from "../../../cms/stale-document";
+import type {
+  SaveCheckedCollection,
+  StaleDocument,
+} from "../../../cms/stale-document";
+import type { Holder } from "./web-studio-loaded-save";
 import type { MenuRestoreResult, SaveResult } from "./web-studio-save-status";
 import type { DocumentScope } from "@asym/database/document-scope";
 import type { FormState } from "payload";
@@ -220,6 +224,18 @@ function currentScope({
     : null;
 }
 
+function whoHolds(
+  status: number,
+  conflict: StaleDocument | null,
+  refusal: string | null,
+): Holder | null {
+  if (conflict?.code === EDITING_MOVED_CODE) {
+    return "another_tab";
+  }
+
+  return status === 423 && !refusal ? "another" : null;
+}
+
 function readAnswer(
   key: string,
   command: PendingSave,
@@ -262,11 +278,8 @@ function readAnswer(
       const conflict =
         response.status === 409 ? staleDocumentAnswer.parse(answer) : null;
 
-      const isHeld =
-        conflict?.code === EDITING_MOVED_CODE ||
-        (response.status === 423 && !refusal);
-
-      const stale = isHeld ? null : conflict;
+      const heldBy = whoHolds(response.status, conflict, refusal);
+      const stale = heldBy ? null : conflict;
 
       const fieldErrors =
         response.status === 400
@@ -280,7 +293,7 @@ function readAnswer(
           }
         : readSaveResult(response, fieldErrors !== undefined, refusal);
 
-      let result = isHeld ? HELD_SAVE : answered;
+      let result = heldBy ? HELD_SAVE : answered;
 
       if (
         result.outcome.kind === "stopped" &&
@@ -294,7 +307,7 @@ function readAnswer(
         response,
         answer,
         fieldErrors,
-        isHeld,
+        heldBy,
         savedAt,
         stale,
         result,
@@ -555,7 +568,8 @@ export function sendDocumentSave(
         onAccepted();
       }
 
-      const isHeld = read?.isHeld ?? false;
+      const heldBy = read?.heldBy ?? null;
+      const isHeld = heldBy !== null;
 
       const restoreRefused =
         command.menuRestore &&
@@ -568,7 +582,7 @@ export function sendDocumentSave(
         if (loaded?.whileAway && (!restoreRefused || !replayedRestore)) {
           loaded.whileAway.current = {
             attempt,
-            isHeld,
+            heldBy,
             key,
             result:
               replayedRestore && savedAt
@@ -623,8 +637,8 @@ export function sendDocumentSave(
       const isPageRestore = command.request.method === "POST";
       const isRestore = isPageRestore || command.menuRestore;
 
-      if (isHeld) {
-        refuseEditing(key, !isRestore);
+      if (heldBy) {
+        refuseEditing(key, heldBy, !isRestore);
       }
 
       if (

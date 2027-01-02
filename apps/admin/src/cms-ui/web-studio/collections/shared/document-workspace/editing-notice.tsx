@@ -70,22 +70,26 @@ function isNewerDraft(
 const isSameEditor = (first: Editing | null, second: Editing | null) =>
   first?.state === second?.state && first?.holder === second?.holder;
 
-function whoEdits(editing: Editing | null, name: string) {
-  if (!editing || editing.state === "another") {
-    return `${editing?.email ?? "Someone else"} is editing this ${name}.`;
+function whoEdits(
+  state: Editing["state"],
+  email: string | null | undefined,
+  name: string,
+) {
+  if (state === "another") {
+    return `${email ?? "Someone else"} is editing this ${name}.`;
   }
 
-  return editing.state === "another_tab"
+  return state === "another_tab"
     ? `You’re editing this ${name} in another tab.`
     : `Nobody else is editing this ${name} now.`;
 }
 
-function whatHappens(editing: Editing | null, canTakeOver: boolean) {
-  if (editing && !isElsewhere(editing)) {
+function whatHappens(state: Editing["state"], canTakeOver: boolean) {
+  if (!isElsewhere({ state })) {
     return [];
   }
 
-  if (editing?.state === "another_tab") {
+  if (state === "another_tab") {
     return canTakeOver
       ? ["If you take over, that tab can no longer save."]
       : [];
@@ -157,8 +161,9 @@ export function EditingNotice({
   const key = loadedSaveKey(edited.collection, edited.id);
   const isHeld = loaded?.isHeld ?? false;
   const editing = loaded?.editing ?? null;
-  const isSettled = editing !== null || hasFailed;
-  const isFree = editing !== null && !isElsewhere(editing);
+  const state = editing?.state ?? loaded?.heldBy ?? "another";
+  const isSettled = editing !== null || hasFailed || state === "another_tab";
+  const isFree = !isElsewhere({ state });
 
   const isNewer = isNewerDraft(editing?.savedAt, loaded, hasWords);
   const mustReload = (hasWords || isInDrawer) && isNewer;
@@ -172,13 +177,13 @@ export function EditingNotice({
     !loaded?.conflict;
 
   const canTakeOver = Boolean(hasSavePermission) && !mustReload;
-  const who = whoEdits(editing, name);
+  const who = whoEdits(state, editing?.email, name);
 
   const more = [
-    ...(editing === null && hasFailed
+    ...(editing === null && hasFailed && state === "another"
       ? ["We’ll check who it is again in 30 seconds."]
       : []),
-    ...whatHappens(editing, canTakeOver),
+    ...whatHappens(state, canTakeOver),
     ...whatIsUnsaved(hasWords, mustReload),
   ].join(" ");
 
@@ -295,9 +300,13 @@ export function EditingNotice({
         return LOST;
       }
 
+      const isSomebodyNew = editing
+        ? !isSameEditor(now, editing)
+        : state === "another_tab" && now.state === "another";
+
       if (
         (isNewerNow(now.savedAt) && (hasOwnWords || isInDrawer)) ||
-        (editing && isElsewhere(now) && !isSameEditor(now, editing))
+        (isElsewhere(now) && isSomebodyNew)
       ) {
         return "";
       }
