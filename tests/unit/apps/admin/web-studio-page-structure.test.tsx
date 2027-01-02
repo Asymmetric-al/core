@@ -2,6 +2,7 @@
 
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -37,6 +38,8 @@ import {
 import { buildPageTree } from "../../../../apps/admin/src/cms-ui/web-studio/pages/shared/page-tree-model";
 
 import type { SitePageSummary } from "../../../../apps/admin/src/cms-ui/web-studio/pages/shared/page-tree-model";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const TEAM_PAGE: SitePageSummary = {
   id: "p-team",

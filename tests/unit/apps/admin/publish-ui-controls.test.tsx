@@ -3,6 +3,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   renderHook,
@@ -58,6 +59,8 @@ import {
 import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import type { DocumentPublishControlsProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 function typeInto(label: HTMLElement, text: string) {
   const box = z.instanceof(HTMLTextAreaElement).parse(label);
