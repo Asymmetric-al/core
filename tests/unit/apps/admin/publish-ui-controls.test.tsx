@@ -276,6 +276,45 @@ async function openPageWithMenu() {
   return { chooseMenu, dialog, shown, trigger };
 }
 
+const searchLines = ["Looking for pages…", "2 pages found.", "1 page found."];
+
+async function repeatFailedSearch() {
+  const dialog = within(screen.getByRole("dialog"));
+
+  const type = (value: string) =>
+    fireEvent.change(dialog.getByLabelText("Find a listed page"), {
+      target: { value },
+    });
+
+  const pages = [
+    { releaseId: VER_ID, title: "Camp guide", path: "/guide" },
+    { releaseId: NAV_ID, title: "Camp dates", path: "/dates" },
+  ];
+
+  const answer = Promise.withResolvers<Response>();
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  type("Camp");
+  const status = await dialog.findByText("We couldn’t load pages. Try again.");
+  fetchMock
+    .mockReturnValueOnce(Promise.withResolvers<Response>().promise)
+    .mockReturnValueOnce(answer.promise)
+    .mockResolvedValueOnce(Response.json({ pages: pages.slice(0, 1) }));
+  type("Cam");
+  type("Camp");
+  const waiting = status.textContent;
+  expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+  answer.resolve(Response.json({ pages }));
+  await dialog.findByRole("button", { name: /Camp dates/ });
+  const several = status.textContent;
+  type("Camp guide");
+  await waitFor(() =>
+    expect(dialog.queryByRole("button", { name: /Camp dates/ })).toBeNull(),
+  );
+  await dialog.findByRole("button", { name: /Camp guide/ });
+
+  return [waiting, several, status.textContent];
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   fetchMock.mockReset();
@@ -638,6 +677,7 @@ describe("Old web addresses", () => {
       dialog.getByRole("button", { name: "Fix an old web address" }),
     );
     await dialog.findByRole("button", { name: /Welcome/ });
+    expect(dialog.getByText("Showing 1–1.")).toBeTruthy();
 
     expect(dialog.getByLabelText("Find a listed page")).toHaveProperty(
       "maxLength",
@@ -665,8 +705,20 @@ describe("Old web addresses", () => {
       expect(document.activeElement).toBe(control);
       answer.resolve(page(title, more));
       await dialog.findByRole("button", { name: new RegExp(title) });
+      expect(
+        dialog.getByText(name === "Next" ? "Showing 2–2." : "Showing 1–1."),
+      ).toBeTruthy();
       expect(document.activeElement).toBe(control);
     }
+  });
+
+  it("says what the newest search found, not that an earlier one failed", async () => {
+    const dialog = await open();
+    fetchMock.mockResolvedValueOnce(Response.json({ pages: [] }));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Fix an old web address" }),
+    );
+    await expect(repeatFailedSearch()).resolves.toEqual(searchLines);
   });
 
   it("promises automatic protection only on pages that have it", async () => {
@@ -1417,6 +1469,11 @@ describe("Web Studio publish recovery", () => {
     );
     await dialog.findByRole("button", { name: /Camp guide/ });
     expect(document.activeElement).toBe(search);
+  });
+
+  it("says what the newest search for a replacement found, not that an earlier one failed", async () => {
+    await pickPageForWithdrawal();
+    await expect(repeatFailedSearch()).resolves.toEqual(searchLines);
   });
 
   it("explains that automatic addresses follow a withdrawal destination but manual repairs stop", async () => {

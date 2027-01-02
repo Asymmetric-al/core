@@ -22,13 +22,12 @@ export function useAddressRead<T>(
   path: string,
   schema: z.ZodType<T>,
 ) {
-  const [read, setRead] = useState<{
-    path: string;
-    value: T | null;
-    attempt: number;
-  }>();
+  const [request, setRequest] = useState({ path });
+  const [read, setRead] = useState<{ request: object; value: T | null }>();
 
-  const [attempt, retry] = useState(0);
+  if (request.path !== path) {
+    setRequest({ path });
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,7 +37,7 @@ export function useAddressRead<T>(
 
       try {
         const response = await fetch(
-          formatAdminURL({ apiRoute, path: `/web-studio/${path}` }),
+          formatAdminURL({ apiRoute, path: `/web-studio/${request.path}` }),
           {
             cache: "no-store",
             credentials: "same-origin",
@@ -57,22 +56,19 @@ export function useAddressRead<T>(
       }
 
       if (!controller.signal.aborted) {
-        setRead({ path, value, attempt });
+        setRead({ request, value });
       }
     }
 
     runDetached(load());
 
     return () => controller.abort();
-  }, [apiRoute, path, schema, attempt]);
+  }, [apiRoute, request, schema]);
 
   return {
-    data:
-      read?.path === path && read.attempt === attempt ? read.value : undefined,
+    data: read?.request === request ? read.value : undefined,
     last: read?.value ?? undefined,
-    reload: () => {
-      retry((count) => count + 1);
-    },
+    reload: () => setRequest({ path }),
   };
 }
 
@@ -116,6 +112,19 @@ export function ChooseDifferentPage({
       Choose a different page
     </Button>
   );
+}
+
+function foundText(
+  { pages, more }: z.infer<typeof addressTargets>,
+  offset: number,
+) {
+  if (pages.length === 0) {
+    return "No matching pages. Try another title or address.";
+  }
+
+  return more || offset > 0
+    ? `Showing ${offset + 1}–${offset + pages.length}.`
+    : `${pages.length} ${pages.length === 1 ? "page" : "pages"} found.`;
 }
 
 type TargetProps = {
@@ -194,9 +203,7 @@ export function AddressTarget({
       <SpokenStatus className="text-sm text-muted-foreground">
         {data === undefined ? "Looking for pages…" : null}
         {data === null ? "We couldn’t load pages. Try again." : null}
-        {data?.pages.length === 0
-          ? "No matching pages. Try another title or address."
-          : null}
+        {data ? foundText(data, offset) : null}
       </SpokenStatus>
       {data === null ? (
         <Button

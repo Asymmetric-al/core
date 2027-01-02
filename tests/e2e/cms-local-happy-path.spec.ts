@@ -1711,11 +1711,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
           dialog.getByText(/Visitors at .*Page not found/),
         ).toBeVisible();
         await dialog.getByRole("button", { name: "Confirm removal" }).tap();
-        await expect(
-          dialog.getByText("Old web address updated."),
-        ).toBeVisible();
-        await expect(page.locator('[data-ui-sdk-announcer=""]')).toContainText(
-          "Old web address updated.",
+        const removed = `Old web address updated. Visitors at ${legacy} now see “Page not found”.`;
+        await expect(dialog.getByText(removed)).toBeVisible();
+        await expect(page.locator('[data-ui-sdk-announcer=""]')).toHaveText(
+          removed,
         );
         await page.keyboard.press("Escape");
         await page.getByRole("button", { name: "Withdraw", exact: true }).tap();
