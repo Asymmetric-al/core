@@ -32,6 +32,7 @@ function page<T>(docs: T[]) {
 }
 
 const payload = new BasePayload();
+const readEditing = vi.fn(async () => ({ rows: [] }));
 
 beforeAll(async () => {
   const { default: config } =
@@ -42,9 +43,13 @@ beforeAll(async () => {
     disableDBConnect: true,
     disableOnInit: true,
   });
+  Object.assign(payload.db, { drizzle: { execute: readEditing } });
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  readEditing.mockClear();
+});
 
 afterAll(async () => {
   await payload.destroy();
@@ -138,17 +143,16 @@ describe("Web Studio document lock IDs", () => {
         updateLastEdited: true,
       };
 
-      const readState = withOrganizationLocks(async (args: typeof input) => ({
-        ...args,
-        lockedState: args.returnLockStatus ? { user: "editor" } : undefined,
-      }));
+      const readState = withOrganizationLocks(
+        async (args: typeof input) => args,
+      );
 
       await expect(readState(input)).resolves.toStrictEqual({
         ...input,
-        lockedState: undefined,
-        returnLockStatus: allowed,
-        updateLastEdited: allowed,
+        returnLockStatus: false,
+        updateLastEdited: false,
       });
+      expect(readEditing).toHaveBeenCalledTimes(allowed ? 1 : 0);
       expect(find).toHaveBeenCalledExactlyOnceWith({
         collection: "pages",
         depth: 0,

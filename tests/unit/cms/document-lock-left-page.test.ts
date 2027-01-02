@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -9,7 +10,6 @@ import {
   vi,
 } from "vitest";
 
-import { handleFormStateLocking } from "../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/handleFormStateLocking.js";
 import {
   BasePayload,
   createPayloadRequest,
@@ -18,6 +18,7 @@ import {
   LOCKED_DOCUMENTS_SLUG,
   withOrganizationLocks,
 } from "../../../apps/admin/src/cms/document-locks";
+import { keepOneConnectionForReads } from "../../../apps/admin/src/cms/payload-save-queue";
 import {
   isJsonBodyRecord,
   isNumber,
@@ -39,6 +40,16 @@ type Row = JsonBodyObject & { id: string };
 const payload = new BasePayload();
 const tables = new Map<string, Row[]>();
 let made = 0;
+let isReadable = true;
+
+const NOBODY_EDITS = {
+  saved_at: 0,
+  holder: null,
+  held_at: null,
+  holder_email: null,
+  lease: null,
+  actor_email: null,
+};
 
 const rowsOf = (collection: string) => tables.get(collection) ?? [];
 
@@ -156,6 +167,7 @@ const inMemory = {
   beginTransaction: async () => "departure",
   commitTransaction: async () => {},
   rollbackTransaction: async () => {},
+  drizzle: { execute: async () => ({ rows: [NOBODY_EDITS] }) },
   sessions: { departure: { db: { execute: async () => ({ rows: [] }) } } },
   pool: {
     query: async (
@@ -222,7 +234,7 @@ beforeAll(async () => {
     find: async (asked: Asked) =>
       asked.collection === LOCKED_DOCUMENTS_SLUG
         ? await inMemory.find(asked)
-        : page([{ id: DOCUMENT }]),
+        : page(isReadable ? [{ id: DOCUMENT }] : []),
   });
 });
 
@@ -279,21 +291,11 @@ const check = async (
   nth: number,
   meanwhile: () => Promise<void> = async () => {},
 ) => {
-  const readState = withOrganizationLocks(
-    async (args: {
-      req: Awaited<ReturnType<typeof request>>;
-      collectionSlug: string;
-      id: string;
-      returnLockStatus: boolean;
-      updateLastEdited: boolean;
-    }) => {
-      await meanwhile();
+  const readState = withOrganizationLocks(async () => {
+    await meanwhile();
 
-      return args.returnLockStatus
-        ? await handleFormStateLocking(args)
-        : undefined;
-    },
-  );
+    return "the form state";
+  });
 
   return await readState({
     req: await request(who, {
@@ -396,14 +398,19 @@ describe("a check still under way when its page is left (AL-2671 FR-183)", () =>
   });
 
   it("keeps a reopened lock even if the old check already saw the departure", async () => {
-    await check("first", PAGE_ONE, 1, async () => {
+    afterCreate = async () => {
+      afterCreate = async () => {};
+
       await leave("first", PAGE_ONE, 2);
       afterNoteRead = async () => {
         afterNoteRead = async () => {};
 
         await check("first", PAGE_ONE, 3);
       };
-    });
+    };
+
+    await check("first", PAGE_ONE, 1);
+    expect(created).toHaveLength(2);
     expect(holders()).toEqual(["first"]);
   });
 
@@ -444,6 +451,110 @@ describe("leaving a page stops no other check (AL-2671 FR-183)", () => {
     await leave("first", PAGE_ONE, 2);
     await check("first", "", 1);
     expect(holders()).toEqual(["first"]);
+  });
+});
+
+describe("a check takes its turn among the saves (AL-1349, FR-183)", () => {
+  const settled = async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  const beginSave = () => payload.db.beginTransaction();
+
+  const endSave = async (save: Awaited<ReturnType<typeof beginSave>>) => {
+    await payload.db.commitTransaction(String(save));
+  };
+
+  const isPlaceFree = async () =>
+    await Promise.race([
+      beginSave().then(() => true),
+      settled().then(() => false),
+    ]);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    keepOneConnectionForReads(Object.assign(payload.db, inMemory), {
+      max: 2,
+      connectionTimeoutMillis: 5000,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    keepOneConnectionForReads(Object.assign(payload.db, inMemory), {});
+    isReadable = true;
+  });
+
+  it("waits for the save before it and then holds the document", async () => {
+    const save = await beginSave();
+    const checking = check("first", PAGE_ONE, 1);
+    await settled();
+    expect(created).toEqual([]);
+
+    await endSave(save);
+    await expect(checking).resolves.toBe("the form state");
+    expect(holders()).toEqual(["first"]);
+    await expect(isPlaceFree()).resolves.toBe(true);
+  });
+
+  it("gives the form state without a lock when its turn never comes, and the next check tries again", async () => {
+    const save = await beginSave();
+    const checking = check("first", PAGE_ONE, 1);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    await expect(checking).resolves.toBe("the form state");
+    expect(holders()).toEqual([]);
+
+    await endSave(save);
+    await check("first", PAGE_ONE, 2);
+    expect(holders()).toEqual(["first"]);
+    await expect(isPlaceFree()).resolves.toBe(true);
+  });
+
+  it("writes no lock if the person left while it waited", async () => {
+    const save = await beginSave();
+    const leaving = leave("first", PAGE_ONE, 2);
+    await settled();
+    const checking = check("first", PAGE_ONE, 1);
+    await settled();
+
+    await endSave(save);
+    await leaving;
+    await expect(checking).resolves.toBe("the form state");
+    expect(created).toEqual([]);
+    await expect(isPlaceFree()).resolves.toBe(true);
+  });
+
+  it("writes no lock if the document went away while it waited", async () => {
+    const save = await beginSave();
+    const checking = check("first", PAGE_ONE, 1);
+    await settled();
+    isReadable = false;
+
+    await endSave(save);
+    await expect(checking).resolves.toBe("the form state");
+    expect(created).toEqual([]);
+    await expect(isPlaceFree()).resolves.toBe(true);
+  });
+
+  it("doesn't wait for a document the person can't lock", async () => {
+    const save = await beginSave();
+    isReadable = false;
+
+    await expect(check("first", PAGE_ONE, 1)).resolves.toBe("the form state");
+    expect(created).toEqual([]);
+
+    await endSave(save);
+    await expect(isPlaceFree()).resolves.toBe(true);
+  });
+
+  it("still gives the form state when the lock can't be written", async () => {
+    afterCreate = async () => {
+      throw new Error("The database went away.");
+    };
+
+    await expect(check("first", PAGE_ONE, 1)).resolves.toBe("the form state");
+    await expect(isPlaceFree()).resolves.toBe(true);
   });
 });
 

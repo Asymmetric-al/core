@@ -2,7 +2,6 @@ import { newPublicForm } from "@asym/lib/cms/public-form";
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 
-import { handleFormStateLocking } from "../../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/handleFormStateLocking.js";
 import { withOrganizationLocks } from "../../../../../apps/admin/src/cms/document-locks";
 import {
   EDITING_PATH,
@@ -37,13 +36,7 @@ export const LOCK_ROWS = `select l.id, l.updated_at as at, u.principal_links_id 
 
 const address = `/web-studio/api${EDITING_PATH}`;
 
-const checkForm = withOrganizationLocks(
-  async (
-    args: Parameters<typeof handleFormStateLocking>[0] & {
-      returnLockStatus: boolean;
-    },
-  ) => (args.returnLockStatus ? await handleFormStateLocking(args) : null),
-);
+const checkForm = withOrganizationLocks(async () => null);
 
 const chosen = (ids: readonly string[]) =>
   ids.map((id, index) => `where[id][in][${index}]=${id}`).join("&");
@@ -191,7 +184,13 @@ export function editingCalls(stack: () => CmsStack) {
         { collection: kind, id, generation, holder, savedAt },
         { headers: { [EDITOR_CALL_HEADER]: `${tab}:2` } },
       ),
-    types: async (person: Person, kind: EditedKind, id: string, tab: string) =>
+    types: async (
+      person: Person,
+      kind: EditedKind,
+      id: string,
+      tab: string,
+      renews = true,
+    ) =>
       await checkForm({
         req: await stack().reqFor(
           person,
@@ -200,7 +199,7 @@ export function editingCalls(stack: () => CmsStack) {
         collectionSlug: kind,
         id,
         returnLockStatus: true,
-        updateLastEdited: true,
+        updateLastEdited: renews,
       }),
   };
 }

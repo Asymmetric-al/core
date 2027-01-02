@@ -13,7 +13,10 @@ type PoolLimits = Pick<
   "connectionTimeoutMillis" | "max"
 >;
 
+type Places = ReturnType<typeof createPlaces>;
+
 const DRIVER_DEFAULT_POOL_MAX = 10;
+const PLACES = Symbol.for("asym.payload-save-places");
 
 function createPlaces(count: number, longestWaitMs: number) {
   const waiting: (() => void)[] = [];
@@ -59,6 +62,15 @@ function createPlaces(count: number, longestWaitMs: number) {
       }
     },
   };
+}
+
+export async function takeSavePlace(
+  adapter: SaveTransactions & { [PLACES]?: Places },
+): Promise<() => void> {
+  const places = adapter[PLACES];
+  await places?.take();
+
+  return () => places?.giveBack();
 }
 
 export function keepOneConnectionForReads<Adapter extends SaveTransactions>(
@@ -109,5 +121,5 @@ export function keepOneConnectionForReads<Adapter extends SaveTransactions>(
   adapter.commitTransaction = ending(adapter.commitTransaction);
   adapter.rollbackTransaction = ending(adapter.rollbackTransaction);
 
-  return adapter;
+  return Object.assign(adapter, { [PLACES]: places });
 }

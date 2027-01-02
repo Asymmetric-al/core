@@ -122,6 +122,7 @@ const askedIds = z.object({
 });
 
 Object.assign(payload, {
+  db: { drizzle: { execute: async () => ({ rows: [] }) } },
   find: async ({ where }: { where?: unknown }) => ({
     docs: askedIds.parse(where).and[0].id.in.map((id) => ({ id })),
   }),

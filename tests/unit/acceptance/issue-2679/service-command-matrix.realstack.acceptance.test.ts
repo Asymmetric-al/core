@@ -219,18 +219,10 @@ async function departures() {
       `%:${tab}`,
     );
 
-  const check = withOrganizationLocks(
-    async (args: {
-      req: Request;
-      collectionSlug: string;
-      id: string;
-      returnLockStatus: boolean;
-      updateLastEdited: boolean;
-    }) => ({ entered: args.returnLockStatus }),
-  );
+  const check = withOrganizationLocks(async () => null);
 
   const enter = async (user: Person) => {
-    const { entered } = await check({
+    await check({
       req: await s.reqFor(
         user,
         new Headers({ "x-asym-web-studio-editor-call": `${tab}:1` }),
@@ -241,7 +233,12 @@ async function departures() {
       updateLastEdited: false,
     });
 
-    return entered;
+    const held = await rows(
+      "select parent_id from cms.payload_locked_documents_rels where pages_id=$1",
+      page.id,
+    );
+
+    return held.length === 1;
   };
 
   const leave = async (user: Person) =>

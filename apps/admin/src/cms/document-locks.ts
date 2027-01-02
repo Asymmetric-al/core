@@ -4,7 +4,12 @@ import {
   EDITOR_LEFT_HEADER,
   readEditorCall,
 } from "./editor-calls";
-import { hasEditorLeftSince, lockEditorDeparture } from "./ports/service-port";
+import { takeSavePlace } from "./payload-save-queue";
+import {
+  hasEditorLeftSince,
+  lockEditorDeparture,
+  readEditing,
+} from "./ports/service-port";
 import {
   DOCUMENT_NAMES,
   heldByAnother,
@@ -13,6 +18,7 @@ import {
 } from "./stale-document";
 import { idOf } from "./tenancy/reference-id";
 
+import { handleFormStateLocking } from "@payloadcms/ui/utilities/handleFormStateLocking";
 import { Forbidden, Locked, NotFound } from "payload";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
@@ -321,6 +327,65 @@ export const answerGoneDocument: AfterErrorHook = async ({
 
 const noLockWrite: Access = () => false;
 
+async function mayKeepLock(
+  req: PayloadRequest,
+  document: EditedDocument,
+): Promise<boolean> {
+  return (
+    (await canLockDocument(req, document.collection, document.id)) &&
+    !(await hasLeftSince(req, document, "start"))
+  );
+}
+
+async function isLockDue(
+  req: PayloadRequest,
+  { collection, id }: EditedDocument,
+  renews: boolean,
+): Promise<boolean> {
+  if (!isSaveCheckedCollection(collection)) {
+    return true;
+  }
+
+  const now = await readEditing(req, { collection, id: String(id) });
+
+  if (!now || now.state === "another") {
+    return false;
+  }
+
+  return renews || now.state === "nobody";
+}
+
+async function keepOwnLock(
+  req: PayloadRequest,
+  document: EditedDocument,
+  renews: boolean,
+): Promise<void> {
+  if (!(await isLockDue(req, document, renews))) {
+    return;
+  }
+
+  const leavePlace = await takeSavePlace(req.payload.db);
+  let hasLeft = false;
+
+  try {
+    if (await mayKeepLock(req, document)) {
+      await handleFormStateLocking({
+        collectionSlug: document.collection,
+        id: document.id,
+        req,
+        updateLastEdited: true,
+      });
+      hasLeft = await hasLeftSince(req, document, "finish");
+    }
+  } finally {
+    leavePlace();
+  }
+
+  if (hasLeft) {
+    await releaseOwnLock(req, document);
+  }
+}
+
 type FormStateLockArgs = {
   checkForStaleData?: boolean;
   req?: PayloadRequest;
@@ -345,7 +410,7 @@ export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
         ? { ...asked, checkForStaleData: false }
         : asked;
 
-    if (!args.returnLockStatus && !args.updateLastEdited) {
+    if (!args.returnLockStatus) {
       return await handler(args);
     }
 
@@ -356,26 +421,26 @@ export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
         ? { collection: collectionSlug, id }
         : null;
 
-    if (
-      !req ||
-      !document ||
-      !(await canLockDocument(req, document.collection, document.id)) ||
-      (await hasLeftSince(req, document, "start"))
-    ) {
-      return await handler({
-        ...args,
-        returnLockStatus: false,
-        updateLastEdited: false,
-      });
+    const keepsLock = req && document && (await mayKeepLock(req, document));
+
+    const result = await handler({
+      ...args,
+      returnLockStatus: false,
+      updateLastEdited: false,
+    });
+
+    if (keepsLock) {
+      try {
+        await keepOwnLock(req, document, args.updateLastEdited === true);
+      } catch (error) {
+        req.payload.logger.error({
+          err: error,
+          msg: "A typing check could not place or renew an edit lock.",
+        });
+      }
     }
 
-    const result = await handler(args);
-
-    if (await hasLeftSince(req, document, "finish")) {
-      await releaseOwnLock(req, document);
-    }
-
-    return { ...result, lockedState: undefined };
+    return result;
   };
 }
 
