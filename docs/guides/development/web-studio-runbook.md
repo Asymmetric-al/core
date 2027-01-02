@@ -606,6 +606,12 @@ page or menu your own second tab has to take over too. Images and page forms
 count all your tabs as one, so there only a save from an older version is
 refused.
 
+If a Delete gets no answer within 30 seconds, Web Studio says that it doesn’t
+know yet whether the page, menu, image or page form was deleted. Unsaved text
+stays in the form and still counts as unsaved. Check the connection, then try
+again. If it is gone, the notice says so: copy what you want to keep, then
+reload.
+
 Choose **Compare changes** to check **Started from**, **Current draft** and
 **Your unsaved work**, also after a conflicting save. An image or page form
 shows only your unsaved work. Copy what you want to keep before you reload. If

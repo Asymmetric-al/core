@@ -36,14 +36,14 @@ type DelayedAnswer = {
   stale: StaleDocument | null;
 };
 
-export type Deletion = "failed" | "sent";
+export type Deletion = "done" | "failed" | "sent";
 
 export type LoadedSave = {
   readonly conflict: StaleDocument | null;
   readonly deletion: Deletion | null;
   readonly editing: Editing | null;
   readonly heard: number;
-  readonly heldBy: Holder;
+  readonly heldBy: Holder | "gone";
   readonly isHeld: boolean;
   readonly refusals: number;
   readonly original?: Data | null;
@@ -164,12 +164,32 @@ export function refuseEditing(key: string, heldBy: Holder, holds = true): void {
       ...current,
       editing: holds && !current.isHeld ? null : current.editing,
       heard: numberQuestion(),
-      heldBy,
+      heldBy: holds ? heldBy : current.heldBy,
       isHeld: holds || current.isHeld,
       refusals: current.refusals + 1,
     });
   }
 }
+
+export function noteGone(key: string, question: number): void {
+  const current = readLoadedSave(key);
+
+  if (current && question >= current.heard) {
+    publish(key, {
+      ...current,
+      editing: null,
+      heard: question,
+      heldBy: "gone",
+      isHeld: true,
+    });
+  }
+}
+
+export const isGone = (key: string): boolean => {
+  const { heldBy, isHeld } = readLoadedSave(key) ?? NEVER_LOADED;
+
+  return isHeld && heldBy === "gone";
+};
 
 export function noteDeletion(key: string, deletion: Deletion | null): void {
   const current = readLoadedSave(key);

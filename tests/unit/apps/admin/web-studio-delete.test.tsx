@@ -5,6 +5,17 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { installPopovers } from "./web-studio-browser";
 import {
+  askToDelete,
+  confirmDelete,
+  deleteItem,
+  deletes,
+  deleteWindow,
+  never,
+  serverError,
+  typeWords,
+  wait,
+} from "./web-studio-deletion";
+import {
   asksBeforeUnload,
   closeStudio,
   DOC,
@@ -13,7 +24,6 @@ import {
   router,
   state,
   toasts,
-  type,
 } from "./web-studio-payload-editor";
 import {
   button,
@@ -33,7 +43,6 @@ import {
   river,
   save,
   saves,
-  sent,
   watchReload,
 } from "./web-studio-takeover";
 
@@ -57,57 +66,12 @@ beforeEach(() => {
 
 afterEach(closeStudio);
 
-const wait = (ms: number) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
-const serverError = () => new Response(null, { status: 500 });
-
 const lost = (): Response => {
   throw new TypeError("Failed to fetch");
 };
 
 const stored = (collection: EditedCollection) =>
   editing.read(collection, DOC).values[KIND[collection].text];
-
-const deletes = (collection: EditedCollection) =>
-  sent("DELETE", `/api/${collection}/`);
-
-const deleteItem = (place: HTMLElement = document.body) =>
-  within(place).getByRole("menuitem", { hidden: true, name: "Delete" });
-
-const deleteWindow = () =>
-  document.querySelector<HTMLElement>('dialog[open][role="alertdialog"]');
-
-async function askToDelete(place: HTMLElement = document.body) {
-  await press(
-    within(place).getByRole("button", {
-      hidden: true,
-      name: "More options: Document",
-    }),
-  );
-  await press(deleteItem(place));
-  await pass(500);
-}
-
-async function confirmDelete() {
-  const open = deleteWindow();
-
-  if (!open) {
-    throw new Error("No window asks before deleting");
-  }
-
-  await press(
-    within(open).getByRole("button", { hidden: true, name: "Confirm" }),
-  );
-}
-
-async function typeWords(collection: EditedCollection) {
-  await openDocument(collection);
-  type(KIND[collection].text, "My words");
-  await pass(700);
-}
 
 describe("a Delete the server refuses", () => {
   it.each(KINDS)("leaves my words in the %s unsaved", async (collection) => {
@@ -339,6 +303,31 @@ describe("the image's own way to delete it", () => {
     expect(notices()).toEqual([]);
     expect(imageWindow()).toBeNull();
     expect(asksBeforeUnload()).toBe(true);
+  });
+
+  const deleteImage = async (answer: () => Promise<Response> | Response) => {
+    network.session = (pathname) =>
+      pathname.endsWith("/api/cms/media/delete") ? answer() : null;
+    await press(imageDelete());
+    await press(screen.getByRole("button", { name: "Delete" }));
+  };
+
+  it("keeps my words unsaved without an answer, and says so", async () => {
+    await typeWords("media");
+    await deleteImage(never);
+    await pass(1000);
+    expect(state().badge).toBe("Unsaved changes");
+    expect(asksBeforeUnload()).toBe(true);
+    await pass(30_000);
+    expect(imageWindow()?.textContent).toContain(
+      "We don’t know yet whether the image was deleted. Check your connection, then try again.",
+    );
+    expect(state().badge).toBe("Unsaved changes");
+    expect(asksBeforeUnload()).toBe(true);
+    await press(screen.getByRole("button", { name: "Cancel" }));
+    await pass(500);
+    await save("media");
+    expect(stored("media")).toBe("My words");
   });
 
   it("leaves my words unsaved when it fails", async () => {

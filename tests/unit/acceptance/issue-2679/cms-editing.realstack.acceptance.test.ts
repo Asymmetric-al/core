@@ -70,6 +70,7 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
     ask,
     leaves,
     locksOf: rows,
+    saves,
     seenBy,
     takeOver,
     types,
@@ -373,6 +374,89 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
       await expect(rows(id)).resolves.toEqual(held);
     },
   );
+
+  const GONE = { error: "This document is unavailable." };
+
+  it.each([
+    ["pages", "page"],
+    ["navigation", "menu"],
+    ["media", "image"],
+    ["forms", "form"],
+  ] as const)(
+    "says that a %s document is gone to an editor that still has it open",
+    async (kind, name) => {
+      const { id } = await make[kind]();
+      const tab = randomUUID();
+      await types(ana, kind, id, tab);
+      const shown = await seenBy(ana, kind, id, tab);
+      await s.service.serviceDelete(s.payload, { collection: kind, id });
+
+      const gone = {
+        status: 404,
+        json: { errors: [{ message: `This ${name} is no longer here.` }] },
+      };
+
+      await expect(saves(ana, kind, id, shown, tab)).resolves.toMatchObject(
+        gone,
+      );
+      await expect(
+        s.restAs(ana, "DELETE", `/web-studio/api/${kind}/${id}?depth=0`),
+      ).resolves.toMatchObject(
+        kind === "media"
+          ? { status: 404, json: { message: "Route not found" } }
+          : gone,
+      );
+      await expect(ask(ana, kind, id, tab)).resolves.toMatchObject({
+        status: 404,
+        json: GONE,
+      });
+      await expect(
+        takeOver(ben, kind, id, { ...shown, holder: ana.id }),
+      ).resolves.toMatchObject({ status: 404, json: GONE });
+    },
+  );
+
+  it.each(["PATCH", "DELETE"] as const)(
+    "still refuses a %s by somebody who may not edit, and one without a document",
+    async (method) => {
+      const { id } = await make.pages();
+      const reader = { ...ben, staffRole: null };
+
+      const answerTo = (person: typeof ana, page: string) =>
+        s.restAs(person, method, `/web-studio/api/pages/${page}?depth=0`, {
+          title: "Changed",
+        });
+
+      await expect(answerTo(reader, id)).resolves.toMatchObject({
+        status: 401,
+      });
+      await expect(answerTo(reader, randomUUID())).resolves.toMatchObject({
+        status: 401,
+      });
+      await expect(answerTo(ana, "no-id")).resolves.toMatchObject({
+        status: 404,
+        json: { message: "Route not found" },
+      });
+    },
+  );
+
+  it("keeps the reason of a refused Delete while the page is there", async () => {
+    const { id } = await make.pages();
+
+    await expect(
+      s.restAs(ana, "DELETE", `/web-studio/api/pages/${id}?depth=0`),
+    ).resolves.toMatchObject({
+      status: 403,
+      json: {
+        errors: [
+          {
+            message:
+              "Web Studio needs your signed-in session to check whether this document is published.",
+          },
+        ],
+      },
+    });
+  });
 
   it("counts the newest of two locks and leaves one after a takeover", async () => {
     const sam = await s.person(tenant);

@@ -17,6 +17,8 @@ import {
 } from "../../../shell/web-studio-loaded-save";
 import { resumeMenuRestore } from "../../../shell/web-studio-document-save";
 import { useSavedTexts } from "../../../shell/web-studio-saved-texts";
+import { readSavedForm } from "../../../shell/web-studio-sent-form";
+import { holdsOtherValues } from "./use-autosave-retry";
 
 import type { Deletion } from "../../../shell/web-studio-loaded-save";
 import type { RecordedText } from "../../../shell/web-studio-saved-texts";
@@ -61,15 +63,26 @@ function asFirstValues(fields: FormState): FormState {
   );
 }
 
+const isUnsent = (
+  { fields }: RecordedText,
+  saveKey: string | null,
+  savedAt: string | null,
+): boolean =>
+  !saveKey ||
+  !savedAt ||
+  holdsOtherValues(readSavedForm(saveKey, { updatedAt: savedAt }), fields);
+
 export function DocumentTextRecord({
   deletion,
   isSending,
+  onKeep,
   savedAt,
   saveKey,
   textRef,
 }: {
   deletion: Deletion | null;
   isSending: boolean;
+  onKeep: (keepsText: boolean) => void;
   savedAt: string | null;
   saveKey: string | null;
   textRef: RefObject<DocumentText>;
@@ -81,7 +94,15 @@ export function DocumentTextRecord({
   useEffect(() => {
     const { hasLeft, typed } = textRef.current;
 
-    if (deletion && !modified && typed) {
+    const keeps =
+      deletion !== null &&
+      !modified &&
+      typed !== null &&
+      isUnsent(typed, saveKey, savedAt);
+
+    onKeep(keeps && deletion !== "done");
+
+    if (keeps) {
       if (deletion === "failed") {
         setModified(true);
       }
@@ -109,6 +130,7 @@ export function DocumentTextRecord({
     fields,
     isSending,
     modified,
+    onKeep,
     savedAt,
     saveKey,
     setModified,

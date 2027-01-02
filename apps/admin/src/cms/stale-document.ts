@@ -34,6 +34,8 @@ export const DOCUMENT_NAMES: Record<SaveCheckedCollection, string> = {
 export const heldByAnother = (name: string) =>
   `Someone else is editing this ${name}. Wait until they finish, then try again.`;
 
+export const noLongerHere = (name: string) => `This ${name} is no longer here.`;
+
 export const openSomewhereElse = (name: string) =>
   `You have this ${name} open for editing somewhere else. Save and close it there, or open the ${name} and take over editing.`;
 

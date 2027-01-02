@@ -82,6 +82,19 @@ const instant = (time: number) => new Date(time).toISOString();
 const refused = (status: number, name: string, data?: Values) =>
   Response.json({ errors: [{ data, message: name, name }] }, { status });
 
+const unavailable = () =>
+  Response.json({ error: "This document is unavailable." }, { status: 404 });
+
+function noLongerHere(key: string): Response {
+  const [collection] = key.split("/");
+
+  const message = isSaveCheckedCollection(collection)
+    ? `This ${DOCUMENT_NAMES[collection]} is no longer here.`
+    : "Not Found";
+
+  return Response.json({ errors: [{ message }] }, { status: 404 });
+}
+
 function askedFor(url: URL, field: string): string | null {
   const name = [...url.searchParams.keys()].find((key) =>
     key.endsWith(`[${field}][equals]`),
@@ -92,6 +105,7 @@ function askedFor(url: URL, field: string): string | null {
 
 export function startEditingServer(me: Person) {
   const documents = new Map<string, StoredDocument>();
+  const removed = new Set<string>();
   const rows = new Map<string, LockRow>();
   const leases = new Map<string, Lease>();
   const receipts = new Map<string, number>();
@@ -281,6 +295,15 @@ export function startEditingServer(me: Person) {
     return savedDocument(key);
   }
 
+  function takeOut(key: string) {
+    documents.delete(key);
+    removed.add(key);
+
+    for (const row of rowsOf(key)) {
+      rows.delete(row.id);
+    }
+  }
+
   function remove(key: string, { person }: Session): Response {
     const [collection] = key.split("/");
     const active = activeRow(key);
@@ -296,14 +319,10 @@ export function startEditingServer(me: Person) {
       );
     }
 
-    const removed = savedDocument(key);
-    documents.delete(key);
+    const last = savedDocument(key);
+    takeOut(key);
 
-    for (const row of rowsOf(key)) {
-      rows.delete(row.id);
-    }
-
-    return removed;
+    return last;
   }
 
   function editingNow(key: string, { person, session }: Session): Editing {
@@ -422,12 +441,17 @@ export function startEditingServer(me: Person) {
 
     if (method === "POST") {
       const shown = takeoverRequest.parse(body);
+      const key = keyOf(shown.collection, shown.id);
 
-      return takeOver(keyOf(shown.collection, shown.id), by, shown);
+      return removed.has(key) ? unavailable() : takeOver(key, by, shown);
     }
 
     const asked = new URL(url, "http://localhost").searchParams;
     const key = keyOf(asked.get("collection") ?? "", asked.get("id") ?? "");
+
+    if (removed.has(key)) {
+      return unavailable();
+    }
 
     return documents.has(key)
       ? Response.json(editingNow(key, by))
@@ -440,7 +464,7 @@ export function startEditingServer(me: Person) {
     const stored = documents.get(key);
 
     if (!stored) {
-      return null;
+      return removed.has(key) ? noLongerHere(key) : null;
     }
 
     if (request.method === "GET") {
@@ -580,6 +604,9 @@ export function startEditingServer(me: Person) {
       const { savedAt, values } = document(keyOf(collection, id));
 
       return { updatedAt: instant(savedAt), values };
+    },
+    remove: (collection: EditedCollection, id: string) => {
+      takeOut(keyOf(collection, id));
     },
     runsOut: (collection: EditedCollection, id: string) => {
       const key = keyOf(collection, id);

@@ -1,4 +1,4 @@
-import { getTenantContext } from "./access/tenant-context";
+import { getTenantContext, readEditingActor } from "./access/tenant-context";
 import {
   EDITOR_CALL_HEADER,
   EDITOR_LEFT_HEADER,
@@ -9,10 +9,11 @@ import {
   DOCUMENT_NAMES,
   heldByAnother,
   isSaveCheckedCollection,
+  noLongerHere,
 } from "./stale-document";
 import { idOf } from "./tenancy/reference-id";
 
-import { Locked } from "payload";
+import { Forbidden, Locked } from "payload";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
 import type { JsonBodyValue } from "../../lib/value-guards";
@@ -293,6 +294,30 @@ export const answerHeldDocument: AfterErrorHook = ({ collection, error }) =>
         },
       }
     : undefined;
+
+export const answerGoneDocument: AfterErrorHook = async ({
+  collection,
+  error,
+  req,
+}) => {
+  const slug = collection?.slug;
+  const id = req.routeParams?.id;
+  const isChange = req.method === "PATCH" || req.method === "DELETE";
+
+  return error instanceof Forbidden &&
+    isChange &&
+    isSaveCheckedCollection(slug) &&
+    isString(id) &&
+    readEditingActor(req) !== null &&
+    !(await canLockDocument(req, slug, id))
+    ? {
+        status: 404,
+        response: {
+          errors: [{ message: noLongerHere(DOCUMENT_NAMES[slug]) }],
+        },
+      }
+    : undefined;
+};
 
 const noLockWrite: Access = () => false;
 

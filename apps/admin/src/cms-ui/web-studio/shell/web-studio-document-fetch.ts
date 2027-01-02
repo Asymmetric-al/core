@@ -52,7 +52,10 @@ import {
   sendDocumentSave,
 } from "./web-studio-document-save";
 import { endpoint } from "./web-studio-create-command";
-import { deletedDocument, followDelete } from "./web-studio-document-delete";
+import {
+  documentDeleteOf,
+  sendDocumentDelete,
+} from "./web-studio-document-delete";
 import { followCall } from "./web-studio-refusal-notice";
 
 /**
@@ -451,13 +454,15 @@ export function installWebStudioDocumentFetch(
     const preference = storedPreferenceKey(pathname);
 
     if (!preference) {
-      const answered = sendOwn(url, input, init);
-
-      const deleted = isWebStudioApiPath(pathname)
-        ? deletedDocument(requestMethod(input, init), pathname)
+      const deletion = isWebStudioApiPath(pathname)
+        ? documentDeleteOf(requestMethod(input, init), pathname)
         : null;
 
-      return deleted ? followDelete(deleted, answered) : answered;
+      return deletion
+        ? sendDocumentDelete(deletion, (signal) =>
+            sendOwn(url, input, { ...init, signal }),
+          )
+        : sendOwn(url, input, init);
     }
 
     return sendPreference(

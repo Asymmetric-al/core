@@ -979,7 +979,9 @@ function NativeDocumentFormBridge({
   const hasInvalidFields = useFormFields(([fields]) => hasInvalidField(fields));
   const backgroundProcessing = useFormBackgroundProcessing();
   const formInitializing = useFormInitializing();
-  const modified = useFormModified();
+  const isMarked = useFormModified();
+  const [keepsText, setKeepsText] = useState(false);
+  const modified = isMarked || keepsText;
   const processing = useFormProcessing();
   const submitted = useFormSubmitted();
 
@@ -1138,6 +1140,7 @@ function NativeDocumentFormBridge({
         <EditingNotice
           key={documentId}
           edited={{ collection: saveCheckedSlug, id: documentId }}
+          hasWords={modified}
           isSending={isSending}
           loaded={loadedSave}
           place={editingTarget}
@@ -1148,13 +1151,14 @@ function NativeDocumentFormBridge({
       <DocumentTextRecord
         deletion={deletion}
         isSending={isSending}
+        onKeep={setKeepsText}
         savedAt={updatedAt}
         saveKey={saveKey}
         textRef={documentTextRef}
       />
       <DocumentLeaveGuard
         isUnsaved={modified}
-        payloadAsksOnLinks={!studioConfig.hasDrafts}
+        payloadAsksOnLinks={isMarked && !studioConfig.hasDrafts}
       />
       {studioConfig.hasDrafts ? (
         <DocumentUndoneText

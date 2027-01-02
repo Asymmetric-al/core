@@ -213,7 +213,8 @@ export function fieldIn(root: ParentNode, name: string) {
   return input;
 }
 
-const NOTICE = /is editing this|editing this .* in another tab|^Nobody else/;
+const NOTICE =
+  /is editing this|editing this .* in another tab|^Nobody else|^This \w+ is no longer here/;
 
 export const notices = () =>
   screen.queryAllByRole("group", { hidden: true, name: NOTICE });

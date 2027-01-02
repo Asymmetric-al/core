@@ -1563,7 +1563,7 @@ describe("the media library's thumbnails (invariant 5)", () => {
 
 describe("the delete dialog says what is true at each stage (WP7 item zero, #2839 10:03)", () => {
   it.each([
-    "The image could not be deleted. Check your connection and try again.",
+    "We don’t know yet whether the image was deleted. Check your connection, then try again.",
     "We could not confirm removal from the library. Try again.",
   ])(
     "heads the failure “%s” with a heading true before and after the file is gone",

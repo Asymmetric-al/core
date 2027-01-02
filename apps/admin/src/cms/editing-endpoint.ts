@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { readEditingActor } from "./access/tenant-context";
 import { canLockDocument } from "./document-locks";
-import { EDITING_PATH, editingAnswer } from "./editor-calls";
+import { DOCUMENT_GONE, EDITING_PATH, editingAnswer } from "./editor-calls";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { requireEditingActor } from "./ports/actor-port";
 import { readEditing, takeOverEditing } from "./ports/service-port";
@@ -30,8 +30,7 @@ function answer(body: JsonBodyValue, status = 200) {
   });
 }
 
-const unavailable = () =>
-  answer({ error: "This document is unavailable." }, 404);
+const unavailable = () => answer(DOCUMENT_GONE, 404);
 
 async function editingFor(
   req: PayloadRequest,

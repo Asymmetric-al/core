@@ -1,17 +1,29 @@
 import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 
 import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
-import { isSaveCheckedCollection } from "../../../cms/stale-document";
 import {
+  DOCUMENT_NAMES,
+  isSaveCheckedCollection,
+} from "../../../cms/stale-document";
+import {
+  isGone,
   loadedSaveKey,
   noteDeletion,
+  numberQuestion,
+  readLoadedSave,
   refuseEditing,
 } from "./web-studio-loaded-save";
+import { runWithin } from "./web-studio-save-request";
 
-export function deletedDocument(
+export const DELETE_TIME_LIMIT_MS = budgetLimit("save.requestTime");
+
+type DocumentDelete = { readonly key: string; readonly name: string };
+
+export function documentDeleteOf(
   method: string,
   pathname: string,
-): string | null {
+): DocumentDelete | null {
   const [collection, id, ...rest] = pathname
     .slice(WEB_STUDIO_API_PATH.length + 1)
     .split("/");
@@ -20,32 +32,45 @@ export function deletedDocument(
     isSaveCheckedCollection(collection) &&
     id &&
     rest.length === 0
-    ? loadedSaveKey(collection, id)
+    ? { key: loadedSaveKey(collection, id), name: DOCUMENT_NAMES[collection] }
     : null;
 }
 
-export async function followDelete(
-  key: string,
-  answered: Promise<Response>,
+export const unknownDeletion = (what: string): string =>
+  `We don’t know yet whether ${what} was deleted. Check your connection, then try again.`;
+
+export async function sendDocumentDelete(
+  { key, name }: DocumentDelete,
+  send: (signal: AbortSignal) => Promise<Response>,
 ): Promise<Response> {
-  let isDeleted = false;
+  const question = numberQuestion();
   noteDeletion(key, "sent");
 
-  try {
-    const response = await answered;
-    isDeleted = response.ok;
+  const response = await runWithin(undefined, DELETE_TIME_LIMIT_MS, send);
 
-    if (
-      response.status === 423 &&
-      !response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
-    ) {
-      refuseEditing(key, "another");
-    }
+  if (response?.ok) {
+    noteDeletion(key, "done");
 
     return response;
-  } finally {
-    if (!isDeleted) {
-      noteDeletion(key, "failed");
-    }
   }
+
+  const isRefused =
+    response?.status === 423 &&
+    !response.headers.has(WEB_STUDIO_REFUSAL_HEADER);
+
+  const isNews = question >= (readLoadedSave(key)?.heard ?? 0);
+  noteDeletion(key, "failed");
+  refuseEditing(key, "another", isRefused && isNews);
+
+  return (
+    response ??
+    Response.json(
+      {
+        errors: isGone(key)
+          ? []
+          : [{ message: unknownDeletion(`this ${name}`) }],
+      },
+      { status: 503 },
+    )
+  );
 }

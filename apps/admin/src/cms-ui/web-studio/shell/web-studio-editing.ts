@@ -3,11 +3,16 @@ import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 
 import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
-import { EDITING_PATH, editingAnswer } from "../../../cms/editor-calls";
+import {
+  documentGone,
+  EDITING_PATH,
+  editingAnswer,
+} from "../../../cms/editor-calls";
 import {
   isLastQuestion,
   loadedSaveKey,
   noteEditing,
+  noteGone,
   numberQuestion,
 } from "./web-studio-loaded-save";
 import { runWithin } from "./web-studio-save-request";
@@ -29,16 +34,16 @@ async function readEditing(
   response: Response,
   question: number,
 ): Promise<Editing | null> {
-  if (!response.ok) {
-    return null;
+  const key = loadedSaveKey(collection, id);
+  const { body } = await readJsonBody(response);
+
+  if (response.status === 404 && documentGone.safeParse(body).success) {
+    noteGone(key, question);
   }
 
-  const { body } = await readJsonBody(response);
   const { data } = editingAnswer.safeParse(body);
 
-  return data
-    ? noteEditing(loadedSaveKey(collection, id), question, data)
-    : null;
+  return response.ok && data ? noteEditing(key, question, data) : null;
 }
 
 export function lookAtEditing(

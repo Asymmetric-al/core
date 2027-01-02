@@ -9,7 +9,6 @@ import {
   useDocumentDrawerContext,
   useDocumentInfo,
   useForm,
-  useFormModified,
   useRouter,
 } from "@payloadcms/ui";
 import { useEffect, useId, useRef, useState } from "react";
@@ -19,6 +18,7 @@ import { runDetached } from "../../../../../../lib/detached";
 import {
   DOCUMENT_NAMES,
   isSavedLater,
+  noLongerHere,
   STALE_DOCUMENT_CODE,
 } from "../../../../../cms/stale-document";
 import { PageConflict } from "../../../pages/document/PageConflict";
@@ -32,11 +32,13 @@ import {
   afterPendingSave,
   hasTaken,
   isElsewhere,
+  isGone,
   loadedSaveKey,
   noteNewerVersion,
   readLoadedSave,
   resumeEditing,
 } from "../../../shell/web-studio-loaded-save";
+import { KEEP_THEN_RELOAD } from "../../../shell/web-studio-save-message";
 import { runWithin } from "../../../shell/web-studio-save-request";
 import { useEditingLook } from "./use-editing-look";
 
@@ -45,6 +47,8 @@ import type { EditedDocument } from "../../../shell/web-studio-editing";
 import type { LoadedSave } from "../../../shell/web-studio-loaded-save";
 import type { DocumentText } from "./document-page-data";
 import type { RefObject } from "react";
+
+type EditingState = Editing["state"] | LoadedSave["heldBy"];
 
 type Attempt = {
   readonly busy: string | null;
@@ -71,10 +75,14 @@ const isSameEditor = (first: Editing | null, second: Editing | null) =>
   first?.state === second?.state && first?.holder === second?.holder;
 
 function whoEdits(
-  state: Editing["state"],
+  state: EditingState,
   email: string | null | undefined,
   name: string,
 ) {
+  if (state === "gone") {
+    return noLongerHere(name);
+  }
+
   if (state === "another") {
     return `${email ?? "Someone else"} is editing this ${name}.`;
   }
@@ -84,24 +92,30 @@ function whoEdits(
     : `Nobody else is editing this ${name} now.`;
 }
 
-function whatHappens(state: Editing["state"], canTakeOver: boolean) {
-  if (!isElsewhere({ state })) {
-    return [];
-  }
-
+function whatHappens(state: EditingState, canTakeOver: boolean) {
   if (state === "another_tab") {
     return canTakeOver
       ? ["If you take over, that tab can no longer save."]
       : [];
   }
 
-  return [
-    "You can read it here.",
-    ...(canTakeOver ? ["If you take over, they can no longer save."] : []),
-  ];
+  return state === "another"
+    ? [
+        "You can read it here.",
+        ...(canTakeOver ? ["If you take over, they can no longer save."] : []),
+      ]
+    : [];
 }
 
-function whatIsUnsaved(hasWords: boolean, mustReload: boolean) {
+function whatIsUnsaved(
+  state: EditingState,
+  hasWords: boolean,
+  mustReload: boolean,
+) {
+  if (state === "gone") {
+    return [hasWords ? KEEP_THEN_RELOAD : "Reload to continue."];
+  }
+
   if (mustReload) {
     return hasWords
       ? [
@@ -117,6 +131,7 @@ function whatIsUnsaved(hasWords: boolean, mustReload: boolean) {
 
 export function EditingNotice({
   edited,
+  hasWords,
   isSending,
   loaded,
   place,
@@ -124,6 +139,7 @@ export function EditingNotice({
   textRef,
 }: {
   edited: EditedDocument;
+  hasWords: boolean;
   isSending: boolean;
   loaded: LoadedSave | null;
   place: HTMLElement | null;
@@ -131,7 +147,6 @@ export function EditingNotice({
   textRef: RefObject<DocumentText>;
 }) {
   const { formRef, submit } = useForm();
-  const hasWords = useFormModified();
 
   const {
     hasSavePermission,
@@ -162,11 +177,12 @@ export function EditingNotice({
   const isHeld = loaded?.isHeld ?? false;
   const editing = loaded?.editing ?? null;
   const state = editing?.state ?? loaded?.heldBy ?? "another";
-  const isSettled = editing !== null || hasFailed || state === "another_tab";
-  const isFree = !isElsewhere({ state });
+  const isSettled = editing !== null || hasFailed || state !== "another";
+  const isFree = state === "mine" || state === "nobody";
 
   const isNewer = isNewerDraft(editing?.savedAt, loaded, hasWords);
-  const mustReload = (hasWords || isInDrawer) && isNewer;
+
+  const mustReload = state === "gone" || ((hasWords || isInDrawer) && isNewer);
 
   const mustSayNewer =
     isNewer &&
@@ -184,7 +200,7 @@ export function EditingNotice({
       ? ["We’ll check who it is again in 30 seconds."]
       : []),
     ...whatHappens(state, canTakeOver),
-    ...whatIsUnsaved(hasWords, mustReload),
+    ...whatIsUnsaved(state, hasWords, mustReload),
   ].join(" ");
 
   const text = `${who} ${more}`.trim();
@@ -340,11 +356,12 @@ export function EditingNotice({
     setAttempt({ busy, editing, problem: "" });
     announce(busy);
 
-    const problem =
+    const answer =
       (await runWithin(signal, EDITING_TIME_LIMIT_MS, (limit) =>
         afterPendingSave(key, () => transfer(limit)),
       )) ?? LOST;
 
+    const problem = isGone(key) ? "" : answer;
     const isMine = () => readLoadedSave(key)?.isHeld === false;
 
     if (
@@ -415,7 +432,7 @@ export function EditingNotice({
                   (isFree ? "Continue editing" : "Take over editing")}
               </Button>
             ) : null}
-            {hasWords ? <PageConflict {...edited} /> : null}
+            {hasWords && state !== "gone" ? <PageConflict {...edited} /> : null}
             {mustReload ? (
               <Button
                 type="button"

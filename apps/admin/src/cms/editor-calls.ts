@@ -19,6 +19,10 @@ export const editingAnswer = z.object({
 
 export type Editing = z.infer<typeof editingAnswer>;
 
+export const DOCUMENT_GONE = { error: "This document is unavailable." };
+
+export const documentGone = z.object({ error: z.literal(DOCUMENT_GONE.error) });
+
 export type EditorCall = { readonly order: number; readonly page: string };
 
 const EDITOR_CALL =

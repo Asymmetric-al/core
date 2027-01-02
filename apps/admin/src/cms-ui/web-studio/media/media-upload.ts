@@ -14,6 +14,11 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
+import {
+  DELETE_TIME_LIMIT_MS,
+  unknownDeletion,
+} from "../shell/web-studio-document-delete";
+import { runWithin } from "../shell/web-studio-save-request";
 import type { JsonBodyValue } from "../../../../lib/value-guards";
 
 const HEX_UUID =
@@ -734,15 +739,15 @@ export async function uploadMediaFile(
 }
 
 export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
-  const deleted = await attempt(() =>
-    ownApiFetch("/api/cms/media/delete", jsonPost({ assetId: id })),
+  const deleted = await runWithin(undefined, DELETE_TIME_LIMIT_MS, (signal) =>
+    ownApiFetch("/api/cms/media/delete", {
+      ...jsonPost({ assetId: id }),
+      signal,
+    }),
   );
 
   if (!deleted) {
-    return {
-      ok: false,
-      message: `The image could not be deleted. ${NO_CONNECTION}`,
-    };
+    return { ok: false, message: unknownDeletion("the image") };
   }
 
   if (!deleted.ok && deleted.status !== 404) {
@@ -752,10 +757,11 @@ export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
     };
   }
 
-  const removed = await attempt(() =>
+  const removed = await runWithin(undefined, DELETE_TIME_LIMIT_MS, (signal) =>
     fetch(withAppBasePath(REMOVE_PATH), {
       ...jsonPost({ assetId: id }),
       credentials: "same-origin",
+      signal,
     }),
   );
 

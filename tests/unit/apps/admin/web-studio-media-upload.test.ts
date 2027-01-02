@@ -866,6 +866,51 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
     expect(documentFetch).not.toHaveBeenCalled();
   });
 
+  describe("within the time limit of a save", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const unanswered = () => Promise.withResolvers<Response>().promise;
+
+    const deletedWithin = async (ms: number) => {
+      const outcome = deleteMediaFile(ASSET);
+      await vi.advanceTimersByTimeAsync(ms);
+
+      return await outcome;
+    };
+
+    it("says that nobody knows yet whether the image was deleted", async () => {
+      mediaRequests.mockImplementationOnce(unanswered);
+      await expect(deletedWithin(30_000)).resolves.toEqual({
+        ok: false,
+        message:
+          "We don’t know yet whether the image was deleted. Check your connection, then try again.",
+      });
+      expect(documentFetch).not.toHaveBeenCalled();
+    });
+
+    it("finishes the delete that was carried out without an answer", async () => {
+      mediaRequests
+        .mockImplementationOnce(unanswered)
+        .mockResolvedValueOnce(json(404, { error: "Media asset not found" }));
+      documentFetch.mockResolvedValueOnce(json(200, { id: ASSET }));
+      await deletedWithin(30_000);
+      await expect(deletedWithin(0)).resolves.toEqual({ ok: true });
+    });
+
+    it("says that only the entry in the library is left", async () => {
+      mediaRequests.mockResolvedValueOnce(
+        json(200, { assetId: ASSET, status: "deleted" }),
+      );
+      documentFetch.mockImplementationOnce(unanswered);
+      await expect(deletedWithin(30_000)).resolves.toEqual({
+        fileDeleted: true,
+        message: "We could not confirm removal from the library. Try again.",
+        ok: false,
+      });
+    });
+  });
+
   it("a delete whose record removal fails says so", async () => {
     mediaRequests.mockResolvedValueOnce(json(200, { assetId: ASSET }));
     documentFetch.mockImplementationOnce(offline);
