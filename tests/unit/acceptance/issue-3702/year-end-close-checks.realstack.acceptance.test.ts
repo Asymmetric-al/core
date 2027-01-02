@@ -355,13 +355,19 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query(asShipped);
           const now = await ledgerDefinitions(db);
-          await db.query(undoing(stack).map(migration).join("\n"));
+          await db.query(
+            [...undoing(stack).map(migration), "RESET search_path;"].join("\n"),
+          );
           const before = JSON.stringify(await ledgerDefinitions(db));
           expect(before).toContain("accounting_close_view");
           expect(before).not.toMatch(
             /bank_evidence_exceptions|accept_bank_evidence|close_year_end_exception/u,
           );
-          await db.query([...stack.map(migration), TERMS_OWNER].join("\n"));
+          await db.query(
+            [...stack.map(migration), "RESET search_path;", TERMS_OWNER].join(
+              "\n",
+            ),
+          );
           await expect(ledgerDefinitions(db)).resolves.toStrictEqual(now);
         }));
 

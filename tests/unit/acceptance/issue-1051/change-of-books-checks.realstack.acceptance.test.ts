@@ -115,6 +115,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       it("goes back and forward while no books were changed", async () => {
         await role(db, null);
+        await db.query("SET LOCAL search_path = ''");
         const now = await catalog();
         await db.query(down);
         const before = JSON.stringify(await catalog());

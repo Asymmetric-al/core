@@ -1255,6 +1255,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("goes back and forward while nothing is booked", () =>
         inTx(db, async () => {
+          await db.query("SET LOCAL search_path = ''");
           const now = await definitions();
           await db.query(down);
           const before = JSON.stringify(await definitions());
