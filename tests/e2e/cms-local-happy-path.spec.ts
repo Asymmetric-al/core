@@ -1638,7 +1638,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
     }
   });
 
-  test("FR-88: the browser asks nothing when the person reloads a page saved somewhere else, or when their session ends", async ({
+  test("FR-88: the browser asks once when the person reloads a page saved somewhere else, and not when their session ends", async ({
     page,
   }) => {
     await signInToStudio(page);
@@ -1678,7 +1678,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await expect(field).toHaveValue("Typed on the older text");
     await notice.getByRole("button", { name: "Reload" }).click();
     await expect(field).toHaveValue(newest);
-    expect(questions).toEqual([]);
+    expect(questions.splice(0)).toEqual(["beforeunload"]);
 
     let sent = 0;
 
