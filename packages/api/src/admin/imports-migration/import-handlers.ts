@@ -11,10 +11,11 @@ import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import { SEARCH_HEADER, separatorSchema } from "./import-answers";
 import type {
+  BroughtInAnswer,
   ConfirmedAnswer,
   DecidedAnswer,
   FileStartAnswer,
-  HeldRowsAnswer,
+  HeldRowsResponse,
   ImportAnswer,
   KindsAnswer,
   OutcomesAnswer,
@@ -48,6 +49,7 @@ import type { FileStart } from "./import-files";
 import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
 import type { EditResult } from "./plan-edits";
+import type { ResultsExport } from "./results-download";
 import type { Refused } from "./source-binding-ports";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { sendJob } from "./telemetry";
@@ -68,6 +70,25 @@ export interface ImportRequest extends ImportCaller {
 export interface ReviewRequest extends ReviewCaller {
   readonly request: NextRequest;
 }
+
+const CONTENT_TYPES = {
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  csv: "text/csv; charset=utf-8",
+} as const;
+
+const fileAnswer = (
+  stream: ReadableStream<Uint8Array<ArrayBuffer>>,
+  name: string,
+  form: keyof typeof CONTENT_TYPES,
+) =>
+  new NextResponse(stream, {
+    headers: {
+      "cache-control": "private, no-store",
+      "content-type": CONTENT_TYPES[form],
+      "content-disposition": `attachment; filename="${name}.${form}"`,
+      "x-content-type-options": "nosniff",
+    },
+  });
 
 const IMPORT_ADDRESS = /^\/api\/admin\/data-tools\/imports\/([^/]+)/;
 
@@ -295,6 +316,8 @@ function shownImport(
     notWritten,
     cannotConfirm,
     confirmNote,
+    ownReviews,
+    stopReviewId,
     ...view
   }: ImportView,
   hidden: boolean,
@@ -303,6 +326,7 @@ function shownImport(
 
   return {
     ...view,
+    ...(!hidden && ownReviews && { ownReviews: [...ownReviews], stopReviewId }),
     hidden,
     name: shown(view.name),
     kind: kind.label,
@@ -323,6 +347,7 @@ function shownImport(
       ...column,
       header: shown(column.header),
       modes: [...column.modes],
+      clear: column.clear && { ...column.clear, may: [...column.clear.may] },
     })),
     notWritten: [...notWritten],
     cannotConfirm: cannotConfirm ?? null,
@@ -393,13 +418,17 @@ function shownImport(
 }
 
 const shownChanges = (changes: RowsView["rows"][number]["changes"]) =>
-  changes?.map(({ label, now, inYourFile, result, note }) => ({
+  changes?.map(({ label, now, inYourFile, result, note, clears }) => ({
     label,
     now: now ?? null,
     inYourFile: inYourFile ?? null,
     result: result ?? null,
     note: note ?? null,
+    ...(clears && { clears }),
   })) ?? null;
+
+const hiddenFlag = (hidden: boolean) =>
+  hidden ? { valuesHidden: true as const } : {};
 
 const shownRow =
   (hidden: boolean) =>
@@ -517,6 +546,7 @@ export function createImportHandlers({
       command:
         | "chooseMode"
         | "chooseValue"
+        | "clearColumn"
         | "confirmColumns"
         | "confirmHeader"
         | "confirmLetters"
@@ -685,6 +715,7 @@ export function createImportHandlers({
     saveColumns: change("saveColumns"),
     saveFileChoice: change("saveFileChoice"),
     mode: change("chooseMode"),
+    clear: change("clearColumn"),
 
     async problems(asked: ImportRequest): Promise<NextResponse> {
       const page = await queries.readProblems(asked, {
@@ -771,7 +802,9 @@ export function createImportHandlers({
 
       return answerWith({
         hidden,
+        ...hiddenFlag(hidden),
         ...(!page.seesCells && { cellsWithheld: true as const }),
+        ...(page.related && { related: page.related }),
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
         notOpen: page.notOpen === undefined ? null : { ...page.notOpen },
@@ -802,17 +835,33 @@ export function createImportHandlers({
 
       const { outcome: _, ...shown } = page;
 
-      return answerWith(shown satisfies HeldRowsAnswer);
+      return answerWith(shown satisfies HeldRowsResponse);
     },
 
     async leaveOutHeldRow(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
 
-      const saved = await review.leaveOut(
-        asked,
-        { ...(await givenIn(asked.request)), importId },
-        { hidden: await hidesValues(asked.request, asked.subject) },
-      );
+      const given: JsonObject = { ...(await givenIn(asked.request)), importId };
+
+      const options = {
+        hidden: await hidesValues(asked.request, asked.subject),
+      };
+
+      if (given.choice === "bring_in") {
+        const saved = await review.bringIn(asked, given, options);
+        requireAccepted(saved);
+        sendLater(saved);
+
+        return answerWith({
+          ...savedImport(saved),
+          refused: saved.refused,
+        } satisfies BroughtInAnswer);
+      }
+
+      const saved =
+        given.choice === "stop"
+          ? await review.stop(asked, given, options)
+          : await review.leaveOut(asked, given, options);
 
       requireAccepted(saved);
 
@@ -840,15 +889,36 @@ export function createImportHandlers({
         throw refusal(result.code);
       }
 
-      return new NextResponse(result.stream, {
-        headers: {
-          "cache-control": "private, no-store",
-          "content-type":
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "content-disposition": 'attachment; filename="import-rows.xlsx"',
-          "x-content-type-options": "nosniff",
-        },
-      });
+      return fileAnswer(result.stream, "import-rows", "xlsx");
+    },
+
+    async downloadResults(
+      asked: ReviewRequest,
+      exporting: ResultsExport,
+    ): Promise<NextResponse> {
+      const { request, subject } = asked;
+
+      if (await hidesValues(request, subject)) {
+        throw refusal("access_refused");
+      }
+
+      const given = {
+        ...(await givenIn(request)),
+        importId: foundImport(request),
+      };
+
+      const result = await commands.downloadResults(
+        asked,
+        given,
+        exporting,
+        request.signal,
+      );
+
+      if (result.outcome === "refused") {
+        throw refusal(result.code);
+      }
+
+      return fileAnswer(result.stream, "import-results", result.form);
     },
 
     async editRows(asked: ReviewRequest): Promise<NextResponse> {
@@ -883,13 +953,17 @@ export function createImportHandlers({
 
       const decision = { ...given, importId };
 
-      const result = await requireCurrent(
-        asked,
-        decision,
-        given.row === undefined
-          ? await commands.decideReason(asked, decision)
-          : await commands.decideRow(asked, decision),
-      );
+      const decide = () => {
+        if (given.keepsAddress === true) {
+          return commands.decideHolder(asked, decision);
+        }
+
+        return given.row === undefined
+          ? commands.decideReason(asked, decision)
+          : commands.decideRow(asked, decision);
+      };
+
+      const result = await requireCurrent(asked, decision, await decide());
 
       return answerWith({
         importId: result.import.id,
@@ -969,15 +1043,22 @@ export function createImportHandlers({
     },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {
-      const page = await queries.readOutcomes(asked, {
-        importId: foundImport(asked.request),
-        outcome: asked.request.nextUrl.searchParams.get("outcome"),
-        afterRow: afterRowOf(asked.request),
-      });
+      const hidden = await hidesValues(asked.request, asked.subject);
+
+      const page = await queries.readOutcomes(
+        asked,
+        {
+          importId: foundImport(asked.request),
+          outcome: asked.request.nextUrl.searchParams.get("outcome"),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden },
+      );
 
       requireAccepted(page);
 
       return answerWith({
+        ...hiddenFlag(hidden),
         rows: page.rows.map(
           ({ row, happened, nextStep, notes, duplicate }) => ({
             row,

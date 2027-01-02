@@ -1,8 +1,10 @@
+import { loadFieldPolicies } from "../../field-policies/reader";
 import type { ReviewPerson } from "../../identity/tenant-guard";
 import { accessSubject } from "./data-tools-access";
 import { importPorts } from "./import-bindings";
 import { createImportHandlers } from "./import-handlers";
 import { refusal } from "./outcome-codes";
+import { RESULTS_RECORD } from "./results-record";
 import { withImportsOperation } from "./with-imports-operation";
 import type { ImportsOperationContext } from "./with-imports-operation";
 
@@ -163,6 +165,16 @@ export const mode = withImportsOperation(
     }),
 );
 
+export const clear = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().clear({
+      assignment: reviewPerson(auth),
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const plan = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().plan({
@@ -233,6 +245,32 @@ export const downloadRows = withImportsOperation(
       },
       audit,
     ),
+);
+
+export const downloadResults = withImportsOperation(
+  async ({ auth, request, sessionClient, audit }) => {
+    const { assignment } = auth;
+    const person = reviewPerson(auth);
+
+    if (!assignment) {
+      throw refusal("access_refused");
+    }
+
+    return await handlers().downloadResults(
+      {
+        subject: accessSubject(auth),
+        assignment: person,
+        request,
+        client: sessionClient,
+      },
+      {
+        assignment,
+        audit,
+        policies: async () =>
+          await loadFieldPolicies({ sessionClient, ...RESULTS_RECORD }),
+      },
+    );
+  },
 );
 
 export const editRows = withImportsOperation(

@@ -89,7 +89,15 @@ export async function listRealWorld(
         const starter = tenant === "B" ? other : starters[by];
         const updates = filledIn + notFilledIn;
 
+        const reversible =
+          (kind === "people_import" || kind === "gift_file") &&
+          (status === "done" ||
+            (status === "needs_attention" && added + filledIn > 0));
+
         const row = {
+          reversal_deadline: reversible
+            ? new Date(Date.parse(at) + 720 * 3_600_000).toISOString()
+            : null,
           tenant_id: world[tenant],
           id,
           kind,
