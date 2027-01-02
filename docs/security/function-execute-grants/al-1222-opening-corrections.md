@@ -37,4 +37,7 @@ manifest head, authority and proved account changes) and `successor_sha256`
 (stored internally on `private.field_account_opening_successors`, never
 returned to any caller). Only a holder of `field_accounts.correct_opening`
 receives `reviewedSha256`, alongside the exact same gift and account changes
-in plain form in the same response.
+in plain form in the same response. `read_own_support_accounts` reaches
+`private.field_account_correction_root` through
+`private.field_account_live_balance` to exclude pre-opening shares from the
+waiting count, and returns no digest to the caller.

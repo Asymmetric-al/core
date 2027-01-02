@@ -210,6 +210,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "read_field_account_readiness",
   "read_field_records",
   "read_import_batch",
+  "read_own_support_accounts",
   "read_public_old_address",
   "read_public_release",
   "read_public_site",
