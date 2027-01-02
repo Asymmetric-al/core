@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
-  ArchiveSourceChangedError,
+  ArchiveImpossibleError,
   beginArchive,
   buildNextPart,
   planArchive,
@@ -105,7 +105,19 @@ describe("AL-2683: the archive of an organization export", () => {
     });
 
     await expect(build(storage, entries)).rejects.toThrow(
-      ArchiveSourceChangedError,
+      ArchiveImpossibleError,
+    );
+  });
+
+  it("keeps its layout, so an export that began before a release can finish after it", async () => {
+    const storage = new MemoryExportStorage();
+
+    const archive = await build(storage, [
+      fileEntry(storage, ["a/one.png", "a/../two.png", "a/three.png"]),
+    ]);
+
+    expect(sha256(archive)).toBe(
+      "9171fbc1e1393441fb2856774a3ab0206d060a86aa4adcde136eb5102e89b85b",
     );
   });
 
@@ -115,7 +127,7 @@ describe("AL-2683: the archive of an organization export", () => {
     storage.objects.clear();
 
     await expect(build(storage, entries)).rejects.toThrow(
-      ArchiveSourceChangedError,
+      ArchiveImpossibleError,
     );
   });
 

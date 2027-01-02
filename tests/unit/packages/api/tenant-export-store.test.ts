@@ -1,7 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
+import { rememberRangeReplies } from "@asym/database/supabase/range-replies";
 import type { Database } from "@asym/database/types";
 import { describe, expect, it } from "vitest";
 
+import { StoredFileChangedError } from "../../../../packages/api/src/storage/private-file-store";
 import { createTenantExportStorage } from "../../../../packages/api/src/storage/tenant-export-store";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
@@ -152,25 +154,50 @@ describe("AL-2683: the storage of organization exports", () => {
       "service-key",
       {
         global: {
-          fetch: async (input, init) => {
+          fetch: rememberRangeReplies(async (input, init) => {
             ranges.push(new Request(input, init).headers.get("range"));
 
-            return new Response("bytes", { status: 206 });
-          },
+            return new Response("bytes", {
+              status: 206,
+              headers: { "content-range": "bytes 100-249/300" },
+            });
+          }),
         },
       },
     );
 
     const store = createTenantExportStorage(client);
     const key = `${TENANT}/b.pdf`;
-    await store.read("gift-files", key, TENANT, { from: 100, to: 250 });
+    await store.read("gift-files", key, TENANT, {
+      from: 100,
+      to: 250,
+      size: 300,
+    });
     await store.read("gift-files", key, TENANT);
 
     expect(ranges).toEqual(["bytes=100-249", null]);
   });
 
+  it("refuses a range from a client that does not keep Storage's reply", async () => {
+    const { store } = storeThatAnswers(
+      () =>
+        new Response("bytes", {
+          status: 206,
+          headers: { "content-range": "bytes 0-4/5" },
+        }),
+    );
+
+    await expect(
+      store.read("gift-files", `${TENANT}/b.pdf`, TENANT, {
+        from: 0,
+        to: 5,
+        size: 5,
+      }),
+    ).rejects.toThrow("File storage is unavailable");
+  });
+
   it.each([400, 416])(
-    "answers no bytes for a range past the end of a shorter object (HTTP %i)",
+    "says the object changed when a range lies past its end (HTTP %i)",
     async (status) => {
       const { store } = storeThatAnswers(() =>
         Response.json(
@@ -183,12 +210,13 @@ describe("AL-2683: the storage of organization exports", () => {
         ),
       );
 
-      const body = await store.read("gift-files", `${TENANT}/b.pdf`, TENANT, {
-        from: 100,
-        to: 250,
-      });
-
-      await expect(new Response(body).text()).resolves.toBe("");
+      await expect(
+        store.read("gift-files", `${TENANT}/b.pdf`, TENANT, {
+          from: 100,
+          to: 250,
+          size: 300,
+        }),
+      ).rejects.toThrow(StoredFileChangedError);
       await expect(
         store.read("gift-files", `${TENANT}/b.pdf`, TENANT),
       ).rejects.toThrow("File storage is unavailable");

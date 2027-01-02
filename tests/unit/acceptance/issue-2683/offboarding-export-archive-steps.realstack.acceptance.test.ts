@@ -14,36 +14,34 @@ import {
 } from "vitest";
 import { z } from "zod";
 
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
-import { readColumn } from "../../../fixtures/pg-results";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 import { createCheckedFetch } from "../../packages/api/checked-fetch";
 import { OffboardingWorld, offboardingEnv } from "./offboarding-export-harness";
 
 const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const ARCHIVE = "archive:tar:000001";
-const LIMIT = 400_000;
+const LIMIT = 400_010;
 
 const digest = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
 const savedProgress = z.object({
-  plan: z
-    .object({ byteSize: z.number(), partBytes: z.number() })
-    .catchall(z.json()),
+  size: z.number(),
+  parts: z.array(
+    z.object({
+      index: z.number(),
+      key: z.string(),
+      bytes: z.number(),
+      sha256: z.string(),
+    }),
+  ),
   progress: z.looseObject({
-    completedParts: z.array(
-      z.object({
-        index: z.number(),
-        key: z.string(),
-        bytes: z.number(),
-        sha256: z.string(),
-      }),
-    ),
     nextPartIndex: z.number(),
-    totalBytesWritten: z.number(),
+    bytesWritten: z.number(),
   }),
 });
 
@@ -112,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function saved(exportId: string) {
       const { rows } = await db.query(
-        `select archive_plan as plan, archive_progress as progress
+        `select archive_part_size_bytes as size, archive_parts as parts, archive_progress as progress
            from private.tenant_offboarding_export_steps
           where export_id = $1 and kind = 'archive'`,
         [exportId],
@@ -264,15 +262,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer.step).toEqual({ name: ARCHIVE, recorded: true });
 
         const parts = world.archiveParts("TA", exportId);
-        const { plan, progress } = await saved(exportId);
-        expect(plan.partBytes).toBe(LIMIT);
+        const { size, parts: recorded, progress } = await saved(exportId);
+        expect(size).toBe(LIMIT);
         expect(progress).toMatchObject({
           nextPartIndex: parts.length + 1,
-          totalBytesWritten: parts.length * LIMIT,
+          bytesWritten: parts.length * LIMIT,
         });
-        expect(progress.completedParts.map(({ sha256 }) => sha256)).toEqual(
-          parts.map(digest),
-        );
+        expect(recorded.map(({ sha256 }) => sha256)).toEqual(parts.map(digest));
         answer = await world.stepped(operator, exportId);
       }
 
@@ -369,99 +365,431 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("keeps the first plan, and takes one further part at a time", async () => {
-      const { operator, exportId } = await startedLarge();
-      await untilPartStored(operator, exportId);
-      const { plan, progress } = await saved(exportId);
+    async function attempt(
+      operator: string,
+      sql: string,
+      values: unknown[],
+      keep = false,
+    ) {
+      await db.query("savepoint attempt");
 
-      await db.query("select set_config('request.jwt.claims', $1, true)", [
-        JSON.stringify({
-          sub: world.uuid("UOP"),
-          role: "authenticated",
-          aal: "aal2",
-          session_id: operator,
-        }),
-      ]);
+      try {
+        await db.query("select set_config('request.jwt.claims', $1, true)", [
+          JSON.stringify({
+            sub: world.uuid("UOP"),
+            role: "authenticated",
+            aal: "aal2",
+            session_id: operator,
+          }),
+        ]);
+        await db.query("set local role authenticated");
+        await db.query(sql, values);
+        await db.query("reset role");
 
+        if (!keep) {
+          await db.query("rollback to savepoint attempt");
+        }
+
+        return "accepted";
+      } catch (error) {
+        await db.query("rollback to savepoint attempt");
+
+        return z.looseObject({ code: z.string() }).parse(error).code;
+      }
+    }
+
+    async function archiveClaim(exportId: string) {
       const { rows } = await db.query(
         "select claim_id from private.tenant_offboarding_export_steps where export_id = $1 and kind = 'archive'",
         [exportId],
       );
 
-      const claim = readColumn(rows[0], "claim_id");
+      return readText(readColumn(rows[0], "claim_id"));
+    }
 
-      const refusal = async (sql: string, values: unknown[]) => {
-        await db.query("savepoint refused");
+    const SAVE = `select public.save_tenant_offboarding_archive(
+      p_export_id => $1, p_claim_id => $2, p_part => $3, p_progress => $4)`;
 
-        try {
-          await db.query(sql, values);
+    async function listedByFinishedSteps(exportId: string) {
+      const { rows } = await db.query(
+        `select 'tenant-exports/' || s.storage_key as name
+           from private.tenant_offboarding_export_steps as s
+          where s.export_id = $1 and s.kind = 'rows' and s.row_count > 0
+         union
+         select (f.value ->> 'bucket') || '/' || (f.value ->> 'key')
+           from private.tenant_offboarding_export_steps as s
+          cross join lateral jsonb_array_elements(s.files) as f (value)
+          where s.export_id = $1 and f.value -> 'missing' = 'false'`,
+        [exportId],
+      );
 
-          return "accepted";
-        } catch (error) {
-          return z.looseObject({ code: z.string() }).parse(error).code;
-        } finally {
-          await db.query("rollback to savepoint refused");
-        }
+      return rows.map((row) => readText(readColumn(row, "name"))).toSorted();
+    }
+
+    it("never stores or reads a plan an operator sends, so no unlisted private file joins the archive", async () => {
+      const tenantId = world.uuid("TA");
+      const bytes = Buffer.from("Words of a sealed Member Care file");
+      const key = `${tenantId}/${world.uuid("UADM2")}`;
+      world.storage.put({ bucket: "private-files", key, bytes });
+
+      const { operator, exportId } = await startedLarge();
+      const before = await untilArchive(operator, exportId);
+      await attempt(
+        operator,
+        "select public.claim_tenant_offboarding_step($1)",
+        [exportId],
+        true,
+      );
+      const claim = await archiveClaim(exportId);
+
+      const text = "{}";
+
+      const forged = {
+        partBytes: LIMIT,
+        writtenAt: 0,
+        byteSize: 512 * 6,
+        members: [
+          {
+            path: "manifest.json",
+            byteSize: text.length,
+            sha256: digest(Buffer.from(text)),
+            offset: 0,
+            content: text,
+          },
+          {
+            path: "files/private-files/secret",
+            byteSize: bytes.byteLength,
+            sha256: digest(bytes),
+            offset: 1024,
+            bucket: "private-files",
+            key,
+          },
+        ],
       };
 
-      const save = async (newPlan: Json, newProgress: Json, by = claim) =>
-        await refusal(
-          "select public.save_tenant_offboarding_archive($1, $2, $3, $4)",
+      const outcomes = [
+        await attempt(
+          operator,
+          `select public.save_tenant_offboarding_archive(
+             p_export_id => $1, p_claim_id => $2, p_plan => $3, p_progress => null)`,
+          [exportId, claim, JSON.stringify(forged)],
+          true,
+        ),
+        await attempt(
+          operator,
+          SAVE,
           [
             exportId,
-            by,
-            newPlan === null ? null : JSON.stringify(newPlan),
-            newProgress === null ? null : JSON.stringify(newProgress),
+            claim,
+            JSON.stringify({
+              index: 1,
+              key,
+              bytes: LIMIT,
+              sha256: digest(bytes),
+            }),
+            JSON.stringify(progressAt(1)),
           ],
-        );
-
-      const part = (index: number) => ({
-        index,
-        key: `${world.uuid("TA")}/${exportId}/archive.part-0000${index}.bin`,
-        bytes: 10,
-        sha256: "a".repeat(64),
-      });
-
-      const after = (parts: Json[], bytes: number) => ({
-        completedParts: [...progress.completedParts, ...parts],
-        totalBytesWritten: progress.totalBytesWritten + bytes,
-      });
-
-      await expect(save(plan, null)).resolves.toBe("22023");
-      await expect(save(null, null)).resolves.toBe("22023");
-      await expect(save(null, after([part(2), part(3)], 20))).resolves.toBe(
-        "22023",
-      );
-      await expect(save(null, after([], 0))).resolves.toBe("22023");
-      await expect(save(null, after([part(2)], 11))).resolves.toBe("22023");
-      await expect(
-        save(null, {
-          completedParts: [part(1), part(2)],
-          totalBytesWritten: 20,
-        }),
-      ).resolves.toBe("22023");
-      await expect(
-        save(null, after([part(2)], 10), world.uuid("UOP")),
-      ).resolves.toBe("55000");
-      await expect(save(null, after([part(2)], 10))).resolves.toBe("accepted");
-
-      const finish = async (parts: Json[], size: number) =>
-        await refusal(
-          "select public.finish_tenant_offboarding_step($1, $2, $3, $4, null, $5, null)",
-          [exportId, claim, "b".repeat(64), size, JSON.stringify(parts)],
-        );
-
-      await expect(
-        finish([part(1), part(2)], 20),
-        "other parts than those saved",
-      ).resolves.toBe("22023");
-      await expect(
-        finish(
-          [...progress.completedParts, part(2)],
-          progress.totalBytesWritten + 10,
+          true,
         ),
-        "an archive shorter than its plan",
-      ).resolves.toBe("22023");
+        await attempt(
+          operator,
+          SAVE,
+          [
+            exportId,
+            claim,
+            JSON.stringify(partAt(exportId, 1)),
+            JSON.stringify({ ...progressAt(1), plan: forged }),
+          ],
+          true,
+        ),
+      ];
+
+      await world.runUntilDone(operator, exportId);
+      const archive = world.archive("TA", exportId).toString("latin1");
+
+      expect(archive).not.toContain("sealed Member Care file");
+      expect(world.storage.reads).not.toContain(`private-files/${key}`);
+      expect(
+        [
+          ...new Set(
+            world.storage.ranges.slice(before).map(({ name }) => name),
+          ),
+        ].toSorted(),
+      ).toEqual(await listedByFinishedSteps(exportId));
+      expect(outcomes).toEqual(["42883", "22023", "22023"]);
+      await expect(world.list(operator)).resolves.toMatchObject([
+        { status: "ready" },
+      ]);
+    });
+
+    const partAt = (
+      exportId: string,
+      index: number,
+      changes: JsonObject = {},
+    ) => ({
+      index,
+      key: `${world.uuid("TA")}/${exportId}/archive.part-0000${index}.bin`,
+      bytes: LIMIT,
+      sha256: "a".repeat(64),
+      ...changes,
+    });
+
+    const stateAt = (totalBytes: number, changes: JsonObject = {}) => ({
+      h: [0, 1, 2, 3, 4, 5, 6, 4_294_967_295],
+      totalBytes,
+      tailHex: "0f".repeat(totalBytes % 64),
+      ...changes,
+    });
+
+    const progressAt = (parts: number, changes: JsonObject = {}) => ({
+      nextPartIndex: parts + 1,
+      bytesWritten: parts * LIMIT,
+      sha256State: stateAt(parts * LIMIT),
+      entrySha256State: null,
+      ...changes,
+    });
+
+    it("refuses every part or position that is not the next one, whole, and carries on", async () => {
+      const { operator, exportId } = await startedLarge();
+      await untilPartStored(operator, exportId);
+      const claim = await archiveClaim(exportId);
+
+      const save = async (part: Json, progress: Json, by = claim) =>
+        await attempt(operator, SAVE, [
+          exportId,
+          by,
+          part === null ? null : JSON.stringify(part),
+          progress === null ? null : JSON.stringify(progress),
+        ]);
+
+      const part = (changes: JsonObject = {}, index = 2) =>
+        partAt(exportId, index, changes);
+
+      const written = LIMIT * 2;
+
+      await expect(save(part(), progressAt(2))).resolves.toBe("accepted");
+      await expect(
+        save(part(), progressAt(2, { entrySha256State: stateAt(written - 1) })),
+      ).resolves.toBe("accepted");
+      await expect(
+        save(part(), progressAt(2), world.uuid("UOP")),
+      ).resolves.toBe("55000");
+
+      const parts: [string, Json][] = [
+        ["nothing", null],
+        ["an empty object", {}],
+        ["a list", [part()]],
+        ["the first part again", part({}, 1)],
+        ["a part too far on", part({}, 3)],
+        ["a wrong number for its key", part({ index: 3 })],
+        ["a short key", part({ key: "archive.part-00002.bin" })],
+        [
+          "another organization's key",
+          part({
+            key: `${world.uuid("TB")}/${exportId}/archive.part-00002.bin`,
+          }),
+        ],
+        ["a row page's key", part({ key: `${world.uuid("TA")}/x.ndjson` })],
+        ["no bytes", part({ bytes: 0 })],
+        ["fewer bytes than a part has", part({ bytes: LIMIT - 1 })],
+        ["more bytes than a part has", part({ bytes: LIMIT + 1 })],
+        ["bytes as text", part({ bytes: String(LIMIT) })],
+        ["a short digest", part({ sha256: "abc" })],
+        ["a digest in capitals", part({ sha256: "A".repeat(64) })],
+        ["no digest", part({ sha256: null })],
+        ["an extra field", part({ bucket: "private-files" })],
+      ];
+
+      for (const [name, sent] of parts) {
+        await expect(save(sent, progressAt(2)), name).resolves.toBe("22023");
+      }
+
+      const state = (changes: JsonObject) =>
+        progressAt(2, { sha256State: stateAt(written, changes) });
+
+      const words = stateAt(0).h;
+
+      const positions: [string, Json][] = [
+        ["nothing", null],
+        ["a size alone", { byteSize: 1 }],
+        ["text", "garbage"],
+        ["a list", []],
+        ["the same part number", progressAt(2, { nextPartIndex: 2 })],
+        ["a part number as text", progressAt(2, { nextPartIndex: "3" })],
+        ["other bytes written", progressAt(2, { bytesWritten: written - 1 })],
+        ["bytes written as text", progressAt(2, { bytesWritten: "1" })],
+        ["an extra field", progressAt(2, { completedParts: [] })],
+        ["no digest state", progressAt(2, { sha256State: null })],
+        ["a digest state that is text", progressAt(2, { sha256State: "x" })],
+        ["seven words", state({ h: words.slice(1) })],
+        ["nine words", state({ h: [...words, 1] })],
+        ["a word above 32 bits", state({ h: [...words.slice(1), 2 ** 32] })],
+        ["a negative word", state({ h: [...words.slice(1), -1] })],
+        ["a broken word", state({ h: [...words.slice(1), 1.5] })],
+        ["a word as text", state({ h: [...words.slice(1), "1"] })],
+        ["words that are no list", state({ h: {} })],
+        ["another total", state({ totalBytes: written - 64 })],
+        ["a total as text", state({ totalBytes: String(written) })],
+        ["no tail", state({ tailHex: "" })],
+        ["a long tail", state({ tailHex: "00".repeat(64 + (written % 64)) })],
+        [
+          "a tail that is not hex",
+          state({ tailHex: "zz".repeat(written % 64) }),
+        ],
+        ["a tail that is a number", state({ tailHex: 12 })],
+        ["an extra field in the state", state({ plan: {} })],
+        [
+          "a file's state that is text",
+          progressAt(2, { entrySha256State: "x" }),
+        ],
+        ["a file's empty state", progressAt(2, { entrySha256State: {} })],
+        [
+          "a file read further than the archive",
+          progressAt(2, { entrySha256State: stateAt(written + 1) }),
+        ],
+        [
+          "a file read to a negative place",
+          progressAt(2, { entrySha256State: stateAt(0, { totalBytes: -1 }) }),
+        ],
+        [
+          "a file's tail of another length",
+          progressAt(2, { entrySha256State: stateAt(65, { tailHex: "" }) }),
+        ],
+      ];
+
+      for (const [name, sent] of positions) {
+        await expect(save(part(), sent), name).resolves.toBe("22023");
+      }
+
+      const missing = Object.keys(progressAt(2)).map((name) =>
+        Object.fromEntries(
+          Object.entries(progressAt(2)).filter(([other]) => other !== name),
+        ),
+      );
+
+      for (const sent of missing) {
+        await expect(
+          save(part(), sent),
+          JSON.stringify(Object.keys(sent)),
+        ).resolves.toBe("22023");
+      }
+
+      const { parts: first } = await saved(exportId);
+
+      const finish = async (sent: Json, size: number) =>
+        await attempt(
+          operator,
+          "select public.finish_tenant_offboarding_step($1, $2, $3, $4, null, $5, null)",
+          [exportId, claim, "b".repeat(64), size, JSON.stringify(sent)],
+        );
+
+      const last = part({ bytes: 10 });
+
+      await expect(finish([...first, last], LIMIT + 10)).resolves.toBe(
+        "accepted",
+      );
+
+      const endings: [string, Json, number][] = [
+        ["nothing", null, LIMIT],
+        ["no further part", first, LIMIT],
+        ["other parts than those saved", [part({}, 1), last], LIMIT + 10],
+        ["another size", [...first, last], LIMIT + 11],
+        [
+          "a last part above the part size",
+          [...first, part({ bytes: LIMIT + 1 })],
+          LIMIT * 2 + 1,
+        ],
+        [
+          "two further parts",
+          [...first, part(), part({ bytes: 10 }, 3)],
+          LIMIT * 2 + 10,
+        ],
+      ];
+
+      for (const [name, sent, size] of endings) {
+        await expect(finish(sent, size), name).resolves.toBe("22023");
+      }
+
+      await world.runUntilDone(operator, exportId);
+      await expect(world.list(operator)).resolves.toMatchObject([
+        {
+          status: "ready",
+          archiveSha256: digest(world.archive("TA", exportId)),
+        },
+      ]);
+    });
+
+    it("fixes parts of 32 MiB at the first claim, and keeps that size", async () => {
+      await world.close("TA");
+      const operator = await world.operator();
+      const { exportId } = await world.started(operator);
+      await untilArchive(operator, exportId);
+
+      const claim = async () =>
+        await attempt(
+          operator,
+          "select public.claim_tenant_offboarding_step($1)",
+          [exportId],
+          true,
+        );
+
+      const size = async () => {
+        const { rows } = await db.query(
+          "select archive_part_size_bytes as size from private.tenant_offboarding_export_steps where export_id = $1 and kind = 'archive'",
+          [exportId],
+        );
+
+        return readColumn(rows[0], "size");
+      };
+
+      const change = async (bytes: number) =>
+        await db.query(
+          "update private.tenant_offboarding_export_steps set archive_part_size_bytes = $2 where export_id = $1 and kind = 'archive'",
+          [exportId, bytes],
+        );
+
+      await expect(claim()).resolves.toBe("accepted");
+      await expect(size()).resolves.toBe(33_554_432);
+
+      await change(LIMIT);
+      await expect(claim()).resolves.toBe("accepted");
+      await expect(size()).resolves.toBe(LIMIT);
+
+      for (const bytes of [0, 52_428_801]) {
+        await db.query("savepoint size");
+        await expect(change(bytes)).rejects.toMatchObject({ code: "23514" });
+        await db.query("rollback to savepoint size");
+      }
+    });
+
+    it("fails for good, and frees the organization for a new export, when a saved position fits no file", async () => {
+      const { operator, exportId } = await startedLarge();
+      await untilPartStored(operator, exportId);
+      const claim = await archiveClaim(exportId);
+
+      await expect(
+        attempt(
+          operator,
+          SAVE,
+          [
+            exportId,
+            claim,
+            JSON.stringify(partAt(exportId, 2)),
+            JSON.stringify(progressAt(2, { entrySha256State: stateAt(1) })),
+          ],
+          true,
+        ),
+      ).resolves.toBe("accepted");
+
+      await world.runUntilDone(operator, exportId);
+      await expect(world.list(operator)).resolves.toMatchObject([
+        {
+          status: "failed",
+          failureReason:
+            "the saved position does not fit the files of this archive",
+        },
+      ]);
+      await world.started(operator, { idempotencyKey: "offboard-2" });
     });
   },
 );

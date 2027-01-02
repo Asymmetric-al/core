@@ -45,8 +45,8 @@ const finishSchema = z.object({
 type Finish = z.infer<typeof finishSchema>;
 
 const saveSchema = z.object({
-  p_plan: z.json().nullable(),
-  p_progress: z.looseObject({ nextPartIndex: z.number() }).nullable(),
+  p_part: z.json(),
+  p_progress: z.looseObject({ nextPartIndex: z.number() }),
 });
 
 function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
@@ -70,8 +70,8 @@ function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
 
   const finishes: Finish[] = [];
   const saves: string[] = [];
-  let plan: z.infer<typeof saveSchema>["p_plan"] = null;
-  let progress: z.infer<typeof saveSchema>["p_progress"] = null;
+  const parts: z.infer<typeof saveSchema>["p_part"][] = [];
+  let progress: z.infer<typeof saveSchema>["p_progress"] | null = null;
 
   const rpc = async (name: string, args: unknown) => {
     if (name === "claim_tenant_offboarding_step") {
@@ -84,7 +84,8 @@ function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
             claimId: CLAIM,
             name: "archive:tar:000001",
             manifest: MANIFEST,
-            plan,
+            partSizeBytes: limit,
+            parts,
             progress,
           },
         },
@@ -95,9 +96,9 @@ function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
     if (name === "save_tenant_offboarding_archive") {
       const sent = JSON.stringify(args);
       const saved = saveSchema.parse(JSON.parse(sent));
-      plan ??= saved.p_plan;
+      parts.push(saved.p_part);
       progress = saved.p_progress;
-      saves.push(progress ? `part ${progress.nextPartIndex - 1}` : "plan");
+      saves.push(`part ${progress.nextPartIndex - 1}`);
 
       return { data: { status: "running", saved: true }, error: null };
     }
@@ -121,7 +122,6 @@ function exportOf(files: { key: string; bytes: Buffer }[], limit = LIMIT) {
       client: { rpc },
       storage,
       exportId: EXPORT_ID,
-      maxPartBytes: limit,
     });
 
     return { outcome, finish: finishes.at(-1) };
@@ -308,10 +308,9 @@ describe("AL-2683: an archive larger than one Storage object may be", () => {
     const { outcome, finish } = await step();
     expect(outcome.status).toBe("ready");
     expect(finish?.p_sha256).toBe(sha256(await whole()));
-    expect(saves).toEqual([
-      "plan",
-      ...Array.from({ length: parts - 1 }, (_part, n) => `part ${n + 1}`),
-    ]);
+    expect(saves).toEqual(
+      Array.from({ length: parts - 1 }, (_part, n) => `part ${n + 1}`),
+    );
 
     const readOf = (name: string) =>
       storage.ranges
@@ -387,17 +386,6 @@ describe("AL-2683: an archive larger than one Storage object may be", () => {
       );
     },
   );
-
-  it("does not blame the file when Storage ignores the range it was asked for", async () => {
-    const { storage, step } = exportOf([picture("one.png", 9000)]);
-    const read = storage.read.bind(storage);
-
-    vi.spyOn(storage, "read").mockImplementation(
-      async (bucket, key, tenantId) => await read(bucket, key, tenantId),
-    );
-
-    await expect(step()).rejects.toThrow("more than the bytes");
-  });
 
   it("uses one part, recorded the same way, when the archive fits", async () => {
     const { storage, run, whole } = exportOf([picture("one.png", 10)]);

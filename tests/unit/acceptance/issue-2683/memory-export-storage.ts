@@ -1,3 +1,4 @@
+import { StoredFileChangedError } from "../../../../packages/api/src/storage/private-file-store";
 import type { ByteRange } from "../../../../packages/api/src/storage/private-file-store";
 import type { TenantExportStorage } from "../../../../packages/api/src/storage/tenant-export-store";
 
@@ -21,7 +22,7 @@ export class MemoryExportStorage implements TenantExportStorage {
   readonly objects = new Map<string, Buffer>();
   readonly writes: string[] = [];
   readonly reads: string[] = [];
-  readonly ranges: (ByteRange & { name: string })[] = [];
+  readonly ranges: { name: string; from: number; to: number }[] = [];
   beforeWrite: ((key: string) => Promise<void>) | null = null;
   objectLimit: number;
 
@@ -45,6 +46,10 @@ export class MemoryExportStorage implements TenantExportStorage {
 
     if (!bytes) {
       return null;
+    }
+
+    if (range && range.size !== bytes.byteLength) {
+      throw new StoredFileChangedError("A stored file has another size.");
     }
 
     const { from, to } = range ?? { from: 0, to: bytes.byteLength };

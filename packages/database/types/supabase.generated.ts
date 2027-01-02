@@ -28633,7 +28633,7 @@ export type Database = {
         Args: {
           p_claim_id: string | null;
           p_export_id: string | null;
-          p_plan: Json | null;
+          p_part: Json | null;
           p_progress: Json | null;
         };
         Returns: Json;

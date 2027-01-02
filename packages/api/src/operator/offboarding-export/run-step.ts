@@ -14,7 +14,7 @@ import type {
 import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
 import {
-  ArchiveSourceChangedError,
+  ArchiveImpossibleError,
   beginArchive,
   buildNextPart,
   measureBytes,
@@ -28,14 +28,11 @@ import {
 } from "./contract";
 import type {
   ArchivePart,
-  ArchivePlan,
   ArchiveProgress,
   OffboardingEntry,
   OffboardingStep,
 } from "./contract";
 import { ResumableSha256 } from "./resumable-sha256";
-
-export const MAX_ARCHIVE_PART_BYTES = 32 * 1024 * 1024;
 
 const ENTRIES_PAGE = 200;
 
@@ -56,14 +53,13 @@ interface StepResult {
   )[];
   parts?: ArchivePart[];
   problem?: string;
-  progress?: ArchiveProgress;
+  saved?: { part: ArchivePart; progress: ArchiveProgress };
 }
 
 export interface StepRun {
   client: ExportClient;
   storage: TenantExportStorage;
   exportId: string;
-  maxPartBytes?: number;
 }
 
 export class OffboardingCommandError extends Error {
@@ -192,106 +188,64 @@ async function storePart(
   return found?.sha256 === part.sha256 ? part : null;
 }
 
-async function saveArchive(
-  { client, exportId }: StepRun,
-  claimId: string,
-  saved: { plan: ArchivePlan } | { progress: ArchiveProgress },
-) {
-  return commandAnswer(
-    await client.rpc("save_tenant_offboarding_archive", {
-      p_export_id: exportId,
-      p_claim_id: claimId,
-      p_plan: "plan" in saved ? saved.plan : null,
-      p_progress: "progress" in saved ? saved.progress : null,
-    }),
-    savedAnswerSchema,
-  );
-}
-
-async function fixPlan(
+async function storeNextPart(
   run: StepRun,
   step: StepOf<"archive">,
-): Promise<ArchivePlan | null> {
+  tenantId: string,
+): Promise<StepResult | null> {
   const entries = await readEntries(run);
 
   if (!entries) {
     return null;
   }
 
-  const plan = planArchive(
-    step.manifest,
-    entries,
-    run.maxPartBytes ?? MAX_ARCHIVE_PART_BYTES,
+  const plan = planArchive(step.manifest, entries, step.partSizeBytes);
+  const progress = step.progress ?? beginArchive();
+  const index = progress.nextPartIndex;
+  const built = await buildNextPart(run.storage, tenantId, plan, progress);
+
+  const part = await storePart(
+    run,
+    { tenantId, exportId: run.exportId },
+    index,
+    built.bytes,
   );
 
-  const { saved } = await saveArchive(run, step.claimId, { plan });
+  if (!part) {
+    throw new ArchiveImpossibleError(
+      "another archive is stored under this export",
+    );
+  }
 
-  return saved ? plan : null;
+  const { bytesWritten, sha256State } = built.next;
+
+  if (bytesWritten < plan.byteSize) {
+    return {
+      saved: { part, progress: { ...built.next, nextPartIndex: index + 1 } },
+    };
+  }
+
+  return {
+    sha256: new ResumableSha256(sha256State).digestHex(),
+    byteSize: plan.byteSize,
+    parts: [...step.parts, part],
+  };
 }
 
-async function buildPart(
+async function buildArchive(
   run: StepRun,
+  step: StepOf<"archive">,
   tenantId: string,
-  plan: ArchivePlan,
-  progress: ArchiveProgress,
-) {
+): Promise<StepResult | null> {
   try {
-    return await buildNextPart(run.storage, tenantId, plan, progress);
+    return await storeNextPart(run, step, tenantId);
   } catch (error) {
-    if (error instanceof ArchiveSourceChangedError) {
+    if (error instanceof ArchiveImpossibleError) {
       return { problem: error.message };
     }
 
     throw error;
   }
-}
-
-async function storeNextPart(
-  run: StepRun,
-  step: StepOf<"archive">,
-  tenantId: string,
-): Promise<StepResult | null> {
-  const plan = step.plan ?? (await fixPlan(run, step));
-
-  if (!plan) {
-    return null;
-  }
-
-  const progress = step.progress ?? beginArchive();
-  const built = await buildPart(run, tenantId, plan, progress);
-
-  if ("problem" in built) {
-    return built;
-  }
-
-  const part = await storePart(
-    run,
-    { tenantId, exportId: run.exportId },
-    progress.nextPartIndex,
-    built.bytes,
-  );
-
-  if (!part) {
-    return { problem: "another archive is stored under this export" };
-  }
-
-  const parts = [...progress.completedParts, part];
-
-  if (built.next.totalBytesWritten < plan.byteSize) {
-    return {
-      progress: {
-        ...built.next,
-        completedParts: parts,
-        nextPartIndex: progress.nextPartIndex + 1,
-      },
-    };
-  }
-
-  return {
-    sha256: new ResumableSha256(built.next.sha256State).digestHex(),
-    byteSize: plan.byteSize,
-    parts,
-  };
 }
 
 async function carryOut(
@@ -309,7 +263,7 @@ async function carryOut(
     }
 
     case "archive": {
-      return await storeNextPart(run, step, tenantId);
+      return await buildArchive(run, step, tenantId);
     }
 
     default: {
@@ -340,10 +294,16 @@ export async function runOffboardingStep(run: StepRun) {
     return await runOffboardingStep(run);
   }
 
-  if (result.progress) {
-    const { status: now, saved } = await saveArchive(run, step.claimId, {
-      progress: result.progress,
-    });
+  if (result.saved) {
+    const { status: now, saved } = commandAnswer(
+      await client.rpc("save_tenant_offboarding_archive", {
+        p_export_id: exportId,
+        p_claim_id: step.claimId,
+        p_part: result.saved.part,
+        p_progress: result.saved.progress,
+      }),
+      savedAnswerSchema,
+    );
 
     return { status: now, step: { name: step.name, recorded: saved } };
   }

@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 
+import {
+  storageFault,
+  StoredFileChangedError,
+} from "../../storage/private-file-store";
 import { TENANT_EXPORT_BUCKET } from "../../storage/tenant-export-key";
 import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
 import type {
-  ArchiveMember,
-  ArchivePlan,
   ArchiveProgress,
   OffboardingEntry,
   OffboardingManifest,
@@ -18,12 +20,24 @@ const NAME_BYTES = 100;
 const PREFIX_BYTES = 155;
 const PLAIN_SEGMENT = /^(?!\.{1,2}$)[\w .@+=-]+$/;
 
-type PlannedMember =
-  | Omit<Extract<ArchiveMember, { content: string }>, "offset">
-  | Omit<Extract<ArchiveMember, { key: string }>, "offset">;
+type PlannedMember = { path: string; byteSize: number; sha256: string } & (
+  | { content: string }
+  | { bucket: string; key: string }
+);
 
-export class ArchiveSourceChangedError extends Error {
-  override name = "ArchiveSourceChangedError";
+type ArchiveMember = PlannedMember & { offset: number };
+
+type StoredMember = Extract<ArchiveMember, { key: string }>;
+
+export interface ArchivePlan {
+  partBytes: number;
+  writtenAt: number;
+  byteSize: number;
+  members: ArchiveMember[];
+}
+
+export class ArchiveImpossibleError extends Error {
+  override name = "ArchiveImpossibleError";
 }
 
 function splitPath(path: string): { name: string; prefix: string } | null {
@@ -164,11 +178,8 @@ export function planArchive(
 }
 
 export const beginArchive = (): ArchiveProgress => ({
-  completedParts: [],
-  nextEntryIndex: 0,
-  nextEntryOffset: 0,
   nextPartIndex: 1,
-  totalBytesWritten: 0,
+  bytesWritten: 0,
   sha256State: new ResumableSha256().state(),
   entrySha256State: null,
 });
@@ -179,26 +190,50 @@ interface Slice {
   into: Uint8Array;
 }
 
+async function openSource(
+  storage: TenantExportStorage,
+  tenantId: string,
+  { path, bucket, key, byteSize }: StoredMember,
+  { from, to }: Slice,
+) {
+  try {
+    const body = await storage.read(
+      bucket,
+      key,
+      tenantId,
+      byteSize > 0 ? { from, to, size: byteSize } : undefined,
+    );
+
+    if (body) {
+      return body;
+    }
+  } catch (error) {
+    if (error instanceof StoredFileChangedError) {
+      throw new ArchiveImpossibleError(`${path} changed after it was read`);
+    }
+
+    throw error;
+  }
+
+  throw new ArchiveImpossibleError(`${path} is no longer stored`);
+}
+
 async function copySource(
   storage: TenantExportStorage,
   tenantId: string,
-  member: Extract<ArchiveMember, { key: string }>,
-  { from, to, into }: Slice,
+  member: StoredMember,
+  slice: Slice,
   saved: Sha256State | null,
 ): Promise<Sha256State> {
-  const last = to === member.byteSize;
+  const { from, to, into } = slice;
 
-  const body = await storage.read(
-    member.bucket,
-    member.key,
-    tenantId,
-    from === 0 && last ? undefined : { from, to: last ? to + 1 : to },
-  );
-
-  if (!body) {
-    throw new ArchiveSourceChangedError(`${member.path} is no longer stored`);
+  if ((saved?.totalBytes ?? 0) !== from) {
+    throw new ArchiveImpossibleError(
+      "the saved position does not fit the files of this archive",
+    );
   }
 
+  const body = await openSource(storage, tenantId, member, slice);
   const hash = new ResumableSha256(saved ?? undefined);
   let received = 0;
 
@@ -214,12 +249,15 @@ async function copySource(
     hash.update(chunk);
   }
 
-  if (received > to - from && !last) {
-    throw new Error("Storage sent more than the bytes that were asked for.");
+  if (received !== to - from && member.byteSize > 0) {
+    throw storageFault("other bytes than its range");
   }
 
-  if (received !== to - from || (last && hash.digestHex() !== member.sha256)) {
-    throw new ArchiveSourceChangedError(
+  if (
+    received !== to - from ||
+    (to === member.byteSize && hash.digestHex() !== member.sha256)
+  ) {
+    throw new ArchiveImpossibleError(
       `${member.path} changed after it was read`,
     );
   }
@@ -277,23 +315,26 @@ export async function buildNextPart(
   progress: ArchiveProgress,
 ): Promise<{
   bytes: Uint8Array;
-  next: Omit<ArchiveProgress, "completedParts" | "nextPartIndex">;
+  next: Omit<ArchiveProgress, "nextPartIndex">;
 }> {
-  const begin = progress.totalBytesWritten;
+  const begin = progress.bytesWritten;
   const end = Math.min(begin + plan.partBytes, plan.byteSize);
+
+  if (end <= begin) {
+    throw new ArchiveImpossibleError(
+      "the saved position does not fit the files of this archive",
+    );
+  }
+
   const bytes = new Uint8Array(end - begin);
 
-  let {
-    nextEntryIndex: index,
-    nextEntryOffset: from,
-    entrySha256State: saved,
-  } = progress;
+  let index = plan.members.findIndex(
+    ({ offset, byteSize }) => offset + recordSize(byteSize) > begin,
+  );
 
   let member = plan.members[index];
-
-  if (member && member.offset + from !== begin) {
-    throw new Error("The saved position does not fit the archive's plan.");
-  }
+  let from = member ? begin - member.offset : 0;
+  let saved = progress.entrySha256State;
 
   while (member && member.offset + from < end) {
     const length = recordSize(member.byteSize);
@@ -316,7 +357,6 @@ export async function buildNextPart(
     );
 
     if (to < length) {
-      from = to;
       break;
     }
 
@@ -328,9 +368,7 @@ export async function buildNextPart(
   return {
     bytes,
     next: {
-      nextEntryIndex: index,
-      nextEntryOffset: from,
-      totalBytesWritten: end,
+      bytesWritten: end,
       sha256State: new ResumableSha256(progress.sha256State)
         .update(bytes)
         .state(),

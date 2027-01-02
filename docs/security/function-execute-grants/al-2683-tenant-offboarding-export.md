@@ -18,7 +18,8 @@
 | `public.list_tenant_offboarding_exports(uuid)`                                           | INVOKER  | `authenticated`, `postgres` (owner) |
 | `public.read_offboarding_export_for_download(uuid)`                                      | DEFINER  | `authenticated`, `postgres` (owner) |
 | `private.hold_offboarding_export(uuid, uuid)`                                            | INVOKER  | `postgres` (owner)                  |
-| `private.offboarding_adds_one_part(uuid, uuid, jsonb, jsonb, bigint)`                    | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_digest_state_fits(jsonb, bigint)`                                   | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_progress_fits(jsonb, bigint, bigint)`                               | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_archive_part_key(uuid, uuid, bigint)`                               | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_archive_parts_fit(uuid, uuid, jsonb, bigint)`                       | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_cms_scope(oid, text, integer)`                                      | INVOKER  | `postgres` (owner)                  |

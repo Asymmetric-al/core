@@ -169,16 +169,16 @@ const exportedFiles: JsonArgument = {
   value: [],
 };
 
-const archivePlan: JsonArgument = {
+const archivePart: JsonArgument = {
   namesNoRow:
-    "The plan an operator's server made from the export's own finished steps, kept as it was sent",
+    "One stored part: its number, size and digest, and the only key the database accepts for it. Any other field is refused",
   value: {},
 };
 
 const archiveProgress: JsonArgument = {
   namesNoRow:
-    "Names stored parts only, each at the key the database works out from the export itself",
-  value: { completedParts: [], totalBytesWritten: 0 },
+    "A count of parts and bytes and two SHA-256 states, each checked by its shape. Any other field is refused",
+  value: {},
 };
 
 const jsonArguments = {
@@ -272,7 +272,7 @@ const jsonArguments = {
   },
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
-  "save_tenant_offboarding_archive.plan": archivePlan,
+  "save_tenant_offboarding_archive.part": archivePart,
   "save_tenant_offboarding_archive.progress": archiveProgress,
   "finish_tenant_offboarding_step.files": exportedFiles,
   "finish_tenant_offboarding_step.parts": archiveParts,

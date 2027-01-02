@@ -211,7 +211,6 @@ export const resumeOffboardingExport = offboardingOperation(
 
 export function createOffboardingStepRoute(
   openStorage: typeof openTenantExportStorage,
-  maxPartBytes?: number,
 ) {
   return offboardingOperation(async ({ sessionClient }, routeContext) => {
     const exportId = await readExportId(routeContext);
@@ -220,7 +219,6 @@ export function createOffboardingStepRoute(
       client: sessionClient,
       storage: await openStorage(sessionClient),
       exportId,
-      maxPartBytes,
     });
 
     return NextResponse.json(outcome);

@@ -81,39 +81,9 @@ const archivePartSchema = z.object({
 
 export type ArchivePart = z.infer<typeof archivePartSchema>;
 
-const plannedMember = {
-  path: z.string().min(1),
-  byteSize: count,
-  sha256,
-  offset: count,
-};
-
-const archiveMemberSchema = z.union([
-  z.object({ ...plannedMember, content: z.string() }),
-  z.object({
-    ...plannedMember,
-    bucket: z.string().min(1),
-    key: z.string().min(1),
-  }),
-]);
-
-export type ArchiveMember = z.infer<typeof archiveMemberSchema>;
-
-const archivePlanSchema = z.object({
-  partBytes: z.number().int().positive(),
-  writtenAt: count,
-  byteSize: z.number().int().positive(),
-  members: z.array(archiveMemberSchema).min(1),
-});
-
-export type ArchivePlan = z.infer<typeof archivePlanSchema>;
-
 const archiveProgressSchema = z.object({
-  completedParts: z.array(archivePartSchema),
-  nextEntryIndex: count,
-  nextEntryOffset: count,
   nextPartIndex: z.number().int().positive(),
-  totalBytesWritten: count,
+  bytesWritten: count,
   sha256State: sha256StateSchema,
   entrySha256State: sha256StateSchema.nullable(),
 });
@@ -138,7 +108,8 @@ const stepSchema = z.discriminatedUnion("kind", [
     kind: z.literal("archive"),
     ...claimed,
     manifest: manifestSchema,
-    plan: archivePlanSchema.nullable(),
+    partSizeBytes: z.number().int().positive(),
+    parts: z.array(archivePartSchema),
     progress: archiveProgressSchema.nullable(),
   }),
 ]);

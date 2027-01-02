@@ -54,7 +54,8 @@ DROP FUNCTION private.offboarding_ordinary_pictures(uuid);
 DROP FUNCTION private.offboarding_cms_scope(oid, text, integer);
 DROP TABLE private.tenant_offboarding_export_steps;
 DROP TABLE public.tenant_offboarding_exports;
-DROP FUNCTION private.offboarding_adds_one_part(uuid, uuid, jsonb, jsonb, bigint);
+DROP FUNCTION private.offboarding_progress_fits(jsonb, bigint, bigint);
+DROP FUNCTION private.offboarding_digest_state_fits(jsonb, bigint);
 DROP FUNCTION private.offboarding_archive_parts_fit(uuid, uuid, jsonb, bigint);
 DROP FUNCTION private.offboarding_archive_part_key(uuid, uuid, bigint);
 

@@ -20,6 +20,10 @@
       "types": "./supabase/admin.ts",
       "default": "./supabase/admin.ts"
     },
+    "./supabase/range-replies": {
+      "types": "./supabase/range-replies.ts",
+      "default": "./supabase/range-replies.ts"
+    },
     "./supabase/post-interactions": {
       "types": "./supabase/post-interactions.ts",
       "default": "./supabase/post-interactions.ts"

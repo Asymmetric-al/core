@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rangeReplyOf } from "@asym/database/supabase/range-replies";
 import { z } from "zod";
 
 import {
@@ -96,17 +97,18 @@ function requireOwnObject(
   }
 }
 
-function storageUnavailable(status?: number): ApiHttpError {
-  const answer = status === undefined ? "no status" : `status ${status}`;
-
+export function storageFault(fault: string): ApiHttpError {
   return new ApiHttpError(
     503,
     "File storage is unavailable.",
     undefined,
     "file_storage_unavailable",
-    { cause: new Error(`Storage failed with ${answer}.`) },
+    { cause: new Error(`Storage failed with ${fault}.`) },
   );
 }
+
+const storageUnavailable = (status?: number) =>
+  storageFault(status === undefined ? "no status" : `status ${status}`);
 
 export async function runStartPrivateFile(
   admin: AdminSupabaseClient,
@@ -139,6 +141,40 @@ export async function runStartPrivateFile(
 export interface ByteRange {
   readonly from: number;
   readonly to: number;
+  readonly size: number;
+}
+
+export class StoredFileChangedError extends Error {
+  override name = "StoredFileChangedError";
+}
+
+const CONTENT_RANGE = /^bytes (\d{1,15})-(\d{1,15})\/(\d{1,15})$/;
+
+function rangeProblem(
+  body: ReadableStream,
+  { from, to, size }: ByteRange,
+): Error | null {
+  const reply = rangeReplyOf(body);
+
+  if (reply?.status !== 206) {
+    return storageUnavailable(reply?.status);
+  }
+
+  const answered = CONTENT_RANGE.exec(reply.headers.get("content-range") ?? "");
+
+  if (!answered) {
+    return storageFault("no range of a known size");
+  }
+
+  const [first, last, total] = answered.slice(1).map(Number);
+
+  if (total !== size) {
+    return new StoredFileChangedError("A stored file has another size.");
+  }
+
+  return first === from && last === to - 1
+    ? null
+    : storageFault("another range than the one asked for");
 }
 
 export async function openBytes(
@@ -155,6 +191,14 @@ export async function openBytes(
   const { data, error } = await files.download(key).asStream();
 
   if (!error) {
+    const problem = range ? rangeProblem(data, range) : null;
+
+    if (problem) {
+      await data.cancel().catch(() => null);
+
+      throw problem;
+    }
+
     return data;
   }
 
@@ -163,7 +207,7 @@ export async function openBytes(
   }
 
   if (range && (error.status === 416 || error.statusCode === "416")) {
-    return new Blob([]).stream();
+    throw new StoredFileChangedError("A stored file is shorter than it was.");
   }
 
   throw storageUnavailable(error.status);
