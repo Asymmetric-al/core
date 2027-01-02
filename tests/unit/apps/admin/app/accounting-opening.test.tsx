@@ -282,10 +282,10 @@ const NAMES = new Map([
 ]);
 
 const reviewNow = (now: Kept): OpeningReview => {
-  const { openingPackage, outsideBooks } = now.answers;
+  const { chart, openingPackage, outsideBooks } = now.answers;
 
   const lines = openingPackage.lines.map((one, index) => {
-    const entry = CHART.find(({ number }) => number === one.account);
+    const entry = chart.find(({ number }) => number === one.account);
 
     return {
       ...one,
@@ -343,6 +343,7 @@ const reviewNow = (now: Kept): OpeningReview => {
     filesCanBeAdded: true,
     giftsBefore: [],
     openDisputes: [],
+    atTheProcessor: null,
     version: now.preparation,
     versions,
     ...world.review,
@@ -1239,6 +1240,123 @@ describe("AL-3702: what an opening still misses", () => {
     expect(
       view.getByText(/Asym doesn’t add these gifts for you/u),
     ).toBeTruthy();
+  });
+
+  describe("what the payment provider held", () => {
+    const PROVIDER = "What your payment provider held";
+
+    const CLEARING = {
+      accountRole: "processor_clearing",
+      number: "1100",
+      name: "Payment processor",
+    } as const;
+
+    const TRANSIT = {
+      accountRole: "payout_in_transit",
+      number: "1110",
+      name: "Payouts on their way",
+    } as const;
+
+    const chart = [...CHART, CLEARING, TRANSIT];
+
+    const HELD = {
+      state: "read",
+      amount: 4700,
+      undecided: 0,
+      onItsWay: 3000,
+      payouts: 1,
+    } as const;
+
+    const shown = async () => {
+      const view = await opening();
+      const provider = view.getByRole("region", { name: PROVIDER });
+
+      return {
+        items: within(provider)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+        text: provider.textContent,
+      };
+    };
+
+    it("compares the provider’s records with the lines, and changes nothing", async () => {
+      keep(
+        {
+          lines: [
+            BANK,
+            line({ account: "1100", balance: 4000 }),
+            line({ account: "1110", balance: 1000 }),
+            line({ account: "1110", fundId: WELLS, balance: 2000 }),
+          ],
+        },
+        { chart },
+      );
+      world.review = { atTheProcessor: HELD };
+      const { items, text } = await shown();
+      expect(items).toEqual([
+        "Not paid out yet$47.00Your lines on 1100 Payment processor add up to $40.00 debit.",
+        "On its way to your bank, 1 payout$30.00Your lines on 1110 Payouts on their way say the same.",
+      ]);
+      expect(text).toContain("Asym doesn’t change your lines.");
+      expect(text).not.toContain("still being decided");
+    });
+
+    it("doesn’t confirm a matching balance while a line has no amount", async () => {
+      keep(
+        {
+          lines: [
+            line({ account: "1100", balance: 4700 }),
+            line({ account: "1100", fundId: WELLS, balance: null }),
+          ],
+        },
+        { chart },
+      );
+      world.review = { atTheProcessor: HELD };
+      const { text } = await shown();
+      expect(text).toContain(
+        "A line on 1100 Payment processor has no amount yet.",
+      );
+      expect(text).not.toContain("say the same");
+    });
+
+    it("shows no provider figures for an earlier review without that evidence", async () => {
+      keep(COMPLETE, { chart });
+      world.review = { atTheProcessor: undefined };
+      const view = await opening();
+      expect(view.queryByRole("region", { name: PROVIDER })).toBeNull();
+    });
+
+    it("says when a line is missing, and what to leave out", async () => {
+      keep(COMPLETE, { chart });
+      world.review = {
+        atTheProcessor: { ...HELD, undecided: 4920, onItsWay: 0, payouts: 0 },
+      };
+      const { items, text } = await shown();
+      expect(items).toEqual([
+        "Not paid out yet$47.00No line uses 1100 Payment processor yet.",
+        "On its way to your bank, 0 payouts$0.00No line uses 1110 Payouts on their way, and none is needed.",
+      ]);
+      expect(text).toContain(
+        "Another $49.20 was still being decided, such as a bank debit. It counts as a gift on the day it succeeds, so leave it out.",
+      );
+    });
+
+    it("says that it hasn’t read the provider’s records so far, and shows no amount", async () => {
+      keep(COMPLETE, { chart });
+      world.review = { atTheProcessor: { state: "not_read" } };
+      const view = await opening();
+      const provider = view.getByRole("region", { name: PROVIDER });
+      expect(provider.textContent).toContain(
+        "Asym hasn’t read the provider’s records up to the opening date yet.",
+      );
+      expect(within(provider).queryByRole("list")).toBeNull();
+    });
+
+    it("shows nothing without an account at a payment provider", async () => {
+      keep(COMPLETE, { chart });
+      const view = await opening();
+      expect(view.queryByRole("region", { name: PROVIDER })).toBeNull();
+    });
   });
 
   it("asks whether the old books hold anything after the opening, and stands by a yes", async () => {

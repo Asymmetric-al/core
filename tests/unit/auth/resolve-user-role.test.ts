@@ -186,6 +186,73 @@ describe("resolveUserRoleFromDatabase", () => {
   });
 });
 
+describe("a page where the designation decides the organization (AL-2676)", () => {
+  const decide = (
+    rows: unknown,
+    roleClass: "donor" | "staff" = "donor",
+    nameTenantId?: string,
+  ) =>
+    resolveUserRoleFromAssignments({
+      userId: USER,
+      supabase: fakeSupabase({ rows }),
+      roleClass,
+      designationDecides: true,
+      ...(nameTenantId && { nameTenantId }),
+    });
+
+  it("answers every organization's donor membership and no other role", async () => {
+    const answer = await decide([
+      row(TA, "donor"),
+      row(TB, "donor"),
+      row(TB, "staff", "finance"),
+    ]);
+
+    expect(
+      answer?.memberships.map(({ tenantId, role }) => [tenantId, role]),
+    ).toEqual([
+      [TA, "donor"],
+      [TB, "donor"],
+    ]);
+  });
+
+  it.each([
+    ["no donor row", [row(TA, "missionary"), row(TB, "staff", "finance")]],
+    [
+      "two donor rows in one organization",
+      [row(TA, "donor"), row(TA, "donor")],
+    ],
+    [
+      "two donor rows in one organization beside another",
+      [row(TA, "donor"), row(TB, "donor"), row(TA, "donor")],
+    ],
+    [
+      "a malformed row",
+      [row(TA, "donor"), { ...row(TB, "donor"), tenant_id: "x" }],
+    ],
+    [
+      "another person's row",
+      [row(TA, "donor"), { ...row(TB, "donor"), user_id: TB }],
+    ],
+  ])("fails closed for %s", async (_name, rows) => {
+    await expect(decide(rows)).resolves.toBeNull();
+  });
+
+  it("never widens the choice of a staff surface or of an organization's own name", async () => {
+    await expect(
+      decide([row(TA, "staff", "finance"), row(TB, "staff", "hr")], "staff"),
+    ).resolves.toBeNull();
+
+    const named = await decide(
+      [row(TA, "donor"), row(TB, "donor")],
+      "donor",
+      TA,
+    );
+
+    expect(named?.memberships.map(({ tenantId }) => tenantId)).toEqual([TA]);
+    await expect(decide([row(TB, "donor")], "donor", TA)).resolves.toBeNull();
+  });
+});
+
 describe("preview role-resolution diagnostics", () => {
   beforeEach(() => {
     // Hosted previews are production builds, not protected production targets.

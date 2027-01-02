@@ -86,6 +86,10 @@ describe.skipIf(!ADMIN_URL)(
       committed(async () => {
         const made: Renewal[] = [];
 
+        await db.query(
+          "SET LOCAL enable_seqscan = off; SET LOCAL jit = off; DISCARD PLANS",
+        );
+
         for (let n = 0; n < count; n += 1) {
           const gift = await skippableGift(db, {
             sides: { A, B },

@@ -213,6 +213,7 @@ export const reportGapsRow = z
     gifts_without_terms: z.number(),
     shared_cost_months: z.number(),
     fees_not_released: z.number().optional(),
+    payouts_not_released: z.number().optional(),
     activity_location: z.string(),
   })
   .transform((row) => ({
@@ -226,6 +227,9 @@ export const reportGapsRow = z
     sharedCostMonths: row.shared_cost_months,
     ...(row.fees_not_released !== undefined && {
       feesNotReleased: row.fees_not_released,
+    }),
+    ...(row.payouts_not_released !== undefined && {
+      payoutsNotReleased: row.payouts_not_released,
     }),
     activityLocation: row.activity_location,
   }))

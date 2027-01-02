@@ -187,6 +187,8 @@ const ROLE_WORDS: Record<ReleaseRole, string> = {
   promise_receivable: "promises donors still owe",
   processor_fee: "fees of the payment processor",
   dispute_fee: "fees for disputes",
+  payout_in_transit: "payouts on their way to your bank",
+  bank: "your bank account",
 };
 
 export const heldInWords = (

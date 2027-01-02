@@ -128,6 +128,7 @@ export function gapsInWords(gaps: ReportGaps) {
     giftsWithoutTerms,
     sharedCostMonths,
     feesNotReleased,
+    payoutsNotReleased,
   } = gaps;
 
   return [
@@ -151,6 +152,12 @@ export function gapsInWords(gaps: ReportGaps) {
       "This report doesn’t say how many processing fees are waiting.",
       (count) =>
         `${counted(count, "processing fee isn’t", "processing fees aren’t")} released to these books yet.`,
+    ),
+    waitingCount(
+      payoutsNotReleased,
+      "This report doesn’t say how many payouts are waiting.",
+      (count) =>
+        `${counted(count, "payout isn’t", "payouts aren’t")} fully released to these books yet.`,
     ),
     gaps.activityLocation === "not_decided"
       ? "Your organization hasn’t decided which place counts for activity abroad, so those costs wait."
