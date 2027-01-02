@@ -53,6 +53,8 @@ const mocks = vi.hoisted(() => ({
   finalizeMediaUpload: vi.fn<MediaOperations["finalizeMediaUpload"]>(),
   readMediaVariant: vi.fn<MediaOperations["readMediaVariant"]>(),
   readPublicMediaVariant: vi.fn<MediaOperations["readPublicMediaVariant"]>(),
+  readRestrictedMediaVariant:
+    vi.fn<MediaOperations["readRestrictedMediaVariant"]>(),
   createAnonymousClient: vi.fn(),
   anonymousRpc: vi.fn(),
   anonymousAbort: vi.fn(),
@@ -105,6 +107,7 @@ const commands = new Set([
   "delete_media_asset",
   "start_own_media_upload",
   "admit_own_media_finalize",
+  "admit_worker_restricted_photo",
   "resolve_staff_media_access",
   "resolve_signed_in_media_access",
   "resolve_signed_in_media_tenant",
@@ -263,6 +266,7 @@ aroundEach(async (run) => {
     {
       readMediaVariant: mocks.readMediaVariant,
       readPublicMediaVariant: mocks.readPublicMediaVariant,
+      readRestrictedMediaVariant: mocks.readRestrictedMediaVariant,
     },
     run,
   );
@@ -2161,3 +2165,179 @@ describe.each([
     });
   },
 );
+
+describe("AL-2687 WP14: /api/media/[assetId] opens a worker's real photo once per recorded admission", () => {
+  const tenantA = randomUUID();
+  const assignmentA = randomUUID();
+  const assetId = randomUUID();
+  const scopedRpc = vi.fn<Rpc>();
+  const bytes = Buffer.from([9, 8, 7]);
+  let admitted: Awaited<ReturnType<Rpc>>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    admitted = { data: true, error: null };
+    mocks.sessionGetUser.mockResolvedValue({
+      data: { user: { id: randomUUID() } },
+      error: null,
+    });
+    mocks.createRequestSessionClient.mockImplementation(
+      async (_request, scope) =>
+        session(scope === null ? mocks.sessionRpc : scopedRpc),
+    );
+    mocks.sessionRpc.mockImplementation(async (name: string) => ({
+      data:
+        name === "resolve_staff_media_access"
+          ? []
+          : [{ tenant_id: tenantA, reviewer_assignment_id: assignmentA }],
+      error: null,
+    }));
+    scopedRpc
+      .mockReset()
+      .mockImplementation(async (name: string) =>
+        name === "admit_worker_restricted_photo"
+          ? admitted
+          : { data: false, error: null },
+      );
+    mocks.getAuthContext
+      .mockReset()
+      .mockResolvedValue(makeStaffAuth(tenantA, assignmentA));
+    mocks.readRestrictedMediaVariant
+      .mockReset()
+      .mockImplementation(async () => ({
+        stream: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(bytes));
+            controller.close();
+          },
+        }),
+        byteSize: bytes.byteLength,
+        mimeType: "image/webp",
+      }));
+  });
+
+  const get = (headers: Record<string, string> = {}) =>
+    mediaGet(
+      new NextRequest(`http://localhost/admin/api/media/${assetId}`, {
+        headers: {
+          cookie: "session=fixture",
+          "x-asym-role-class": "staff",
+          ...headers,
+        },
+      }),
+      { params: Promise.resolve({ assetId }) },
+    );
+
+  const asked = () => scopedRpc.mock.calls.map(([name]) => name);
+
+  it("serves the bytes after one admission, never stored, tagged or answered from a validator", async () => {
+    const response = await get({
+      "if-none-match": `"${"a".repeat(64)}-w1600", *`,
+    });
+
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(response.headers.get("content-length")).toBe("3");
+    expect(response.headers.has("etag")).toBe(false);
+    expect(response.headers.has("location")).toBe(false);
+    expect(asked()).toEqual([
+      "resolve_signed_in_media_access",
+      "admit_worker_restricted_photo",
+    ]);
+    expect(scopedRpc).toHaveBeenLastCalledWith(
+      "admit_worker_restricted_photo",
+      { p_asset_id: assetId },
+    );
+    expect(mocks.readRestrictedMediaVariant).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ tenantId: tenantA }),
+      { assetId, variant: null },
+    );
+    expect(mocks.readMediaVariant).not.toHaveBeenCalled();
+  });
+
+  it.each([false, null, "true", 1])(
+    "answers 404 without reading the image when the admission answers %s",
+    async (data) => {
+      admitted = { data, error: null };
+      const response = await get({ "if-none-match": "*" });
+      expect(response.status).toBe(404);
+      await expect(response.arrayBuffer()).resolves.toHaveProperty(
+        "byteLength",
+        0,
+      );
+      expect(mocks.readRestrictedMediaVariant).not.toHaveBeenCalled();
+      expect(mocks.readMediaVariant).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers 503 when the admission cannot be asked", async () => {
+    admitted = { data: null, error: { code: "57014", message: "timeout" } };
+    expect((await get()).status).toBe(503);
+    expect(mocks.readRestrictedMediaVariant).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for an image that has gone and 503 when storage fails", async () => {
+    mocks.readRestrictedMediaVariant.mockRejectedValueOnce(
+      new ApiHttpError(404, "Media asset not found"),
+    );
+    expect((await get()).status).toBe(404);
+    mocks.readRestrictedMediaVariant.mockRejectedValueOnce(
+      new ApiHttpError(502, "Failed to read media variant"),
+    );
+    expect((await get()).status).toBe(503);
+  });
+
+  it("does not ask for an admission for an image the caller may read anyway", async () => {
+    scopedRpc.mockResolvedValue({ data: true, error: null });
+    mocks.readMediaVariant.mockResolvedValue({
+      notModified: true,
+      etag: '"x"',
+      mimeType: "image/webp",
+      variant: "w960",
+    });
+    expect((await get()).status).toBe(304);
+    expect(asked()).toEqual(["resolve_signed_in_media_access"]);
+  });
+
+  it("names the returned assignment for a plain image request, with or without a role class, and never over the request's own", async () => {
+    const proposed = async (headers: Record<string, string>) => {
+      mocks.getAuthContext.mockClear();
+      await get(headers);
+
+      return mocks.getAuthContext.mock.calls[0]?.[1];
+    };
+
+    await expect(proposed({})).resolves.toEqual({
+      expectedTenantId: tenantA,
+      proposedAssignmentId: assignmentA,
+    });
+    mocks.getAuthContext.mockClear();
+    await mediaGet(
+      new NextRequest(`http://localhost/api/media/${assetId}`, {
+        headers: { cookie: "session=fixture" },
+      }),
+      { params: Promise.resolve({ assetId }) },
+    );
+    expect(mocks.getAuthContext.mock.calls[0]?.[1]).toEqual({
+      expectedTenantId: tenantA,
+      proposedAssignmentId: assignmentA,
+    });
+    await expect(proposed({ "x-asym-role-class": "donor" })).resolves.toEqual({
+      expectedTenantId: tenantA,
+    });
+    await expect(
+      proposed({ "x-asym-assignment": randomUUID() }),
+    ).resolves.toEqual({ expectedTenantId: tenantA });
+  });
+
+  it("answers 404 when the session resolves to another organization or to nobody", async () => {
+    mocks.getAuthContext.mockResolvedValue(
+      makeStaffAuth(randomUUID(), assignmentA),
+    );
+    expect((await get()).status).toBe(404);
+    expect(asked()).toEqual([]);
+  });
+});

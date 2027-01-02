@@ -53,11 +53,13 @@ import { isMediaVariantName } from "../storage/media-constants";
 import {
   readMediaVariant,
   readPublicMediaVariant,
+  readRestrictedMediaVariant,
 } from "../storage/media-store";
 
 const defaultReads = Object.freeze({
   readMediaVariant,
   readPublicMediaVariant,
+  readRestrictedMediaVariant,
 });
 
 const readScope = new AsyncLocalStorage<typeof defaultReads>();
@@ -98,6 +100,13 @@ const UUID_RE =
 
 const PRIVATE_NO_CACHE_HEADERS = {
   "Cache-Control": "private, no-cache",
+  "X-Content-Type-Options": "nosniff",
+} as const;
+
+const photoAdmissionSchema = z.literal(true);
+
+const REAL_PHOTO_HEADERS = {
+  "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
 } as const;
 
@@ -271,6 +280,54 @@ async function serveVariant(
   }
 }
 
+async function serveRealPhoto(
+  auth: AuthenticatedContext,
+  scopedClient: RequestSessionClient,
+  assetId: string,
+  variant: string | null,
+): Promise<NextResponse> {
+  const { data: admitted, error: admissionError } = await scopedClient.rpc(
+    "admit_worker_restricted_photo",
+    { p_asset_id: assetId },
+  );
+
+  if (admissionError) {
+    reportMediaFailure(admissionError, "access");
+
+    return emptyResponse(503);
+  }
+
+  if (!photoAdmissionSchema.safeParse(admitted).success) {
+    return emptyResponse(404);
+  }
+
+  try {
+    const photo = await mediaReads().readRestrictedMediaVariant(auth, {
+      assetId,
+      variant,
+    });
+
+    return new NextResponse(photo.stream, {
+      status: 200,
+      headers: {
+        ...REAL_PHOTO_HEADERS,
+        "Content-Type": photo.mimeType,
+        "Content-Length": String(photo.byteSize),
+      },
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+
+    if (error instanceof ApiHttpError && error.status === 404) {
+      return emptyResponse(404);
+    }
+
+    reportMediaFailure(error, "access");
+
+    return emptyResponse(503);
+  }
+}
+
 async function serveSignedIn(
   { readAuth, openSession, readVariant }: MediaDependencies,
   request: NextRequest,
@@ -297,9 +354,11 @@ async function serveSignedIn(
 
   const { tenantId, reviewerAssignmentId: reviewer } = parsedTenant;
 
+  const roleClass = request.headers.get(ROLE_CLASS_HEADER);
+
   const useReviewer =
     reviewer !== null &&
-    request.headers.get(ROLE_CLASS_HEADER) === "staff" &&
+    (roleClass === "staff" || roleClass === null) &&
     !request.headers.has(ASSIGNMENT_HEADER);
 
   const authOptions: AuthContextOptions = {
@@ -346,7 +405,7 @@ async function serveSignedIn(
   }
 
   if (!readable) {
-    return emptyResponse(404);
+    return await serveRealPhoto(authContext, scopedClient, assetId, variant);
   }
 
   return await serveVariant(

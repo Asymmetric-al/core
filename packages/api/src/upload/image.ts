@@ -10,11 +10,8 @@ import { z } from "zod";
 
 import {
   extensionForImageType,
-  IMAGE_TOO_LARGE,
-  isProfileImageType,
-  matchesImageSignature,
-  MAX_PROFILE_IMAGE_BYTES,
   readForm,
+  validateImageFile,
 } from "./image-format";
 import type { ProfileImageType } from "./image-format";
 import { logStagingFailure, rejectedUpload } from "./staging-failure-log";
@@ -40,6 +37,7 @@ export {
   MAX_UPLOAD_BODY_BYTES,
   MULTIPART_OVERHEAD_ALLOWANCE_BYTES,
   readForm,
+  validateImageFile,
   type ProfileImageType,
 } from "./image-format";
 
@@ -78,36 +76,6 @@ function assertProfilesBucket(value: FormDataEntryValue | null) {
 const donorAvatarUploadResultSchema = z.object({
   asset_id: z.string().min(1),
 });
-
-function isTypedProfileImageFile(
-  file: File,
-): file is File & { type: ProfileImageType } {
-  return isProfileImageType(file.type);
-}
-
-export async function validateImageFile(
-  value: FormDataEntryValue | null,
-): Promise<File & { type: ProfileImageType }> {
-  if (!(value instanceof File)) {
-    throw new ApiHttpError(400, "Image file is required.");
-  }
-
-  if (!isTypedProfileImageFile(value)) {
-    throw new ApiHttpError(415, "Unsupported image type.");
-  }
-
-  if (value.size > MAX_PROFILE_IMAGE_BYTES) {
-    throw new ApiHttpError(413, IMAGE_TOO_LARGE);
-  }
-
-  const head = new Uint8Array(await value.slice(0, 12).arrayBuffer());
-
-  if (!matchesImageSignature(head, value.type)) {
-    throw new ApiHttpError(415, "Image content does not match its type.");
-  }
-
-  return value;
-}
 
 export function assertUploadSession(request: Request): void {
   const { url, key } = getSupabasePublicConfig();

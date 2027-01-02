@@ -33,7 +33,7 @@ export function rejectedUpload(cause: unknown) {
 }
 
 export function logStagingFailure(
-  lane: "care" | "donor_avatar",
+  lane: "care" | "donor_avatar" | "restricted_identity",
   error: Error,
 ): void {
   const text = error.message.toLowerCase();

@@ -38,6 +38,7 @@ import {
 
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 const SECRET = "Legal Kestrel";
+const PHOTO = "00000000-0000-4000-8000-00000000f0f1";
 
 const NEEDS_ACCESS =
   "You need security clearance or current access to this worker to see their legal name.";
@@ -517,6 +518,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
               legal_name: SECRET,
               real_country: "Country Kestrel",
               precise_location: "Place Kestrel",
+              real_photo_asset_id: PHOTO,
             },
           }
         : { status: 500, body: {} };
@@ -528,6 +530,19 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     );
     const value = await within(dialog).findByText(SECRET);
     expect(value.closest("[data-sentry-block]")).not.toBeNull();
+
+    const photo = within(dialog).getByRole("img", {
+      name: "Likeness of Worker Kestrel",
+    });
+
+    expect(photo.getAttribute("src")).toBe(`/api/media/${PHOTO}`);
+    expect(photo.closest("[data-sentry-block]")).not.toBeNull();
+
+    fireEvent.error(photo);
+    expect(within(dialog).queryByRole("img")).toBeNull();
+    expect(
+      within(dialog).getByText("The real photo could not be opened."),
+    ).toBeTruthy();
     expect(
       within(dialog).getByText("This view is recorded in the audit log."),
     ).toBeTruthy();
@@ -536,6 +551,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.body.textContent).not.toContain(SECRET);
     expect(cache()).not.toContain(SECRET);
+
+    expect(document.body.innerHTML).not.toContain(PHOTO);
+    expect(cache()).not.toContain(PHOTO);
 
     dialog = await openDialog(/Show legal name for Worker Kestrel/);
     expect(within(dialog).queryByText(SECRET)).toBeNull();
@@ -748,6 +766,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         legal_name: SECRET,
         real_country: null,
         precise_location: null,
+        real_photo_asset_id: null,
       },
     });
     show();
@@ -2312,6 +2331,7 @@ describe("Access to a worker’s protected identity", () => {
             legal_name: SECRET,
             real_country: null,
             precise_location: null,
+            real_photo_asset_id: null,
           },
         });
       }
@@ -2346,6 +2366,7 @@ describe("Access to a worker’s protected identity", () => {
     const name = await within(correct).findByText(SECRET);
 
     expect(name.closest("[data-sentry-block]")).not.toBeNull();
+    expect(within(correct).queryByRole("img")).toBeNull();
     expect(cache()).not.toContain(SECRET);
     fireEvent.click(within(correct).getByRole("button", { name: "Hide" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

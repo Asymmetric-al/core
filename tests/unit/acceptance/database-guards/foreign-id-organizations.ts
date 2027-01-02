@@ -1686,6 +1686,9 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       reason: `${marker} checked a visa`,
       origin: "reveal_worker_identity",
     }),
+    "private.party_restricted": ({ rows }) => ({
+      real_photo_ref: rows.get("real photo")?.id,
+    }),
     "private.sealed_care_cases": ({ staff: lead, marker }) => ({
       purpose: `${marker} sealed case`,
       created_by: lead.user,
@@ -2157,6 +2160,42 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       ...image(organization),
       care_purpose: "care-note",
       created_by: organization.staff.user,
+    }),
+  ],
+  [
+    "real photo",
+    "public.media_assets",
+    (organization) => ({
+      ...image(organization),
+      restricted_identity_photo: true,
+      created_by: organization.staff.user,
+    }),
+  ],
+  [
+    "unused real photo",
+    "public.media_assets",
+    (organization) => ({
+      ...image(organization),
+      restricted_identity_photo: true,
+      created_by: organization.staff.user,
+    }),
+  ],
+  [
+    "private.restricted_photo_uploads",
+    "private.restricted_photo_uploads",
+    ({ rows, staff: uploader }) => ({
+      asset_id: rows.get("real photo")?.id,
+      party_id: rows.get("public.parties")?.id,
+      created_by: uploader.user,
+    }),
+  ],
+  [
+    "unused real photo upload",
+    "private.restricted_photo_uploads",
+    ({ rows, staff: uploader }) => ({
+      asset_id: rows.get("unused real photo")?.id,
+      party_id: rows.get("public.parties")?.id,
+      created_by: uploader.user,
     }),
   ],
   [

@@ -109,6 +109,7 @@ export const identityAnswerSchema = z.strictObject({
   legal_name: z.string(),
   real_country: z.string().nullable(),
   precise_location: z.string().nullable(),
+  real_photo_asset_id: z.guid().nullable(),
 });
 
 export const startedRequestSchema = z.strictObject({ id: z.guid() });

@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "D-18, AL-2687: row security hides a worker's real photo from every command. This one question lets a command that has entered the organization check that the photo is ready and hold it until the command ends."
+  ],
+  "entries": ["private.hold_ready_restricted_photo(uuid,uuid) EXECUTE"]
+}

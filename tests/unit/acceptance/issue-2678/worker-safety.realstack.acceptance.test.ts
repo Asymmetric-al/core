@@ -906,6 +906,7 @@ describe.skipIf(!ADMIN_URL)(
           legal_name: "Legal Name",
           real_country: "Real Country",
           precise_location: "Precise Place",
+          real_photo_asset_id: null,
         });
 
         for (const who of [
@@ -1229,7 +1230,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(grants.rows).toEqual([
         {
           legal_update: true,
-          photo_update: false,
+          photo_update: true,
           photo_insert: false,
           key_update: false,
           key_insert: true,

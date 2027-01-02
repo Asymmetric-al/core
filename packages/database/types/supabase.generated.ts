@@ -11036,6 +11036,7 @@ export type Database = {
           purge_failed_at: string | null;
           purge_failure_code: string | null;
           purged_at: string | null;
+          restricted_identity_photo: boolean;
           staging_swept_at: string | null;
           status: string;
           tenant_id: string;
@@ -11064,6 +11065,7 @@ export type Database = {
           purge_failed_at?: string | null;
           purge_failure_code?: string | null;
           purged_at?: string | null;
+          restricted_identity_photo?: boolean;
           staging_swept_at?: string | null;
           status: string;
           tenant_id: string;
@@ -11091,6 +11093,7 @@ export type Database = {
           purge_failed_at?: string | null;
           purge_failure_code?: string | null;
           purged_at?: string | null;
+          restricted_identity_photo?: boolean;
           staging_swept_at?: string | null;
           status?: string;
           tenant_id?: string;
@@ -20614,6 +20617,10 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      admit_restricted_photo_finalize: {
+        Args: { p_asset_id: string | null };
+        Returns: boolean;
+      };
       admit_site_link_recipient: {
         Args: {
           p_email: string | null;
@@ -20621,6 +20628,10 @@ export type Database = {
           p_site_id: string | null;
           p_surface: string | null;
         };
+        Returns: boolean;
+      };
+      admit_worker_restricted_photo: {
+        Args: { p_asset_id: string | null };
         Returns: boolean;
       };
       adopt_recurring_invoice_case: {
@@ -29513,6 +29524,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_worker_real_photo: {
+        Args: {
+          p_asset_id: string | null;
+          p_party_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       settle_bank_reconciliation: {
         Args: {
           p_action: string | null;
@@ -30404,6 +30424,15 @@ export type Database = {
           p_expected_tenant_id: string;
         };
         Returns: Json;
+      };
+      start_worker_real_photo_upload: {
+        Args: {
+          p_byte_size: number | null;
+          p_mime_type: string | null;
+          p_party_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: string;
       };
       starting_guide_invitation_hidden: {
         Args: { p_tenant_id: string };

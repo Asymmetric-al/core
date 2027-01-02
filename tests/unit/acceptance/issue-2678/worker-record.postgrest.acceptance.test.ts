@@ -420,6 +420,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         legalName: "Legal Kestrel",
         realCountry: "Country Kestrel",
         preciseLocation: "Place Kestrel",
+        realPhotoAssetId: null,
       });
       const audit = await reveals(id.pK);
       expect(audit).toEqual([

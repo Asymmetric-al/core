@@ -445,8 +445,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const mediaColumns = Object.keys(readRow(records.media_assets ?? {}));
 
-      expect(mediaColumns).toHaveLength(25);
+      expect(mediaColumns).toHaveLength(26);
       expect(mediaColumns).toContain("care_purpose");
+      expect(mediaColumns).toContain("restricted_identity_photo");
       expect(records.media_purge_claims).toBeDefined();
 
       const policyRows = await db.query<{
@@ -474,6 +475,21 @@ describe.skipIf(!ADMIN_URL)(
       for (const row of careRows) {
         expect(row).toMatchObject({
           sensitivity_category: "care",
+          visible: false,
+          editable: false,
+          exportable: false,
+        });
+      }
+
+      const realPhotoRows = policyRows.rows.filter(
+        (row) => readColumn(row, "field_key") === "restricted_identity_photo",
+      );
+
+      expect(realPhotoRows).toHaveLength(5);
+
+      for (const row of realPhotoRows) {
+        expect(row).toMatchObject({
+          sensitivity_category: "security",
           visible: false,
           editable: false,
           exportable: false,
@@ -2584,6 +2600,7 @@ describe.skipIf(!ADMIN_URL)(
         "authz.media_asset_candidates",
         "public.admit_donor_avatar_finalize",
         "public.admit_public_media",
+        "public.admit_restricted_photo_finalize",
         "public.resolve_signed_in_media_tenant",
         "public.resolve_staff_media_access",
         "public.set_donor_avatar",
@@ -2597,6 +2614,7 @@ describe.skipIf(!ADMIN_URL)(
         "tenant_guard.start_cms_media_upload",
         "tenant_guard.start_media_upload",
         "tenant_guard.start_own_media_upload",
+        "tenant_guard.start_worker_real_photo_upload",
         "tenant_guard.submit_profile_revision",
       ]);
       expect(writers).toEqual([]);

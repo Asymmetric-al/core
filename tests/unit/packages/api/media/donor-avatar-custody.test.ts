@@ -589,7 +589,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         };
       }
 
-      if (fn === "resolve_signed_in_media_access") {
+      if (
+        fn === "resolve_signed_in_media_access" ||
+        fn === "admit_worker_restricted_photo"
+      ) {
         return { data: false, error: null };
       }
 

@@ -1,5 +1,3 @@
-import { readdirSync } from "node:fs";
-
 import { Client } from "pg";
 import {
   afterAll,
@@ -17,30 +15,23 @@ import {
   MIGRATION_SUFFIX,
   clearanceCalls,
   clearanceIds,
+  migrationSql,
   seedClearance,
 } from "./harness";
+import { PHOTO_MIGRATION_SUFFIX } from "./photo-harness";
 import { catalogOf } from "../issue-1133/support-assignment-harness";
-import { migrationBody } from "../issue-2674/harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import { readColumn } from "../../../fixtures/pg-results";
 
-const DIRECTORY = "supabase/migrations";
+const down = () => [
+  migrationSql(PHOTO_MIGRATION_SUFFIX, true),
+  migrationSql(MIGRATION_SUFFIX, true),
+];
 
-const files = readdirSync(DIRECTORY).filter((name) =>
-  name.endsWith(MIGRATION_SUFFIX),
-);
-
-const sqlOf = (rollback: boolean) => {
-  const [name, ...others] = files.filter(
-    (file) => file.startsWith("rollback_") === rollback,
-  );
-
-  if (!name || others.length > 0) {
-    throw new Error(`Expected one file ending in ${MIGRATION_SUFFIX}`);
-  }
-
-  return migrationBody(`${DIRECTORY}/${name}`);
-};
+const up = () => [
+  migrationSql(MIGRATION_SUFFIX, false),
+  migrationSql(PHOTO_MIGRATION_SUFFIX, false),
+];
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -51,6 +42,12 @@ describe.skipIf(!ADMIN_URL)("AL-2687 WP14: the migration goes back", () => {
   const id = clearanceIds();
   const calls = clearanceCalls(db, id);
   const { admin, finance } = calls.people;
+
+  const run = async (files: string[]) => {
+    for (const sql of files) {
+      await db.query(sql);
+    }
+  };
 
   beforeAll(async () => {
     await db.connect();
@@ -70,7 +67,7 @@ describe.skipIf(!ADMIN_URL)("AL-2687 WP14: the migration goes back", () => {
 
   it("and forward again to the same functions, tables and grants; in between the old reveal answers who restricts publication and nobody else", async () => {
     const before = await catalogOf(db);
-    await db.query(sqlOf(true));
+    await run(down());
     await expect(catalogOf(db)).resolves.not.toEqual(before);
 
     await db.query("savepoint old_reveal");
@@ -82,7 +79,7 @@ describe.skipIf(!ADMIN_URL)("AL-2687 WP14: the migration goes back", () => {
     });
     await db.query("rollback to savepoint old_reveal");
 
-    await db.query(sqlOf(false));
+    await run(up());
     await expect(catalogOf(db)).resolves.toEqual(before);
   });
 
@@ -99,7 +96,7 @@ describe.skipIf(!ADMIN_URL)("AL-2687 WP14: the migration goes back", () => {
       what === "somebody asked for access" ? finance : admin,
       call(),
     );
-    await expect(db.query(sqlOf(true))).rejects.toMatchObject({
+    await expect(run(down())).rejects.toMatchObject({
       code: "55000",
     });
   });

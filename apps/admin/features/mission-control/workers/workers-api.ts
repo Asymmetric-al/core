@@ -11,6 +11,7 @@ import {
   fundNamesEnvelopeSchema,
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
+  realPhotoEnvelopeSchema,
   restrictPreviewEnvelopeSchema,
   withdrawnPagesEnvelopeSchema,
   workerEnvelopeSchema,
@@ -18,6 +19,7 @@ import {
   workerRefusalSchema,
 } from "@asym/api/admin/workers/envelopes";
 import type {
+  RealPhotoChange,
   RevealedIdentity,
   SecurityLevel,
   Worker,
@@ -159,9 +161,13 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   return parsed.data;
 }
 
-async function postJson<T>(
+async function sendChange<T>(
   path: string,
-  body: RouteBody,
+  init: {
+    method: "POST" | "DELETE";
+    headers?: Record<string, string>;
+    body: BodyInit;
+  },
   schema: z.ZodType<T>,
   unknown: string = OUTCOME_UNKNOWN_TEXT,
   refusal = workerRefusal,
@@ -170,13 +176,9 @@ async function postJson<T>(
     return await writeRouteWithRefusal(
       () =>
         ownApiFetch(path, {
-          method: "POST",
+          ...init,
           credentials: "same-origin",
-          headers: {
-            accept: "application/json",
-            "content-type": "application/json",
-          },
-          body: JSON.stringify(body),
+          headers: { accept: "application/json", ...init.headers },
         }),
       schema,
       workerRefusalSchema,
@@ -189,6 +191,26 @@ async function postJson<T>(
 
     throw error;
   }
+}
+
+function postJson<T>(
+  path: string,
+  body: RouteBody,
+  schema: z.ZodType<T>,
+  unknown: string = OUTCOME_UNKNOWN_TEXT,
+  refusal = workerRefusal,
+): Promise<T> {
+  return sendChange(
+    path,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    schema,
+    unknown,
+    refusal,
+  );
 }
 
 const FRESH = {
@@ -425,7 +447,42 @@ export async function revealWorkerIdentity(
     legalName: identity.legal_name,
     realCountry: identity.real_country,
     preciseLocation: identity.precise_location,
+    realPhotoAssetId: identity.real_photo_asset_id,
   };
+}
+
+const realPhotoPath = (assignmentId: string) =>
+  `/api/admin/workers/${encodeURIComponent(assignmentId)}/real-photo`;
+
+export function setRealPhoto(
+  assignmentId: string,
+  file: File,
+  reason: string,
+): Promise<RealPhotoChange> {
+  const body = new FormData();
+  body.set("reason", reason);
+  body.set("file", file);
+
+  return sendChange(
+    realPhotoPath(assignmentId),
+    { method: "POST", body },
+    realPhotoEnvelopeSchema.refine((answer) => answer.hasRealPhoto),
+  );
+}
+
+export function removeRealPhoto(
+  assignmentId: string,
+  reason: string,
+): Promise<RealPhotoChange> {
+  return sendChange(
+    realPhotoPath(assignmentId),
+    {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reason }),
+    },
+    realPhotoEnvelopeSchema.refine((answer) => !answer.hasRealPhoto),
+  );
 }
 
 export function isUnreviewed(worker: Pick<Worker, "securityLevelSource">) {

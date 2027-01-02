@@ -49,6 +49,7 @@ const GUARDED_COMMANDS = [
 
 const PRE_ADMISSION_TENANT_WRAPPERS = [
   "admin_workflow_run_summaries",
+  "admit_worker_restricted_photo",
   "create_care_private_note",
   "create_care_thread_post",
   "log_care_activity",

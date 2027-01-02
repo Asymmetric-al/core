@@ -56,6 +56,14 @@ export const revealResultSchema = z.strictObject({
   legal_name: z.string(),
   real_country: z.string().nullable(),
   precise_location: z.string().nullable(),
+  real_photo_asset_id: z.guid().nullable(),
+});
+
+export const realPhotoResultSchema = z.strictObject({
+  tenant_id: z.guid(),
+  party_id: z.guid(),
+  has_real_photo: z.boolean(),
+  changed: z.boolean(),
 });
 
 const reason = z.string().max(REASON_MAX);
@@ -80,6 +88,8 @@ export const confirmBodySchema = z.strictObject({
 });
 
 export const revealBodySchema = z.strictObject({ reason });
+
+export const realPhotoBodySchema = z.strictObject({ reason });
 
 export const createBodySchema = z.strictObject({
   displayName: z.string().max(ALIAS_MAX),
@@ -189,6 +199,13 @@ export const WORKER_ERRORS = {
   },
   HAS_LOGIN: { status: 409, text: "This worker already has a login." },
   EMAIL_REQUIRED: { status: 400, text: "Give a valid e-mail address." },
+  PHOTO_REQUIRED: { status: 400, text: "Choose a photo." },
+  PHOTO_TYPE: { status: 415, text: "Choose a JPEG, PNG or WebP picture." },
+  PHOTO_TOO_LARGE: { status: 413, text: "Choose a picture of 4 MB or less." },
+  PHOTO_NOT_STORED: {
+    status: 503,
+    text: "The photo could not be stored. Nothing was changed.",
+  },
 } as const satisfies Record<WorkerErrorCode, { status: number; text: string }>;
 
 export type { WorkerErrorCode } from "./envelopes";
@@ -266,7 +283,8 @@ export type WorkersOperation =
   | "reveal"
   | "create"
   | "invite"
-  | "entities";
+  | "entities"
+  | "realPhoto";
 
 async function reportWorkersFailure(
   operation: WorkersOperation,
@@ -340,6 +358,10 @@ function refusalOf(error: RpcError): WorkerErrorCode | null {
 
     if (message === "No legal entity with that id in this organization") {
       return "LEGAL_ENTITY_NOT_FOUND";
+    }
+
+    if (message === "No uploaded photo with that id for that worker") {
+      return "PHOTO_NOT_STORED";
     }
 
     return "NOT_FOUND";
