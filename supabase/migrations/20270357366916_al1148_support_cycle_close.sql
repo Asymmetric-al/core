@@ -1836,15 +1836,16 @@ BEGIN
 
   -- Project only the missing legs onto the recorded placement for comparison.
   -- A future gap must neither hide an earlier mistake nor hold an earlier cycle.
-  -- Every leg since the first day of the cycle is compared. A gift and its refund on the
-  -- same wrong account leave the closing balances right, but not the lines of the statement.
+  -- Every leg of a gift in this cycle is compared, whatever its day. A gift and its refund
+  -- on the same wrong account leave the closing balances right, but not the lines of the
+  -- statement. Both may be late, and then lie before the first day of the cycle.
   WITH gaps AS MATERIALIZED (
     SELECT * FROM private.field_account_gift_gaps(
       p_tenant_id, p_legal_entity_id, p_currency, v_start.started_at, v_start.cutover_zone)
   ), moved AS MATERIALIZED (
     SELECT m.id FROM private.field_account_misplaced_gifts(
       p_tenant_id, compared, (SELECT pg_catalog.jsonb_object_agg(posted_gift_id, pending)
-        FROM gaps WHERE pending <> '[]'::JSONB), v_from) AS m(id)
+        FROM gaps WHERE pending <> '[]'::JSONB), '-infinity') AS m(id)
   )
   SELECT COALESCE(pg_catalog.jsonb_object_agg(k.reason, pg_catalog.jsonb_build_object(
            'count', k.gifts, 'gifts', k.named)), '{}'::JSONB),
