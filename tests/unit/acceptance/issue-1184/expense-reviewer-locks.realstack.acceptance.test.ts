@@ -388,6 +388,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off; DISCARD PLANS",
         );
+        await db.query(
+          `UPDATE pg_catalog.pg_class SET reltuples = -1, relpages = 0
+            WHERE oid = 'public.account_links'::regclass`,
+        );
         await checkLookups("sequential scans before ANALYZE", cursor);
         await db.query(
           "ANALYZE public.account_links, private.field_support_participants",
