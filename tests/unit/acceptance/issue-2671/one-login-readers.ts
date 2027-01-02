@@ -22,6 +22,7 @@ export const ONE_LOGIN_READERS = [
   "private.login_party",
   "private.mail_restriction",
   "private.member_invitation_handoff_allowed",
+  "private.outside_journal_apply_identity",
   "private.outside_journal_end_donor_account",
   "private.outside_journal_has_donor_account",
   "private.outside_journal_record_identity",
