@@ -33,6 +33,7 @@ export type CloseCode = (typeof CLOSE_CODES)[number];
 
 const closeItemSchema = z.object({
   kind: z.string(),
+  unclearPayouts: z.number().int().positive().optional(),
   id: z.string(),
   ordinal: z.number().int().nullable(),
   date: z.iso.date().nullable(),

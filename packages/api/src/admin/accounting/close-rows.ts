@@ -8,6 +8,7 @@ const CARD_ROLES = new Set(["other_liability", "accrued_expense"]);
 const itemRow = z
   .object({
     kind: z.string(),
+    unclear_payouts: z.number().int().positive().optional(),
     id: z.string(),
     ordinal: z.number().nullish(),
     date: z.string().nullish(),
@@ -22,6 +23,9 @@ const itemRow = z
   })
   .transform((row) => ({
     kind: row.kind,
+    ...(row.unclear_payouts !== undefined && {
+      unclearPayouts: row.unclear_payouts,
+    }),
     id: row.id,
     ordinal: row.ordinal ?? null,
     date: row.date ?? null,

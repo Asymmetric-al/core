@@ -18,7 +18,7 @@ export const ACCOUNTING_REPORT_READ = defineEntry({
   kind: "read",
   label: "Accounting report",
   meaning:
-    "A working report showing what each account and fund holds in the books kept in Asym for the months you choose in one fiscal year.",
+    "A working report showing what each account and fund holds in the books kept in Asym for the months you choose in one fiscal year. Amounts are in cents: 12345 means 123.45. The answer names their currency.",
   links: [{ verb: "is explained by", to: "accounting.report_gaps.read" }],
   notSameAs: ["A tax form", "An audited statement"],
   capability: "accounting.view",
@@ -40,7 +40,7 @@ export const ACCOUNTING_REPORT_GAPS_READ = defineEntry({
   kind: "read",
   label: "What a report may be missing",
   meaning:
-    "Counts what Asym knows to be missing or unfinished in the books up to a month, such as gifts that aren’t released and shared costs that aren’t divided.",
+    "Counts what Asym knows to be missing or unfinished in the books up to a month, such as gifts that aren’t released and shared costs that aren’t divided. It names the currency of the books and the months of those shared costs.",
   links: [],
   notSameAs: ["A list of errors", "Proof that nothing else is missing"],
   capability: "accounting.view",

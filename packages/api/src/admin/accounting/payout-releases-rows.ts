@@ -34,7 +34,12 @@ const reviewedPayoutRow = z
     state: z.string(),
     reason: z.string().nullable(),
     waits: z.array(
-      z.object({ reason: z.string(), count: z.number(), amount: z.number() }),
+      z.object({
+        reason: z.string(),
+        count: z.number(),
+        amount: z.number(),
+        gift: z.string().optional(),
+      }),
     ),
     shares: z.array(shareRow),
     bank: z

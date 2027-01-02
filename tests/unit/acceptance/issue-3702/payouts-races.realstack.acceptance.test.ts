@@ -36,6 +36,12 @@ import {
   stepsIn,
   waitsIn,
 } from "./payouts-harness";
+import {
+  afterInstant,
+  nextGift,
+  NEXT,
+  NO_LIST,
+} from "./instant-payouts-harness";
 import { released } from "./posted-gifts-harness";
 
 const UNLISTED = {
@@ -113,6 +119,37 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           await expect(second).resolves.not.toMatchObject(APPLIED);
           await commit(s2);
           await expect(bookedSteps(db, org)).resolves.toHaveLength(1);
+        },
+      ));
+
+    it("leaves the unavailable money once when two people release the automatic payout", () =>
+      together(
+        async () => {
+          const books = await afterInstant(db);
+          await nextGift(db, books);
+          const paid = paidOn(NEXT, NEXT, 20_000, NO_LIST);
+          await books.processor.pays(paid, []);
+          await released(db, books.org, {}, month(-1));
+
+          return { org: books.org, paid };
+        },
+        async ({ org, paid }, { s1, s2, pid2 }) => {
+          const review = await payoutReview(s1, org);
+          await commit(s1);
+          await expect(
+            release(s1, org, releasingPayouts(org, review)),
+          ).resolves.toMatchObject(APPLIED);
+          const second = release(s2, org, releasingPayouts(org, review));
+          await expect(blockedBy(db, pid2)).resolves.toBe(true);
+          await commit(s1);
+          await expect(second).resolves.not.toMatchObject(APPLIED);
+          await commit(s2);
+          expect(
+            (await bookedSteps(db, org)).filter(
+              (step) => step.payout === paid.id && step.event === "payout_left",
+            ),
+          ).toHaveLength(1);
+          expect(stepsIn(await payoutReview(s1, org))).toStrictEqual([]);
         },
       ));
 

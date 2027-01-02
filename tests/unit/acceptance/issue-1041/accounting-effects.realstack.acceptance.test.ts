@@ -1935,6 +1935,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_payout_detail",
         "private.accounting_payout_first_step",
         "private.accounting_payout_from_the_opening",
+        "private.accounting_payout_goes_by_balance",
         "private.accounting_payout_members",
         "private.accounting_payout_release_complete",
         "private.accounting_payout_shares",
