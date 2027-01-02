@@ -31,7 +31,8 @@ The guard can read `private.accounting_entries.hand_separate_from`, which holds
 the original entries behind those IDs. This keeps the decision in force across
 later adjustments without granting the guard access to the audit log.
 The check compares the date and the amounts by account and Fund within the
-same books. Only a move that nets to zero in every account and Fund needs its
-functions and regions compared too. Two different references distinguish hand entries.
+same books. If those totals all vanish, the check compares the move by
+function, region, donor restriction, restriction key and support assignment.
+Two different references distinguish hand entries.
 An import checks matching amounts even when the references differ. A new match
 expires the earlier approval.

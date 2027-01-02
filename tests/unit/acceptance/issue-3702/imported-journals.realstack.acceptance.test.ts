@@ -68,7 +68,12 @@ import { decided, NO_WORDS_TO_A_FUND } from "./missionary-gifts-harness";
 import { confirmNativePolicy } from "./native-books-harness";
 import { postedFor, released, sqlOf } from "./posted-gifts-harness";
 import { behindTheGuards, faultsIn } from "./restore-check-harness";
-import { restrictionBooks, WITH } from "./restrictions-harness";
+import {
+  decideTerms,
+  entryWith,
+  restrictionBooks,
+  WITH,
+} from "./restrictions-harness";
 
 const source = "Gusto payroll";
 const anyText: unknown = expect.any(String);
@@ -3552,6 +3557,202 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
         }
       }),
     120_000,
+  );
+
+  const restrictedIncome = async () => {
+    const b = await restrictionBooks(db);
+    const wells = await decideTerms(db, b.org, b.general, "Wells", "purpose");
+    const free = "without_donor_restrictions";
+
+    await posted(
+      db,
+      b.org,
+      entryWith(b, {
+        reference: "Gift",
+        entry_date: LAST,
+        lines: [
+          handLine(b.bank, b.general, "debit", 12_500),
+          handLine(b.income, b.general, "credit", 12_500, {
+            donor_restriction: free,
+          }),
+        ],
+      }),
+    );
+
+    const move = (key: string, amount: number, reference: string | null) =>
+      entryWith(b, {
+        entry_date: LAST,
+        reference,
+        lines: [
+          handLine(b.income, b.general, "debit", amount, {
+            donor_restriction: free,
+          }),
+          handLine(b.income, b.general, "credit", amount, {
+            donor_restriction: WITH,
+            restriction_key: key,
+          }),
+        ],
+      });
+
+    const throughFile = (key: string, amount: number) => {
+      const file = fileOf(b, [
+        {
+          ...rent("MOVE-1"),
+          lines: [
+            { ...line(2, "income", amount), restriction: free },
+            {
+              ...line(3, "income", -amount),
+              restriction: WITH,
+              restrictionKey: key,
+            },
+          ],
+        },
+      ]);
+
+      return {
+        ...file,
+        mapping: { ...file.mapping, accounts: { income: b.income.id } },
+      };
+    };
+
+    return { b, wells, move, throughFile };
+  };
+
+  it("asks before moving the same nine dollars to restricted income twice", async () =>
+    await inTx(db, async () => {
+      const { b, wells, move, throughFile } = await restrictedIncome();
+      const asked = move(wells.key, 900, "MOVE-1");
+      const first = await posted(db, b.org, asked);
+
+      await expect(previewHand(db, b.org, asked)).resolves.toMatchObject({
+        refusals: [{ reason: "same_by_hand", entry_id: first }],
+      });
+
+      await expect(
+        preview(db, b, throughFile(wells.key, 900)),
+      ).resolves.toMatchObject({
+        problems: [{ reason: "same_journal", entryId: first }],
+      });
+    }));
+
+  it("refuses to restore a nine dollar move to restricted income beside its replacement", async () =>
+    await inTx(db, async () => {
+      const { b, wells, move } = await restrictedIncome();
+      const asked = move(wells.key, 900, "MOVE-1");
+      const first = await posted(db, b.org, asked);
+      const back = await posted(db, b.org, reversing(first));
+      const second = await posted(db, b.org, asked);
+
+      await expect(
+        previewHand(db, b.org, reversing(back)),
+      ).resolves.toMatchObject({
+        refusals: [{ reason: "entry_replaced", entry_id: second }],
+      });
+    }));
+
+  it.each(["check", "restore"])(
+    "compares random moves by restriction and worker at %s",
+    async (action) =>
+      await inTx(db, async () => {
+        const { b, wells, move, throughFile } = await restrictedIncome();
+        const { org, general, income } = b;
+        const food = await decideTerms(db, org, general, "Food", "purpose");
+        const { pick } = sequence(364);
+
+        for (const byFile of [false, true]) {
+          await db.query("SAVEPOINT history");
+          const amount = pick([900, 1250, 77, 5900]);
+
+          const [to, other] = pick([
+            [food, wells],
+            [wells, food],
+          ] as const);
+
+          const same = move(to.key, amount, null);
+          const first = await posted(db, org, same);
+
+          const back =
+            action === "restore"
+              ? await posted(db, org, reversing(first))
+              : null;
+
+          const compare = async () => {
+            if (back) {
+              const second = byFile
+                ? idOf(await postFile(db, b, throughFile(to.key, amount)))
+                : await posted(db, org, same);
+
+              const answer = await previewHand(db, org, reversing(back));
+
+              return {
+                found: answer.refusals,
+                expected: { reason: "entry_replaced", entry_id: second },
+                id: second,
+              };
+            }
+
+            if (byFile) {
+              const answer = await preview(db, b, throughFile(to.key, amount));
+
+              return {
+                found: answer.problems,
+                expected: { reason: "same_journal", entryId: first },
+                id: first,
+              };
+            }
+
+            const answer = await previewHand(db, org, same);
+
+            return {
+              found: answer.refusals,
+              expected: { reason: "same_by_hand", entry_id: first },
+              id: first,
+            };
+          };
+
+          const { found, expected, id } = await compare();
+          expect(found).toMatchObject([expected]);
+
+          await expect(
+            previewHand(db, org, move(other.key, amount, null)),
+          ).resolves.toMatchObject({
+            refusals: [],
+          });
+
+          const matches = async (key: string, worker: string | null) => {
+            const lines = [
+              handLine(income, general, "debit", amount, {
+                donor_restriction: "without_donor_restrictions",
+              }),
+              handLine(income, general, "credit", amount, {
+                donor_restriction: WITH,
+                restriction_key: key,
+                missionary_id: worker,
+              }),
+            ];
+
+            await role(db, null);
+
+            const result = await db.query(
+              `SELECT latest FROM private.accounting_journal_matches($1, $2,
+                 CASE WHEN $3::uuid IS NULL THEN ARRAY[jsonb_build_object('moves', jsonb_build_array(
+                   jsonb_build_object('entry', jsonb_build_object('entry_date', $4::date),
+                     'balance', private.accounting_journal_lines($5::jsonb))))] ELSE '{}'::jsonb[] END,
+                 $3, $5)`,
+              [org.tenant, org.entity, back, LAST, JSON.stringify(lines)],
+            );
+
+            return readRows(result.rows).map((row) => readText(row.latest));
+          };
+
+          await expect(matches(to.key, null)).resolves.toEqual([id]);
+          await expect(matches(other.key, null)).resolves.toEqual([]);
+          await expect(
+            matches(to.key, pick([org.finance.assignment, randomUUID()])),
+          ).resolves.toEqual([]);
+          await db.query("ROLLBACK TO SAVEPOINT history");
+        }
+      }),
   );
 
   it("checks a move between two regions of one expense account", async () =>

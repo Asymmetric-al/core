@@ -142,28 +142,24 @@ GRANT EXECUTE ON FUNCTION private.accounting_journal_lines(JSONB,BOOLEAN) TO ten
 COMMENT ON FUNCTION private.accounting_journal_lines(JSONB,BOOLEAN) IS
   'What remains per account, Fund, function, region, restriction, key and worker (AL-3702).';
 
--- A correction to the classification leaves the bill itself unchanged.
--- Only a move inside accounts and Funds needs the finer comparison.
+-- Compare the signed totals first. For an internal move keep the entire
+-- canonical balance from accounting_journal_lines, including the assignments.
 CREATE FUNCTION private.accounting_bill_lines(p_balance JSONB)
 RETURNS JSONB LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
-  WITH net AS (
-    SELECT l."accountId", l."fundId", l.purpose, l.region,
-           GROUPING(l.purpose) AS level, pg_catalog.sum(l.cents) AS cents
-      FROM pg_catalog.jsonb_to_recordset(p_balance) AS l(
-        "accountId" UUID, "fundId" UUID, purpose TEXT, region TEXT, cents NUMERIC)
-     GROUP BY l."accountId", l."fundId", GROUPING SETS ((), (l.purpose, l.region))
-    HAVING pg_catalog.sum(l.cents) <> 0
-  )
-  SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-           'accountId', n."accountId", 'fundId', n."fundId", 'purpose', n.purpose,
-           'region', n.region, 'cents', n.cents)
-           ORDER BY n."accountId", n."fundId", n.purpose, n.region)
-    FROM net AS n GROUP BY n.level ORDER BY n.level DESC LIMIT 1;
+  SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+           'accountId', n."accountId", 'fundId', n."fundId", 'cents', n.cents)
+           ORDER BY n."accountId", n."fundId"), p_balance)
+    FROM (
+      SELECT l."accountId", l."fundId", pg_catalog.sum(l.cents) AS cents
+        FROM pg_catalog.jsonb_to_recordset(p_balance) AS l("accountId" UUID, "fundId" UUID, cents NUMERIC)
+       GROUP BY l."accountId", l."fundId"
+      HAVING pg_catalog.sum(l.cents) <> 0
+    ) AS n;
 $$;
 REVOKE ALL ON FUNCTION private.accounting_bill_lines(JSONB) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.accounting_bill_lines(JSONB) TO tenant_guard;
 COMMENT ON FUNCTION private.accounting_bill_lines(JSONB) IS
-  'Compare a bill by account and Fund, or an internal move by function and region (AL-3702).';
+  'Compare a bill by account and Fund, or an internal move by all ledger dimensions (AL-3702).';
 
 CREATE FUNCTION private.accounting_journal_matches(
   p_tenant_id UUID, p_entity UUID, p_plans JSONB[], p_undo UUID DEFAULT NULL, p_lines JSONB DEFAULT NULL
@@ -264,11 +260,11 @@ LANGUAGE sql STABLE SET search_path = '' SET jit = off AS $$
     SELECT c.root,e.id,c.depth+1 FROM chain c
       JOIN private.accounting_entries e ON e.tenant_id=p_tenant_id AND e.corrects_entry_id=c.id
   ), amounts AS (
-    SELECT c.root,GROUPING(l.expense_function,l.donor_restriction) AS level,
+    SELECT c.root,GROUPING(l.expense_function) AS level,
            pg_catalog.sum(COALESCE(l.debit_amount,-l.credit_amount)) AS net
       FROM chain c JOIN private.accounting_entry_lines l ON l.tenant_id=p_tenant_id AND l.entry_id=c.id
      GROUP BY c.root,l.account_id,l.fund_id, GROUPING SETS (
-       (), (l.expense_function,l.activity_region),
+       (),
        (l.expense_function,l.activity_region,l.donor_restriction,l.restriction_key,l.missionary_id))
   ), possible AS MATERIALIZED (
     SELECT root FROM amounts GROUP BY root,level
@@ -415,17 +411,15 @@ BEGIN
     UNION ALL
     SELECT c.root, e.id, c.depth + 1, c.named FROM chain AS c
       JOIN private.accounting_entries AS e ON e.tenant_id = p_tenant_id AND e.corrects_entry_id = c.id
-  ), parts AS (
-    SELECT c.*, pg_catalog.jsonb_build_object(
-             'accountId', l.account_id, 'fundId', l.fund_id, 'purpose', l.expense_function,
-             'region', l.activity_region, 'cents', COALESCE(l.debit_amount, -l.credit_amount)) AS line
+  ), balances AS MATERIALIZED (
+    SELECT c.root, private.accounting_bill_lines(private.accounting_journal_lines(
+             pg_catalog.jsonb_agg(pg_catalog.to_jsonb(l)))) AS bill,
+           c.named OR (pg_catalog.max(c.depth) > 0 AND
+             private.accounting_bill_lines(private.accounting_journal_lines(
+               pg_catalog.jsonb_agg(pg_catalog.to_jsonb(l)) FILTER (WHERE c.depth = 0))) = v_bill) AS known
       FROM chain AS c JOIN private.accounting_entry_lines AS l
         ON l.tenant_id = p_tenant_id AND l.entry_id = c.id
-  ), balances AS MATERIALIZED (
-    SELECT c.root, private.accounting_bill_lines(pg_catalog.jsonb_agg(c.line)) AS bill,
-           c.named OR (pg_catalog.max(c.depth) > 0 AND
-             private.accounting_bill_lines(pg_catalog.jsonb_agg(c.line) FILTER (WHERE c.depth = 0)) = v_bill) AS known
-      FROM parts AS c GROUP BY c.root, c.named
+     GROUP BY c.root, c.named
   ), latest AS (
     SELECT DISTINCT ON (c.root) c.root, c.id FROM chain AS c ORDER BY c.root, c.depth DESC
   )
