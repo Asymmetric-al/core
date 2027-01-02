@@ -19,7 +19,14 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { drain } from "../issue-2547/harness";
 import { T } from "../issue-2555/sweep-world";
-import { saved, startCheck, target } from "../issue-2557/harness";
+import {
+  confirmHeader,
+  readImport,
+  saved,
+  startCheck,
+  target,
+  upload,
+} from "../issue-2557/harness";
 import {
   besideManySmallImports,
   committedRows,
@@ -30,8 +37,14 @@ import {
   withoutTriggers,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
+import { csv } from "../issue-2568/known-people";
 import { committed, service } from "../issue-2571/steps";
-import { IMPORTS, recordOf, withReads } from "../issue-2586/stored-reversals";
+import {
+  changeImport,
+  IMPORTS,
+  recordOf,
+  withReads,
+} from "../issue-2586/stored-reversals";
 import { claimImport, handOut } from "../issue-620/harness";
 import { migrationBody, stepsAfter } from "../issue-2674/harness";
 import {
@@ -61,6 +74,7 @@ const REPLACED = [
 ];
 
 const CHANGED = { data: { outcome: "changed_elsewhere" } };
+const DECISIONS = T("plan_decisions");
 const EFFECTS = T("import_effects");
 const OUTCOMES = T("row_outcomes");
 const PLANS = T("plan_revisions");
@@ -77,6 +91,8 @@ const KNOWN: readonly Known[] = [
   { statistics: "empty", plans: "generic" },
   { statistics: "empty", plans: "custom" },
 ];
+
+const EVE = { first_name: "Eve", phone: "555-0105" };
 
 const WRONG_DECISIONS: readonly (readonly [string, JsonObject])[] = [
   ["the rows themselves", { p_rows: [2, 3] }],
@@ -459,8 +475,99 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(answers).toMatchObject([{ data: { outcome: "recorded" } }]);
-        expect(Math.max(...read)).toBeLessThan(100 * 100);
+        expect(Math.max(...read)).toBeLessThan(100 * 10);
       });
+
+      it.each(KNOWN)(
+        "looks up what was decided about the same content by its own key, with $statistics statistics and $plans plans",
+        async (known) => {
+          const { world, s, file } = await opened();
+          const { id } = await file.plan([EVE]);
+          const sent = csv([EVE]);
+
+          const uploaded = saved(
+            await upload(s, await readImport(s, id), sent.file),
+          );
+
+          const columns = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(saved(await confirmHeader(s, uploaded, 1))),
+              columns: sent.columns,
+              source: { name: "Sitestacker" },
+            }),
+          );
+
+          const person = randomUUID();
+
+          const uncertain = {
+            reason_code: "uncertain_match",
+            record_id: person,
+            record_revision: "r1",
+            fitted_record_ids: [person],
+            match_planned: "no_change",
+            changes: [],
+          };
+
+          const answers: unknown[] = [];
+          const read: number[] = [];
+          const decided: unknown[] = [];
+
+          await startCheck(s, target(columns));
+          await drain(
+            watching(world, "record_import_plan_rows", async (args) => {
+              await withCopies(
+                id,
+                2,
+                2000,
+                async () => {
+                  await db.query(
+                    `insert into ${DECISIONS} (tenant_id, environment, import_id, plan_revision, row_number, revision,
+                                               choice, reason_code, actor_id, operation_id, retention_class)
+                     select tenant_id, environment, import_id, plan_revision, row_number, 1, decision, reason_code,
+                            gen_random_uuid(), gen_random_uuid(), 'run_staging'
+                       from ${ROWS} where import_id = $1 and decision is not null`,
+                    [id],
+                  );
+                  await besideSmallImports([ROWS], known);
+
+                  const [answer, reads] = await withReads(
+                    db,
+                    ROWS,
+                    async () =>
+                      await service("record_import_plan_rows", {
+                        ...args,
+                        p_rows: Array.from({ length: 98 }, (_, index) => ({
+                          ...uncertain,
+                          row_number: index + 3,
+                          planned: "needs_decision",
+                        })),
+                      })(db),
+                  );
+
+                  answers.push(answer);
+                  read.push(reads);
+
+                  const { rows } = await db.query(
+                    `select decision, count(*)::int as rows from ${ROWS}
+                      where import_id = $1 and plan_revision = 2 and reason_code is not null group by decision`,
+                    [id],
+                  );
+
+                  decided.push(rows);
+                },
+                `case s.plan_revision when 1 then '${JSON.stringify({ ...uncertain, planned: "left_out", decision: "leave_out" })}'::jsonb else '{}' end
+                 || jsonb_build_object('content_key', encode(sha256(n::text::bytea), 'hex'))`,
+              );
+            }),
+            s.planJob,
+            s.planBox,
+          );
+
+          expect(answers).toMatchObject([{ data: { outcome: "recorded" } }]);
+          expect(decided).toEqual([[{ decision: "leave_out", rows: 98 }]]);
+          expect(Math.max(...read)).toBeLessThan(98 * 10);
+        },
+      );
 
       it("tells the worker whom a row restores", async () => {
         const { world, file } = await opened();
@@ -569,6 +676,11 @@ describe.skipIf(!ADMIN_URL)(
                 2,
                 2000,
                 async () => {
+                  await changeImport(
+                    db,
+                    id,
+                    "row_count = row_count + 2000, fill_in_count = fill_in_count + 2000, update_count = update_count + 2000",
+                  );
                   await besideSmallImports([ROWS], known);
 
                   const [answer, reads] = await withReads(
@@ -577,7 +689,13 @@ describe.skipIf(!ADMIN_URL)(
                     async () =>
                       await service("record_import_outcomes", {
                         ...args,
-                        p_outcomes: outcomes.slice(1),
+                        p_outcomes: [
+                          ...outcomes.slice(1),
+                          ...Array.from({ length: 10 }, (_, index) => ({
+                            ...outcomes[0],
+                            row_number: index + 91,
+                          })),
+                        ],
                       })(db),
                   );
 
