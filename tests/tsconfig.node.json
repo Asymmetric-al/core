@@ -102,6 +102,7 @@
     "unit/acceptance/issue-2682",
     "unit/acceptance/issue-2683",
     "unit/acceptance/issue-2685",
+    "unit/acceptance/issue-2687",
     "unit/admin/eve-preview-build.test.ts",
     "unit/apps/**",
     "unit/auth/**",
