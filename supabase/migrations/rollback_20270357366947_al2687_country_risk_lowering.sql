@@ -1,4 +1,4 @@
--- Rollback of 20270357366944_al2687_country_risk_lowering.sql: staff can lower
+-- Rollback of 20270357366947_al2687_country_risk_lowering.sql: staff can lower
 -- a worker again without the worker's recorded agreement.
 
 BEGIN;

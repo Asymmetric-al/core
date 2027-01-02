@@ -1,5 +1,5 @@
--- Rollback of 20270357366943_al2687_country_risk.sql. Run the rollback of
--- 20270357366944_al2687_country_risk_lowering.sql first. It refuses once a
+-- Rollback of 20270357366946_al2687_country_risk.sql. Run the rollback of
+-- 20270357366947_al2687_country_risk_lowering.sql first. It refuses once a
 -- list, a policy, a worker's country, a review or an agreement is on record:
 -- nothing else holds them.
 
@@ -15,7 +15,7 @@ BEGIN
   IF (SELECT pg_catalog.strpos(p.prosrc, 'worker_lowering_consents') > 0
         FROM pg_catalog.pg_proc AS p
        WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.lift_worker_restriction(uuid,uuid,text,boolean,text)')) THEN
-    RAISE EXCEPTION 'Roll back 20270357366944_al2687_country_risk_lowering.sql first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'Roll back 20270357366947_al2687_country_risk_lowering.sql first' USING ERRCODE = '55000';
   END IF;
   IF EXISTS (SELECT 1 FROM private.platform_country_risk_seed)
      OR EXISTS (SELECT 1 FROM private.country_risk_versions)

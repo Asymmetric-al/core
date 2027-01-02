@@ -58,7 +58,7 @@ A list is rows in `private.platform_country_risk_seed`, added by a migration aft
 
 ## Release order
 
-1. `20270357366943_al2687_country_risk.sql` adds tables and commands. It changes no existing command.
-2. `20270357366944_al2687_country_risk_lowering.sql` makes `lift_worker_restriction` refuse a lowering without a recorded agreement. Release it together with the worker page that calls `lower_worker_protection`. On an older page, staff who lower a level or end a country hold get a general failure, and the worker stays protected.
+1. `20270357366946_al2687_country_risk.sql` adds tables and commands. It changes no existing command.
+2. `20270357366947_al2687_country_risk_lowering.sql` makes `lift_worker_restriction` refuse a lowering without a recorded agreement. Release it together with the worker page that calls `lower_worker_protection`. On an older page, staff who lower a level or end a country hold get a general failure, and the worker stays protected.
 
 To go back, run the two `rollback_` files in the opposite order. The first file's rollback refuses once a list, a policy, a worker's country, a review or an agreement is on record.
