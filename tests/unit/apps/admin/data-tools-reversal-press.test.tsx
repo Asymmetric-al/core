@@ -897,6 +897,19 @@ describe("#2598 a press that is still on its way", () => {
     },
   );
 
+  it("is not asked about while it is still on its way", async () => {
+    const late = held(() => changed("recorded", 3));
+
+    current = confirmable();
+    server.on("POST reversal/confirm", late.reply);
+    await openReview(server);
+    await press(button(CONFIRM));
+    const before = asked();
+    await pass(20_000);
+    expect(asked()).toBe(before);
+    expect(isFree(button(REVERSAL_WORDS.starting))).toBe(false);
+  });
+
   it.each(cases)(
     "is asked about every two seconds after %s who %s, until its state is there",
     async (_who, _what, arrive, go) => {
@@ -1140,6 +1153,7 @@ describe("#2589 a press that was refused for a reason which is over", () => {
       await comeBack();
       expect(isFree(button(each.name))).toBe(true);
       expect(timesSaid(each.said)).toBe(0);
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(0);
     },
   );
 
@@ -1156,6 +1170,7 @@ describe("#2589 a press that was refused for a reason which is over", () => {
       await mountReview(server);
       expect(isFree(button(each.name))).toBe(true);
       expect(timesSaid(each.said)).toBe(0);
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(0);
     },
   );
 

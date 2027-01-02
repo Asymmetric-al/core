@@ -4585,7 +4585,7 @@ test("#2598 restores by keyboard whom an Import reversal archived when the same 
       .getByRole("button", { name: restore }),
   );
   await expect(
-    page.getByText("2 rows decided.", { exact: true }),
+    page.getByRole("main").getByText("2 rows decided.", { exact: true }),
   ).toBeVisible();
   expect(archived.map(isArchived)).toEqual([true, true]);
 
