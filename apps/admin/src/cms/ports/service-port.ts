@@ -1872,6 +1872,29 @@ async function checkEditorLock(
   }
 }
 
+async function lockEditorTurn(
+  db: WriteSession["db"],
+  req: PayloadRequest,
+  document: LockedDraft,
+): Promise<Lease | null> {
+  const { rows } = await db.execute(
+    sql`select data from cms.payload_kv where key=${leaseKey(document)} for update`,
+  );
+
+  const turn = leaseSchema.nullish().parse(rows[0]?.data);
+
+  if (!turn?.session || turn.until <= Date.now()) {
+    return null;
+  }
+
+  if (turn.actor !== req.user?.id) {
+    await putLock(db, document, turn);
+    throw new Locked(ANOTHER_EDITOR);
+  }
+
+  return turn;
+}
+
 export async function lockDeletedDocument(
   req: PayloadRequest,
   document: EditedDraft,
@@ -1884,6 +1907,10 @@ export async function lockDeletedDocument(
   }
 
   await checkEditorLock(db, req, document);
+
+  if (keepsTurns(document)) {
+    await lockEditorTurn(db, req, document);
+  }
 }
 
 export async function checkEditorLease(
@@ -1899,27 +1926,19 @@ export async function checkEditorLease(
     return;
   }
 
-  const { rows } = await db.execute(
-    sql`select data from cms.payload_kv where key=${leaseKey(document)} for update`,
-  );
+  const turn = await lockEditorTurn(db, req, document);
 
-  const lease = leaseSchema.nullish().parse(rows[0]?.data);
-  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
-
-  if (!lease?.session || lease.until <= Date.now()) {
+  if (!turn) {
     return;
   }
 
-  await putLock(db, document, lease);
-
-  if (lease.actor !== req.user?.id) {
-    throw new Locked(ANOTHER_EDITOR);
-  }
+  await putLock(db, document, turn);
+  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
 
   if (
-    lease.session !== call?.page ||
-    (lease.generation > 0 &&
-      req.headers.get(LOCK_GENERATION_HEADER) !== String(lease.generation))
+    turn.session !== call?.page ||
+    (turn.generation > 0 &&
+      req.headers.get(LOCK_GENERATION_HEADER) !== String(turn.generation))
   ) {
     const message = openSomewhereElse(DOCUMENT_NAMES[document.collection]);
 

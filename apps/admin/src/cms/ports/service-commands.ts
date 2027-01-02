@@ -463,7 +463,8 @@ export const SERVICE_COMMANDS = {
   }),
   lockDeletedDocument: command({
     purpose: "Delete nothing that somebody else is editing",
-    collection: "pages, navigation, forms, payload-locked-documents",
+    collection:
+      "pages, navigation, forms, payload-locked-documents, payload-kv",
     scope: "One document the editing actor may delete",
     effect: "write",
     input: "One document of three kinds.",

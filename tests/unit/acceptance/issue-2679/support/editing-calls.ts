@@ -51,21 +51,27 @@ const signedInAs = (person: Person) =>
     }),
   ).toString("base64url")}`;
 
-const CORE_ANSWERS = new Map<string, JsonBodyValue>([
-  ["/auth/v1/user", {}],
-  ["/rest/v1/rpc/web_studio_publish_hold", "clear"],
-]);
+function coreSays(hold: "clear" | "publishing"): typeof fetch {
+  const answers = new Map<string, JsonBodyValue>([
+    ["/auth/v1/user", {}],
+    ["/rest/v1/rpc/web_studio_publish_hold", hold],
+  ]);
 
-export const nothingPublished: typeof fetch = async (input, init) => {
-  const { pathname } = new URL(new Request(input, init).url);
-  const answer = CORE_ANSWERS.get(pathname);
+  return async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+    const answer = answers.get(pathname);
 
-  if (answer === undefined) {
-    throw new Error("Unexpected request to Core");
-  }
+    if (answer === undefined) {
+      throw new Error("Unexpected request to Core");
+    }
 
-  return Response.json(answer);
-};
+    return Response.json(answer);
+  };
+}
+
+export const nothingPublished = coreSays("clear");
+
+export const stillPublishing = coreSays("publishing");
 
 export function editingCalls(stack: () => CmsStack) {
   const ask = async (

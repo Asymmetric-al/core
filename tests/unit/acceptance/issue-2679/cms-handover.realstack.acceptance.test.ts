@@ -25,6 +25,7 @@ import {
   editingCalls,
   KINDS,
   nothingPublished,
+  stillPublishing,
 } from "./support/editing-calls";
 
 import type { CmsStack, Person } from "./cms-harness";
@@ -328,6 +329,63 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
       status: 423,
     });
   });
+
+  const DELETES = [
+    ["pages", "Delete", 423],
+    ["pages", "bulk Delete", 400],
+    ["navigation", "Delete", 423],
+    ["navigation", "bulk Delete", 400],
+  ] as const;
+
+  const removes = async (
+    person: Person,
+    kind: EditedKind,
+    id: string,
+    how: (typeof DELETES)[number][1],
+  ) =>
+    how === "Delete"
+      ? await deletes(person, kind, id)
+      : await deletesAll(person, kind, [id]);
+
+  it.each(DELETES)(
+    "keeps a %s document from another person's %s after my own bulk Delete of it is refused",
+    async (kind, how, status) => {
+      const { id } = await make[kind]();
+      const tab = randomUUID();
+      await types(ana, kind, id, tab);
+      const shown = await seenBy(ana, kind, id, tab);
+
+      vi.stubGlobal("fetch", stillPublishing);
+      await expect(deletesAll(ana, kind, [id])).resolves.toMatchObject({
+        status: 400,
+        json: { docs: [], errors: [{ id }] },
+      });
+      vi.stubGlobal("fetch", nothingPublished);
+
+      await expect(removes(ben, kind, id, how)).resolves.toMatchObject({
+        status,
+      });
+      await expect(saves(ana, kind, id, shown, tab)).resolves.toMatchObject({
+        status: 200,
+      });
+    },
+  );
+
+  it.each(DELETES)(
+    "still lets me delete a %s document with a %s while my other tab edits it",
+    async (kind, how) => {
+      const { id } = await make[kind]();
+      await types(ana, kind, id, randomUUID());
+      await expect(seenBy(ana, kind, id)).resolves.toMatchObject({
+        state: "another_tab",
+      });
+
+      await expect(removes(ana, kind, id, how)).resolves.toMatchObject({
+        status: 200,
+      });
+      await expect(ask(ana, kind, id)).resolves.toMatchObject({ status: 404 });
+    },
+  );
 
   const DELETED = ["pages", "navigation", "forms"] as const;
 
