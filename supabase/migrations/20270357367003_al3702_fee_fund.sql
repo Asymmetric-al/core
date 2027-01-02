@@ -54,7 +54,7 @@
 -- can run again as it is. After a run that committed, a second run stops with 42723 (the
 -- function exists) and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('private.fund_pays_processing_fees(uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270358101000_al3702_fee_fund.sql, which refuses once the books have an entry
+-- Down: rollback_20270357367003_al3702_fee_fund.sql, which refuses once the books have an entry
 -- by hand or a transfer in the Fund for added fees, or rules without the choice that went.
 
 BEGIN;

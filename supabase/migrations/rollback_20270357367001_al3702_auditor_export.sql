@@ -1,4 +1,4 @@
--- Rollback of 20270358100800_al3702_auditor_export.sql. Operator use only; the migration
+-- Rollback of 20270357367001_al3702_auditor_export.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied. The auditor's
 -- export of a closed year is no longer there. A close that holds the names of its year keeps
 -- them: its record can't change, and nothing else reads that part. A year closed after this

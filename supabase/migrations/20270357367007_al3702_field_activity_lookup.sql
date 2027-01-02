@@ -15,7 +15,7 @@
 -- Recovery. A second run runs again unchanged because CREATE OR REPLACE FUNCTION
 -- is idempotent. Check whether this file has committed with
 -- SELECT pg_catalog.pg_get_functiondef('private.accounting_earlier_activity(uuid,uuid,date)'::regprocedure) LIKE '%pg_catalog.min(o.occurred_on)%';
--- Down: rollback_20270358101400_al3702_field_activity_lookup.sql.
+-- Down: rollback_20270357367007_al3702_field_activity_lookup.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

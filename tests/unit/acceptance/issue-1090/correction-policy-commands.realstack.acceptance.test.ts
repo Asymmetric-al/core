@@ -528,7 +528,7 @@ describe.skipIf(!ADMIN_URL)(
         const current = await rules();
 
         for (const file of undoing(
-          filesFrom("20270358101000_al3702_fee_fund.sql"),
+          filesFrom("20270357367003_al3702_fee_fund.sql"),
         )) {
           await db.query(sqlOf(file));
         }

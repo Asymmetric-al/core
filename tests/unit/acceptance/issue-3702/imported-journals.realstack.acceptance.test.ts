@@ -1142,7 +1142,7 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
   it("does not undo journals before the writers that use them", async () =>
     await inTx(db, async () => {
       await expect(
-        db.query(sqlOf("rollback_20270358100900_al3702_imported_journals.sql")),
+        db.query(sqlOf("rollback_20270357367002_al3702_imported_journals.sql")),
       ).rejects.toMatchObject({
         code: "23514",
         message: "journal_writers_still_installed",
@@ -1151,7 +1151,7 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
 
   it("keeps the separate decision if someone tries to remove the journal writer", async () =>
     await inTx(db, async () => {
-      const migration = "20270358100900_al3702_imported_journals.sql";
+      const migration = "20270357367002_al3702_imported_journals.sql";
       await db.query(undoing(filesFrom(migration)).map(sqlOf).join("\n"));
       await db.query(sqlOf(migration));
       const b = await entryBooks(db);
@@ -1168,7 +1168,7 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
 
   it("keeps the exact bytes and audit of a hand entry across the writer change", async () =>
     await inTx(db, async () => {
-      const migration = "20270358100900_al3702_imported_journals.sql";
+      const migration = "20270357367002_al3702_imported_journals.sql";
       await db.query(undoing(filesFrom(migration)).map(sqlOf).join("\n"));
       const b = await entryBooks(db);
       const before = await posted(db, b.org, entryOf(b));

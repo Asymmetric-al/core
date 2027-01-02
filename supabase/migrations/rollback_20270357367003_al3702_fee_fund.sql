@@ -1,4 +1,4 @@
--- Rollback of 20270358101000_al3702_fee_fund.sql. Operator use only; the migration runner never
+-- Rollback of 20270357367003_al3702_fee_fund.sql. Operator use only; the migration runner never
 -- applies it. Run it only while that migration is the newest applied. It refuses once the books
 -- have an entry by hand or a transfer in the Fund for the fees that donors add, because the
 -- older text couldn't take it back, and once somebody confirmed rules without the choice that

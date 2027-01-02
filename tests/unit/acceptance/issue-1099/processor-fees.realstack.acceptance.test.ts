@@ -67,7 +67,7 @@ import {
 
 const DAY = dayIn(-1, 10);
 
-const feeFundChanges = filesFrom("20270358101000_al3702_fee_fund.sql");
+const feeFundChanges = filesFrom("20270357367003_al3702_fee_fund.sql");
 const beforeFeeFund = undoing(feeFundChanges).map(sqlOf).join("\n");
 
 describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(

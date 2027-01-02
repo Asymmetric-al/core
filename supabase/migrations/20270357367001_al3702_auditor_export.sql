@@ -58,7 +58,7 @@
 -- can run again as it is. After a run that committed, a second run stops with 42723 (function
 -- already exists) and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('public.read_accounting_year_export(uuid,uuid,date,bigint,text,uuid,integer)') IS NOT NULL;
--- Down: rollback_20270358100800_al3702_auditor_export.sql. Closes keep the year they hold.
+-- Down: rollback_20270357367001_al3702_auditor_export.sql. Closes keep the year they hold.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

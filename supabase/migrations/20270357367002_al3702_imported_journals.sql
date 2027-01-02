@@ -10,7 +10,7 @@
 -- Recovery. A failure rolls back the whole file. After commit a second run stops at
 -- CREATE FUNCTION private.accounting_journal_key with SQLSTATE 42723. Check with
 -- SELECT to_regclass('private.accounting_journal_imports') IS NOT NULL;
--- Down: rollback_20270358100900_al3702_imported_journals.sql, before the first import.
+-- Down: rollback_20270357367002_al3702_imported_journals.sql, before the first import.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

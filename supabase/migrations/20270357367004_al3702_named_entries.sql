@@ -16,7 +16,7 @@
 -- Recovery. A failure rolls back the whole file. After commit a second run stops at
 -- CREATE TABLE private.accounting_entry_subjects with SQLSTATE 42P07. Check with
 -- SELECT to_regclass('private.accounting_entry_subjects') IS NOT NULL;
--- Down: rollback_20270358101100_al3702_named_entries.sql, before the first named entry.
+-- Down: rollback_20270357367004_al3702_named_entries.sql, before the first named entry.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -6,7 +6,7 @@
 -- Recovery. Retry a failed transaction unchanged. A second run after commit
 -- stops at ADD COLUMN (42701). Check whether this file has committed with
 -- SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = 'private.accounting_fund_loans'::regclass AND attname = 'approved_restricted_amount' AND NOT attisdropped);
--- Down: rollback_20270358101300_al3702_loan_authorization.sql before any new advance.
+-- Down: rollback_20270357367006_al3702_loan_authorization.sql before any new advance.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

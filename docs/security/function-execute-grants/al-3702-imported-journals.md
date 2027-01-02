@@ -16,7 +16,7 @@
 | `private.accounting_journal_evidence(private.accounting_entries)`                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_store_entry(private.accounting_entries, jsonb, tenant_guard.command_context, jsonb, uuid, uuid)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270358100900_al3702_imported_journals.sql` requires a person with
+Migration `20270357367002_al3702_imported_journals.sql` requires a person with
 `accounting.manage_setup` for each action. Looking up or naming reimbursement
 payments also requires `expenses.reimburse`. Only posting under the exclusive
 books lock saves a mapping. The two new tables allow the guard to read and add

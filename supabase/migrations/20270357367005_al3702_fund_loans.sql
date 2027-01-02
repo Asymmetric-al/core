@@ -15,7 +15,7 @@
 -- Recovery. A failed transaction can run again unchanged. After commit a second
 -- run stops at CREATE TABLE with 42P07. Check whether the file has committed:
 -- SELECT to_regclass('private.accounting_fund_loans') IS NOT NULL;
--- Down: rollback_20270358101200_al3702_fund_loans.sql refuses while a loan exists.
+-- Down: rollback_20270357367005_al3702_fund_loans.sql refuses while a loan exists.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

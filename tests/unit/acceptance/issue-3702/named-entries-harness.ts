@@ -19,7 +19,7 @@ import { rowsIn } from "./openings-harness";
 import { released } from "./posted-gifts-harness";
 import { WITH, settleAll } from "./restrictions-harness";
 
-export const NAMED_MIGRATION = "20270358101100_al3702_named_entries.sql";
+export const NAMED_MIGRATION = "20270357367004_al3702_named_entries.sql";
 
 export const SUBJECTS = "private.accounting_entry_subjects";
 

@@ -607,7 +607,7 @@ describe.skipIf(!ADMIN_URL)("closing every kind of fund (AL-696)", () => {
     it("rolls back to the exact earlier texts with the same owners and grants, and runs again", () =>
       inTx(db, async () => {
         const current = await state();
-        const later = filesFrom("20270358101000_al3702_fee_fund.sql");
+        const later = filesFrom("20270357367003_al3702_fee_fund.sql");
 
         for (const file of undoing(later)) {
           await db.query(insideTransaction(file));

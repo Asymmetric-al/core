@@ -30,7 +30,7 @@ import {
 import { readEvidence } from "./restrictions-harness";
 import type { Restriction } from "./restrictions-harness";
 
-export const FEE_FUND_MIGRATION = "20270358101000_al3702_fee_fund.sql";
+export const FEE_FUND_MIGRATION = "20270357367003_al3702_fee_fund.sql";
 
 export const SPONSORED = 60_050;
 

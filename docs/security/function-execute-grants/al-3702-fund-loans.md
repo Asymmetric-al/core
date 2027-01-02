@@ -12,7 +12,7 @@
 | `public.read_fund_loans(uuid, uuid)`                                                      | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.record_opening_fund_loan(uuid, uuid, uuid, uuid, uuid, bigint, uuid, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270358101200_al3702_fund_loans.sql` lets staff with `accounting.view` read the two Funds, amounts, dates and entry IDs. The list only names organization Funds. Staff with `accounting.manage_setup` may match amounts already approved in the opening under the books lock. Matching creates one immutable record and an audit row. It never posts a second opening.
+Migration `20270357367005_al3702_fund_loans.sql` lets staff with `accounting.view` read the two Funds, amounts, dates and entry IDs. The list only names organization Funds. Staff with `accounting.manage_setup` may match amounts already approved in the opening under the books lock. Matching creates one immutable record and an audit row. It never posts a second opening.
 
 The existing transfer command takes a repayment with `accounting.manage_setup`. A new loan also requires `accounting.confirm_policy`, a fresh staff proof and a policy that allows each authorized loan. The three helpers available to the guard read balances under the caller’s grants and return no donor or missionary identities. Only postgres runs the deferred trigger and the check it shares with the restore review. The public wrappers only forward to the two guarded commands. The rollback removes them once there are no loan records.
 

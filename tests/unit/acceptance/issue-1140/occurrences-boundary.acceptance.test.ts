@@ -26,10 +26,10 @@ const START =
   "supabase/migrations/20270357366929_al1144_gifts_at_the_start.sql";
 
 const EARLIER_ACTIVITY =
-  "supabase/migrations/20270358101400_al3702_field_activity_lookup.sql";
+  "supabase/migrations/20270357367007_al3702_field_activity_lookup.sql";
 
 const RESTORE_ACTIVITY =
-  "supabase/migrations/rollback_20270358101400_al3702_field_activity_lookup.sql";
+  "supabase/migrations/rollback_20270357367007_al3702_field_activity_lookup.sql";
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";

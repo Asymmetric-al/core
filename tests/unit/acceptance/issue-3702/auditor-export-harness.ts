@@ -20,7 +20,7 @@ import type { Org } from "./chart-of-accounts-harness";
 import { closedForGood } from "./hard-close-harness";
 import { OPENED_WITH, reconciledWith, yearEndsWith } from "./year-end-harness";
 
-export const EXPORT_MIGRATION = "20270358100800_al3702_auditor_export.sql";
+export const EXPORT_MIGRATION = "20270357367001_al3702_auditor_export.sql";
 
 const ARGUMENTS = [
   "p_tenant_id",
