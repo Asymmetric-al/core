@@ -6938,9 +6938,12 @@ $new$),
       FROM newest AS n
       LEFT JOIN tried AS t
 $old$,
-       $new$           -- A charge and its failure need no entry while no person booked one of them.
+       $new$           -- A payout between the charge and its failure leaves the failure to explain.
            t.amount = 0 AND (n.account_id, n.source_id) NOT IN (
-             SELECT h.account_id, h.source_id FROM halved AS h) AS undone,
+             SELECT h.account_id, h.source_id FROM halved AS h)
+             AND NOT (n.class = 'charge_failure' AND EXISTS (
+               SELECT 1 FROM pairs AS p WHERE p.account_id = n.account_id AND p.crossed
+                 AND n.id IN (p.component_id, p.other_component_id))) AS undone,
            -- Then the other half needs one too, unless the gift's own entry is that half.
            (n.account_id, n.source_id) IN (SELECT h.account_id, h.source_id FROM halved AS h)
              AND (n.class = 'charge' AND t.for_gift) IS NOT TRUE AS halved,

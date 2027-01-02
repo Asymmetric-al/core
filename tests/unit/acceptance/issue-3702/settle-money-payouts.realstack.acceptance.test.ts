@@ -49,6 +49,7 @@ import {
   atTheEndOf,
   chargeOf,
   disputeMoved,
+  failureOfTry,
   linkedChecking,
   money as standingMoney,
   paidOn,
@@ -257,6 +258,34 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ]);
       await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
       await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+    });
+
+    it("names the later failure in its own month when the charge went in a payout", async () => {
+      const { org } = await payoutBooks(db);
+      const processor = processorFor(db, org);
+
+      const outside = chargeOn(dayIn(-2, 10), 5000, 0, {
+        payment_intent: "pi_outside",
+      });
+
+      const failure = failureOfTry(outside, BACK);
+      await processor.pays(paidOn(dayIn(-2, 14), dayIn(-2, 16), 5000), [
+        outside,
+      ]);
+      await processor.counts(failure);
+      await releaseAll(db, org);
+      const earlier = await atTheEndOf(db, org, month(-2));
+      expect(earlier.items).not.toContainEqual(
+        expect.objectContaining({ id: failure.id }),
+      );
+      const later = await atTheEndOf(db, org);
+      expect(later.items).toContainEqual(
+        expect.objectContaining({
+          id: failure.id,
+          what: "charge_failure",
+          state: "not_in_giving",
+        }),
+      );
     });
 
     it("ends a payout whose list has a charge from outside Core, and asks again when the provider changes its amount", async () => {
