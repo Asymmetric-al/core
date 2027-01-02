@@ -27,6 +27,10 @@ import {
 } from "./helpers/cms-scope";
 import { storedNavigation } from "./helpers/web-studio-records";
 import { chooseNamedOrganization, webStudioScope } from "./helpers/web-studio";
+import {
+  clipboardOf,
+  openLayoutClipboard,
+} from "./helpers/web-studio-clipboard";
 import { adminBaseURL } from "./base-urls";
 
 test.use({ trace: "off", serviceWorkers: "block" });
@@ -191,7 +195,7 @@ test(
 );
 
 test(
-  "a signed-in editor can stay with unsaved words or leave them behind on a website switch",
+  "a signed-in editor can stay with unsaved words, a copied block and a selected page, or leave them behind on a website switch",
   { tag: "@cms-local" },
   async ({ page }) => {
     const { A1, A2 } = scopeSites();
@@ -205,6 +209,21 @@ test(
     const first = await storedNavigation(A1.menuId);
     const second = await storedNavigation(A2.menuId);
     const words = `Field letters ${randomUUID()}`;
+    const other = await page.context().newPage();
+    const pages = `${adminBaseURL}/web-studio/collections/pages`;
+
+    const selectionOf = ({ pageId }: { pageId: string }) =>
+      other
+        .getByRole("row")
+        .filter({ has: other.locator(`a[href$="/pages/${pageId}"]`) })
+        .getByRole("checkbox", { name: /^Select / });
+
+    await other.goto(`${pages}/${A1.pageId}`);
+    await openLayoutClipboard(other);
+    await other.getByRole("menuitem", { name: "Copy Field" }).click();
+    await expect.poll(() => clipboardOf(page)).toContain(A1.marker);
+    await other.goto(pages);
+    await selectionOf(A1).check();
     await page.goto(address(A1.menuId));
     const label = page.getByRole("textbox", { name: /^Label/ }).first();
     await expect(label).toHaveValue(first.label);
@@ -223,6 +242,8 @@ test(
     await stay.getByRole("button", { name: "Stay on this page" }).click();
     await expect(stay).toBeHidden();
     await expect(label).toHaveValue(words);
+    await expect(selectionOf(A1)).toBeChecked();
+    expect(await clipboardOf(page)).toContain(A1.marker);
     expect(await webStudioScope(page)).toEqual(original);
     const leave = await requestSwitch();
     await leave.getByRole("button", { name: "Leave anyway" }).click();
@@ -235,13 +256,26 @@ test(
       website: A2.siteId,
     });
     await expectNoCarryOver(page, A1, words, "website");
+    expect(await clipboardOf(page)).toBeNull();
     await page.goto(address(A2.menuId));
     await expect(label).toHaveValue(second.label);
     expect(await page.content()).not.toContain(words);
+    await other.goto(`${pages}/${A2.pageId}`);
+    await openLayoutClipboard(other);
+    await expect(
+      other.getByRole("menuitem", { name: "Paste Field" }),
+    ).toBeDisabled();
+    await other.goto(pages);
+    await expect(selectionOf(A2)).not.toBeChecked();
+    await expect(selectionOf(A1)).toHaveCount(0);
     expect(await storedNavigation(A1.menuId)).toEqual(first);
     expect(await storedNavigation(A2.menuId)).toEqual(second);
     await openWebsite(page, A1);
     await page.goto(address(A1.menuId));
     await expect(label).toHaveValue(first.label);
+    await other.goto(pages);
+    await expect(selectionOf(A1)).not.toBeChecked();
+    expect(await clipboardOf(page)).toBeNull();
+    await other.close();
   },
 );

@@ -47,6 +47,11 @@ import {
   writeHeaders,
 } from "./helpers/web-studio";
 import {
+  CLIPBOARD,
+  clipboardOf,
+  openLayoutClipboard,
+} from "./helpers/web-studio-clipboard";
+import {
   comeBackTo,
   editingAnswer,
   editingNotice,
@@ -3325,16 +3330,6 @@ test("@cms an address under the chooser lands on the chooser in one document loa
   expect(loads).toEqual(["/web-studio/organization"]);
 });
 
-const CLIPBOARD = "_payloadClipboard";
-
-async function clipboardOf(page: Page) {
-  await page.waitForLoadState("load");
-
-  return await page
-    .evaluate((key) => localStorage.getItem(key), CLIPBOARD)
-    .catch(() => undefined);
-}
-
 async function draftPreviewPage(page: Page) {
   const listed = docsWithIdSchema.parse(
     await (
@@ -3352,15 +3347,6 @@ async function draftPreviewPage(page: Page) {
   }
 
   return String(id);
-}
-
-async function openLayoutClipboard(page: Page) {
-  const layout = page.locator(".field-type.blocks-field").first();
-  await expect(layout).toBeVisible();
-  await layout.getByRole("button", { name: "More options" }).first().click();
-  await expect(
-    page.getByRole("menuitem", { name: "Copy Field" }),
-  ).toBeVisible();
 }
 
 async function restoreFrom(page: Page, version: string) {
