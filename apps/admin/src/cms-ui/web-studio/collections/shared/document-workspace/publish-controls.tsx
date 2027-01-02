@@ -573,7 +573,10 @@ function ScopedPublishControls({
     };
   }, [publishNotice, scope]);
 
+  const publishRefusal = useRef<HTMLDivElement | null>(null);
+
   const focusRefusal = useCallback((node: HTMLDivElement | null) => {
+    publishRefusal.current = node;
     node?.focus();
   }, []);
 
@@ -1111,6 +1114,7 @@ function ScopedPublishControls({
     if (docKind === "page") {
       if (!reach) {
         setError("Choose a visibility reach before publishing.");
+        publishRefusal.current?.focus();
 
         return;
       }

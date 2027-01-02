@@ -1245,6 +1245,26 @@ describe("Web Studio publish recovery", () => {
     ).toBeTruthy();
   });
 
+  it("moves the keyboard to the reason each time a page is published without a reach", async () => {
+    render(editor("first", ASSET_ID, false, "listed", null));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const confirm = dialog.getByRole("button", { name: "Publish now" });
+
+    for (let press = 1; press <= 2; press += 1) {
+      confirm.focus();
+      fireEvent.click(confirm);
+
+      const reason = (await dialog.findByText(/^Choose a visibility reach/))
+        .parentElement;
+
+      expect(reason?.getAttribute("role")).toBe("alert");
+      expect(document.activeElement).toBe(reason);
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("offers no replacement when the live release is outside ordinary page history", async () => {
     render(editor("first", ASSET_ID, false, "listed", "listed", false, false));
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
@@ -1286,6 +1306,30 @@ describe("Web Studio publish recovery", () => {
 
     return { dialog, choice, confirm, reason, page };
   };
+
+  it("keeps the keyboard in the page search while the list loads again", async () => {
+    render(editor("first", ASSET_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fireEvent.click(dialog.getByRole("checkbox"));
+    const again = await dialog.findByRole("button", { name: "Try again" });
+    const answer = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(answer.promise);
+    again.focus();
+    fireEvent.click(again);
+    const search = dialog.getByLabelText("Find a listed page");
+    await dialog.findByText("Looking for pages…");
+    expect(document.activeElement).toBe(search);
+
+    answer.resolve(
+      Response.json({
+        pages: [{ releaseId: VER_ID, title: "Camp guide", path: "/guide" }],
+      }),
+    );
+    await dialog.findByRole("button", { name: /Camp guide/ });
+    expect(document.activeElement).toBe(search);
+  });
 
   it("explains that automatic addresses follow a withdrawal destination but manual repairs stop", async () => {
     const { dialog, page } = await pickPageForWithdrawal();

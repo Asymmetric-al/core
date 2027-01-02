@@ -6,7 +6,7 @@ import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { formatAdminURL } from "payload/shared";
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
@@ -117,6 +117,19 @@ export function AddressTarget({
   onChoose,
 }: TargetProps) {
   const field = useId();
+  const searchField = useRef<HTMLInputElement | null>(null);
+
+  const openSearch = useCallback(
+    (input: HTMLInputElement | null) => {
+      searchField.current = input;
+
+      if (focusSearch) {
+        focusControl(input);
+      }
+    },
+    [focusSearch],
+  );
+
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [paged, setPaged] = useState(false);
@@ -142,7 +155,7 @@ export function AddressTarget({
       <Label htmlFor={field}>Find a listed page</Label>
       <Input
         id={field}
-        ref={focusSearch ? focusControl : undefined}
+        ref={openSearch}
         type="search"
         placeholder="Title or web address"
         maxLength={budgetLimit("address.searchCharacters")}
@@ -167,7 +180,14 @@ export function AddressTarget({
           : null}
       </div>
       {data === null ? (
-        <Button type="button" variant="outline" onClick={reload}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            focusControl(searchField.current);
+            reload();
+          }}
+        >
           Try again
         </Button>
       ) : null}
