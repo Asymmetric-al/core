@@ -2142,12 +2142,19 @@ const expectWholeName = (name: Locator) =>
   expect
     .poll(() =>
       name.evaluate((node) => {
-        const box =
-          getComputedStyle(node).display === "inline"
-            ? (node.parentElement ?? node)
-            : node;
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        const lines = [...text.getClientRects()];
 
-        return box.clientWidth > 0 && box.scrollWidth <= box.clientWidth;
+        const shown = lines.every(({ left, right, top, bottom }) =>
+          [left + 1, (left + right) / 2, right - 1].every((x) =>
+            node.contains(document.elementFromPoint(x, (top + bottom) / 2)),
+          ),
+        );
+
+        return (
+          lines.length > 0 && shown && node.scrollWidth <= node.clientWidth
+        );
       }),
     )
     .toBe(true);
@@ -2246,7 +2253,9 @@ async function inspectWebsiteChoice(
         surface.getByText("Test system", { exact: true }),
       ).toBeVisible();
       await expect(surface.getByText("English", { exact: true })).toBeVisible();
-      await expectWholeName(surface.locator("p [title]").last());
+      const names = surface.locator("p [title]");
+      await expect(names.first()).toBeVisible();
+      await expectWholeName(names.last());
     }
 
     await expect(surface).toContainText(
