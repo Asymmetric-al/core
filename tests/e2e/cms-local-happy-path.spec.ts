@@ -1714,6 +1714,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
         await expect(
           dialog.getByText("Old web address updated."),
         ).toBeVisible();
+        await expect(page.locator('[data-ui-sdk-announcer=""]')).toContainText(
+          "Old web address updated.",
+        );
         await page.keyboard.press("Escape");
         await page.getByRole("button", { name: "Withdraw", exact: true }).tap();
 

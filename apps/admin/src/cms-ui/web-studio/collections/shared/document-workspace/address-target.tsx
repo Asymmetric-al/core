@@ -7,6 +7,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { formatAdminURL } from "payload/shared";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
@@ -73,6 +74,24 @@ export function useAddressRead<T>(
       retry((count) => count + 1);
     },
   };
+}
+
+export function SpokenStatus({
+  id,
+  className,
+  children,
+}: {
+  id?: string;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <p id={id} role="status" className={className}>
+      <span aria-live="polite" aria-atomic="true">
+        {children}
+      </span>
+    </p>
+  );
 }
 
 function focusControl(control: HTMLElement | null) {
@@ -172,13 +191,13 @@ export function AddressTarget({
           setPaged(false);
         }}
       />
-      <div role="status" className="text-sm text-muted-foreground">
+      <SpokenStatus className="text-sm text-muted-foreground">
         {data === undefined ? "Looking for pages…" : null}
         {data === null ? "We couldn’t load pages. Try again." : null}
         {data?.pages.length === 0
           ? "No matching pages. Try another title or address."
           : null}
-      </div>
+      </SpokenStatus>
       {data === null ? (
         <Button
           type="button"
@@ -257,7 +276,7 @@ export function WithdrawalChoice({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <p role="status" className="text-sm wrap-anywhere">
+      <SpokenStatus className="text-sm wrap-anywhere">
         {value === null ? "Visitors will see “Page not found”." : null}
         {value === undefined
           ? "Choose a listed page or clear the checkbox to show “Page not found”."
@@ -265,7 +284,7 @@ export function WithdrawalChoice({
         {value
           ? `Visitors using this page’s current and automatically protected addresses will go to “${value.title}” (${value.path}). Links fixed by hand will show “Page not found”.`
           : null}
-      </p>
+      </SpokenStatus>
       {available || value !== null ? (
         <Label htmlFor={choice}>
           <Checkbox

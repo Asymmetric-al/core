@@ -1,6 +1,7 @@
 "use client";
 
 import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Dialog,
@@ -24,6 +25,7 @@ import {
 import {
   AddressTarget,
   ChooseDifferentPage,
+  SpokenStatus,
   useAddressRead,
 } from "./address-target";
 import type { AddressScope, Destination } from "./address-target";
@@ -92,6 +94,7 @@ function ReviewRepair({
   const submitting = useRef(false);
   const field = useId();
   const help = useId();
+  const effect = useId();
   const locked = busy || Boolean(retry);
 
   async function save() {
@@ -205,14 +208,14 @@ function ReviewRepair({
           }}
         />
       ) : null}
-      <div role="status" className="text-sm wrap-anywhere">
+      <SpokenStatus id={effect} className="text-sm wrap-anywhere">
         {repair.remove
           ? `Visitors at ${path} will see “Page not found”. Links to it in your menus disappear. This address stays reserved.`
           : null}
         {destination
           ? `Visitors at ${path || "the old address"} will go to “${destination.title}” (${destination.path}).`
           : null}
-      </div>
+      </SpokenStatus>
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -229,6 +232,7 @@ function ReviewRepair({
         </Button>
         <Button
           type="button"
+          aria-describedby={effect}
           disabled={busy || !path || (!repair.remove && !destination)}
           variant={repair.remove ? "destructive" : "default"}
           onClick={() => runDetached(save())}
@@ -269,12 +273,14 @@ function History({
 
   return (
     <>
-      <div role="status" className="text-sm text-muted-foreground">
-        {saved ? <p className="wrap-anywhere">{saved}</p> : null}
+      {saved ? (
+        <p className="text-sm wrap-anywhere text-muted-foreground">{saved}</p>
+      ) : null}
+      <SpokenStatus className="text-sm text-muted-foreground">
         {data && data.rows.length > 0 && paged ? (
-          <p>
+          <span className="block">
             Showing {offset + 1}–{offset + data.rows.length}.
-          </p>
+          </span>
         ) : null}
         {loading ? "Checking old addresses…" : null}
         {data && !data.rows.length && !data.hidden
@@ -283,7 +289,7 @@ function History({
         {data && data.hidden > 0
           ? `${data.hidden} ${data.hidden === 1 ? "address is" : "addresses are"} hidden for safety.`
           : null}
-      </div>
+      </SpokenStatus>
       {data === null ? (
         <>
           <p role="alert">We couldn’t check old addresses.</p>
@@ -381,11 +387,13 @@ export function OldAddresses({
   const [saved, setSaved] = useState("");
   const [repair, setRepair] = useState<Repair>();
   const title = useRef<HTMLHeadingElement>(null);
+  const announce = useStatusAnnouncer();
 
   function review(next?: Repair, result = "") {
     setRepair(next);
     setSaved(result);
     title.current?.focus();
+    announce(result);
   }
 
   let description =

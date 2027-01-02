@@ -311,6 +311,15 @@ afterEach(() => {
 });
 
 describe("Old web addresses", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+    vi.useRealTimers();
+  });
+
   const history = {
     rows: [
       { path: "/first", revision: null },
@@ -381,7 +390,13 @@ describe("Old web addresses", () => {
         { status: 409 },
       ),
     );
-    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: "Confirm removal",
+        description:
+          "Visitors at /manual will see “Page not found”. Links to it in your menus disappear. This address stays reserved.",
+      }),
+    );
     expect((await dialog.findByRole("alert")).textContent).toContain(
       "This address changed",
     );
@@ -393,6 +408,72 @@ describe("Old web addresses", () => {
       targetReleaseId: null,
       path: "/manual",
     });
+  });
+
+  it("reads aloud what the page search found, where visitors will go and what the change did", async () => {
+    const readAloud = (line: Element) => {
+      const live = line.firstElementChild;
+      expect(live?.getAttribute("aria-live")).toBe("polite");
+      expect(live?.getAttribute("aria-atomic")).toBe("true");
+
+      return live;
+    };
+
+    const dialog = await open();
+    expect(readAloud(dialog.getByRole("status"))?.textContent).toBe(
+      "1 address is hidden for safety.",
+    );
+    fetchMock.mockResolvedValueOnce(Response.json({ pages: [], more: false }));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Fix an old web address" }),
+    );
+    const [found, effect] = dialog.getAllByRole("status").map(readAloud);
+    await waitFor(() =>
+      expect(found?.textContent).toBe(
+        "No matching pages. Try another title or address.",
+      ),
+    );
+    expect(effect?.textContent).toBe("");
+    fireEvent.change(dialog.getByLabelText("Old web address"), {
+      target: { value: "/retreat" },
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        pages: [{ releaseId: VER_ID, title: "Welcome", path: "/welcome" }],
+      }),
+    );
+    fireEvent.change(dialog.getByLabelText("Find a listed page"), {
+      target: { value: "Welcome" },
+    });
+    fireEvent.click(await dialog.findByRole("button", { name: /Welcome/ }));
+    const sentence = "Visitors at /retreat will go to “Welcome” (/welcome).";
+    expect(dialog.getByText(sentence)).toBe(effect);
+    fetchMock
+      .mockImplementationOnce(async (_input, init) =>
+        Response.json({
+          current: true,
+          revision: z
+            .object({ requestKey: z.guid() })
+            .parse(JSON.parse(z.string().parse(init?.body))).requestKey,
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(history));
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: "Confirm fix",
+        description: sentence,
+      }),
+    );
+
+    const result =
+      "Old web address updated. /retreat now leads to “Welcome”. You can change it under Old web addresses on that page.";
+
+    await dialog.findByText(result);
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
+      ).toBe(result),
+    );
   });
 
   const changedSince = (path: string) =>
@@ -1343,12 +1424,14 @@ describe("Web Studio publish recovery", () => {
     expect(
       dialog.queryByText("Visitors will see “Page not found”."),
     ).toBeNull();
-    expect(dialog.getByText(/Choose a listed page/)).toBeTruthy();
+    const effect = dialog.getByText(/Choose a listed page/);
+    expect(effect.getAttribute("aria-live")).toBe("polite");
     fireEvent.click(page);
     expect(
-      dialog.getByText(/automatically protected addresses.*Camp guide/),
-    ).toBeTruthy();
-    expect(dialog.getByText(/fixed by hand.*Page not found/)).toBeTruthy();
+      dialog.getByText(
+        /automatically protected addresses.*Camp guide.*fixed by hand.*Page not found/,
+      ),
+    ).toBe(effect);
   });
 
   it("moves the keyboard to the reason when the next withdrawal is refused for another cause", async () => {
