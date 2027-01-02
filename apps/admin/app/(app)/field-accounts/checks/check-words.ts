@@ -165,11 +165,10 @@ const WORDS: Record<
     matters: "A missing policy isn’t the same as no assessment.",
   },
   entries_changed: {
-    title: always("Items changed after a check"),
-    happened: "Items that were checked before are different now.",
+    title: always("Gifts on the wrong field account"),
+    happened: "At least one gift isn’t on the account it’s for.",
     holds: GIFTS_GO_ON,
-    matters:
-      "An item never changes once it’s in the accounts. A correction is always a new item.",
+    matters: "The wrong account can show money that belongs to someone else.",
   },
   figures_differ: {
     title: always("Difference in Asym’s own notes"),

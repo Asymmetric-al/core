@@ -319,6 +319,11 @@ DECLARE
   v_changed UUID[];
   v_damaged UUID[];
   v_moved UUID[] := '{}';
+  v_compared UUID[] := '{}';
+  v_recheck BOOLEAN;
+  v_checked JSONB;
+  v_pending JSONB;
+  v_unreadable BOOLEAN;
   v_reviewed BOOLEAN;
   v_holds TEXT[] := '{}';
   v_opening TEXT[] := '{}';
@@ -362,12 +367,27 @@ BEGIN
 
   SELECT * INTO v_start
     FROM private.field_accounts_started_at(p_tenant_id, p_legal_entity_id, p_currency);
+  IF p_complete THEN
+    SELECT r.review IS NOT NULL,
+           ARRAY(SELECT h.value ->> 'code' FROM pg_catalog.jsonb_array_elements(r.holds) AS h),
+           r.compared, r.gaps_checked, COALESCE(r.misplaced, '{}')
+      INTO v_reviewed, v_holds, v_compared, v_checked, v_moved
+      FROM private.field_account_cycle_review(p_tenant_id, p_legal_entity_id, p_currency) AS r;
+  END IF;
+  -- A review can end before it reaches gifts. Light checks do not run it.
+  IF v_checked IS NULL THEN
+    SELECT COALESCE(pg_catalog.jsonb_agg(g), '[]') INTO v_checked
+      FROM private.field_account_gift_gaps(
+        p_tenant_id, p_legal_entity_id, p_currency, v_start.started_at, v_start.cutover_zone) AS g
+     WHERE g.reason <> 'gift_without_account';
+  END IF;
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('gift', g.posted_gift_id,
            'reason', g.reason, 'first_day', g.first_day, 'error_code', w.last_error_code,
-           'listed', w.posted_gift_id IS NOT NULL)), '[]'::JSONB)
-    INTO v_gaps
-    FROM private.field_account_gift_gaps(
-      p_tenant_id, p_legal_entity_id, p_currency, v_start.started_at, v_start.cutover_zone) AS g
+           'listed', w.posted_gift_id IS NOT NULL)), '[]'::JSONB),
+         pg_catalog.jsonb_object_agg(g.posted_gift_id, g.pending) FILTER (WHERE g.pending IS DISTINCT FROM '[]'::JSONB),
+         COALESCE(pg_catalog.bool_or(g.pending IS NULL), FALSE)
+    INTO v_gaps, v_pending, v_unreadable
+    FROM pg_catalog.jsonb_to_recordset(v_checked) AS g(posted_gift_id UUID, reason TEXT, first_day DATE, pending JSONB)
     LEFT JOIN private.field_account_gift_work AS w
       ON w.tenant_id = p_tenant_id AND w.posted_gift_id = g.posted_gift_id
    WHERE g.reason <> 'gift_without_account';
@@ -380,11 +400,30 @@ BEGIN
     RAISE EXCEPTION 'field_account_gift_reason_unknown' USING ERRCODE = '0A000';
   END IF;
 
+  -- Without a trusted mark every placement needs proof. Otherwise
+  -- compare new occurrences and accounts whose earlier sums changed.
+  -- The open cycle has already compared its own gifts, including its cutoff.
+  -- Two mistakes can restore the same totals. An open case needs
+  -- fresh evidence about the gifts themselves before it can clear.
+  v_recheck := p_through IS NULL OR (p_complete AND EXISTS (
+    SELECT 1 FROM private.field_account_integrity_state AS s
+     WHERE s.tenant_id = p_tenant_id AND s.legal_entity_id = p_legal_entity_id AND s.currency = p_currency
+       AND s.cause = 'entries_changed' AND s.standing <> 'cleared'));
+  v_moved := v_moved || ARRAY(
+    SELECT g.id FROM private.field_account_misplaced_gifts(p_tenant_id, ARRAY(
+      SELECT o.posted_gift_id FROM private.field_account_occurrences AS o
+       WHERE o.tenant_id = p_tenant_id AND o.legal_entity_id = p_legal_entity_id AND o.currency = p_currency
+         AND o.posted_gift_id IS NOT NULL AND (v_recheck OR o.written_in >= p_through OR
+           (v_changed <> '{}' AND o.id IN (
+             SELECT e.occurrence_id FROM private.field_account_entries AS e
+              WHERE e.tenant_id = p_tenant_id AND e.field_account_id = ANY (v_changed))))
+      EXCEPT SELECT pg_catalog.unnest(v_compared)
+    ), v_pending) AS g(id)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM private.field_account_occurrences AS o
+       WHERE o.tenant_id = p_tenant_id AND o.id = ANY (v_damaged) AND o.posted_gift_id = g.id));
+
   IF p_complete THEN
-    SELECT r.review IS NOT NULL,
-           ARRAY(SELECT h.value ->> 'code' FROM pg_catalog.jsonb_array_elements(r.holds) AS h)
-      INTO v_reviewed, v_holds
-      FROM private.field_account_cycle_review(p_tenant_id, p_legal_entity_id, p_currency) AS r;
     IF EXISTS (
       SELECT 1 FROM pg_catalog.unnest(v_holds) AS h(code)
        WHERE h.code !~ '^opening_' AND h.code <> ALL (ARRAY['gift_missing', 'gift_error',
@@ -412,23 +451,6 @@ BEGIN
       END IF;
     END IF;
 
-    IF v_changed <> '{}' THEN
-      v_moved := ARRAY(
-        SELECT g.id
-          FROM private.field_account_misplaced_gifts(p_tenant_id, ARRAY(
-            SELECT DISTINCT o.posted_gift_id
-              FROM private.field_account_occurrences AS o
-             CROSS JOIN LATERAL (
-               SELECT e.field_account_id FROM private.field_account_entries AS e
-                WHERE e.tenant_id = o.tenant_id AND e.occurrence_id = o.id OFFSET 0) AS e
-             WHERE o.tenant_id = p_tenant_id AND o.legal_entity_id = p_legal_entity_id
-               AND o.currency = p_currency AND e.field_account_id = ANY (v_changed)),
-            ARRAY(SELECT (q.value ->> 'gift')::UUID FROM pg_catalog.jsonb_array_elements(v_gaps) AS q)) AS g(id)
-         WHERE NOT EXISTS (
-             SELECT 1 FROM private.field_account_occurrences AS o
-              WHERE o.tenant_id = p_tenant_id AND o.id = ANY (v_damaged) AND o.posted_gift_id = g.id));
-    END IF;
-
     -- A cause that this check could not judge keeps its cases as they are.
     v_judged := ARRAY(
       SELECT j.cause FROM (VALUES
@@ -437,9 +459,11 @@ BEGIN
         ('balance_differs', v_opening = '{}' AND v_shut = '{}' AND NOT v_holds && ARRAY[
           'occurrence_unbalanced', 'occurrence_kind_unknown']),
         ('occurrence_kind_unknown', v_reviewed), ('policy_missing', v_reviewed),
-        ('entries_changed', v_reviewed OR p_through IS NOT NULL), ('figures_differ', p_through IS NOT NULL)
+        ('entries_changed', NOT v_unreadable), ('figures_differ', p_through IS NOT NULL)
       ) AS j(cause, judged) WHERE j.judged);
   END IF;
+
+  IF v_unreadable THEN through := NULL; sums := NULL; END IF;
 
   -- One fault, one case. An explained row keeps a case open but never opens one. A gift
   -- on the work list that only waits, or that is from before the start, has an owner of
@@ -835,7 +859,7 @@ BEGIN
     END IF;
 
     -- While something in the books is wrong the earlier mark and its sums stay.
-    v_settled := NOT EXISTS (
+    v_settled := v_view.through IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM private.field_account_integrity_state AS s
        WHERE s.tenant_id = p_tenant_id AND s.legal_entity_id = p_legal_entity_id AND s.currency = p_currency
          AND s.standing <> 'cleared' AND s.field_account_id IS NULL
@@ -860,7 +884,7 @@ BEGIN
       CASE WHEN v_settled THEN v_view.sums END, v_view.more)
     ON CONFLICT (tenant_id, legal_entity_id, currency) DO UPDATE
       SET check_version = 1, attempted_at = v_now, error_code = NULL, checked_at = v_now,
-          proved_at = COALESCE(EXCLUDED.proved_at, k.proved_at), close_number = v_close,
+          proved_at = CASE WHEN v_settled THEN COALESCE(EXCLUDED.proved_at, k.proved_at) END, close_number = v_close,
           through = COALESCE(EXCLUDED.through, k.through), sums = COALESCE(EXCLUDED.sums, k.sums),
           more = EXCLUDED.more;
   EXCEPTION WHEN OTHERS OR query_canceled THEN

@@ -668,7 +668,8 @@ COMMENT ON FUNCTION private.field_account_late_sources(UUID, UUID) IS
 CREATE FUNCTION private.field_account_uncounted_gifts(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_started_at TIMESTAMPTZ, p_zone TEXT
 )
-RETURNS TABLE (gift_id UUID, posted_at TIMESTAMPTZ, given_on DATE, queued TEXT, whole BOOLEAN, part BOOLEAN)
+RETURNS TABLE (gift_id UUID, posted_at TIMESTAMPTZ, given_on DATE, queued TEXT, whole BOOLEAN, part BOOLEAN,
+               direct JSONB, changed_on DATE)
 LANGUAGE sql STABLE SECURITY INVOKER
 SET search_path = '' SET jit = off SET enable_nestloop = off
 AS $$
@@ -697,7 +698,7 @@ AS $$
              SELECT 1 FROM private.field_accounts AS a
               WHERE a.tenant_id = p_tenant_id AND a.legal_entity_id = p_legal_entity_id
                 AND a.support_assignment_id = link.support_assignment_id AND a.currency = p_currency
-           ) AS whole, FALSE AS part
+           ) AS whole, FALSE AS part, NULL::JSONB AS leg, NULL::DATE AS day
       FROM held AS h
       JOIN public.posted_gifts AS g ON g.tenant_id = p_tenant_id AND g.id = h.gift
        AND g.posted_at >= p_started_at
@@ -708,7 +709,20 @@ AS $$
         WHERE c.tenant_id = p_tenant_id AND c.source_kind = 'line'
           AND c.source_id = h.line AND c.posted_gift_line_id = h.line)
     UNION ALL
-    SELECT e.posted_gift_id, FALSE, TRUE
+    -- An ordinary correction names its line and supplies the signed amount.
+    -- Resolve its original link here, in the same pass that finds the gap.
+    -- Moves, provider events and old gift-wide entries need the full timeline.
+    SELECT e.posted_gift_id, FALSE, TRUE,
+           CASE WHEN e.entry_kind = 'correction_delta' AND l.id IS NOT NULL THEN (
+             SELECT pg_catalog.jsonb_build_object('line_id', l.id, 'account_id', a.id, 'minor', e.amount_delta_cents)
+               FROM public.posted_gifts AS g
+              CROSS JOIN LATERAL private.field_support_target_link(
+                g.tenant_id, CASE WHEN l.fund_id IS NULL THEN 'missionary' ELSE 'fund' END,
+                COALESCE(l.fund_id, l.missionary_id), g.posted_at) AS link
+               JOIN private.field_accounts AS a ON a.tenant_id = g.tenant_id AND a.legal_entity_id = g.legal_entity_id
+                AND a.currency = g.currency AND a.support_assignment_id = link.support_assignment_id
+              WHERE g.tenant_id = e.tenant_id AND g.id = e.posted_gift_id AND g.posted_at >= p_started_at
+           ) END, (e.effective_at AT TIME ZONE p_zone)::DATE
       FROM public.posted_gift_entries AS e
       LEFT JOIN public.posted_gift_lines AS l
         ON l.tenant_id = e.tenant_id AND l.id = e.posted_gift_line_id
@@ -720,7 +734,7 @@ AS $$
           WHERE c.tenant_id = p_tenant_id AND c.source_kind = 'entry'
             AND c.source_id = e.id AND c.posted_gift_line_id = e.posted_gift_line_id))
     UNION ALL
-    SELECT m.posted_gift_id, FALSE, TRUE
+    SELECT m.posted_gift_id, FALSE, TRUE, NULL, NULL
       FROM public.posted_gift_successors AS m
       JOIN public.posted_gift_entries AS e
         ON e.tenant_id = m.tenant_id AND e.posted_gift_id = m.posted_gift_id
@@ -732,19 +746,30 @@ AS $$
     -- No search above finds it, and the opening did not see it. Its row does, whatever it
     -- waits for: a start, a link, the opening or a repair. Only two reasons say that there
     -- is no account to count it for.
-    SELECT w.posted_gift_id, FALSE, TRUE FROM private.field_account_gift_work AS w
+    SELECT w.posted_gift_id, FALSE, TRUE, NULL, NULL FROM private.field_account_gift_work AS w
      WHERE w.tenant_id = p_tenant_id AND w.reason NOT IN ('no_link', 'no_account_in_currency')
        AND w.posted_gift_id IN (SELECT h.gift FROM held AS h)
   ), asked AS MATERIALIZED (
-    SELECT u.gift, pg_catalog.bool_or(u.whole) AS whole, pg_catalog.bool_or(u.part) AS part
+    SELECT u.gift, pg_catalog.bool_or(u.whole) AS whole, pg_catalog.bool_or(u.part) AS part,
+           CASE WHEN pg_catalog.bool_and(u.leg IS NOT NULL) THEN pg_catalog.jsonb_agg(u.leg) END AS legs,
+           pg_catalog.min(u.day) AS day
       FROM uncounted AS u GROUP BY u.gift
   )
   SELECT g.id, g.posted_at, COALESCE((
            SELECT (s.paid_at AT TIME ZONE p_zone)::DATE FROM public.staged_gifts AS s
             WHERE s.tenant_id = g.tenant_id AND s.id = g.staged_gift_id), g.gift_date),
-         w.reason, q.whole, q.part
+         w.reason, q.whole, q.part,
+         CASE WHEN q.legs IS NOT NULL AND w.posted_gift_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM public.posted_gift_successors AS m
+                             WHERE m.tenant_id = g.tenant_id AND m.posted_gift_id = g.id)
+            AND NOT EXISTS (SELECT 1 FROM public.posted_gift_entries AS e
+                             WHERE e.tenant_id = g.tenant_id AND e.posted_gift_id = g.id AND e.created_at < p_started_at)
+           THEN q.legs END, q.day
     FROM asked AS q
-    JOIN public.posted_gifts AS g ON g.tenant_id = p_tenant_id AND g.id = q.gift
+   CROSS JOIN LATERAL (
+      SELECT p.* FROM public.posted_gifts AS p
+       WHERE p.tenant_id = p_tenant_id AND p.id = q.gift OFFSET 0
+    ) AS g
     LEFT JOIN private.field_account_gift_work AS w
       ON w.tenant_id = g.tenant_id AND w.posted_gift_id = g.id
    WHERE g.legal_entity_id = p_legal_entity_id AND g.currency = p_currency
@@ -758,14 +783,16 @@ $$;
 -- whole on the account it is for now, and nowhere else. Asked for all of them at once: one
 -- by one, a changed account with twenty thousand gifts took longer than a check may.
 CREATE FUNCTION private.field_account_misplaced_gifts(
-  p_tenant_id UUID, p_gift_ids UUID[], p_pending UUID[]
+  p_tenant_id UUID, p_gift_ids UUID[], p_pending JSONB, p_before DATE DEFAULT NULL
 )
 RETURNS SETOF UUID LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
 SET enable_seqscan = off SET enable_nestloop = on SET enable_sort = off SET jit = off
 AS $$
+  -- The gaps search supplies signed changes by gift. JSON null marks a
+  -- failed reconstruction. Its gift_error already holds the review.
   SELECT g.id
     FROM (SELECT p_tenant_id AS tenant_id, u.id FROM pg_catalog.unnest(p_gift_ids) AS u(id) OFFSET 0) AS g
-   WHERE (
+   WHERE p_pending -> g.id::TEXT IS DISTINCT FROM 'null'::JSONB AND (
      SELECT pg_catalog.bool_and(
               (COALESCE(h.here, 0) = w.minor AND COALESCE(h.control, 0) = -w.minor
                AND h.elsewhere = 0) IS TRUE)
@@ -831,14 +858,57 @@ AS $$
                       AND e.posted_gift_line_id = t.line_id OFFSET 0) AS e
                 UNION ALL
                 SELECT side.account, side.minor
-                  FROM private.field_account_line_changes(g.tenant_id, g.id) AS c
+                  FROM pg_catalog.jsonb_to_recordset(p_pending -> g.id::TEXT)
+                    AS c(line_id UUID, account_id UUID, minor BIGINT)
                  CROSS JOIN LATERAL (VALUES (c.account_id, c.minor), (NULL, -c.minor)) AS side(account, minor)
-                 WHERE g.id = ANY (p_pending) AND c.line_id = t.line_id
+                 WHERE c.line_id = t.line_id
               ) AS placed
              GROUP BY placed.field_account_id
           ) AS k
       ) AS h
-   ) IS NOT TRUE;
+   ) IS NOT TRUE
+
+  UNION
+
+  -- The current total proves the closing total only if every later leg
+  -- stands where Giving put it. Resolve each leg in Giving's entry order,
+  -- including the departure and arrival of a move on the same day.
+  SELECT o.posted_gift_id
+    FROM pg_catalog.unnest(p_gift_ids) AS gift(id)
+   CROSS JOIN LATERAL (
+     SELECT x.* FROM private.field_account_occurrences AS x
+      WHERE x.tenant_id = p_tenant_id AND x.posted_gift_id = gift.id AND x.occurred_on >= p_before
+      ORDER BY x.legal_entity_id, x.currency, x.id OFFSET 0
+   ) AS o
+   CROSS JOIN LATERAL (
+     SELECT a.field_account_id, a.posted_gift_line_id, a.amount_minor
+       FROM private.field_account_entries AS a
+      WHERE a.tenant_id = o.tenant_id AND a.occurrence_id = o.id AND a.side = 'account' OFFSET 0
+   ) AS actual
+   CROSS JOIN LATERAL (
+     SELECT c.source_id FROM private.field_account_coverage AS c
+      WHERE c.tenant_id = o.tenant_id AND c.occurrence_id = o.id
+        AND c.posted_gift_line_id = actual.posted_gift_line_id AND c.source_kind IN ('line','entry') OFFSET 0
+   ) AS fact
+    LEFT JOIN public.posted_gift_entries AS e ON e.tenant_id = o.tenant_id AND e.id = fact.source_id
+   CROSS JOIN LATERAL private.field_account_gift_targets(o.tenant_id, o.posted_gift_id) AS t
+    LEFT JOIN LATERAL (
+      SELECT m.fund_id, m.created_at FROM public.posted_gift_successors AS m
+        JOIN public.posted_gift_entries AS a ON a.tenant_id = m.tenant_id AND a.posted_gift_id = m.posted_gift_id
+         AND a.entry_kind = 'correction_delta' AND a.source_key = m.id::TEXT || ':to'
+       WHERE m.tenant_id = o.tenant_id AND m.posted_gift_id = o.posted_gift_id
+         AND m.posted_gift_line_id = t.line_id AND m.action = 'fund_correction'
+         AND a.entry_number <= e.entry_number ORDER BY m.revision DESC LIMIT 1
+    ) AS move ON TRUE
+    LEFT JOIN LATERAL private.field_support_target_link(o.tenant_id, 'fund', move.fund_id, move.created_at)
+      AS link ON move.fund_id IS NOT NULL
+    LEFT JOIN private.field_accounts AS a ON a.tenant_id = o.tenant_id AND a.legal_entity_id = o.legal_entity_id
+     AND a.currency = o.currency AND a.support_assignment_id = link.support_assignment_id
+   WHERE p_before IS NOT NULL AND p_pending -> gift.id::TEXT IS DISTINCT FROM 'null'::JSONB
+     AND t.line_id = actual.posted_gift_line_id
+     AND (o.kind <> 'gift_moved' OR (e.amount_delta_cents > 0) = (actual.amount_minor > 0))
+     AND actual.field_account_id IS DISTINCT FROM
+       CASE WHEN move.fund_id IS NULL THEN t.original_account ELSE a.id END;
 $$;
 
 -- Why each of those gifts is missing. The opening holds an earlier gift as it stood then.
@@ -849,9 +919,9 @@ $$;
 CREATE FUNCTION private.field_account_gift_gaps(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_started_at TIMESTAMPTZ, p_zone TEXT
 )
-RETURNS TABLE (posted_gift_id UUID, reason TEXT, first_day DATE)
+RETURNS TABLE (posted_gift_id UUID, reason TEXT, first_day DATE, pending JSONB)
 LANGUAGE plpgsql STABLE SECURITY INVOKER
-SET search_path = '' SET jit = off SET plan_cache_mode = force_custom_plan SET enable_nestloop = on
+SET search_path = '' SET jit = off SET plan_cache_mode = force_generic_plan SET enable_nestloop = on
 AS $$
 DECLARE
   v_gift RECORD;
@@ -867,9 +937,19 @@ BEGIN
     first_day := v_gift.given_on;
     v_missing := v_gift.whole::INTEGER;
     v_failed := FALSE;
-    IF v_gift.part AND NOT v_gift.whole THEN
+    pending := '[]';
+    IF v_gift.direct IS NOT NULL THEN
+      pending := v_gift.direct;
+      first_day := v_gift.changed_on;
+      v_missing := pg_catalog.jsonb_array_length(pending);
+    ELSIF (v_gift.part AND NOT v_gift.whole) OR (v_gift.whole AND EXISTS (
+      SELECT 1 FROM private.field_account_occurrences AS o
+       WHERE o.tenant_id = p_tenant_id AND o.posted_gift_id = v_gift.gift_id)) THEN
       BEGIN
-        v_late := ARRAY(SELECT private.field_account_late_sources(p_tenant_id, v_gift.gift_id));
+        -- Every designated change of a gift posted since the start is late.
+        IF v_gift.posted_at < p_started_at THEN
+          v_late := ARRAY(SELECT private.field_account_late_sources(p_tenant_id, v_gift.gift_id));
+        END IF;
         SELECT pg_catalog.count(*), pg_catalog.min(CASE
                  WHEN c.ordinal = 0 THEN v_gift.given_on
                  WHEN c.provider_kind IS NULL THEN (c.happened AT TIME ZONE p_zone)::DATE
@@ -884,14 +964,17 @@ BEGIN
                      FROM public.posted_gift_entries AS e
                     WHERE e.tenant_id = p_tenant_id AND e.posted_gift_id = v_gift.gift_id
                       AND e.entry_kind = c.provider_kind
-                      AND private.gift_change_source(e.entry_kind, e.source_key) = c.provider_source)) END)
-          INTO v_missing, first_day
+                      AND private.gift_change_source(e.entry_kind, e.source_key) = c.provider_source)) END),
+               COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                   'line_id', c.line_id, 'account_id', c.account_id, 'minor', c.minor)), '[]')
+          INTO v_missing, first_day, pending
           FROM private.field_account_line_changes(p_tenant_id, v_gift.gift_id) AS c
-         WHERE v_gift.gift_id = ANY (v_late) OR EXISTS (
+         WHERE v_gift.posted_at >= p_started_at OR EXISTS (
            SELECT 1 FROM pg_catalog.jsonb_to_recordset(c.coverage) AS f(source_id UUID)
             WHERE f.source_id = ANY (v_late));
       EXCEPTION WHEN OTHERS THEN
         v_failed := TRUE;
+        pending := 'null';
         first_day := NULL;
       END;
     END IF;
@@ -931,7 +1014,7 @@ RETURNS TABLE (
   posted_gift_id UUID, provider_kind TEXT, provider_source TEXT, occurred_on DATE, day_differs BOOLEAN
 )
 LANGUAGE sql STABLE SECURITY INVOKER
-SET search_path = '' SET jit = off SET plan_cache_mode = force_custom_plan SET enable_nestloop = on
+SET search_path = '' SET jit = off SET plan_cache_mode = force_custom_plan SET enable_nestloop = on SET enable_seqscan = off
 AS $$
   WITH asked AS MATERIALIZED (
     SELECT o.tenant_id, o.id, o.occurred_on, o.posted_gift_id AS gift,
@@ -1025,7 +1108,7 @@ CREATE FUNCTION private.field_account_cycle_unlinked(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_from DATE, p_to DATE, p_zone TEXT
 )
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER
-SET search_path = '' SET jit = off SET plan_cache_mode = force_custom_plan SET enable_nestloop = on
+SET search_path = '' SET jit = off SET plan_cache_mode = force_custom_plan SET enable_nestloop = on SET enable_seqscan = off
 AS $$
 BEGIN
   RETURN (
@@ -1446,7 +1529,8 @@ CREATE FUNCTION private.field_account_cycle_review(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT,
   OUT state TEXT, OUT holds JSONB, OUT review JSONB, OUT review_sha256 TEXT,
   OUT lines JSONB, OUT items JSONB, OUT arrivals UUID[], OUT later_count BIGINT,
-  OUT ends_at TIMESTAMPTZ, OUT checked_at TIMESTAMPTZ
+  OUT ends_at TIMESTAMPTZ, OUT checked_at TIMESTAMPTZ,
+  OUT compared UUID[], OUT gaps_checked JSONB, OUT misplaced UUID[]
 )
 RETURNS RECORD LANGUAGE plpgsql STABLE SECURITY INVOKER
 SET search_path = '' SET jit = off SET plan_cache_mode = force_custom_plan SET enable_seqscan = on
@@ -1480,7 +1564,6 @@ DECLARE
   v_items_sha256 TEXT;
   v_gaps JSONB;
   v_unbalanced UUID[];
-  v_gifts UUID[];
   v_moved UUID[];
   v_labels TEXT[];
 BEGIN
@@ -1692,7 +1775,7 @@ BEGIN
          ARRAY(SELECT DISTINCT s.posted_gift_id FROM shown AS s WHERE s.posted_gift_id IS NOT NULL
                 EXCEPT SELECT s.posted_gift_id FROM shown AS s
                         WHERE s.occurrence_id IN (SELECT pg_catalog.unnest(v_unbalanced)))
-    INTO v_settlement, items, v_items_sha256, v_days_differ, v_gifts
+    INTO v_settlement, items, v_items_sha256, v_days_differ, compared
     FROM shown AS t;
 
   -- Money that the organization still owes back to a claimant changes no Field Account. The
@@ -1728,12 +1811,15 @@ BEGIN
       p_tenant_id, p_legal_entity_id, p_currency, v_start.started_at, v_start.cutover_zone)
   ), moved AS MATERIALIZED (
     SELECT m.id FROM private.field_account_misplaced_gifts(
-      p_tenant_id, v_gifts, ARRAY(SELECT posted_gift_id FROM gaps)) AS m(id)
+      p_tenant_id, compared, (SELECT pg_catalog.jsonb_object_agg(posted_gift_id, pending)
+        FROM gaps WHERE pending <> '[]'::JSONB), v_to) AS m(id)
   )
   SELECT COALESCE(pg_catalog.jsonb_object_agg(k.reason, pg_catalog.jsonb_build_object(
            'count', k.gifts, 'gifts', k.named)), '{}'::JSONB),
-         ARRAY(SELECT id FROM moved ORDER BY id LIMIT 5)
-    INTO v_gaps, v_moved
+         ARRAY(SELECT id FROM moved ORDER BY id LIMIT 5),
+         COALESCE((SELECT pg_catalog.jsonb_agg(g) FROM gaps AS g WHERE g.reason <> 'gift_without_account'), '[]'),
+         ARRAY(SELECT id FROM moved)
+    INTO v_gaps, v_moved, gaps_checked, misplaced
     FROM (
       SELECT n.reason, pg_catalog.count(*) AS gifts,
              pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
@@ -2307,7 +2393,7 @@ BEGIN
     'private.field_account_opening_sha256(uuid, uuid, text)',
     'private.field_account_opening_history(uuid, uuid, text, timestamptz)',
     'private.field_account_opening_faults(uuid, uuid, text, boolean)',
-    'private.field_account_misplaced_gifts(uuid, uuid[], uuid[])',
+    'private.field_account_misplaced_gifts(uuid, uuid[], jsonb, date)',
     'private.field_account_late_sources(uuid, uuid)',
     'private.field_account_uncounted_gifts(uuid, uuid, text, timestamptz, text)',
     'private.field_account_gift_gaps(uuid, uuid, text, timestamptz, text)',
