@@ -1,4 +1,4 @@
-## AL-3702 automatic payouts after an instant payout
+## AL-3702 automatic payouts after an instant payout, and evidence for late payouts
 
 | Function                                                                                                                                                           | Security | EXECUTE grantees (exact)               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | -------------------------------------- |
@@ -24,6 +24,4 @@ The invoker function `private.accounting_before_payout` compares two timestamps 
 
 Two private readers also return the amount still due and its shares by Fund. The migration replaces each in the same transaction with its original arguments, owner and grants. It also updates `private.settlement_payout_composition`, `private.accounting_payout_candidate`, `private.accounting_payout_complete` and `private.accounting_payout_balance_holds` in place. Their privileges are unchanged. No role gains access to a table or a public command.
 
-## AL-3702 evidence for late payouts
-
-Migration `20270357366922_al3702_late_payouts.sql` keeps the last successful observation per open payout on the locked settlement account. The page writer and the seven private functions listed with it above keep their signatures, owners and grants. No caller gains direct access to the account or payout rows.
+Migration `20270357366922_al3702_late_payouts.sql` keeps the last successful observation per open payout on the locked settlement account. The page writer, `tenant_guard.record_settlement_page`, and the seven private functions after it in the table keep their signatures, owners and grants. No caller gains direct access to the account or payout rows.
