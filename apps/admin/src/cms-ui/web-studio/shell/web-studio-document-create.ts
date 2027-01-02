@@ -222,7 +222,7 @@ export function createRequests() {
 
       if (form.created && !response.ok) {
         const check =
-          response.status === 403 && !refusal
+          [403, 404].includes(response.status) && !refusal
             ? (await ask(form.created.by)).response
             : response;
 

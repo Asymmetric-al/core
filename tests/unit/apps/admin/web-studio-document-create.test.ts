@@ -456,6 +456,11 @@ describe("Web Studio create requests", () => {
       reasons: [new Response(null, { status: 410 })],
       asked: ["POST", "PATCH", "POST"],
     },
+    {
+      status: 404,
+      reasons: [new Response(null, { status: 410 })],
+      asked: ["POST", "PATCH", "POST"],
+    },
     { status: 410, reasons: [], asked: ["POST", "PATCH"] },
   ])(
     "starts afresh with the typed text after a deleted correction target ($status)",
