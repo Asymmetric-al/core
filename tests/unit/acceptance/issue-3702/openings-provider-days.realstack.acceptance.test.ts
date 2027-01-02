@@ -404,7 +404,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(giftsBefore()).resolves.toEqual([
               status === "lost" ? 9000 : 10_000,
             ]);
-            await expect(opening(org)).resolves.toMatchObject(APPLIED);
+            await expect(opening(org)).resolves.toMatchObject(
+              status === "lost" ? CHANGED : APPLIED,
+            );
           });
         },
       );
