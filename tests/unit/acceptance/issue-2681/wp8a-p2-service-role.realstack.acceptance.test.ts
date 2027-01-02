@@ -931,7 +931,8 @@ describe.skipIf(!ADMIN_URL)(
         (f.code === "STALE_MISSING_TABLE" &&
           (f.table === "gift_receipt_files" ||
             f.table === "media_purge_claims" ||
-            f.table === "media_storage_generations")) ||
+            f.table === "media_storage_generations" ||
+            f.table === "tenant_offboarding_exports")) ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
           (f.function ===
             "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)" ||

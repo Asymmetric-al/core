@@ -111,6 +111,8 @@ const ORGANIZATION_ALONE = {
     "makes the organization, so nobody works in it yet",
   "platform.set_tenant_status(uuid,text,text)":
     "takes tenant_status alone; closing an active organization has no queue yet, so suspend first",
+  "platform.start_tenant_offboarding_export(uuid,uuid,text,text)":
+    "an operator's, on a closed organization only, where nobody works; it holds that row FOR NO KEY UPDATE",
   "private.lock_tenant(uuid)": "takes the organization's queue",
   "private.outside_journal_apply(bigint,text,uuid,uuid,timestamp with time zone,boolean)":
     "the replay after a restore, for the database's owner alone; takes the organization before every other shared row",
@@ -126,6 +128,8 @@ const ORGANIZATION_ALONE = {
     "the service job reads whether the organization is active and locks only the message and its custody row",
   "public.mail_receiving_due(text,integer)":
     "the receiving job, for the service key alone; it reads whether the organization is active and locks only receiving rows and messages (FOR UPDATE OF)",
+  "public.read_offboarding_export_for_download(uuid)":
+    "the named recipient's download; it reads whether the organization is closed and locks only the export's row (FOR UPDATE OF e)",
   "public.support_mail_page(integer,uuid[],timestamp with time zone)":
     "the mail schedule, for the service key alone; it reads whether the organization is active and locks only kept mail and reviews (FOR UPDATE OF)",
 };

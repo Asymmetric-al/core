@@ -90,11 +90,13 @@ const HIDDEN_FROM_EVERYONE_BUT_AN_OPERATOR = [
   "admin/app/api/operator/domains",
   "admin/app/api/operator/history",
   "admin/app/api/operator/mfa",
+  "admin/app/api/operator/offboarding-exports",
 ];
 
 const ANSWERS_EVERY_SIGNED_IN_CLASS = [
   "admin/app/api/auth/activity",
   "admin/app/api/media/[assetId]",
+  "admin/app/api/offboarding-exports/[exportId]/download",
   "donor/app/api/auth/activity",
   "donor/app/api/media/[assetId]",
   "missionary/app/api/auth/activity",

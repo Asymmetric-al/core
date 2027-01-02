@@ -272,6 +272,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.posted_gift_effective_lines_for_staff(p_donor_id uuid, p_fund_id uuid, p_missionary_id uuid, p_date_from date, p_date_to date)",
   "public.preview_worker_restriction(p_party_id uuid, p_security_level text, p_public_alias text, p_do_not_publish boolean)",
   "public.react_to_ministry_update(p_tenant_id uuid, p_post_id uuid, p_kind text)",
+  "public.read_offboarding_export_for_download(p_export_id uuid)",
   "public.resolve_signed_in_media_tenant(p_asset_id uuid)",
   "public.resolve_staff_media_access(p_asset_id uuid)",
   "public.save_crm_tenant_table_default(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rangeReplyOf } from "@asym/database/supabase/range-replies";
 import { z } from "zod";
 
 import {
@@ -96,17 +97,18 @@ function requireOwnObject(
   }
 }
 
-function storageUnavailable(status?: number): ApiHttpError {
-  const answer = status === undefined ? "no status" : `status ${status}`;
-
+export function storageFault(fault: string): ApiHttpError {
   return new ApiHttpError(
     503,
     "File storage is unavailable.",
     undefined,
     "file_storage_unavailable",
-    { cause: new Error(`Storage failed with ${answer}.`) },
+    { cause: new Error(`Storage failed with ${fault}.`) },
   );
 }
+
+const storageUnavailable = (status?: number) =>
+  storageFault(status === undefined ? "no status" : `status ${status}`);
 
 export async function runStartPrivateFile(
   admin: AdminSupabaseClient,
@@ -136,21 +138,76 @@ export async function runStartPrivateFile(
   return { fileId: file.file_id, uploadUrl: data.signedUrl };
 }
 
-async function openBytes(
+export interface ByteRange {
+  readonly from: number;
+  readonly to: number;
+  readonly size: number;
+}
+
+export class StoredFileChangedError extends Error {
+  override name = "StoredFileChangedError";
+}
+
+const CONTENT_RANGE = /^bytes (\d{1,15})-(\d{1,15})\/(\d{1,15})$/;
+
+function rangeProblem(
+  body: ReadableStream,
+  { from, to, size }: ByteRange,
+): Error | null {
+  const reply = rangeReplyOf(body);
+
+  if (reply?.status !== 206) {
+    return storageUnavailable(reply?.status);
+  }
+
+  const answered = CONTENT_RANGE.exec(reply.headers.get("content-range") ?? "");
+
+  if (!answered) {
+    return storageFault("no range of a known size");
+  }
+
+  const [first, last, total] = answered.slice(1).map(Number);
+
+  if (total !== size) {
+    return new StoredFileChangedError("A stored file has another size.");
+  }
+
+  return first === from && last === to - 1
+    ? null
+    : storageFault("another range than the one asked for");
+}
+
+export async function openBytes(
   admin: AdminSupabaseClient,
   { bucket, object_key: key }: Location,
+  range?: ByteRange,
 ): Promise<ReadableStream<Uint8Array> | null> {
-  const { data, error } = await admin.storage
-    .from(bucket)
-    .download(key)
-    .asStream();
+  const files = admin.storage.from(bucket);
+
+  if (range) {
+    files.setHeader("range", `bytes=${range.from}-${range.to - 1}`);
+  }
+
+  const { data, error } = await files.download(key).asStream();
 
   if (!error) {
+    const problem = range ? rangeProblem(data, range) : null;
+
+    if (problem) {
+      await data.cancel().catch(() => null);
+
+      throw problem;
+    }
+
     return data;
   }
 
   if (MISSING_OBJECT.test(error.message)) {
     return null;
+  }
+
+  if (range && (error.status === 416 || error.statusCode === "416")) {
+    throw new StoredFileChangedError("A stored file is shorter than it was.");
   }
 
   throw storageUnavailable(error.status);
@@ -320,13 +377,19 @@ export async function runReadUploadedPrivateFile(
   return found;
 }
 
-function onlyTheRecordedBytes(byteSize: number, sha256: string) {
+export function onlyTheRecordedBytes(
+  byteSize: number,
+  sha256: string,
+  from = 0,
+  to = byteSize,
+) {
   const hash = createHash("sha256");
   let received = 0;
   let held: Uint8Array | null = null;
 
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
+      const at = received;
       received += chunk.byteLength;
 
       if (received > byteSize) {
@@ -335,11 +398,17 @@ function onlyTheRecordedBytes(byteSize: number, sha256: string) {
 
       hash.update(chunk);
 
+      const sent = chunk.subarray(Math.max(0, from - at), Math.max(0, to - at));
+
+      if (sent.byteLength === 0) {
+        return;
+      }
+
       if (held) {
         controller.enqueue(held);
       }
 
-      held = chunk;
+      held = sent;
     },
     flush(controller) {
       if (received !== byteSize || hash.digest("hex") !== sha256) {

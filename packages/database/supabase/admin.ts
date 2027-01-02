@@ -1,6 +1,8 @@
 import { serverEnv } from "@asym/env";
 import { createClient } from "@supabase/supabase-js";
 
+import { rememberRangeReplies } from "./range-replies";
+
 import type { Database } from "../types/supabase.generated";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -56,6 +58,11 @@ export function getAdminClient(): AdminClientResult {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
+    },
+    global: {
+      fetch: rememberRangeReplies(
+        async (input, init) => await fetch(input, init),
+      ),
     },
   });
   cachedError = null;

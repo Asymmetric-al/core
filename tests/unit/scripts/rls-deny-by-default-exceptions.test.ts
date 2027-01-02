@@ -130,6 +130,11 @@ const DONOR_MOVE_INVOKERS = new Set([
   "private.donor_logins: private.move_donor_account_back (SECURITY INVOKER, owner postgres)",
 ]);
 
+const AL_2683_TABLES = new Set([
+  "private.tenant_offboarding_export_steps",
+  "tenant_offboarding_exports",
+]);
+
 const AL_1144_TABLES = new Set(["private.field_account_provider_dates"]);
 
 function reviewer(table: string) {
@@ -138,6 +143,10 @@ function reviewer(table: string) {
     table === "private.donor_logins"
   ) {
     return /^Coordinator's AL-2671 donor account review, 2026-12-29$/;
+  }
+
+  if (AL_2683_TABLES.has(table)) {
+    return /^Pending AL-2683 pull request review, 2027-01-02$/;
   }
 
   if (AL_1140_TABLES.has(table)) {

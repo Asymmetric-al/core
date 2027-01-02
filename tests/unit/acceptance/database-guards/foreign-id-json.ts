@@ -157,6 +157,30 @@ const disconnectImpact: JsonArgument = {
   }),
 };
 
+const archiveParts: JsonArgument = {
+  namesNoRow:
+    "Names stored objects only, each at the key the database works out from the export itself",
+  value: [],
+};
+
+const exportedFiles: JsonArgument = {
+  namesNoRow:
+    "Digests and sizes, matched by position to the files the step already holds",
+  value: [],
+};
+
+const archivePart: JsonArgument = {
+  namesNoRow:
+    "One stored part: its number, size and digest, and the only key the database accepts for it. Any other field is refused",
+  value: {},
+};
+
+const archiveProgress: JsonArgument = {
+  namesNoRow:
+    "A count of parts and bytes and two SHA-256 states, each checked by its shape. Any other field is refused",
+  value: {},
+};
+
 const jsonArguments = {
   "activate_accounting_fund_mapping.changes": {
     names: (organization) => [
@@ -248,6 +272,10 @@ const jsonArguments = {
   },
   "confirm_accounting_policy.choices": accountingChoices,
   "confirm_data_import.left_out_fields": importFields,
+  "save_tenant_offboarding_archive.part": archivePart,
+  "save_tenant_offboarding_archive.progress": archiveProgress,
+  "finish_tenant_offboarding_step.files": exportedFiles,
+  "finish_tenant_offboarding_step.parts": archiveParts,
   "resume_data_import.left_out_fields": importFields,
   "confirm_data_import.omitted_rows": {
     namesNoRow:

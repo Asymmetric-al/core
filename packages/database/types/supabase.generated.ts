@@ -19675,6 +19675,96 @@ export type Database = {
           },
         ];
       };
+      tenant_offboarding_exports: {
+        Row: {
+          archive_parts: NonNullable<Json>;
+          archive_sha256: string | null;
+          archive_size_bytes: number | null;
+          archive_storage_key: string | null;
+          completed_at: string | null;
+          created_at: string;
+          download_count: number;
+          downloaded_at: string | null;
+          failure_reason: string | null;
+          file_count: number;
+          id: string;
+          idempotency_key: string;
+          manifest: Json | null;
+          missing_file_count: number;
+          operator_user_id: string;
+          paused_reason: string | null;
+          reason: string;
+          recipient_user_id: string;
+          refused_file_count: number;
+          row_count: number;
+          started_by_user_id: string;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          archive_parts?: NonNullable<Json>;
+          archive_sha256?: string | null;
+          archive_size_bytes?: number | null;
+          archive_storage_key?: string | null;
+          completed_at?: string | null;
+          created_at?: string;
+          download_count?: number;
+          downloaded_at?: string | null;
+          failure_reason?: string | null;
+          file_count?: number;
+          id?: string;
+          idempotency_key: string;
+          manifest?: Json | null;
+          missing_file_count?: number;
+          operator_user_id: string;
+          paused_reason?: string | null;
+          reason: string;
+          recipient_user_id: string;
+          refused_file_count?: number;
+          row_count?: number;
+          started_by_user_id: string;
+          status?: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          archive_parts?: NonNullable<Json>;
+          archive_sha256?: string | null;
+          archive_size_bytes?: number | null;
+          archive_storage_key?: string | null;
+          completed_at?: string | null;
+          created_at?: string;
+          download_count?: number;
+          downloaded_at?: string | null;
+          failure_reason?: string | null;
+          file_count?: number;
+          id?: string;
+          idempotency_key?: string;
+          manifest?: Json | null;
+          missing_file_count?: number;
+          operator_user_id?: string;
+          paused_reason?: string | null;
+          reason?: string;
+          recipient_user_id?: string;
+          refused_file_count?: number;
+          row_count?: number;
+          started_by_user_id?: string;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tenant_offboarding_exports_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       tenants: {
         Row: {
           billing_email: string | null;
@@ -21727,6 +21817,10 @@ export type Database = {
       };
       claim_recurring_op: {
         Args: { p_lease: number | null; p_op: string | null };
+        Returns: Json;
+      };
+      claim_tenant_offboarding_step: {
+        Args: { p_export_id: string | null };
         Returns: Json;
       };
       claim_verified_domain: {
@@ -23789,6 +23883,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      finish_tenant_offboarding_step: {
+        Args: {
+          p_byte_size: number | null;
+          p_claim_id: string | null;
+          p_export_id: string | null;
+          p_files: Json | null;
+          p_parts: Json | null;
+          p_problem: string | null;
+          p_sha256: string | null;
+        };
+        Returns: Json;
+      };
       fulfil_site_publish: {
         Args: {
           p_content_digest: string | null;
@@ -24473,6 +24579,10 @@ export type Database = {
           name: string;
           public_note: string;
         }[];
+      };
+      list_tenant_offboarding_exports: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
       };
       lock_login: {
         Args: { p_reason: string | null; p_user_id: string | null };
@@ -27158,6 +27268,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_offboarding_export_for_download: {
+        Args: { p_export_id: string | null };
+        Returns: Json;
+      };
       read_offered_resource: {
         Args: { p_resource_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -28526,6 +28640,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      resume_tenant_offboarding_export: {
+        Args: { p_export_id: string | null; p_reason: string | null };
+        Returns: Json;
+      };
       retry_identity_stops: { Args: { p_limit: number | null }; Returns: Json };
       reveal_site_release: {
         Args: {
@@ -28842,6 +28960,15 @@ export type Database = {
           p_request_id: string | null;
           p_setup_id: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      save_tenant_offboarding_archive: {
+        Args: {
+          p_claim_id: string | null;
+          p_export_id: string | null;
+          p_part: Json | null;
+          p_progress: Json | null;
         };
         Returns: Json;
       };
@@ -30339,6 +30466,15 @@ export type Database = {
         Args: { p_account_id: string | null };
         Returns: Json;
       };
+      start_tenant_offboarding_export: {
+        Args: {
+          p_idempotency_key: string | null;
+          p_reason: string | null;
+          p_recipient_user_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       start_waiting_import: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -30793,6 +30929,10 @@ export type Database = {
           status: string;
           tenant_id: string;
         }[];
+      };
+      tenant_offboarding_entries: {
+        Args: { p_export_id: string | null; p_skip: number | null };
+        Returns: Json;
       };
       tenant_operators: { Args: { p_tenant_id: string }; Returns: Json };
       tenant_site_settings: { Args: { p_tenant_id: string }; Returns: Json };

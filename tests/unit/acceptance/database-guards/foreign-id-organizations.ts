@@ -1664,6 +1664,9 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       target_id: rows.get("public.donors")?.id,
       donor_id: rows.get("public.donors")?.id,
     }),
+    "private.tenant_offboarding_export_steps": () => ({
+      claim_id: randomUUID(),
+    }),
     "private.sealed_care_cases": ({ staff: lead, marker }) => ({
       purpose: `${marker} sealed case`,
       created_by: lead.user,

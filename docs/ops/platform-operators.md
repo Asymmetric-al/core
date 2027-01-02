@@ -110,13 +110,14 @@ Without `OPERATIONS_NAMES` the area answers `404` everywhere (`403` to a request
 
 No screen lists organizations or changes an organization's status yet, and none provisions an organization or issues its first administrator's invitation. Until one is built, an operator uses the paths in this section.
 
-| Step                          | Path                                                                        | Session it needs |
-| ----------------------------- | --------------------------------------------------------------------------- | ---------------- |
-| Provision                     | `POST /rest/v1/rpc/provision_tenant` on the project's Supabase origin       | API session      |
-| Reissue the first invitation  | `POST /rest/v1/rpc/issue_admin_invitation` on the project's Supabase origin | API session      |
-| Hand the invitation over      | `POST /api/operator/core-handoff` on the operations address                 | Operator area    |
-| Suspend, reactivate, close    | `POST /api/operator/tenants/{tenantId}/status` on the operations address    | Operator area    |
-| The same, without the browser | `POST /rest/v1/rpc/set_tenant_status` on the project's Supabase origin      | API session      |
+| Step                         | Path                                                                        | Session it needs |
+| ---------------------------- | --------------------------------------------------------------------------- | ---------------- |
+| Provision                    | `POST /rest/v1/rpc/provision_tenant` on the project's Supabase origin       | API session      |
+| Reissue the first invitation | `POST /rest/v1/rpc/issue_admin_invitation` on the project's Supabase origin | API session      |
+| Hand the invitation over     | `POST /api/operator/core-handoff` on the operations address                 | Operator area    |
+| Suspend, reactivate, close   | `POST /api/operator/tenants/{tenantId}/status` on the operations address    | Operator area    |
+| Export after closing         | `POST /api/operator/offboarding-exports` on the operations address          | Operator area    |
+| Change the status by API     | `POST /rest/v1/rpc/set_tenant_status` on the project's Supabase origin      | API session      |
 
 ### Before you start
 
@@ -461,6 +462,53 @@ SELECT 'event cases', count(*)
 ROLLBACK;
 ```
 
+### Export a closed organization
+
+An export copies a closed organization's records and files into one archive, for one person who was its administrator when it closed. It deletes nothing, and no command purges an organization.
+
+There is no screen or background worker yet: call the routes from the operations address's own page, with `content-type: application/json`.
+
+1. Start it. `POST /api/operator/offboarding-exports` with `tenantId`, `recipientUserId`, `reason` (1 to 500 characters) and `idempotencyKey`. The same key with the same recipient and reason answers the same export.
+2. Run it. `POST /api/operator/offboarding-exports/{exportId}/step` with `{}` does one step. Repeat while `status` is `running`, including when `step` is `null`. A repeated or interrupted call is safe. The last step builds the archive over many calls: each writes at most one part of 32 MiB, saves its progress and answers `running` with the same step name, `archive:tar:000001`, until the last part makes the export `ready`.
+3. Read the progress. `GET /api/operator/offboarding-exports?tenantId={tenantId}` gives the steps done, the counts, `missingFileCount` and `refusedFileCount`. A missing file is one that a record or Storage names but that could not be read. A refused file was not asked for, because its name is not plain (`unsafe_key`) or lies outside the organization's own folder (`outside_organization`). The archive's `manifest.json` lists both: a missing file by its name, and a refused one under `refusedFiles` by its bucket, the reason and the SHA-256 digest of its name, since the name may point at another organization.
+4. When `status` is `ready`, tell the recipient to sign in with their password on Core's own admin address and to open the download there within ten minutes. Nobody else can download it, operators included. Each download is recorded. The paths depend on `CORE_SERVE_UNDER_PATHS`:
+
+   | `CORE_SERVE_UNDER_PATHS` | Sign in        | Download                                             |
+   | ------------------------ | -------------- | ---------------------------------------------------- |
+   | Off (the default)        | `/login`       | `/api/offboarding-exports/{exportId}/download`       |
+   | `1`                      | `/admin/login` | `/admin/api/offboarding-exports/{exportId}/download` |
+
+| Status   | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paused` | The operator it ran for left the list. Another operator sends `POST /api/operator/offboarding-exports/{exportId}/resume` with a `reason` and carries on. Finished steps are not repeated                                                                                                                                                                                                                                            |
+| `failed` | A file changed or vanished after it was read, so the archive would not match its manifest, and `failureReason` names the file. Or `failureReason` is `another archive is stored under this export`: an object that this export did not write lies where its next part belongs. Or it is `the saved position does not fit the files of this archive`: someone saved a position without the server. Start a new export with a new key |
+
+The archive is a `.tar` file: `manifest.json` with every digest, `rows/<table>/<page>.ndjson` and `files/<bucket>/<key>`. It holds the tables of `public` and `cms`. It leaves out the tables of `private`, `authz` and `platform` (accounting, field accounts, expenses and sealed Member Care among them), and the columns the manifest names: secrets, raw provider requests and answers, and what Member Care notes on a missionary. Raw webhook events of the payment provider are left out whole.
+
+**Member Care is never in this export.** An organization's administrators cannot read Member Care by being administrators, so the archive leaves out, for every organization:
+
+- every Member Care record, ordinary and sealed: notes, activities, goals and requirements;
+- the pictures in those notes, the care editor's pictures and the files of sealed cases, with the rows that describe them;
+- tasks, reminders and attention items made from Member Care, or made when Core failed to process mail that is left out;
+- mail that moved into sealed care with its replies, and mail Support Hub had not finished sorting, with the workflow runs, Support audit lines and claims that name it;
+- any picture in Storage that no ordinary picture record names, because nobody can tell whether it came from care.
+
+**One trace stays: a bounced sealed reply.** When a reply from sealed care bounces or draws a complaint, Core adds the address to `email_suppressions`. That row belongs to the address and says nothing about care, so nothing can tell it from an ordinary delivery bounce. These rows therefore remain in the export.
+
+The manifest's `notIncluded` says so in the same words for every organization. It never says whether an organization has such records or how many. Don't add that yourself when you tell the recipient. To hand over Member Care records, the owner must first decide who may receive them and with what clearance. No command does it today, so don't copy them by another way.
+
+**Large archives are stored in parts.** Supabase Storage takes no object above the project's upload limit, 50 MiB by default (`file_size_limit` in `supabase/config.toml`). Core therefore stores the archive in the private bucket `tenant-exports` as `{tenantId}/{exportId}/archive.part-00001.bin`, `archive.part-00002.bin` and so on, each at most 32 MiB. The export's record lists the parts in order, each with its size and SHA-256 digest, next to the size and digest of the whole archive.
+
+- The recipient still downloads one `.tar` file. The server sends the parts one after another, without a Storage address, and checks each part and then the whole archive against the record. If a part is missing or differs, the download breaks off before its last bytes: the file is incomplete, so tell the recipient not to use it.
+- **An interrupted download can be resumed.** The server answers a request for one byte range (`Range: bytes=<offset>-`) with `206 Partial Content` and reads only the parts that hold those bytes. Every download carries `Accept-Ranges: bytes` and a strong `ETag`, which is the archive's SHA-256 digest in quotes. The recipient presses **Resume** in the browser's download list, or uses a download tool that sends the `ETag` back in `If-Range`. If the `ETag` does not match, or the request asks for several ranges, the server sends the whole archive with `200`. A range that lies outside the archive gets `416`.
+- Every resumed request passes the same checks as the first one. If more than ten minutes have passed since the recipient's password sign-in, resuming answers `403` with `FRESH_PROOF_REQUIRED`: the recipient signs out first using **Switch account** on `/no-access` (or `/admin/no-access` when `CORE_SERVE_UNDER_PATHS=1`, because the admin proxy redirects signed-in visitors away from `/login` and `/admin/login`), signs in with their password again, and then resumes. A download that is already running is not cut off after ten minutes. Each resumed request is recorded as one more download, so `downloadCount` can be higher than the number of complete files.
+- **Check a resumed file before using it.** For a range, the server checks each part it reads, but only the recipient holds the whole file. Give the recipient the `archiveSha256` that `GET /api/operator/offboarding-exports?tenantId={tenantId}` shows. They run `sha256sum organization-export-{exportId}.tar` (on a Mac, `shasum -a 256 organization-export-{exportId}.tar`; on Windows, `certutil -hashfile organization-export-{exportId}.tar SHA256`). The result must equal `archiveSha256`, which is also the `ETag` without its quotes. If it differs, they delete the file and download it again from the start.
+- The first call of the last step fixes what the archive holds: the tables, the facts of `manifest.json` and the size of a part. The row pages and files are those of the finished steps, which never change. Each call works the list out from them again, and no caller can send one. A table that a migration adds after that is not in this export. Start a new export if the recipient needs it.
+- Each call stores one part and saves where the next one starts. An interrupted call, a pause or a change of operator repeats no saved part and reads none of its sources again. Only the part that was being written is built again, and if it was already stored, its bytes are checked and kept.
+- `409 STEPS_UNFINISHED` means another step was not finished when the archive was about to be completed. Run the next step.
+- Keep the project's upload limit at 32 MiB or more. Below that, a full part can't be stored and the step answers `500`. Raise the limit, then run the step again. An export keeps the part size it began with.
+- A step that answers `500` because Storage sent other bytes than it was asked for changes nothing. Run the step again. Only a file whose size or digest really differs, or that is gone, makes the export `failed`.
+
 ### Check the result
 
 Use a read-only database query to verify status or resolve an ambiguous response — never resend `closed` (or another status mutation) as a status check, because if the earlier request never reached the database a repeated `closed` call irreversibly closes the organization. Connect as [the release job does](release-job.md#connecting-as-the-job-does) and read only. The first query finds an organization, the second its first-administrator invitations, the third the audit rows these steps write:
@@ -505,6 +553,7 @@ ROLLBACK;
 
 - `tests/unit/acceptance/issue-2676/`: `tenant-provisioning.realstack.acceptance.test.ts` and `tenant-provisioning.localstack.test.ts` (provisioning), `operator-admin-invite.localstack.test.ts` (the invitation), `wp3a2b-set-tenant-status.realstack.acceptance.test.ts`, `set-tenant-status.localstack.test.ts` and `a4-tenant-close-guards.realstack.acceptance.test.ts` (status and closing).
 - `tests/unit/packages/api/operator-tenant-status-route.test.ts` and `operator-core-handoff.test.ts` (the two operator area paths).
+- `tests/unit/acceptance/issue-2683/offboarding-export.realstack.acceptance.test.ts` (the export and its download).
 - `tests/unit/acceptance/issue-2685/wp12-suspended-stop.realstack.acceptance.test.ts` (a donor of a suspended organization stops a monthly gift).
 
 ## Import switches

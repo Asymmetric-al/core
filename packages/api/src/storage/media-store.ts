@@ -2552,3 +2552,11 @@ export async function cleanUpPrivateFiles(): Promise<PrivateFileCleanup> {
 
   return await runCleanUpPrivateFiles(requireMediaAdminClient());
 }
+
+export async function openTenantExportStorage(session: RequestSessionClient) {
+  requireRequestSession(session);
+
+  const { createTenantExportStorage } = await import("./tenant-export-store");
+
+  return createTenantExportStorage(requireMediaAdminClient());
+}

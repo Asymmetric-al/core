@@ -64,7 +64,7 @@ function errorFields(cause: unknown) {
   };
 }
 
-function isAlreadyStored(cause: unknown): boolean {
+export function isAlreadyStored(cause: unknown): boolean {
   const e = errorFields(cause);
 
   return (

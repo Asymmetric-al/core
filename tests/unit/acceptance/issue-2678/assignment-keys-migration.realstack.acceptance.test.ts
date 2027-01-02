@@ -333,7 +333,8 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         (f.code === "STALE_MISSING_TABLE" &&
           (f.table === "gift_receipt_files" ||
             f.table === "media_purge_claims" ||
-            f.table === "media_storage_generations")) ||
+            f.table === "media_storage_generations" ||
+            f.table === "tenant_offboarding_exports")) ||
         sessionReaderAddedLater(f) ||
         staffSessionLeafAddedLater(f) ||
         launchPolicyAddedLater(f) ||
