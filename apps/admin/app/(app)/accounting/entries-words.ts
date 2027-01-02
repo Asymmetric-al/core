@@ -2,6 +2,7 @@ import {
   ENTRY_CENTS_LIMIT,
   ENTRY_REFERENCE_LIMIT,
   ENTRY_REFUSED,
+  balanceIsReconciled,
 } from "@asym/api/admin/accounting/entries-answer";
 import type {
   ActivityLocation,
@@ -70,6 +71,7 @@ export const SOURCE_WORDS: Record<
   payout_left: "payout that left your payment processor",
   payout_arrived: "payout that arrived at your bank",
   payout_returned: "payout that came back",
+  payout_taken_back: "payout step, taken back",
 };
 
 export const CORRECTION_WORDS: Record<Correction, string> = {
@@ -229,9 +231,13 @@ export const referenceProblem = (reference: string) =>
     : undefined;
 
 export function refusalWords(
-  { reason, line, fundId, amountCents }: FoundRefusal,
+  { reason, line, fundId, amountCents, reconciled }: FoundRefusal,
   { funds }: Pick<EntryPreview, "funds">,
 ) {
+  if (reconciled !== null) {
+    return balanceIsReconciled(reconciled);
+  }
+
   const words =
     amountCents === null
       ? ENTRY_REFUSED[reason]

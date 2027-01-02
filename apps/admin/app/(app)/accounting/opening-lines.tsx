@@ -105,6 +105,9 @@ function Lasting({
   return perpetual ? ", kept forever" : ", until it’s spent";
 }
 
+const opensAtNothing = ({ balance, closingBalance }: OpeningReviewLine) =>
+  balance === 0 && (closingBalance === null || closingBalance === 0);
+
 export function Facts({
   line,
   files,
@@ -122,7 +125,11 @@ export function Facts({
           ? null
           : `Old books: ${balanceWords(line.closingBalance)}`}
       </p>
-      <p>{line.reason ? `Why it differs: ${line.reason}` : null}</p>
+      <p>
+        {line.reason
+          ? `${opensAtNothing(line) ? "Why nothing is owed" : "Why it differs"}: ${line.reason}`
+          : null}
+      </p>
       {line.purpose ? (
         <p>
           For: {line.purpose}

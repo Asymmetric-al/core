@@ -184,6 +184,7 @@ export const WORKING: Reconciliation = {
       date: "2026-01-25",
       reference: "Check 502",
       amountCents: -20_000,
+      missingFrom: null,
     },
   ],
   events: [],
@@ -254,6 +255,7 @@ export const ALL: Reconciliations = {
       number: "1000",
       name: "Bank account",
       isRetired: false,
+      hasLines: true,
       openingBookCents: 1_030_000,
     },
     {
@@ -261,6 +263,7 @@ export const ALL: Reconciliations = {
       number: "1010",
       name: "Savings",
       isRetired: false,
+      hasLines: false,
       openingBookCents: 0,
     },
   ],

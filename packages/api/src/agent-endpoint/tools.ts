@@ -6,7 +6,10 @@ import { toJson } from "@asym/database/types";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
-import { REPORT_REFUSED } from "../admin/accounting/reports-answer";
+import {
+  REPORT_REFUSED,
+  refusalInWords,
+} from "../admin/accounting/reports-answer";
 import { readReportForAgent, readReportGapsForAgent } from "../agents/database";
 import type { AgentRead, AgentRequest } from "../agents/database";
 import { publishedSchemas } from "../command-registry";
@@ -16,12 +19,12 @@ import {
 } from "../command-registry/accounting";
 import type { OpenRead } from "../command-registry/entry";
 import {
+  answerWithRoom,
   fieldPaths,
   holdsLists,
   keepFields,
   longestList,
   rowsFrom,
-  withOptionalFields,
 } from "./shape";
 
 const USUAL_ROWS = 100;
@@ -102,7 +105,7 @@ function refusalOf(
     }
 
     case "refused": {
-      return refused(read.reason, REPORT_REFUSED[read.reason]);
+      return refused(read.reason, refusalInWords(read));
     }
 
     case "not_permitted_or_not_found": {
@@ -194,11 +197,10 @@ function toolOf(entry: OpenRead, read: Read) {
       outputSchema: {
         type: "object",
         properties: {
-          answer: withOptionalFields(answer),
+          answer: answerWithRoom(answer),
           nextCursor: { type: "string" },
         },
         required: ["answer"],
-        additionalProperties: false,
       },
       annotations: {
         title: label,

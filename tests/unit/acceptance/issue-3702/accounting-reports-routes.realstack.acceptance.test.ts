@@ -153,6 +153,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(missing.gaps).toMatchObject({
           entries: shown.mark.entries,
           sharedCostMonths: 1,
+          sharedCostMonthStarts: [month(-5)],
+          currency: "usd",
         });
       });
     });
@@ -182,6 +184,13 @@ describe.skipIf(!ADMIN_URL)(
             error: REPORT_REFUSED[code],
           });
         }
+
+        const earlyGaps = await gaps({ lastMonth: month(-21) });
+        expect(earlyGaps.status).toBe(422);
+        await expect(earlyGaps.json()).resolves.toMatchObject({
+          code: "before_opening",
+          error: `Your books start on ${new Date(OPENED).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" })}. Choose that month or a later one.`,
+        });
 
         const shown = await found();
 

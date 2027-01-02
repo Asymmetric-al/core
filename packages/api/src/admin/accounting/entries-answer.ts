@@ -13,7 +13,7 @@ import { REFUND_EVENTS, refundDatesSchema } from "./corrections-answer";
 import { activityRegionSchema, expenseFunctionSchema } from "./expense-answers";
 import { ACCOUNT_ROLES, nativeChoicesSchema } from "./native-choices";
 import { COST_EVENTS, costOfEntrySchema } from "./processor-costs";
-import { PAYOUT_EVENTS, payoutOfEntrySchema } from "./processor-payouts";
+import { BOOKED_PAYOUT_EVENTS, payoutOfEntrySchema } from "./processor-payouts";
 import { restrictionKeySchema } from "./terms-answer";
 
 export const ENTRY_KINDS = ["ordinary", "adjusting", "reconciling"] as const;
@@ -131,7 +131,7 @@ const entrySource = z
       "gift_posted",
       ...REFUND_EVENTS,
       ...COST_EVENTS,
-      ...PAYOUT_EVENTS,
+      ...BOOKED_PAYOUT_EVENTS,
     ]),
     ...releasedGift.shape,
     giftEntryId: z.string().nullable(),
@@ -339,6 +339,7 @@ export const entryRefusalSchema = z.enum([
   "expense_before_gift",
   "earlier_expense_not_decided",
   "other_restriction_ends_first",
+  "balance_is_reconciled",
 ]);
 
 export type EntryRefusal = z.infer<typeof entryRefusalSchema>;
@@ -456,7 +457,25 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "This expense is from before the money came in. Your organization hasn’t decided yet whether such an expense can release it.",
   other_restriction_ends_first:
     "Another restriction that this expense fits ends sooner. Release that one first, or say why you chose this one.",
+  balance_is_reconciled:
+    "A finished reconciliation covers this date, so nothing can change the balance of its bank account. Reopen that reconciliation first, or use a later date.",
 };
+
+const reconciledSchema = z.object({
+  bankAccount: z.string(),
+  endDate: z.iso.date(),
+});
+
+const DAY = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "long",
+  timeZone: "UTC",
+});
+
+export const balanceIsReconciled = ({
+  bankAccount,
+  endDate,
+}: z.infer<typeof reconciledSchema>) =>
+  `“${bankAccount}” is reconciled to ${DAY.format(new Date(`${endDate}T00:00:00Z`))}, so nothing dated on or before that day can change its balance. Reopen that reconciliation first, or use a later date.`;
 
 export const ENTRY_BLOCKED: Record<PolicyBlock, string> = {
   ...BLOCKED,
@@ -472,6 +491,7 @@ const foundRefusalSchema = z.object({
   fundId: z.string().nullable(),
   entryId: z.string().nullable(),
   amountCents: cents.nullable().default(null),
+  reconciled: reconciledSchema.nullable().default(null),
 });
 
 export type FoundRefusal = z.infer<typeof foundRefusalSchema>;

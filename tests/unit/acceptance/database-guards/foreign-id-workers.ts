@@ -196,6 +196,12 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
       whyCallerCannotChoose:
         "Takes only p_limit (integer) and filters tenant_id IS NULL",
     },
+    "public.due_field_account_integrity_checks(integer)": {
+      touches:
+        "Lists due legal entities and currencies from tenant_guard.field_account_integrity_anchors in per-tenant turn order",
+      whyCallerCannotChoose:
+        "The only input is p_limit, a count. The queue chooses the scopes.",
+    },
     "public.due_field_account_gifts(integer)": {
       touches:
         "Reads tenant_guard.field_account_due_gifts (backed by private.field_account_due_work, private.field_account_gift_work and private.field_support_sources) across all organizations and returns up to p_limit due posted_gift_id values in fair per-tenant turn order",
@@ -554,6 +560,13 @@ export const WORKER_UNTENANTED_WRITES_BY_DESIGN = new Map<
 
 const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
   [
+    "Until the one-time start is installed no Field Account scope can have an integrity anchor, even in the disposable database",
+    [
+      "public.check_field_account_integrity(uuid, text)",
+      "public.repair_due_field_account_integrity_case(uuid, text, uuid)",
+    ],
+  ],
+  [
     "Retired legacy invoker writers whose direct table DML privileges were revoked from service_role (or whose two-argument overload is ambiguous under named parameters)",
     [
       "public.atomic_create_post_with_audit(uuid, uuid, text, jsonb, uuid, text, text, text, text, text, text)",
@@ -754,6 +767,8 @@ export const WORKER_UNREACHED_OWN_CALLS = new Map<string, string>(
 const WORKER_NAMED_ROW = new Map<string, string | null>(
   Object.entries({
     ...RECEIVING_NAMED_ROWS,
+    "repair_due_field_account_integrity_case.case_id":
+      "private.field_account_integrity_cases",
     access_digest: "authz.agent_tokens:access_digest",
     account_id: "public.payment_provider_accounts",
     acting_profile_id: "operator profile",
@@ -824,6 +839,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     stripe_event_id: null,
     support_message_id: "public.support_messages",
     ticket: null,
+    "record_settlement_failure.ticket": "settlement read",
     verifier_digest: "public.protected_action_links:verifier_digest",
     viewer_profile_id: "operator profile",
     "advance_contribution_refund_attempt.attempt_id":
@@ -2078,6 +2094,14 @@ type WorkerArgument = {
 };
 
 function plainWorkerScalar(routine: Routine, parameter: Parameter) {
+  if (
+    parameter.name === "p_currency" &&
+    (routine.name === "check_field_account_integrity" ||
+      routine.name === "repair_due_field_account_integrity_case")
+  ) {
+    return "usd";
+  }
+
   if (parameter.type === "uuid") {
     if (
       (routine.name === "tenant_member_profiles" &&
@@ -2266,7 +2290,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "read_import_option_values.spelling_after": "0",
       "record_domain_check.observed_by_kind": "operator",
       "record_import_file_verdict.verdict": "clean",
-      "record_settlement_failure.class": "provider",
+      "record_settlement_failure.class": "read_failed",
       "record_settlement_failure.object_id": "po_sweep1",
       "record_website_recheck.registration": "ok",
       "settle_held_review.code": null,
@@ -2590,6 +2614,7 @@ export async function prepareWorkerRows(sweep: Sweep) {
       organization.side.tenant,
     );
 
+    organization.rows.set("settlement read", { id: randomUUID() });
     organization.rows.set("staff session", { id: sessionId });
     organization.rows.set("staff membership", {
       id: organization.staff.assignment,
@@ -4379,6 +4404,21 @@ const setupMailFrozenSettleAfter: WorkerRoutineSetup = async (
   await db.query("SET LOCAL session_replication_role = origin");
 };
 
+const setupSettlementRead: WorkerRoutineSetup = async (db, organizations) => {
+  for (const organization of [organizations.north, organizations.south]) {
+    await db.query(
+      `UPDATE private.settlement_accounts
+          SET ticket = $2, lease_until = clock_timestamp() + interval '2 minutes'
+        WHERE id = $1 AND tenant_id = $3`,
+      [
+        idOf(organization, "private.settlement_accounts"),
+        idOf(organization, "settlement read"),
+        organization.side.tenant,
+      ],
+    );
+  }
+};
+
 const setupFieldAccountGiftWork: WorkerRoutineSetup = async (
   db,
   organizations,
@@ -4806,6 +4846,8 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       }
     },
     "tenant_guard.reverse_import_chunk": setupReverseImportChunk,
+    "public.record_settlement_failure": setupSettlementRead,
+    "tenant_guard.record_settlement_failure": setupSettlementRead,
     "tenant_guard.settle_held_review": setupHandedOutHeldReview,
     "public.settle_due_field_account_gift": setupFieldAccountGiftWork,
     "tenant_guard.settle_due_field_account_gift": setupFieldAccountGiftWork,

@@ -13,6 +13,7 @@ import type { AccountingConnection } from "../../packages/api/src/admin/accounti
 import { accountingBooksAnswerSchema } from "../../packages/api/src/admin/accounting/answer";
 import { correctionSetupAnswerSchema } from "../../packages/api/src/admin/accounting/corrections-answer";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import { waitForMotionToEnd } from "./helpers/overlay";
 import { PAYOUTS, placePayouts, removePayouts } from "./helpers/payouts";
 import {
   createPerson,
@@ -244,6 +245,7 @@ const TERMS_FUND = "Wells for the villages of the upper valley";
 const TERMS_WORDS = `${TERMS_FUND}\n<b>Every gift</b> digs wells in the north.`;
 
 const WORDLESS_FUND = "Relief for families";
+const PLACED_FUND = "Books for schools";
 
 interface PlacedGifts {
   funds: string[];
@@ -264,7 +266,7 @@ async function placeGiftsUnderTerms() {
     for (const [name, words, allocation, amounts] of [
       [TERMS_FUND, TERMS_WORDS, "as_intake", [120_050, 2550]],
       [WORDLESS_FUND, null, "as_intake", [4000]],
-      ["Books for schools", null, "changed_in_review", [1500]],
+      [PLACED_FUND, null, "changed_in_review", [1500]],
     ] as const) {
       const fund = randomUUID();
       ids.funds.push(fund);
@@ -399,6 +401,8 @@ async function removePlaced() {
 }
 
 async function expectAccessible(page: Page) {
+  await waitForMotionToEnd(page.locator("html"));
+
   const { violations } = await new AxeBuilder({ page })
     .include("main")
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -1026,6 +1030,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     const save = terms.getByRole("button", { name: "Save decision" });
     await expect(terms.getByRole("heading", { level: 3 })).toHaveText([
       "To decide",
+      "Gifts your team placed",
     ]);
     await expect(terms.getByRole("blockquote")).toHaveText(TERMS_WORDS);
     await expect(terms.getByRole("blockquote").locator("b")).toHaveCount(0);
@@ -1033,7 +1038,8 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       open.getByText("2 gifts are waiting: $1,226.00"),
     ).toBeVisible();
     await expect(terms.getByText("No words saved")).toBeVisible();
-    await expect(terms.getByText(/can’t be decided here: \$/)).toBeVisible();
+    await expect(terms.getByText(/can’t be decided here/)).toHaveCount(0);
+    await expect(terms.getByText("1 to decide: $15.00.")).toBeVisible();
     await expect(terms.getByRole("radio")).toHaveCount(0);
     await expectAccessible(page);
     await capture(page, "terms-to-decide", terms);
@@ -1115,6 +1121,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(terms.getByRole("heading", { level: 3 })).toHaveText([
       "To decide",
       "Decided",
+      "Gifts your team placed",
     ]);
     await expectAccessible(page);
     await capture(page, "terms-decided", terms);
@@ -1157,6 +1164,67 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     ).toBe(false);
     await expectNoSidewaysScroll(page);
     await capture(page, "terms-large-text", terms);
+  });
+
+  test("finance staff decide a gift that the team placed, by keyboard, and see that it is decided", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+
+    const gifts = page.getByRole("region", { name: "Gifts your team placed" });
+    const save = gifts.getByRole("button", { name: "Save decision" });
+    await gifts
+      .getByRole("button", { name: `Show the gifts in ${PLACED_FUND}` })
+      .press("Enter");
+    await gifts
+      .getByRole("checkbox", { name: "December 1, 2026, $15.00" })
+      .press("Space");
+    await expect(gifts.getByRole("status")).toHaveText("1 ticked: $15.00");
+    await expectAccessible(page);
+    await capture(page, "placed-ticked", gifts);
+
+    await gifts.getByRole("button", { name: "Decide" }).press("Enter");
+    await expect(
+      gifts.getByText(
+        `How should your books treat the one you ticked in ${PLACED_FUND}?`,
+      ),
+    ).toBeFocused();
+    await expect(gifts.getByRole("radio", { checked: true })).toHaveCount(0);
+    await gifts
+      .getByRole("radio", { name: "No, your organization placed it here" })
+      .click();
+    await gifts.getByRole("radio", { name: "No, it’s unconditional" }).click();
+    await gifts.getByRole("radio", { name: "Your organization’s own" }).click();
+    await gifts.getByRole("textbox").fill("We placed it there ourselves.");
+    await capture(page, "placed-answered", gifts);
+    await save.press("Enter");
+
+    const prompt = page.getByRole("dialog", { name: "Confirm your identity" });
+    await expect(prompt).toBeVisible();
+    await prompt
+      .getByLabel("Current password")
+      .fill(requirePerson(finance).password);
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Done" }).click();
+    await save.press("Enter");
+    await expect(gifts.getByText("Your decision is saved")).toBeVisible();
+    await expect(gifts.getByRole("heading", { level: 4 })).toBeFocused();
+    await expect(gifts.getByText("All of these decided")).toBeVisible();
+    expect((await storedDecisions()).at(-1)).toEqual({
+      version: 1,
+      donor_restriction: "without_donor_restrictions",
+      support_condition: "unconditional",
+      held_as: "own",
+      ends_by: null,
+      reason: "We placed it there ourselves.",
+    });
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoSidewaysScroll(page);
+    await expectAccessible(page);
+    await captureNarrow("placed-decided", gifts);
   });
 
   test("an organization that already has gifts reads why its books can't open from nothing", async ({

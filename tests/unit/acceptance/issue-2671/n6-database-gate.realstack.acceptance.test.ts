@@ -22,6 +22,7 @@ const GUARDED_COMMANDS = [
   "confirm_accounting_policy",
   "create_site",
   "decide_accounting_donor_terms",
+  "decide_accounting_placed_gifts",
   "decide_identity_access",
   "designate_home",
   "erase_person",

@@ -11,6 +11,7 @@ import { AlertCircle, CircleCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { runDetached } from "../_lib/route-guards";
 import {
   ACCOUNTING_QUERY_KEY,
   isNotAllowed,
@@ -54,6 +55,7 @@ export interface ChangeRules<Change, Shown, Answer = void> {
   editable?: string;
   repeatable?: boolean;
   staysOpen?: boolean;
+  refusedForGood?: (error: Error) => boolean;
   finalWords?: (stored: Change | null) => string;
 }
 
@@ -161,7 +163,7 @@ export function useChange<Change, Shown, Answer = void>(
   rules: ChangeRules<Change, Shown, Answer>,
   shown: Shown,
   heading: RefObject<HTMLHeadingElement | null>,
-  close: (answer: Answer | null) => void,
+  close: (answer: Answer | null) => void | Promise<void>,
   attempts?: Attempts<Change>,
 ) {
   const queryClient = useQueryClient();
@@ -186,7 +188,7 @@ export function useChange<Change, Shown, Answer = void>(
     return latest === null ? "unknown" : fateIn(rules, sent, latest);
   };
 
-  const finish = (answer: Answer | null) => {
+  const finish = async (answer: Answer | null) => {
     const { activeElement, body } = document;
     const section = heading.current?.closest("section");
 
@@ -196,7 +198,7 @@ export function useChange<Change, Shown, Answer = void>(
       section?.contains(activeElement);
 
     request.current.unsure = false;
-    close(answer);
+    await close(answer);
 
     if (here) {
       heading.current?.focus();
@@ -231,18 +233,21 @@ export function useChange<Change, Shown, Answer = void>(
         forget(sent);
       }
 
-      finish(answer);
+      await finish(answer);
     },
     onError: async (error, sent) => {
       const lost = isUnknownOutcome(error);
       const used = isUsedForSomethingElse(error);
+
+      const definitelyRefused =
+        !lost && (used || rules.refusedForGood?.(error) === true);
 
       if (lost) {
         attempts?.lose(sent.change);
         unanswered.current.set(JSON.stringify(sent.change), sent.commandId);
         request.current.unsure = true;
         request.current.lost = true;
-      } else if (used || !sent.unsure) {
+      } else if (definitelyRefused || !sent.unsure) {
         forget(sent);
       }
 
@@ -287,7 +292,7 @@ export function useChange<Change, Shown, Answer = void>(
 
       setSettled(fate);
       forget(sent);
-      finish(null);
+      await finish(null);
     },
   });
 
@@ -330,10 +335,19 @@ export function useChange<Change, Shown, Answer = void>(
 
   const lost = isUnknownOutcome(mutation.error);
 
-  const unsettled =
+  const definitelyRefused =
     mutation.status === "error" &&
-    settled === null &&
-    (mutation.variables.unsure || lost)
+    !lost &&
+    (isUsedForSomethingElse(mutation.error) ||
+      rules.refusedForGood?.(mutation.error) === true);
+
+  const unsure =
+    mutation.status === "error" &&
+    mutation.variables.unsure &&
+    !definitelyRefused;
+
+  const unsettled =
+    mutation.status === "error" && settled === null && (unsure || lost)
       ? mutation.variables
       : null;
 
@@ -362,11 +376,11 @@ export function useChange<Change, Shown, Answer = void>(
     if (rules.finalWords) {
       forget(stored);
       setKept(rules.finalWords(stored.change));
-      finish(null);
+      runDetached(finish(null));
     } else if (asWritten) {
       forget(stored);
       setAnnounced(rules.titlesOf(stored.change).saved);
-      finish(null);
+      runDetached(finish(null));
     } else {
       setKept(rules.editable ?? EDITABLE);
     }
@@ -391,7 +405,7 @@ export function useChange<Change, Shown, Answer = void>(
     mutation.status === "error" ? (
       <ChangeProblem
         error={mutation.error}
-        unsure={mutation.variables.unsure}
+        unsure={unsure}
         fate={fate}
         titles={rules.titlesOf(mutation.variables.change)}
         overtaken={rules.overtaken}

@@ -11,6 +11,7 @@ import { ACCEPTANCE } from "../../../../../packages/api/src/admin/accounting/rec
 import { POST as RELEASE_COSTS } from "../../../../../packages/api/src/admin/accounting/cost-releases";
 import { POST as LINK_DESTINATION } from "../../../../../packages/api/src/admin/accounting/payout-destinations";
 import { POST as RELEASE_PAYOUTS } from "../../../../../packages/api/src/admin/accounting/payout-releases";
+import { POST as SETTLE_PAYOUT } from "../../../../../packages/api/src/admin/accounting/payouts-by-hand";
 import { POST as CONFIRM } from "../../../../../packages/api/src/admin/accounting/policy";
 import { POST as RELEASE_REFUNDS } from "../../../../../packages/api/src/admin/accounting/refund-releases";
 import { POST as RELEASE } from "../../../../../packages/api/src/admin/accounting/releases";
@@ -83,6 +84,16 @@ const CONFIRMED = {
   reason: null,
 };
 
+const SETTLED = {
+  payout: {
+    factId: randomUUID(),
+    treatment: null,
+    shares: [{ fundId: randomUUID(), amount: 11_700 }],
+  },
+  previewSha256: "a".repeat(64),
+  reason: "The bank's letter names the fund.",
+};
+
 const WRITES = [
   ["a release", RELEASE, RELEASED, "create_accounting_release"],
   [
@@ -103,6 +114,7 @@ const WRITES = [
     RELEASED_PAYOUTS,
     "create_accounting_release",
   ],
+  ["a payout that a person settles", SETTLE_PAYOUT, SETTLED, "settle_payout"],
   [
     "the bank account of the payouts",
     LINK_DESTINATION,

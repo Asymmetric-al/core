@@ -27,6 +27,7 @@ const PLACE = {
 
 const REPORT = {
   outcome: "found",
+  currency: "usd",
   ...PLACE,
   first_month: "2026-01-01",
   last_month: "2026-02-01",
@@ -77,14 +78,18 @@ const REPORT = {
 
 const GAPS = {
   outcome: "found",
+  currency: "usd",
   legal_entity_id: ENTITY,
   entries: 2,
   opening_recorded: true,
   gifts_not_released: 3,
   gifts_changed: 1,
   terms_not_decided: 4,
+  placed_gifts_not_decided: 9,
   gifts_without_terms: 5,
   shared_cost_months: 6,
+  shared_cost_month_starts: ["2026-02-01", "2026-01-01"],
+  more_shared_cost_months: true,
   fees_not_released: 7,
   payouts_not_released: 8,
   activity_location: "not_decided",
@@ -158,7 +163,7 @@ export const RECORDED: readonly Recorded[] = [
     "found",
     says(REPORT),
     200,
-    '{"state":"found","report":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","openingDate":"2026-01-01","months":[{"periodStart":"2026-01-01","periodEnd":"2026-01-31","fiscalYearStart":"2026-01-01","state":"soft_closed","outOfDate":false},{"periodStart":"2026-02-01","periodEnd":"2026-02-28","fiscalYearStart":"2026-01-01","state":"open","outOfDate":true}],"firstMonth":"2026-01-01","lastMonth":"2026-02-01","periodRevision":4,"mark":{"entryId":"ffffffff-0000-4000-8000-000000000001","entries":2},"cashDefinition":"accepted","roles":[{"accountRole":"bank","accountClass":"asset"}],"accounts":[{"accountId":"bbbbbbbb-0000-4000-8000-000000001000","accountRole":"bank","number":"1000","name":"Checking","retired":false}],"funds":[{"fundId":"eeeeeeee-0000-4000-8000-000000000001","name":"General","closed":false},{"fundId":"eeeeeeee-0000-4000-8000-000000000002","name":null,"closed":true}],"designations":[{"designationId":"dddddddd-0000-4000-8000-000000000001","name":"Building","amountCents":150050}],"figures":[{"accountId":"bbbbbbbb-0000-4000-8000-000000001000","fundId":"eeeeeeee-0000-4000-8000-000000000001","donorRestriction":"not_applicable","expenseFunction":null,"beforeCents":1050,"debitCents":2075,"creditCents":310}]}}',
+    '{"state":"found","report":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","openingDate":"2026-01-01","months":[{"periodStart":"2026-01-01","periodEnd":"2026-01-31","fiscalYearStart":"2026-01-01","state":"soft_closed","outOfDate":false},{"periodStart":"2026-02-01","periodEnd":"2026-02-28","fiscalYearStart":"2026-01-01","state":"open","outOfDate":true}],"currency":"usd","firstMonth":"2026-01-01","lastMonth":"2026-02-01","periodRevision":4,"mark":{"entryId":"ffffffff-0000-4000-8000-000000000001","entries":2},"cashDefinition":"accepted","roles":[{"accountRole":"bank","accountClass":"asset"}],"accounts":[{"accountId":"bbbbbbbb-0000-4000-8000-000000001000","accountRole":"bank","number":"1000","name":"Checking","retired":false}],"funds":[{"fundId":"eeeeeeee-0000-4000-8000-000000000001","name":"General","closed":false},{"fundId":"eeeeeeee-0000-4000-8000-000000000002","name":null,"closed":true}],"designations":[{"designationId":"dddddddd-0000-4000-8000-000000000001","name":"Building","amountCents":150050}],"figures":[{"accountId":"bbbbbbbb-0000-4000-8000-000000001000","fundId":"eeeeeeee-0000-4000-8000-000000000001","donorRestriction":"not_applicable","expenseFunction":null,"beforeCents":1050,"debitCents":2075,"creditCents":310}]}}',
   ),
   report(
     "before opening",
@@ -202,7 +207,7 @@ export const RECORDED: readonly Recorded[] = [
     "found",
     says(GAPS),
     200,
-    '{"gaps":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","entries":2,"openingRecorded":true,"giftsNotReleased":3,"giftsChanged":1,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
+    '{"gaps":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","currency":"usd","entries":2,"openingRecorded":true,"giftsNotReleased":3,"giftsChanged":1,"termsNotDecided":4,"placedGiftsNotDecided":9,"giftsWithoutTerms":5,"sharedCostMonths":6,"sharedCostMonthStarts":["2026-02-01","2026-01-01"],"moreSharedCostMonths":true,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
   ),
   gaps(
     "books not started",
@@ -221,6 +226,16 @@ export const RECORDED: readonly Recorded[] = [
     says({ outcome: "refused", reason: "month_unknown" }),
     422,
     '{"code":"month_unknown","error":"Your books don’t have this month yet. Choose another one.","requestId":"<id>"}',
+  ),
+  gaps(
+    "before opening",
+    says({
+      outcome: "refused",
+      reason: "month_unknown",
+      opening_date: "2026-01-01",
+    }),
+    422,
+    '{"code":"before_opening","error":"Your books start on 1 January 2026. Choose that month or a later one.","requestId":"<id>"}',
   ),
   gaps("not found", says({ outcome: "not_found" }), 404, NOT_FOUND),
   gaps(

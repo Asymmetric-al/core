@@ -62,6 +62,7 @@ import {
   LEVEL_LABELS,
   SECURITY_CHANGE,
   SECURITY_LEVELS,
+  isIdentityProtected,
   WORKERS_QUERY_KEY,
   WorkerRequestError,
   invitationQueryKey,
@@ -682,7 +683,7 @@ function restrictionSummary(worker: Worker, body: RestrictBody) {
 }
 
 const isRestricted = (level: SecurityLevel | null) =>
-  level === "restricted" || level === "high_risk";
+  level !== null && isIdentityProtected(level);
 
 type AliasChoice = { keeps: string } | "other" | null;
 

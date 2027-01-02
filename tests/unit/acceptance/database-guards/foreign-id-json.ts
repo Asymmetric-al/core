@@ -112,6 +112,13 @@ const fundTransfer: JsonArgument = {
   }),
 };
 
+const settledPayout: JsonArgument = {
+  names: (organization) => ({
+    fact_id: idOf(organization, "payout that left"),
+    shares: [{ fund_id: idOf(organization, "public.funds"), amount: 1 }],
+  }),
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -317,6 +324,14 @@ const jsonArguments = {
       id: idOf(organization, "other task"),
     }),
   },
+  "decide_accounting_placed_gifts.lines": {
+    names: (organization) => [
+      {
+        terms_key: `line:${idOf(organization, "public.posted_gift_lines")}`,
+        expected_version: 0,
+      },
+    ],
+  },
   "post_accounting_entry.entry": entryByHand,
   "post_fund_transfer.transfer": fundTransfer,
   "post_restriction_release.release": restrictionRelease,
@@ -330,6 +345,8 @@ const jsonArguments = {
     value: {},
   },
   "import_bank_statement.rows": bankRows,
+  "preview_settled_payout.payout": settledPayout,
+  "settle_payout.payout": settledPayout,
   "preview_accounting_entry.entry": entryByHand,
   "preview_fund_transfer.transfer": fundTransfer,
   "preview_restriction_release.release": restrictionRelease,

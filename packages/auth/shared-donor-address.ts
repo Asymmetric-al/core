@@ -47,7 +47,7 @@ export function isSharedDonorHost(request: NextRequest): boolean {
   );
 }
 
-export function isSharedDonorPage(request: NextRequest): boolean {
+export function isSharedDonorPage(request: NextRequest, page: string): boolean {
   if (
     (request.method !== "GET" && request.method !== "HEAD") ||
     !isSharedDonorHost(request)
@@ -65,7 +65,7 @@ export function isSharedDonorPage(request: NextRequest): boolean {
     return false;
   }
 
-  if (pathname === "/login" || pathname === "/register") {
+  if (page === "/login" || page === "/register") {
     const next = safeNextParam(searchParams.get("next"));
 
     return (
@@ -73,11 +73,12 @@ export function isSharedDonorPage(request: NextRequest): boolean {
     );
   }
 
-  return isPortalPage(pathname);
+  return isPortalPage(page);
 }
 
 export async function sharedDonorDestination(
   request: NextRequest,
+  page: string,
   userId: string,
   supabase: SupabaseUserRoleReader,
   readOrigin: (tenantId: string) => Promise<string | null>,
@@ -93,12 +94,12 @@ export async function sharedDonorDestination(
 
   const [tenantId] = accounts.tenants;
   const sharedSession = isServeUnderPathsEnabled() && accounts.hasOtherRole;
-  const { pathname, searchParams } = request.nextUrl;
+  const { searchParams } = request.nextUrl;
 
   if (
     accounts.tenants.size !== 1 ||
     !tenantId ||
-    (sharedSession && pathname === "/no-access")
+    (sharedSession && page === "/no-access")
   ) {
     return { kind: "neutral" };
   }
@@ -111,8 +112,8 @@ export async function sharedDonorDestination(
 
   const target = new URL(origin);
 
-  if (pathname !== "/no-access") {
-    target.pathname = pathname;
+  if (page !== "/no-access") {
+    target.pathname = page;
     target.search = donorRedirectSearch(request);
     const next = safeNextParam(searchParams.get("next"));
 

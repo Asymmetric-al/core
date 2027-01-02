@@ -195,6 +195,10 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/releases/costs/review`                     | Node.js (no `runtime` segment export) | Caller-session read of processing fees to release (`withOperation`)         |
 | admin      | `/api/admin/accounting/releases/payouts`                          | Node.js (no `runtime` segment export) | Caller-session release payouts to the books (`withOperation`)               |
 | admin      | `/api/admin/accounting/releases/payouts/review`                   | Node.js (no `runtime` segment export) | Caller-session review payouts for release (`withOperation`)                 |
+| admin      | `/api/admin/accounting/terms/placed`                              | Node.js (no `runtime` segment export) | Caller-session read and decide staff-placed gifts (`withOperation`)         |
+| admin      | `/api/admin/accounting/releases/payouts/by-hand`                  | Node.js (no `runtime` segment export) | Caller-session settle or take back a manual payout (`withOperation`)        |
+| admin      | `/api/admin/accounting/releases/payouts/by-hand/preview`          | Node.js (no `runtime` segment export) | Caller-session preview a manual payout (`withOperation`)                    |
+| admin      | `/api/admin/accounting/processor-money`                           | Node.js (no `runtime` segment export) | Caller-session compare processor and book balances (`withOperation`)        |
 | admin      | `/api/admin/accounting/reconciliation/evidence`                   | Node.js (no `runtime` segment export) | Caller-session changed bank rows, read and accept (`withOperation`)         |
 | admin      | `/api/admin/accounting/close`                                     | Node.js (no `runtime` segment export) | Caller-session final close of a month, read and close (`withOperation`)     |
 | admin      | `/api/admin/accounting/payout-destinations`                       | Node.js (no `runtime` segment export) | Caller-session read and link payout destinations (`withOperation`)          |
@@ -243,6 +247,12 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/review`                                 | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)                |
 | admin      | `/api/admin/contributions/summary`                                | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                       |
 | admin      | `/api/admin/field-accounts`                                       | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`)     |
+| admin      | `/api/admin/field-accounts/checks/repair`                         | Node.js (no `runtime` segment export) | Counts a gift that a check found missing, caller session                    |
+| admin      | `/api/admin/field-accounts/checks`                                | Node.js (no `runtime` segment export) | What the checks of the Field Accounts found, read only, caller session      |
+| admin      | `/api/admin/field-accounts/cycles`                                | Node.js (no `runtime` segment export) | Support cycles, the open and the closed ones, caller session                |
+| admin      | `/api/admin/field-accounts/cycles/cadence`                        | Node.js (no `runtime` segment export) | How often support cycles end, caller session                                |
+| admin      | `/api/admin/field-accounts/cycles/close`                          | Node.js (no `runtime` segment export) | The close of one support cycle, caller session                              |
+| admin      | `/api/admin/field-accounts/cycles/statements`                     | Node.js (no `runtime` segment export) | What a closed cycle says for each account, caller session                   |
 | admin      | `/api/admin/field-accounts/expense-program`                       | Node.js (no `runtime` segment export) | Caller-session Expense Program setup, read and change (`withOperation`)     |
 | admin      | `/api/admin/field-accounts/expenses`                              | Node.js (no `runtime` segment export) | Sent expenses and the decision, caller session (`withOperation`)            |
 | admin      | `/api/admin/field-accounts/people`                                | Node.js (no `runtime` segment export) | People on a Support Assignment and their access, caller session             |

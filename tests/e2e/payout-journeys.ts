@@ -2,6 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { waitForMotionToEnd } from "./helpers/overlay";
 import { signIn } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
 
@@ -53,6 +54,8 @@ export async function expectPayoutUsable(page: Page) {
           document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+
+    await waitForMotionToEnd(page.locator("html"));
 
     const { violations } = await new AxeBuilder({ page })
       .include("main")

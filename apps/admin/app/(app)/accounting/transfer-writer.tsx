@@ -21,7 +21,7 @@ import {
 } from "./posting-fields";
 import { PostingSteps } from "./posting-steps";
 import { ReadingFailed } from "./reading-failed";
-import { goesBack, sameEnd, wordsFor } from "./restrictions-words";
+import { goesBack, isPlaced, sameEnd, wordsFor } from "./restrictions-words";
 import { TextField } from "./text-field";
 import { checkTransfer, postTransfer } from "./transfers-api";
 import { LoadingChoice } from "./use-entries";
@@ -73,6 +73,10 @@ function Comparison({
   const theirs = sameEnd(terms, toFundId, restriction);
   const own = restriction.purpose ?? wordsFor(terms, restriction);
 
+  const withoutWords = isPlaced(restriction)
+    ? "Your team placed this gift, so what the donor accepted doesn’t describe it. See what your team decided, and why, under “Gifts your team placed” in “Donor terms”."
+    : "No words were saved.";
+
   if (failed) {
     return (
       <ReadingFailed
@@ -98,7 +102,7 @@ function Comparison({
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-2">
           <p className="text-muted-foreground">For this money</p>
-          {own ? <Quote>{own}</Quote> : <p>No words were saved.</p>}
+          {own ? <Quote>{own}</Quote> : <p>{withoutWords}</p>}
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           <p className="wrap-anywhere text-muted-foreground">
@@ -114,7 +118,8 @@ function Comparison({
           {theirs.length === 0 ? (
             <p>
               None of its decided donor terms end in the same way. Money can
-              still go there if a line of your opening does.
+              still go there if a line of your opening does, or a gift your team
+              placed there.
             </p>
           ) : null}
         </div>

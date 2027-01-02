@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1150: a check compares gifts, occurrences, entries, closes and the opening of every field account of one Legal Entity and currency, and writes what it found where no role may change it. The guard gets none of those tables. Three postgres-owned functions do that work and take the tenant from the guard's own setting: one checks, one adds what is missing of one posted gift through the function that adds every gift, one reads the problems. The four commands decide first who asks and for which Legal Entities."
+  ],
+  "entries": [
+    "private.check_field_account_integrity(uuid,uuid,text) EXECUTE",
+    "private.repair_field_account_integrity_case(uuid,uuid[],uuid,text,bigint,uuid,uuid,uuid,uuid) EXECUTE",
+    "private.staff_field_account_integrity(uuid,uuid[],text,uuid) EXECUTE"
+  ]
+}

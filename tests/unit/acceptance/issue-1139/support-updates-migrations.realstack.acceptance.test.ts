@@ -10,7 +10,7 @@ import {
   inTx,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { filesFrom, undoing } from "../issue-1133/field-files";
+import { filesFrom, redoing, undoing } from "../issue-1133/field-files";
 import { supportRoles } from "./support-roles-harness";
 import { choosing, saveUpdates } from "./support-updates-harness";
 
@@ -52,7 +52,11 @@ describe.skipIf(!ADMIN_URL)("AL-1139 the migrations", () => {
 
       for (const name of FILES) {
         seen.pop();
-        await db.query(sqlOf(name));
+
+        for (const file of redoing([name])) {
+          await db.query(sqlOf(file));
+        }
+
         await expect(catalogOf(db), name).resolves.toEqual(seen.at(-1));
       }
     });

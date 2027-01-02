@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { accountingBlockSchema } from "./answer";
+import { payoutInBooksSchema } from "./processor-payouts";
 
 const PAYOUT_STATES = [
   "exact",
@@ -259,6 +260,7 @@ const payoutDetail = z.object({
   composition: compositionSchema.nullable(),
   costEvidence: costEvidenceSchema.nullish(),
   balanceWindow: balanceWindowSchema.nullish(),
+  inBooks: payoutInBooksSchema.nullish(),
   bankAccountCount: count,
   bankLines: z.array(bankLineSchema),
 });

@@ -44,8 +44,9 @@ const bankName = ({ label, last4 }: ReconcilableAccount) =>
 const ledgerName = ({
   number,
   name,
+  isRetired,
 }: Reconciliations["ledgerAccounts"][number]) =>
-  [number, name].filter(Boolean).join(" ");
+  [number, name, isRetired ? "(retired)" : null].filter(Boolean).join(" ");
 
 function LinkForm({
   all,
@@ -78,10 +79,10 @@ function LinkForm({
 
   const choices = all.ledgerAccounts
     .filter(
-      ({ accountId, isRetired }) =>
+      ({ accountId, isRetired, hasLines }) =>
         accountId === chosen ||
         accountId === account.accountId ||
-        !(isRetired || taken.has(accountId)),
+        ((!isRetired || hasLines === true) && !taken.has(accountId)),
     )
     .map((ledger) => ({ value: ledger.accountId, label: ledgerName(ledger) }));
 
@@ -303,8 +304,9 @@ function AccountSection({
   };
 
   const opening =
-    all.hasOpening && ledger && last === undefined
+    ledger && last === undefined
       ? {
+          fromNothing: !all.hasOpening,
           openingDate: all.openingDate,
           bookCents: ledger.openingBookCents,
           items: [],

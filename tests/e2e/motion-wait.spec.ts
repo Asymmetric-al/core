@@ -43,6 +43,31 @@ test("waits until a transition has ended", async ({ page }) => {
   ).toBe("0");
 });
 
+test("waits until a new color has come down through every level of the page", async ({
+  page,
+}) => {
+  await page.addStyleTag({
+    content:
+      "* { transition-duration: 0.01ms !important } html { color: rgb(7, 10, 16) } .dark { color: rgb(240, 240, 240) }",
+  });
+  await page.locator("main").evaluate((main) => {
+    main.innerHTML = `${"<div>".repeat(12)}<p id="note">Note</p>${"</div>".repeat(12)}`;
+  });
+
+  const color = await page.locator("#note").evaluate((note) => {
+    note.getBoundingClientRect();
+    document.documentElement.classList.add("dark");
+
+    return getComputedStyle(note).color;
+  });
+
+  expect(color).toBe("rgb(7, 10, 16)");
+  await waitForMotionToEnd(page.locator("html"), LIMIT_MS);
+  await expect(page.locator("#note")).toHaveCSS("color", "rgb(240, 240, 240)", {
+    timeout: 1,
+  });
+});
+
 test("returns after an animation whose finished promise never settles", async ({
   page,
 }) => {
