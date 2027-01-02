@@ -10,20 +10,20 @@ Before an erasure empties anything, Core now writes a mark for each name that th
 
 After the erasure, Core refuses these in that organization when their words hold a marked name:
 
-| Action                                                      | Answer                                                  |
-| ----------------------------------------------------------- | ------------------------------------------------------- |
-| Ask to publish a page or menu, or carry out an earlier ask  | The same answer as for a withheld worker                |
-| Give a page an old web address that holds the name          | The same answer as for a withheld worker                |
-| Move a page, when an address below it would hold the name   | The same answer as for a withheld worker                |
-| Name a fund, or write its public note                       | The same answer as for a withheld worker                |
-| Show a donor's words that hold the name                     | The words are left out, as for a withheld worker        |
-| Add a release, or put a page or menu live, in any other way | `erased_person_is_final` (`42501`), and nothing changes |
+| Action                                                                       | Answer                                                  |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Ask to publish a page or menu, or carry out an earlier ask                   | The same answer as for a withheld worker                |
+| Give a page an old web address that holds the name                           | The same answer as for a withheld worker                |
+| Move a page, when its new address or an address below it would hold the name | The same answer as for a withheld worker                |
+| Name a fund, or write its public note                                        | The same answer as for a withheld worker                |
+| Show a donor's words that hold the name                                      | The words are left out, as for a withheld worker        |
+| Add a release, or put a page or menu live, in any other way                  | `erased_person_is_final` (`42501`), and nothing changes |
 
 Drafts, releases and withdrawals stay as they are. Other organizations are not affected.
 
 ## When staff cannot publish a page
 
-Remove the name from the page and publish again. The answer does not say which person the name belonged to, and staff with database access cannot look it up.
+Remove the name from the page and publish again. The answer does not say which person the name belonged to, and no application role can look it up.
 
 Another person with the same name is refused too. So are pages that use the erased worker's public alias or the name of their own fund. No command removes a mark. If an organization needs one removed, take it to the owner of ADR-0239. Do not delete rows by hand.
 
@@ -33,6 +33,7 @@ Another person with the same name is refused too. So are pages that use the eras
 - It does not change the text of a CMS draft. The name stays there until someone edits it. Only publishing is refused.
 - It does not read pictures, fund codes, or posts and updates that other people write.
 - It does not make the name anonymous. Whoever can read both private tables, in the database or in a backup, can test a guess at a name. No application role can read them.
+- Marks are keyed hashes of the current name-folding rules (`private.fold_name_with_joints` / `private.name_spellings`). Changing how names fold later can stop existing marks from matching without error, and erased marks cannot be rebuilt.
 
 ## Before erasure is turned on
 

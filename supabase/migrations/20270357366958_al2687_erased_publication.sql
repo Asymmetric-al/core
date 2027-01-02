@@ -298,6 +298,18 @@ $a$),
      $b$        ) THEN 'Choose another address to protect a worker.'$b$,
      $a$        ) OR EXISTS (SELECT 1 FROM private.lines_naming_erased(p_tenant_id, c.lines, false))
           THEN 'Choose another address to protect a worker.'$a$),
+    ('private.site_page_branch(uuid,uuid,uuid,text)',
+     $b$      WHEN pg_catalog.cardinality(v_names)>0 AND EXISTS (
+        SELECT FROM private.screened_address_lines(p_path) AS l(line)
+        CROSS JOIN pg_catalog.unnest(v_names) AS n(pattern)
+        WHERE private.screened_line_names(l.line, n.pattern)
+      ) THEN 'Choose another address to protect a worker.'$b$,
+     $a$      WHEN pg_catalog.cardinality(v_names)>0 AND EXISTS (
+        SELECT FROM private.screened_address_lines(p_path) AS l(line)
+        CROSS JOIN pg_catalog.unnest(v_names) AS n(pattern)
+        WHERE private.screened_line_names(l.line, n.pattern)
+      ) OR EXISTS (SELECT 1 FROM private.lines_naming_erased(p_tenant_id, ARRAY(SELECT l.line FROM private.screened_address_lines(p_path) AS l(line)), false))
+        THEN 'Choose another address to protect a worker.'$a$),
     ('private.refuse_worker_name_in_fund(uuid,text,text)',
      $b$  IF v_in_name THEN$b$,
      $a$  IF v_in_name OR EXISTS (SELECT 1 FROM private.lines_naming_erased(p_tenant_id, ARRAY[v_name], true)) THEN$a$),

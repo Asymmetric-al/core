@@ -220,10 +220,16 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
           await expect(
+            reviewMove(db, admin, siteA, parent, "/ana-kestrel"),
+            `rootBlocker online: ${online}`,
+          ).resolves.toMatchObject({
+            rootBlocker: "Choose another address to protect a worker.",
+          });
+          await expect(
             move("group"),
             `online: ${online}`,
           ).resolves.toMatchObject({
-            branch: { blockerCount: 0 },
+            branch: { blockerCount: 0, rootBlocker: null },
             moved: { ok: true },
           });
           await db.query("ROLLBACK TO SAVEPOINT below");
