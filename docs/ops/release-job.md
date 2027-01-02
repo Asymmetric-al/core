@@ -4636,7 +4636,7 @@ does not fail for it. A list that was read to its end is kept in
 same rhythm. `in_another_payout` means that Stripe listed the same movement for two
 payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
-For Native books, from `20270357366896`, [Stripe’s advance and its repayment](https://docs.stripe.com/payouts/instant-payouts-with-advance-funding)
+For Native books, from `20270357366921`, [Stripe’s advance and its repayment](https://docs.stripe.com/payouts/instant-payouts-with-advance-funding)
 can both name the instant payout. Neither means the payout came back. When an
 automatic payout goes by balance, compare it with the amount available at the
 time of the debit. For example, if an instant payout took $90 against $96.80

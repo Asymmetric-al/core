@@ -8,7 +8,7 @@
 | `private.accounting_payout_goes_by_balance(uuid, text, text, integer, jsonb)`                                                                                      | INVOKER  | `postgres` (owner), `tenant_guard` |
 | `private.accounting_payout_window(uuid, uuid, date, private.settlement_components, boolean, private.settlement_components, boolean, uuid[], uuid[], jsonb, jsonb)` | INVOKER  | `postgres` (owner), `tenant_guard` |
 
-Migration `20270357366896_al3702_instant_payouts.sql` adds an overload that checks the amount available for an automatic payout before splitting it between Funds. It reads no rows. Review, release and the check after a restore use the same rule.
+Migration `20270357366921_al3702_instant_payouts.sql` adds an overload that checks the amount available for an automatic payout before splitting it between Funds. It reads no rows. Review, release and the check after a restore use the same rule.
 
 The second overload checks the movements of an exact list against earlier releases visible to the caller. Review also supplies the movements taken by balance in the current release. The four-argument function delegates to it with an empty list. Release sequence and position within the release keep later movements from changing a booked payout.
 
