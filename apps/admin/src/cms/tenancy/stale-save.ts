@@ -1,4 +1,4 @@
-import { APIError, NotFound } from "payload";
+import { APIError, Locked, NotFound } from "payload";
 import { z } from "zod";
 
 import { isObjectValue } from "../../../lib/value-guards";
@@ -9,6 +9,7 @@ import {
   lockNewestPageSave,
   lockNewestSave,
   protectPageDraft,
+  readEditing,
 } from "../ports/service-port";
 import { isRestoreAsDraft } from "./page-rules";
 import {
@@ -117,6 +118,17 @@ export const recordLoadedSave: CollectionBeforeOperationHook = (hookArg) => {
   return args;
 };
 
+async function refuseAnotherEditor(
+  req: PayloadRequest,
+  document: Parameters<typeof readEditing>[1],
+) {
+  const committed = await readEditing(req, document);
+
+  if (committed?.state === "another") {
+    throw new Locked("Someone else is editing this document.");
+  }
+}
+
 export function refuseStaleSave(
   collection: SaveCheckedCollection,
 ): CollectionBeforeChangeHook<TenantDocument> {
@@ -199,9 +211,9 @@ export function refuseStaleSave(
       throw new NotFound(req.t);
     }
 
-    if (collection === "navigation") {
-      await checkEditorLease(req, { collection, id }, newest);
-    }
+    await (collection === "navigation"
+      ? checkEditorLease(req, { collection, id }, newest)
+      : refuseAnotherEditor(req, { collection, id }));
 
     if (!compareTime || newest === loaded.instant) {
       return data;

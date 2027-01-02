@@ -1,5 +1,6 @@
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -12,9 +13,14 @@ import {
 } from "vitest";
 
 import { LOCKED_DOCUMENTS_SLUG } from "../../../../apps/admin/src/cms/document-locks";
+import {
+  DOCUMENT_NAMES,
+  heldByAnother,
+} from "../../../../apps/admin/src/cms/stale-document";
 import { editedDocuments, editingCalls, KINDS } from "./support/editing-calls";
 
 import type { CmsStack, Person } from "./cms-harness";
+import type { EditedKind } from "./support/editing-calls";
 
 const tenant = randomUUID();
 const site = randomUUID();
@@ -22,12 +28,16 @@ const site = randomUUID();
 const BATCHES = 6;
 const AT_ONCE = 5;
 
+const PATIENT = { timeout: 20_000 };
+
 const pause = (ms: number) =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 
 type Find = CmsStack["payload"]["db"]["find"];
+
+type Call = () => ReturnType<CmsStack["restAs"]>;
 
 test.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
   expect(ADMIN_URL).not.toBe("");
@@ -37,6 +47,7 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
   let s: CmsStack;
   let ana: Person;
   let ben: Person;
+  let gate: Client;
 
   const make = editedDocuments(() => s, { site, tenant });
 
@@ -47,6 +58,8 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
     ana = { ...(await s.person(tenant)), selectedWebsite: site };
     ben = { ...(await s.person(tenant)), selectedWebsite: site };
     await s.site(tenant, site);
+    gate = new Client({ connectionString: ADMIN_URL });
+    await gate.connect();
   }, 120_000);
 
   afterEach(() => {
@@ -54,6 +67,7 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
   });
 
   afterAll(async () => {
+    await gate?.end();
     await s?.cleanup();
   });
 
@@ -113,6 +127,93 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
       await expect(saves(ana, kind, id, shown, tab)).resolves.toMatchObject({
         status: 423,
       });
+      await expect(saves(ben, kind, id, now, mine)).resolves.toMatchObject({
+        status: 200,
+      });
+    },
+  );
+
+  const lockWaits = async () => {
+    const { rows } = await s.admin.query<{ waiting: number }>(
+      `select count(*)::int as waiting from pg_stat_activity
+       where datname=current_database() and wait_event_type='Lock'`,
+    );
+
+    return rows[0]?.waiting;
+  };
+
+  const untilLockWait = async (signal: AbortSignal) => {
+    while (!signal.aborted && (await lockWaits()) === 0) {
+      await pause(20);
+    }
+  };
+
+  async function beginBefore(
+    which: Parameters<typeof stopAfterReading>[0],
+    act: Call,
+    handOver: Call,
+  ) {
+    const reading = stopAfterReading(which);
+    const acting = act();
+    await reading.reached;
+    const taking = handOver();
+    const over = new AbortController();
+    await Promise.race([taking, untilLockWait(over.signal)]);
+    over.abort();
+    reading.goOn();
+
+    return await Promise.all([acting, taking]);
+  }
+
+  async function beginDuring(kind: EditedKind, act: Call, handOver: Call) {
+    await gate.query("begin");
+    await gate.query(`lock table cms.${kind} in exclusive mode`);
+
+    try {
+      const taking = handOver();
+      await expect.poll(lockWaits, PATIENT).toBe(1);
+      const acting = act();
+      await expect.poll(lockWaits, PATIENT).toBe(2);
+      await gate.query("rollback");
+
+      return await Promise.all([acting, taking]);
+    } finally {
+      await gate.query("rollback");
+    }
+  }
+
+  it.each(
+    KINDS.flatMap((kind) => [
+      [kind, "just before"] as const,
+      [kind, "during"] as const,
+    ]),
+  )(
+    "refuses a save of a %s document that arrives %s the handover",
+    async (kind, when) => {
+      const { id } = await make[kind]();
+      const tab = randomUUID();
+      const mine = randomUUID();
+      await types(ana, kind, id, tab);
+      const shown = await seenBy(ben, kind, id);
+      const save = async () => await saves(ana, kind, id, shown, tab);
+      const handOver = async () => await takeOver(ben, kind, id, shown, mine);
+
+      const [saved, taken] = await (when === "during"
+        ? beginDuring(kind, save, handOver)
+        : beginBefore(
+            ({ req, sort }) => !req && sort === "-updatedAt",
+            save,
+            handOver,
+          ));
+
+      expect(taken).toMatchObject({ status: 200 });
+      expect(saved).toMatchObject({
+        status: 423,
+        json: { errors: [{ message: heldByAnother(DOCUMENT_NAMES[kind]) }] },
+      });
+      expect((await locksOf(id)).map(({ holder }) => holder)).toEqual([ben.id]);
+      const now = await seenBy(ben, kind, id, mine);
+      expect(now).toMatchObject({ savedAt: shown.savedAt, state: "mine" });
       await expect(saves(ben, kind, id, now, mine)).resolves.toMatchObject({
         status: 200,
       });

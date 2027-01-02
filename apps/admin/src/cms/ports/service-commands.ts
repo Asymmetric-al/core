@@ -434,7 +434,7 @@ export const SERVICE_COMMANDS = {
     repeat: "Read only",
     retry: retryRead,
     expiry: request,
-    callers: ["editing-endpoint"],
+    callers: ["editing-endpoint", "tenancy/stale-save"],
   }),
   takeOverEditing: command({
     purpose: "Keep the draft and hand editing to this tab",
