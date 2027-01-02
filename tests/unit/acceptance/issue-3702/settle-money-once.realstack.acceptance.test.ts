@@ -381,7 +381,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ]);
     });
 
-    it("takes an entry back that a payout has counted, and closes the month with its gift", async () => {
+    it("keeps the month open until the payout and the late gift agree by Fund", async () => {
       const { org, processor, charge, money, heard } = await lateGift();
       await processor.pays(paidOn(ARRIVED, ARRIVED, 5000), [charge]);
       await linkedChecking(db, org);
@@ -408,7 +408,20 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         "R1a fund": 5000,
       });
       await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
-      await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      await expect(atTheEndOf(db, org)).resolves.toMatchObject({
+        state: "open",
+        found: 1,
+        amount: 5000,
+        items: [
+          {
+            kind: "balance",
+            what: "processor_clearing",
+            state: "balance_differs",
+            amount: 0,
+            difference: 5000,
+          },
+        ],
+      });
     });
 
     it("lets the next payout without a list even out what such an entry left crossed", async () => {

@@ -576,7 +576,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       },
     );
 
-    it("takes what the donor had restricted from the other money, when the opening has no restriction left", async () => {
+    it("waits for the opening to identify the restriction on a gift from before the books", async () => {
       const { org, gift } = await booksWithAnOpening(
         db,
         async (books) => {
@@ -597,9 +597,9 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       );
       const money = await onlyMoney(db, org);
       const asked = asCost(money, await costAccount(db, org), org.fund);
-      expect(refusalsOf(await previewedMoney(db, org, asked))).toStrictEqual(
-        [],
-      );
+      expect(refusalsOf(await previewedMoney(db, org, asked))).toStrictEqual([
+        "opening_restriction_unknown",
+      ]);
     });
   },
 );

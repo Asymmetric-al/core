@@ -57,6 +57,7 @@ const JOURNAL_FILES = [
   "20270358101200_al3702_fund_loans.sql",
   "20270358101300_al3702_loan_authorization.sql",
   "20270358101400_al3702_field_activity_lookup.sql",
+  "20270358101500_al3702_settle_processor_money.sql",
 ] as const;
 
 const ALL_FILES = [...TRANSACTIONAL_FILES, ...JOURNAL_FILES] as const;

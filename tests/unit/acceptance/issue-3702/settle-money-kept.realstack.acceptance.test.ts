@@ -399,7 +399,7 @@ describe.skipIf(!ADMIN_URL && !IN_MIGRATE_JOB)(
     });
 
     it("asks once about each half when another amount came back than the dispute took", async () => {
-      const { org, water, meals } = await payoutBooks(db);
+      const { org, meals } = await payoutBooks(db);
       const processor = processorFor(db, org);
       const late = await notPosted(db, org, meals, 3000, GIVEN);
       const way = await WON_AFTER_ALL.taken(db, org, late, 3000);
@@ -416,12 +416,12 @@ describe.skipIf(!ADMIN_URL && !IN_MIGRATE_JOB)(
       ]);
 
       const [gone] = await decidedBy(db, org);
-      await bookedAsCost(db, org, water, readText(gone?.money_id));
+      await bookedAsCost(db, org, meals, readText(gone?.money_id));
       const { id } = await accountFor(db, org, "other_income");
       await settledMoney(
         db,
         org,
-        goingTo(await onlyMoney(db, org), "other_income", id, water),
+        goingTo(await onlyMoney(db, org), "other_income", id, meals),
       );
       await nothingIsOpen(db, org);
       await expect(leftUnexplained(db, org)).resolves.toStrictEqual([]);

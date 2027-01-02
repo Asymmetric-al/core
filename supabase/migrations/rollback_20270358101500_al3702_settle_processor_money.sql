@@ -202,6 +202,24 @@ $new$,
        $old$                       AND i.gift_dispute_id = f.dispute_id
                        AND i.source_revision = f.step)
 $old$),
+      ('private.close_gift_changes(uuid,uuid,bigint,date)', 1,
+       $new$                AND b.source_fact_id = private.accounting_refund_fact_id(
+                  l.posted_gift_id, l.source_key, l.entry_kind))
+           AND NOT EXISTS (
+             SELECT 1 FROM private.accounting_posting_intents AS b
+              WHERE b.tenant_id = l.tenant_id
+                AND b.source_event IN ('money_settled', 'money_returned')
+                AND b.money_id = private.accounting_refund_fact_id(
+                  l.posted_gift_id, l.source_key, l.entry_kind)
+                AND NOT EXISTS (
+                  SELECT 1 FROM private.accounting_posting_intents AS k
+                   WHERE k.tenant_id = b.tenant_id
+                     AND k.money_intent_id = b.id
+                     AND k.source_event = 'money_taken_back'))
+$new$,
+       $old$                AND b.source_fact_id = private.accounting_refund_fact_id(
+                  l.posted_gift_id, l.source_key, l.entry_kind))
+$old$),
       ('private.accounting_gift_changes_not_booked(uuid,uuid,bigint)', 1,
        $new$          AND b.source_fact_id = private.accounting_refund_fact_id(
             l.posted_gift_id, l.source_key, l.entry_kind))
