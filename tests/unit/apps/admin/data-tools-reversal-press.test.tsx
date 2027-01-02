@@ -51,6 +51,35 @@ const section = () => region("Import reversal");
 const sectionText = () =>
   screen.queryByRole("region", { name: "Import reversal" })?.textContent;
 
+const textsInPassing = () => {
+  const texts: (string | null)[] = [];
+
+  const keep = (records: MutationRecord[]) => {
+    for (const { addedNodes, oldValue, removedNodes } of records) {
+      texts.push(
+        oldValue,
+        ...[...addedNodes, ...removedNodes].map((node) => node.textContent),
+      );
+    }
+  };
+
+  const watch = new MutationObserver(keep);
+
+  watch.observe(document.body, {
+    characterData: true,
+    characterDataOldValue: true,
+    childList: true,
+    subtree: true,
+  });
+
+  return () => {
+    keep(watch.takeRecords());
+    watch.disconnect();
+
+    return texts.join("\n");
+  };
+};
+
 const asked = () => server.askedFor("GET reversal").length;
 
 const inHours = (hours: number) =>
@@ -1185,8 +1214,33 @@ describe("#2589 a press that was refused for a reason which is over", () => {
   );
 
   it.each(CASES)(
+    "goes on asking to try again while the values are hidden and shown again: $what",
+    async ({ code, said, address, name, offered }) => {
+      const sets = hideable(() => undefined);
+
+      current = offered;
+      server.on(address, () => refuse(code));
+
+      const { hide } = await openReview(server);
+      await press(button(name));
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
+
+      sets(true);
+      await hide(true);
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
+
+      sets(false);
+      await hide(false);
+      expect(isFree(button(name))).toBe(true);
+      expect(timesSaid(said)).toBe(0);
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
+      expect(timesSaid(REVERSAL_WORDS.pressAgain)).toBe(1);
+    },
+  );
+
+  it.each(CASES)(
     "says nothing about it any more once the button goes after that: $what",
-    async ({ code, address, name, offered }) => {
+    async ({ code, said, address, name, offered }) => {
       const without = { ...offered, offers: offering() };
 
       current = without;
@@ -1200,10 +1254,15 @@ describe("#2589 a press that was refused for a reason which is over", () => {
       await press(button(name));
       expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
 
+      const passing = textsInPassing();
       current = without;
       await comeBack();
       expect(screen.queryByRole("button", { name })).toBeNull();
       expect(sectionText()).toBe(neverPressed);
+
+      const seen = passing();
+      expect(seen).toContain(PAGE_WORDS.notDone);
+      expect(seen).not.toContain(said);
 
       current = offered;
       await comeBack();

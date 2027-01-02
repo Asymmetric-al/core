@@ -118,7 +118,7 @@ const askingRow = z
   })
   .transform(({ person_row: personRow, ...row }): AskingRow => ({
     ...row,
-    personRow,
+    personRow: personRow ?? undefined,
   }));
 
 const rowsOf = (people: readonly (readonly string[])[]) => {
@@ -175,7 +175,11 @@ export function describeWishes(
     it("asks for each person what the rule says, for many at once and for one alone", async () => {
       const { file } = await importsAgain(await makeWorld());
       const { id } = await file.plan([{ first_name: "Zoe", no_mail: "yes" }]);
-      const people = FILES.map(() => Array.from({ length: 3 }, randomUUID));
+
+      const people = FILES.map((): readonly string[] =>
+        Array.from({ length: 3 }, randomUUID),
+      );
+
       const everybody = people.flat();
       const rows = rowsOf(people);
       const asking = z.array(askingRow).parse(rows);
