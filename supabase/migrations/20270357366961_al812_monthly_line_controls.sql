@@ -1499,14 +1499,21 @@ BEGIN
   END IF;
 
   -- A confirmed stop ends future charges, not the need to allocate money
-  -- already collected. Keep every original destination available for review.
+  -- already collected. Keep every original destination available for review:
+  -- the one each line had in the invoice's own revision, however often it was
+  -- changed since. Staff allocate by the same rule (recurring_lines_at).
   IF EXISTS (
-    SELECT FROM public.recurring_lines r
-    JOIN public.recurring_invoices i ON i.tenant_id = r.tenant_id AND i.group_id = r.group_id
+    SELECT FROM public.recurring_invoices i
     JOIN public.recurring_invoice_cases c ON c.tenant_id = i.tenant_id AND c.inv_row_id = i.id
-    WHERE r.tenant_id = OLD.tenant_id AND r.fund_id = OLD.id
+    WHERE i.tenant_id = OLD.tenant_id
+      AND i.group_id IN (
+        SELECT r.group_id FROM public.recurring_lines r WHERE r.tenant_id = OLD.tenant_id AND r.fund_id = OLD.id
+        UNION ALL
+        SELECT t.group_id FROM public.recurring_line_terms t WHERE t.tenant_id = OLD.tenant_id AND t.fund_id = OLD.id)
       AND i.invoice_status = 'reconciliation_needed' AND i.donation_id IS NULL
       AND c.resolved_at IS NULL AND c.paid_cents > 0
+      AND EXISTS (
+        SELECT FROM private.recurring_lines_at(i.tenant_id, i.group_id, i.term_rev) AS l WHERE l.fund_id = OLD.id)
   ) THEN
     RAISE EXCEPTION 'Allocate the money collected for this fund in monthly gift review before closing it.'
       USING ERRCODE = '23514';
@@ -1552,37 +1559,37 @@ BEGIN
     RAISE EXCEPTION 'This fund is still open. Contact the donors about their monthly gifts and confirm that future charges have stopped before closing it.'
       USING ERRCODE = '23514';
   END IF;
-  -- An ended line is charged no more, whatever the rest of the gift does. Only
-  -- an unpaid invoice that charged it, or that is not the one Core expected,
-  -- can still bring money for this fund.
+  -- A line that ended or moved away is charged no more for this fund, whatever
+  -- the rest of the gift does. Only an unpaid invoice can still bring money: the
+  -- expected one for what its own revision charged on its date, any other one
+  -- for every destination that staff could allocate it to.
   IF EXISTS (
-    SELECT FROM public.recurring_lines r
-      JOIN public.recurring_invoices i ON i.tenant_id = r.tenant_id AND i.group_id = r.group_id
+    SELECT FROM public.recurring_invoices i
       LEFT JOIN public.recurring_occurrences o ON o.tenant_id = i.tenant_id AND o.id = i.occurrence_id
-     WHERE r.tenant_id = OLD.tenant_id AND r.fund_id = OLD.id AND r.status = 'ended'
+     WHERE i.tenant_id = OLD.tenant_id
+       AND i.group_id IN (
+         SELECT r.group_id FROM public.recurring_lines r WHERE r.tenant_id = OLD.tenant_id AND r.fund_id = OLD.id
+         UNION ALL
+         SELECT t.group_id FROM public.recurring_line_terms t WHERE t.tenant_id = OLD.tenant_id AND t.fund_id = OLD.id)
        AND i.invoice_status IN ('draft', 'open', 'payment_failed') AND i.due_cents > i.paid_cents
-       AND (i.due_cents IS DISTINCT FROM o.expected_cents OR EXISTS (
-         SELECT FROM private.recurring_terms_due(r.tenant_id, r.group_id, o.term_rev, o.scheduled_date) AS d
-          WHERE d.line_id = r.id AND d.fund_id = OLD.id))
+       AND CASE WHEN i.due_cents = o.expected_cents
+         THEN EXISTS (
+           SELECT FROM private.recurring_terms_due(i.tenant_id, i.group_id, o.term_rev, o.scheduled_date) AS d WHERE d.fund_id = OLD.id)
+         ELSE EXISTS (
+           SELECT FROM private.recurring_lines_at(i.tenant_id, i.group_id, i.term_rev) AS l WHERE l.fund_id = OLD.id)
+       END
   ) THEN
-    RAISE EXCEPTION 'Part of a monthly gift for this fund has ended, but its last payment is not settled. Try again when it is.'
+    RAISE EXCEPTION 'The last payment of a monthly gift for this fund is not settled. Try again when it is.'
       USING ERRCODE = '23514';
   END IF;
-  -- A line that now gives elsewhere can still owe this fund a gift: one that is
-  -- being collected, or held for review, or due before the change takes effect.
+  -- A gift that was due before the change took effect may not have an invoice yet.
   IF EXISTS (
     SELECT FROM public.recurring_line_terms t
       JOIN public.recurring_groups g ON g.tenant_id = t.tenant_id AND g.id = t.group_id
       JOIN public.recurring_line_terms n ON n.tenant_id = t.tenant_id AND n.line_id = t.line_id AND n.version_num = t.version_num + 1
      WHERE t.tenant_id = OLD.tenant_id AND t.fund_id = OLD.id AND n.fund_id IS DISTINCT FROM t.fund_id
-       AND ((n.effective_date > (pg_catalog.clock_timestamp() AT TIME ZONE 'UTC')::date - 4
-             AND g.commitment_status NOT IN ('cancelled', 'not_started'))
-         OR EXISTS (
-           SELECT FROM public.recurring_invoices i
-            WHERE i.tenant_id = g.tenant_id AND i.group_id = g.id AND i.term_rev >= t.term_rev AND i.term_rev < n.term_rev
-              AND i.donation_id IS NULL
-              AND (i.invoice_status = 'reconciliation_needed'
-                OR (i.invoice_status IN ('draft', 'open', 'payment_failed') AND i.due_cents > i.paid_cents))))
+       AND n.effective_date > (pg_catalog.clock_timestamp() AT TIME ZONE 'UTC')::date - 4
+       AND g.commitment_status NOT IN ('cancelled', 'not_started')
   ) THEN
     RAISE EXCEPTION 'A monthly gift moved away from this fund, but its last payment for this fund is not settled. Try again when it is.'
       USING ERRCODE = '23514';

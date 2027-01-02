@@ -7,7 +7,7 @@ import {
   StaffCommitment,
   VerifiedDonorCommitment,
 } from "../../../../packages/api/src/donate/recurring-contract";
-import { readInteger } from "../issue-2681/postgres-result";
+import { readInteger, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -81,18 +81,20 @@ describe.skipIf(!ADMIN_URL)("AL-812: money around a changed line", () => {
 
   const endLine = async (gift: Gift) => opId(await changed(db, gift, "end"));
 
+  const HELD = { ok: false, code: "23514" };
+
+  async function closeFund(fund: string) {
+    await role(db, null);
+
+    return await attempt(
+      db,
+      "UPDATE public.funds SET is_active=false WHERE id=$1",
+      [fund],
+    );
+  }
+
   describe("closing the fund of an ended line", () => {
-    const HELD = { ok: false, code: "23514" };
-
-    async function close(gift: Gift) {
-      await role(db, null);
-
-      return await attempt(
-        db,
-        "UPDATE public.funds SET is_active=false WHERE id=$1",
-        [gift.side.fund],
-      );
-    }
+    const close = async (gift: Gift) => await closeFund(gift.side.fund);
 
     async function confirmedEnd(gift: Gift) {
       const op = await endLine(gift);
@@ -163,6 +165,262 @@ describe.skipIf(!ADMIN_URL)("AL-812: money around a changed line", () => {
         );
         await expect(close(gift)).resolves.toMatchObject(HELD);
       }));
+  });
+
+  describe("closing a fund that an earlier revision gave to", () => {
+    type Target = "A" | "B" | "C";
+
+    type Revision = { to: Target; cents?: number; last?: string };
+
+    async function revised(...later: Revision[]) {
+      const age = (revision: number) => 30 * (later.length + 2 - revision);
+      const gift = await skippableGift(db, { startedDaysAgo: age(1) });
+      const line = lineOf(gift, 0);
+
+      const funds = {
+        A: gift.side.fund,
+        B: await fundOf(db, gift.side, { name: "Fund B" }),
+        C: await fundOf(db, gift.side, { name: "Fund C" }),
+      };
+
+      for (const [index, { to, cents, last }] of later.entries()) {
+        const revision = index + 2;
+
+        await rowsOf(
+          db,
+          `INSERT INTO public.recurring_line_terms
+             (tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,last_date,by_kind,by_user_id,created_at)
+           SELECT tenant_id,group_id,line_id,$2::integer,$2::integer,$3,false,$4,
+                  (now() at time zone 'UTC')::date-$5::integer,$6,'donor',$7,now()-make_interval(days => $5::integer+1)
+             FROM public.recurring_line_terms WHERE line_id=$1 AND version_num=1`,
+          [
+            line.id,
+            revision,
+            funds[to],
+            cents ?? line.cents,
+            age(revision),
+            last ?? null,
+            gift.donor.user,
+          ],
+        );
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_lines SET fund_id=$2 WHERE id=$1",
+          [line.id, funds[to]],
+        );
+      }
+
+      const invoiceOf = (revision: number, cents = line.cents) =>
+        invoiceFor(gift, dayFrom(10 - age(revision)), undefined, [
+          { ...line, cents },
+          lineOf(gift, 1),
+        ]);
+
+      return { gift, line, funds, invoiceOf };
+    }
+
+    async function endedLine(gift: Gift) {
+      const line = lineOf(gift, 0).id;
+
+      await rowsOf(
+        db,
+        "UPDATE public.recurring_item_bindings SET is_current=false WHERE line_id=$1",
+        [line],
+      );
+      await rowsOf(
+        db,
+        "UPDATE public.recurring_lines SET status='ended' WHERE id=$1",
+        [line],
+      );
+    }
+
+    async function held(gift: Gift, invoice: ReturnType<typeof invoiceFor>) {
+      const answer = await invoiceEvent(db, gift, "paid", invoice);
+      expect(answer).toMatchObject({ outcome: "reconciliation" });
+
+      return readText(answer.case_id);
+    }
+
+    async function adopt(gift: Gift, caseId: string, cents: number) {
+      const other = lineOf(gift, 1);
+
+      const answer = outcomeOf(
+        await asCaller(
+          db,
+          await staff(db, gift.side, "admin"),
+          "SELECT public.adopt_recurring_invoice_case($1,$2,$3,'Checked with the donor') AS r",
+          [
+            gift.side.tenant,
+            caseId,
+            JSON.stringify([
+              { line_id: lineOf(gift, 0).id, amount_cents: cents },
+              { line_id: other.id, amount_cents: other.cents },
+            ]),
+          ],
+        ),
+      );
+
+      expect(answer).toMatchObject({ outcome: "adopted" });
+
+      const [allocation] = await rowsOf(
+        db,
+        "SELECT fund_id FROM public.donation_intake_lines WHERE donation_id=$1 AND fund_id IS NOT NULL",
+        [answer.donation_id],
+      );
+
+      return requiredFixture(allocation).fund_id;
+    }
+
+    const termRevision = async (gift: Gift) =>
+      await rowsOf(
+        db,
+        "SELECT term_rev, occurrence_id FROM public.recurring_invoices WHERE group_id=$1",
+        [gift.group],
+      );
+
+    const edits: [string, Omit<Revision, "to">][] = [
+      ["last date", { last: dayFrom(400) }],
+      ["amount", { cents: 4500 }],
+    ];
+
+    describe.each(edits)("with a new %s before the move", (_, edit) => {
+      const moved = async () =>
+        await revised({ to: "A", ...edit }, { to: "B", ...edit });
+
+      it("waits until staff allocate a payment of the first revision", () =>
+        inTx(db, async () => {
+          const { gift, funds, invoiceOf } = await moved();
+          const caseId = await held(gift, invoiceOf(1, 4100));
+
+          await expect(closeFund(funds.A)).resolves.toMatchObject(HELD);
+          await expect(adopt(gift, caseId, 4100)).resolves.toBe(funds.A);
+          await expect(closeFund(funds.A)).resolves.toMatchObject({ ok: true });
+        }));
+
+      it.each(["created", "finalized", "payment_failed"] as const)(
+        "waits for an unpaid invoice of the first revision (%s)",
+        (type) =>
+          inTx(db, async () => {
+            const { gift, funds, invoiceOf } = await moved();
+            const invoice = invoiceOf(1);
+            await invoiceEvent(db, gift, type, invoice);
+
+            await expect(closeFund(funds.A)).resolves.toMatchObject(HELD);
+            await expect(
+              invoiceEvent(db, gift, "paid", invoice),
+            ).resolves.toMatchObject({ outcome: "applied" });
+            await expect(closeFund(funds.A)).resolves.toMatchObject({
+              ok: true,
+            });
+          }),
+      );
+
+      it("waits for an unpaid invoice that is not the expected one", () =>
+        inTx(db, async () => {
+          const { gift, funds, invoiceOf } = await moved();
+          await invoiceEvent(db, gift, "payment_failed", invoiceOf(1, 4100));
+          await expect(closeFund(funds.A)).resolves.toMatchObject(HELD);
+        }));
+
+      it.each(["paid", "payment_failed"] as const)(
+        "does not wait for an invoice of the new fund (%s)",
+        (type) =>
+          inTx(db, async () => {
+            const { gift, funds, invoiceOf } = await moved();
+
+            for (const invoice of [invoiceOf(1), invoiceOf(2, edit.cents)]) {
+              await expect(
+                invoiceEvent(db, gift, "paid", invoice),
+              ).resolves.toMatchObject({ outcome: "applied" });
+            }
+
+            await invoiceEvent(db, gift, type, invoiceOf(3, 4100));
+            await expect(closeFund(funds.A)).resolves.toMatchObject({
+              ok: true,
+            });
+            await expect(closeFund(funds.B)).resolves.toMatchObject(HELD);
+          }),
+      );
+    });
+
+    describe.each(["paid", "payment_failed"] as const)(
+      "after several moves, with an open invoice (%s)",
+      (type) => {
+        it.each([
+          [1, "A", "B"],
+          [2, "B", "A"],
+        ] as const)(
+          "A to B to C: revision %i holds only fund %s",
+          (revision, kept, free) =>
+            inTx(db, async () => {
+              const { gift, funds, invoiceOf } = await revised(
+                { to: "B" },
+                { to: "C" },
+              );
+
+              await invoiceEvent(db, gift, type, invoiceOf(revision, 4100));
+              await expect(closeFund(funds[kept])).resolves.toMatchObject(HELD);
+              await expect(closeFund(funds[free])).resolves.toMatchObject({
+                ok: true,
+              });
+            }),
+        );
+
+        it.each([
+          [1, "A", "B"],
+          [2, "B", "A"],
+          [3, "A", "B"],
+        ] as const)(
+          "A to B to A, then ended: revision %i holds only fund %s",
+          (revision, kept, free) =>
+            inTx(db, async () => {
+              const { gift, funds, invoiceOf } = await revised(
+                { to: "B" },
+                { to: "A" },
+              );
+
+              await endedLine(gift);
+              await invoiceEvent(db, gift, type, invoiceOf(revision, 4100));
+              await expect(closeFund(funds[kept])).resolves.toMatchObject(HELD);
+              await expect(closeFund(funds[free])).resolves.toMatchObject({
+                ok: true,
+              });
+            }),
+        );
+      },
+    );
+
+    it.each(["paid", "payment_failed"] as const)(
+      "without a revision, an invoice holds only the fund of today (%s)",
+      (type) =>
+        inTx(db, async () => {
+          const { gift, funds, invoiceOf } = await revised(
+            { to: "A" },
+            { to: "B" },
+          );
+
+          const invoice = {
+            ...invoiceOf(1),
+            billing_reason: "subscription_update",
+          };
+
+          await endedLine(gift);
+          const answer = await invoiceEvent(db, gift, type, invoice);
+          await expect(termRevision(gift)).resolves.toEqual([
+            { term_rev: null, occurrence_id: null },
+          ]);
+          await expect(closeFund(funds.B)).resolves.toMatchObject(HELD);
+          await expect(closeFund(funds.A)).resolves.toMatchObject({ ok: true });
+
+          const caseId =
+            type === "paid"
+              ? readText(answer.case_id)
+              : await held(gift, invoice);
+
+          await expect(adopt(gift, caseId, 4000)).resolves.toBe(funds.B);
+          await expect(closeFund(funds.B)).resolves.toMatchObject({ ok: true });
+        }),
+    );
   });
 
   describe("the rest after each last date", () => {
