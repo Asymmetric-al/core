@@ -42,6 +42,14 @@ const outside = new Map([
     "private.mail_receiving_sources tenant_guard",
     "The guard reads which mail servers of Resend the release has tested. It names no organization.",
   ],
+  [
+    "private.field_records_purposes tenant_guard",
+    "The guard reads the global list of Field Accounts record kinds and their required capabilities.",
+  ],
+  [
+    "private.field_records_schedules tenant_guard",
+    "The guard reads common retention schedules supplied by migrations. Each tenant's choices stay in field_records_choices.",
+  ],
 ]);
 
 const exceptions = new Map([

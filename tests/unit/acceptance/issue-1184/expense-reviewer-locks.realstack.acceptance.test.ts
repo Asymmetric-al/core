@@ -281,7 +281,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("bounds login lookups per page as linked people and missionaries join, before and after ANALYZE", async () => {
+    it("bounds login lookups per page as linked people and missionaries join, whatever the planner knows about the links", async () => {
       await inTx(db, async () => {
         const org = await claimOrg(db);
 
@@ -388,7 +388,19 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off; DISCARD PLANS",
         );
-        await checkLookups("sequential scans before ANALYZE", cursor);
+
+        for (const [stage, rowsPerPage] of [
+          ["never analyzed", "reltuples = -1, relpages = 0"],
+          ["recorded as empty by autovacuum", "reltuples = 0, relpages = 1"],
+        ] as const) {
+          await db.query(
+            `UPDATE pg_catalog.pg_class SET ${rowsPerPage}
+              WHERE oid = 'public.account_links'::regclass`,
+          );
+          await db.query("DISCARD PLANS");
+          await checkLookups(`sequential scans, links ${stage}`, cursor);
+        }
+
         await db.query(
           "ANALYZE public.account_links, private.field_support_participants",
         );

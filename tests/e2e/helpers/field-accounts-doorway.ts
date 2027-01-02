@@ -32,6 +32,13 @@ export const OWN_EXPENSES = "/api/missionary/expenses";
 export const NOT_STARTED = "Field Accounts haven’t started yet";
 
 export const TABLES = [
+  "field_records_results",
+  "field_records_choices",
+  "field_records_impacts",
+  "field_records_hold_releases",
+  "field_records_holds",
+  "field_account_opening_manifest_positions",
+  "field_account_opening_manifests",
   "field_account_assessment_determinations",
   "field_account_close_items",
   "field_account_close_lines",

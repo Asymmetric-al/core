@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-1218: two commands let Finance look at and prepare the opening of a Legal Entity's Field Accounts. The earlier gifts, payments and reimbursements lie in tables that the guard may not read, so private.field_account_opening_package, a postgres-owned definer, works out the whole answer for one tenant, legal entity, currency and first day. private.field_account_opening_manifest_faults works it out again and names what differs from a prepared opening. Both write nothing."
+  ],
+  "entries": [
+    "private.field_account_opening_manifest_faults(uuid,uuid,text,uuid,text) EXECUTE",
+    "private.field_account_opening_package(uuid,uuid,text,date) EXECUTE"
+  ]
+}

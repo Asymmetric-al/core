@@ -19,6 +19,7 @@ import {
   correcting,
   handedOver,
   longOpenOrg,
+  packages,
   paying,
   paymentRows,
   prepared,
@@ -725,6 +726,11 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             reimbursementOf(db, themselves, amountId),
           ).resolves.toMatchObject({ isYou: true });
+          await expect(
+            packages(db, themselves, { packageId }),
+          ).resolves.toMatchObject({
+            packages: [{ items: [{ amountId, isYou: true }] }],
+          });
           await expect(
             release(db, themselves, releasing(org, packageId)),
           ).resolves.toEqual(blocked("own_expense"));

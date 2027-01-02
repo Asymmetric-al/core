@@ -38,6 +38,7 @@ const FIELD_ACCOUNTS = [
   "field_accounts.view",
   "field_accounts.view_assignments",
   "field_accounts.manage_assignments",
+  "field_accounts.manage_records",
 ] as const;
 
 const PERMISSIONS_VIEWER = ["permissions.view"] as const;
@@ -74,6 +75,9 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "field_accounts.close_cycles",
     "field_accounts.view_integrity",
     "field_accounts.repair_integrity",
+    "field_accounts.prepare_opening",
+    "field_accounts.start",
+    "field_accounts.correct_opening",
     "expenses.manage_program",
     "expenses.activate_program",
     "expenses.assign_reviewer",

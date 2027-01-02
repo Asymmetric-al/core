@@ -114,6 +114,11 @@ const NEW_CAPABILITIES = {
   "field_accounts.close_cycles": (s) => s.staffRole === "finance",
   "field_accounts.view_integrity": (s) => s.staffRole === "finance",
   "field_accounts.repair_integrity": (s) => s.staffRole === "finance",
+  "field_accounts.manage_records": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "field_accounts.start": (s) => s.staffRole === "finance",
+  "field_accounts.correct_opening": (s) => s.staffRole === "finance",
+  "field_accounts.prepare_opening": (s) => s.staffRole === "finance",
   "expenses.activate_program": (s) => s.staffRole === "finance",
   "expenses.assign_reviewer": (s) => s.staffRole === "finance",
   "expenses.cancel_program": (s) => s.staffRole === "finance",

@@ -320,6 +320,53 @@ const COMMANDS: [string, string, Command][] = [
       }),
   ],
   [
+    "start the reviewed cohort",
+    "start_field_accounts",
+    (service, commandId) =>
+      service.startFieldAccounts({
+        legalEntityId: randomUUID(),
+        currency: "usd",
+        readinessId: randomUUID(),
+        readinessSha256: REVIEWED,
+        commandId,
+      }),
+  ],
+  [
+    "recover a start receipt",
+    "read_field_account_start",
+    (service, commandId) =>
+      service.readFieldAccountStart({
+        legalEntityId: randomUUID(),
+        currency: "usd",
+        commandId,
+      }),
+  ],
+  [
+    "correct an opening",
+    "correct_field_account_opening",
+    (service, commandId) =>
+      service.correctOpening({
+        legalEntityId: randomUUID(),
+        currency: "usd",
+        giftId: randomUUID(),
+        reviewedSha256: REVIEWED,
+        commandId,
+      }),
+  ],
+  [
+    "save the first start review",
+    "prepare_field_account_readiness",
+    (service, commandId) =>
+      service.prepareReadiness({
+        legalEntityId: randomUUID(),
+        currency: "usd",
+        manifestId: randomUUID(),
+        shadowId: randomUUID(),
+        expectedVersion: 0,
+        commandId,
+      }),
+  ],
+  [
     "add a missing gift to its accounts",
     "repair_field_account_integrity_case",
     (service, commandId) =>

@@ -560,13 +560,6 @@ export const WORKER_UNTENANTED_WRITES_BY_DESIGN = new Map<
 
 const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
   [
-    "Until the one-time start is installed no Field Account scope can have an integrity anchor, even in the disposable database",
-    [
-      "public.check_field_account_integrity(uuid, text)",
-      "public.repair_due_field_account_integrity_case(uuid, text, uuid)",
-    ],
-  ],
-  [
     "Retired legacy invoker writers whose direct table DML privileges were revoked from service_role (or whose two-argument overload is ambiguous under named parameters)",
     [
       "public.atomic_create_post_with_audit(uuid, uuid, text, jsonb, uuid, text, text, text, text, text, text)",

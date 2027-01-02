@@ -12,7 +12,7 @@ import {
   inTx,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { behindTheGuards } from "../issue-1148/support-cycle-gifts";
+import { behindTheGuards, emptied } from "../issue-1148/support-cycle-gifts";
 import {
   casesOf,
   check,
@@ -237,9 +237,7 @@ describe.skipIf(!ADMIN_URL)(
       db = new Client({ connectionString: copy.url });
       await db.connect();
 
-      for (const table of [GIVEN, GIVEN_LINES, ...MONEY_TABLES]) {
-        await db.query(`ALTER TABLE ${table} SET (autovacuum_enabled = off)`);
-      }
+      await emptied(db, [GIVEN, GIVEN_LINES, ...MONEY_TABLES]);
     }, 300_000);
 
     afterAll(async () => {

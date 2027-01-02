@@ -20,6 +20,7 @@ import {
   Library,
   ChevronRight,
   CreditCard,
+  FileClock,
   Landmark,
   LayoutTemplate,
   Mail,
@@ -120,6 +121,19 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
         href: "/settings/expenses",
         icon: Receipt,
         requiredCapability: "expenses.manage_program",
+      },
+    ],
+  },
+  {
+    title: "Records",
+    items: [
+      {
+        title: "Records & exports",
+        description:
+          "How long Asym keeps the records of Field Accounts, and why.",
+        href: "/settings/records",
+        icon: FileClock,
+        requiredCapability: "field_accounts.manage_records",
       },
     ],
   },

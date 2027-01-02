@@ -22147,6 +22147,16 @@ export type Database = {
         Args: { p_value: string | null };
         Returns: boolean;
       };
+      continue_field_account_opening_shadow: {
+        Args: {
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_shadow_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       contribution_refund_replay_current: {
         Args: {
           p_attempt_id: string | null;
@@ -22163,6 +22173,18 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: boolean;
+      };
+      correct_field_account_opening: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_gift_id: string | null;
+          p_legal_entity_id: string | null;
+          p_reviewed_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       correct_posted_gift: {
         Args: {
@@ -26121,6 +26143,20 @@ export type Database = {
         };
         Returns: Json;
       };
+      place_field_records_hold: {
+        Args: {
+          p_basis: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_family: string | null;
+          p_legal_entity_id: string | null;
+          p_reference: string | null;
+          p_review_on: string | null;
+          p_support_assignment_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       place_import_legal_hold: {
         Args: {
           p_import_id: string | null;
@@ -26414,6 +26450,19 @@ export type Database = {
           p_artifact_kind: string | null;
           p_redacted_summary: string | null;
           p_run_id: string | null;
+        };
+        Returns: Json;
+      };
+      prepare_field_account_readiness: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_manifest_id: string | null;
+          p_shadow_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -27035,14 +27084,64 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_field_account_opening_corrections: {
+        Args: {
+          p_after_id: string | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_field_account_opening_shadow: {
+        Args: {
+          p_after_id: string | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_field_account_openings: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
       read_field_account_publication: {
         Args: { p_tenant_id: string };
+        Returns: Json;
+      };
+      read_field_account_readiness: {
+        Args: {
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_field_account_start: {
+        Args: {
+          p_command_id: string | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_field_accounts_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_field_record_list: {
+        Args: {
+          p_before: string | null;
+          p_cause: string | null;
+          p_legal_entity_id: string | null;
+          p_purpose: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_field_records: { Args: { p_tenant_id: string }; Returns: Json };
       read_field_support_assignments: {
         Args: { p_before: string | null; p_tenant_id: string };
         Returns: Json;
@@ -27730,6 +27829,17 @@ export type Database = {
         };
         Returns: string;
       };
+      record_field_record_results: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_purpose: string | null;
+          p_reviewed_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       record_global_imports_gate_evidence: {
         Args: {
           p_evidence_reference: string | null;
@@ -28125,6 +28235,17 @@ export type Database = {
         Args: {
           p_artifact_id: string | null;
           p_deletion_started_at?: string | null;
+        };
+        Returns: Json;
+      };
+      release_field_records_hold: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_hold_id: string | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -28681,6 +28802,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      review_field_account_opening: {
+        Args: {
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+          p_through_date: string | null;
+        };
+        Returns: Json;
+      };
       review_profile_revision: {
         Args: {
           p_decision: string | null;
@@ -28883,6 +29013,21 @@ export type Database = {
         };
         Returns: Json;
       };
+      save_field_account_opening: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_reviewed_sha256: string | null;
+          p_state: string | null;
+          p_stated: boolean | null;
+          p_tenant_id: string;
+          p_through_date: string | null;
+        };
+        Returns: Json;
+      };
       save_field_account_publication: {
         Args: {
           p_command_id: string | null;
@@ -28890,6 +29035,20 @@ export type Database = {
           p_expected_version: number | null;
           p_legal_entity_id: string | null;
           p_profile: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      save_field_records_period: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_keep_length: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_schedule: string | null;
+          p_schedule_version: number | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -30391,6 +30550,30 @@ export type Database = {
           p_started_at: string | null;
         };
         Returns: boolean;
+      };
+      start_field_account_opening_shadow: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_manifest_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      start_field_accounts: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_legal_entity_id: string | null;
+          p_readiness_id: string | null;
+          p_readiness_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       start_first_domain_verification: {
         Args: {

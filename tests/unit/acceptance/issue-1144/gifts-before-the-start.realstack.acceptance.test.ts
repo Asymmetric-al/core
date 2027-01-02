@@ -61,6 +61,8 @@ const inside = (name: string) =>
     .replace(/^BEGIN;$/mu, "")
     .replace(/^COMMIT;$/mu, "");
 
+const CORRECTIONS = "20270357366983_al1222_opening_corrections.sql";
+
 const NOTHING = { cents: 0, pending: 0 };
 const ONE_WAITS = { cents: 0, pending: 1 };
 const WAITING = { waiting: ["needs_opening"], counted: [] };
@@ -832,6 +834,7 @@ describe.skipIf(!ADMIN_URL)("AL-1144 gifts from before the start", () => {
 
     try {
       const catalog = await catalogOf(db);
+      await db.query(inside(`rollback_${CORRECTIONS}`));
       await db.query(inside(`rollback_${GIFTS_AT_THE_START_MIGRATION}`));
       await expect(reasons()).resolves.toEqual([
         { gift: changed.gift, reason: "link_busy" },
@@ -849,6 +852,7 @@ describe.skipIf(!ADMIN_URL)("AL-1144 gifts from before the start", () => {
       await db.query(
         "ALTER TABLE private.field_account_gift_work VALIDATE CONSTRAINT field_account_gift_work_reason_check",
       );
+      await db.query(inside(CORRECTIONS));
       await expect(catalogOf(db)).resolves.toEqual(catalog);
     } finally {
       await db.query("ROLLBACK");

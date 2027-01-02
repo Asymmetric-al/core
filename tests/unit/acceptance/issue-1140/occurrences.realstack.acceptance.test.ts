@@ -208,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("is written only by settlement, and stores no total", async () => {
+    it("is written only by settlement and proved opening corrections, and stores no total", async () => {
       await role(db, null);
 
       const naming = async (pattern: string) =>
@@ -221,11 +221,13 @@ describe.skipIf(!ADMIN_URL)(
         ).rows.map(({ name }) => name);
 
       await expect(naming("append_field_account_occurrence")).resolves.toEqual([
+        "private.append_field_account_correction",
         "private.settle_field_account_gift",
       ]);
       await expect(
         naming("append_field_account_occurrence|field_accounts_started_at"),
       ).resolves.toEqual([
+        "private.append_field_account_correction",
         "private.check_field_account_integrity",
         "private.field_account_close_faults",
         "private.field_account_close_proved",
@@ -235,9 +237,14 @@ describe.skipIf(!ADMIN_URL)(
         "private.field_account_late_sources",
         "private.field_account_live_balance",
         "private.field_account_opening_faults",
+        "private.field_account_opening_package",
         "private.field_account_opening_sha256",
+        "private.field_account_opening_shadow_changes",
         "private.field_account_scope_has_started",
         "private.field_accounts_have_started",
+        "private.field_records_of_opening_manifest",
+        "private.field_records_of_opening_shadow",
+        "private.field_records_of_readiness_review",
         "private.field_support_notice_objection",
         "private.hold_field_account_gifts",
         "private.published_support_account",
@@ -254,8 +261,11 @@ describe.skipIf(!ADMIN_URL)(
         "private.check_field_account_occurrence",
         "private.field_account_after_giving",
         "private.field_account_close_faults",
+        "private.field_account_corrected_gift",
+        "private.field_account_correction_proof",
         "private.field_account_cycle_review",
         "private.field_account_cycle_unlinked",
+        "private.field_account_excluded_designation",
         "private.field_account_gift_gaps",
         "private.field_account_gift_scope",
         "private.field_account_integrity_findings",
@@ -267,13 +277,16 @@ describe.skipIf(!ADMIN_URL)(
         "private.field_account_occurrence_fault",
         "private.field_account_open_occurrences",
         "private.field_account_opening_faults",
+        "private.field_account_opening_package",
         "private.field_account_settlement",
         "private.field_account_unbalanced",
         "private.field_account_uncounted_gifts",
         "private.field_account_waiting_changes",
+        "private.field_records_of_opening_correction",
         "private.field_support_notice_objection",
         "private.published_support_account",
         "private.settle_field_account_gift",
+        "private.staff_field_account_corrections",
         "private.staff_field_account_integrity",
       ]);
       await expect(naming("check_field_account_occurrence")).resolves.toEqual([
@@ -293,7 +306,10 @@ describe.skipIf(!ADMIN_URL)(
             AND column_name ~ 'amount|balance|total|percent|rate' ORDER BY 1`,
       );
 
-      expect(rows).toEqual([{ name: "field_account_entries.amount_minor" }]);
+      expect(rows).toEqual([
+        { name: "field_account_entries.amount_minor" },
+        { name: "field_account_opening_shadow_lines.amount_minor" },
+      ]);
     });
 
     it("runs the rollback only while nothing was appended, and forward again gives the same catalog and every policy", async () => {

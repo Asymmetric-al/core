@@ -58,10 +58,26 @@ const BOOKS_FILES = [
   "20270357366939_al3702_gift_terms_and_kinds.sql",
 ] as const;
 
+const OPENING_FILES = [
+  "20270357366973_al1217_field_records.sql",
+  "20270357366974_al1218_opening_manifest.sql",
+  "20270357366975_al1218_opening_withdrawal.sql",
+  "20270357366976_al1218_opening_setup.sql",
+  "20270357366977_al1218_opening_worker_funds.sql",
+  "20270357366978_al1219_opening_shadow.sql",
+  "20270357366979_al1217_opening_records.sql",
+  "20270357366980_al1150_integrity_records.sql",
+  "20270357366981_al1220_field_account_readiness.sql",
+  "20270357366982_al1221_start_field_accounts.sql",
+  "20270357366983_al1222_opening_corrections.sql",
+  "20270357366984_al1212_person_once.sql",
+] as const;
+
 const ALL_FILES = [
   ...TRANSACTIONAL_FILES,
   ...SUPPORT_CYCLE_FILES,
   ...BOOKS_FILES,
+  ...OPENING_FILES,
 ] as const;
 
 export type FieldFile = (typeof ALL_FILES)[number];

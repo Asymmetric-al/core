@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-1217: how long a record is kept follows from facts in every table of Field Accounts and expenses of one Legal Entity. The guard gets none of those tables. Five postgres-owned functions take the tenant from the guard's own setting and write nothing. Three read the records for the six functions of the guard, which decide first who asks and for which Legal Entities: one counts the records of a kind, one gives the overview, one gives a page of records. The other two read the rules and no record: they tell the readiness review and the start (AL-1220, AL-1221) which rules count and what stands against them.",
+    "AL-1217: tenant_guard.lock_field_records is what the four commands that write do first. It locks the caller's live assignment and its grants for Legal Entities, takes the one lock for the records of a Legal Entity and asks for the fresh proof. It is a postgres-owned invoker that only the guard may execute, so it reads and locks with the guard's own rights and writes nothing."
+  ],
+  "entries": [
+    "private.field_account_records_faults(uuid,uuid,text[],text) EXECUTE",
+    "private.field_account_records_rules(uuid,uuid,text[]) EXECUTE",
+    "private.field_records_review(uuid,uuid,text,timestamp with time zone,boolean,boolean) EXECUTE",
+    "private.staff_field_record_list(uuid,uuid,text,text,text,timestamp with time zone) EXECUTE",
+    "private.staff_field_records(uuid,uuid[],text[],timestamp with time zone) EXECUTE",
+    "tenant_guard.lock_field_records(tenant_guard.command_context,uuid) EXECUTE"
+  ]
+}

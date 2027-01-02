@@ -155,26 +155,31 @@ describe.runIf(enabled)(
       }
     });
 
-    it("finds a planted Field Accounts function that reads the accounting root", async () => {
-      const name = "field_account_cycle_planted";
+    it.each([
+      "field_account_cycle_planted",
+      "field_account_opening_shadow_planted",
+      "field_records_of_opening_shadow_planted",
+    ])(
+      "finds a planted function of Field Accounts that reads the accounting root, also when its name has a word of accounting: %s",
+      async (name) => {
+        await db.query("BEGIN");
 
-      await db.query("BEGIN");
+        try {
+          await db.query(`
+            CREATE FUNCTION private.${name}() RETURNS bigint LANGUAGE sql AS
+              'SELECT count(*) FROM public.accounting_roots'`);
 
-      try {
-        await db.query(`
-          CREATE FUNCTION private.${name}() RETURNS bigint LANGUAGE sql AS
-            'SELECT count(*) FROM public.accounting_roots'`);
-
-        await expect(reachingAccounting(db)).resolves.toStrictEqual(
-          [
-            ...Object.keys(MAY_NAME),
-            `function private.${name}() names accounting_roots`,
-          ].toSorted(),
-        );
-      } finally {
-        await db.query("ROLLBACK");
-      }
-    });
+          await expect(reachingAccounting(db)).resolves.toStrictEqual(
+            [
+              ...Object.keys(MAY_NAME),
+              `function private.${name}() names accounting_roots`,
+            ].toSorted(),
+          );
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      },
+    );
 
     it("finds nothing outside accounting that the database itself ties to accounting, besides what is listed with its reason", async () => {
       await expect(

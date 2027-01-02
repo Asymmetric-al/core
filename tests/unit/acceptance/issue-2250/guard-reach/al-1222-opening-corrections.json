@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-1222: Finance can inspect unresolved earlier gifts and record a reviewed correction for one started entity and currency. The two postgres-owned definers require the current tenant and an active Finance assignment in scope. The guard cannot read or write the private proof, gift work, starts, successors or entries directly."
+  ],
+  "entries": [
+    "private.correct_field_account_opening(uuid,uuid,text,uuid,uuid,uuid,uuid,text) EXECUTE",
+    "private.staff_field_account_corrections(uuid,uuid,text,uuid,uuid,uuid) EXECUTE"
+  ]
+}

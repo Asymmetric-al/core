@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-1220: Finance can review one complete opening with field_accounts.prepare_opening. The guard writes only the immutable review and an audit entry. The postgres-owned reader checks the entered tenant, live assignment and entity and composes current owner evidence without admitting a financial change. The two final reproof calls remain private to postgres."
+  ],
+  "entries": [
+    "private.field_account_readiness_review(uuid,uuid,text,uuid,uuid) EXECUTE"
+  ]
+}

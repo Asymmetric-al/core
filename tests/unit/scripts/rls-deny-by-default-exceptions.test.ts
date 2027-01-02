@@ -143,7 +143,17 @@ const AL_1148_TABLES = new Set([
 
 const AL_1144_TABLES = new Set(["private.field_account_provider_dates"]);
 
+const AL_1221_TABLES = new Set([
+  "private.field_account_opening_corrections",
+  "private.field_account_opening_successors",
+  "private.field_account_starts",
+]);
+
 function reviewer(table: string) {
+  if (AL_1221_TABLES.has(table)) {
+    return /^AL-1221 Field Accounts access review, 2027-01-02$/;
+  }
+
   if (
     table === "private.donor_account_names" ||
     table === "private.donor_logins"
@@ -361,6 +371,7 @@ describe(LIST, () => {
             AL_1140_TABLES.has(e.table) ||
             AL_1144_TABLES.has(e.table) ||
             AL_1148_TABLES.has(e.table) ||
+            AL_1221_TABLES.has(e.table) ||
             AL_570_TABLES.has(e.table) ||
             DONOR_MOVE_INVOKERS.has(`${e.table}: ${p}`))
         ) {

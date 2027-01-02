@@ -694,7 +694,19 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   read_field_account_integrity:
     "what the checks of a legal entity's Field Accounts found: the kind of problem, days, counts, the contribution ID of a gift and at most five accounts by their name on the support assignment, never a donor or an amount",
   read_field_accounts_doorway:
-    "a legal entity's name and that its Field Accounts have not started",
+    "a legal entity’s name and whether Finance has rehearsed a start, its currency and first day only for those who can start",
+  read_field_record_list:
+    "which records of one kind a legal entity has and how long each is kept: ids, dates, a currency and the names of support assignments, never a gift or an amount, and for a protected or unreviewed worker no name",
+  read_field_account_readiness:
+    "the first day, number of accounts and readers, outstanding checks and reference to a review, for Finance alone, with no names, amounts or gift identifiers",
+  read_field_account_start:
+    "the caller’s own practice receipt with identifiers, currency, first day and recording time",
+  read_field_account_opening_corrections:
+    "for Finance with access to the legal entity, up to ten late gifts per page after a practice start, by ID and day, with reasons for holds or proposed changes by account label, kind, amount and day, never donors or payment details",
+  read_field_account_opening_shadow:
+    "how a prepared opening compares with a legal entity's gifts since its first day: support assignments and organization funds with their totals, and up to twenty gifts that can't be placed, by id and amount, never a donor",
+  review_field_account_opening:
+    "what a legal entity's Field Accounts would open with, and which earlier gifts count for no account, by reason and fund with how many and how much, never which gifts or whose",
   read_field_support_sources:
     "which missionaries and funds count for a legal entity's support assignments, a protected worker by public name only, never a gift or an amount",
   site_pages_withdrawn_for_safety:
@@ -791,6 +803,8 @@ export const CHANGES_SOMETHING = {
   confirm_accounting_policy:
     "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",
+  correct_field_account_opening:
+    "applies the correction Finance reviewed for one late gift in an authorized legal entity’s practice opening and returns the command ID, version and recording time",
   correct_posted_gift: "corrects a gift",
   create_accounting_release:
     "fixes which posted gifts, which refunds and steps of disputes, or which costs or payouts of the payment processor, of one month go into a legal entity's books and how, and posts one entry for each",
@@ -885,6 +899,19 @@ export const CHANGES_SOMETHING = {
   save_crm_user_table_preference: "chooses the caller's CRM layout",
   save_expense_program:
     "sets when a legal entity accepts expenses and who reviews them",
+  continue_field_account_opening_shadow:
+    "works through the next part of a comparison of a prepared opening with the gifts, and keeps its result",
+  place_field_records_hold:
+    "places a hold on the records of a legal entity, and removes none",
+  record_field_record_results:
+    "writes down until when each record of a kind is kept, and removes none",
+  release_field_records_hold: "releases a hold on records, and removes none",
+  save_field_account_opening:
+    "prepares the opening of a legal entity's Field Accounts, or withdraws it",
+  save_field_records_period:
+    "chooses one of the periods that a reviewed records schedule offers",
+  start_field_account_opening_shadow:
+    "begins to compare a prepared opening with a legal entity's gifts",
   save_field_account_publication:
     "sets which recorded support a legal entity shares with missionaries",
   save_field_support_updates:
@@ -916,6 +943,10 @@ export const CHANGES_SOMETHING = {
   staff_set_update_reader:
     "ends or restores a person's reading of a missionary's partners-only updates",
   start_accounting_setup: "begins a legal entity's accounting setup",
+  prepare_field_account_readiness:
+    "seals the review of an opening and returns its identity for Finance",
+  start_field_accounts:
+    "starts the reviewed zero opening once in a disposable database",
   start_care_media_upload: UPLOAD,
   start_cms_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,
