@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { setScope } from "../issue-3581/assignment-legal-entities-harness";
+import {
+  grantsOf,
+  setScope,
+} from "../issue-3581/assignment-legal-entities-harness";
 import { committed } from "../issue-1144/support-sources-harness";
 import {
   leftovers,
@@ -80,6 +83,20 @@ describe.skipIf(!ADMIN_URL)(
       await expect(leftovers(db, gone)).resolves.toEqual({});
     };
 
+    async function readChecks(session: Client, org: CycleOrg) {
+      const read = await asCaller(
+        session,
+        org.finance,
+        "SELECT public.read_field_account_integrity($1,'open',NULL) AS r",
+        [org.tenant],
+      );
+
+      expect(read).toMatchObject({
+        ok: true,
+        rows: [{ r: { outcome: "found" } }],
+      });
+    }
+
     const reviewIn = (session: Client, org: CycleOrg) =>
       committed(session, () => cyclesFor(session, org).review());
 
@@ -97,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
       "withdraws the %s during review but serializes it with close",
       (right) =>
         together(async ({ org, s1, s2 }) => {
-          for (const closing of [true, false]) {
+          for (const action of ["close", "review", "integrity"]) {
             await s1.query("BEGIN");
             await s2.query("BEGIN");
 
@@ -105,16 +122,30 @@ describe.skipIf(!ADMIN_URL)(
               const admin = await staff(s2, org, "admin");
               const cycles = cyclesFor(s1, org);
 
-              await (closing ? cycles.closeNext() : cycles.review());
+              const closing = action === "close";
+
+              if (action === "integrity") {
+                await readChecks(s1, org);
+              } else {
+                await (closing ? cycles.closeNext() : cycles.review());
+              }
 
               await s2.query("SET LOCAL lock_timeout='500ms'");
               const membership = org.finance.assignment;
+
+              await expect(grantsOf(s2, membership)).resolves.toMatchObject([
+                {
+                  live: true,
+                  scope: "legal_entity",
+                  legal_entity_id: org.entity,
+                },
+              ]);
 
               const result =
                 right === "grant"
                   ? await setScope(s2, admin, {
                       membership,
-                      scope: "all_legal_entities",
+                      entity: org.entity,
                       granted: false,
                     })
                   : await asCaller(
@@ -127,6 +158,14 @@ describe.skipIf(!ADMIN_URL)(
               expect(result).toMatchObject(
                 closing ? { ok: false, code: "55P03" } : { ok: true },
               );
+
+              if (!closing && right === "grant") {
+                const grants = await grantsOf(s2, membership);
+
+                if (grants.some((grant) => grant.live === true)) {
+                  throw new Error("The entity grant is still active");
+                }
+              }
             } finally {
               await s1.query("ROLLBACK");
               await s2.query("ROLLBACK");
