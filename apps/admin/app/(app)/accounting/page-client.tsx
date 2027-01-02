@@ -70,6 +70,7 @@ import { reportHref } from "./reports/report-address";
 import { payoutsHref } from "./settlements/payout-address";
 import { usePayoutsStatus } from "./settlements/use-payouts";
 import { SetsOfBooks } from "./sets-of-books";
+import { EvidenceUploadsAllowed } from "./evidence-file";
 import { StartedBooks } from "./started-books";
 import { useAccountingDoorway } from "./use-accounting-doorway";
 import { useBankStatus } from "./use-bank";
@@ -461,7 +462,7 @@ function Doorway({
   );
 
   const books = useBooks(started);
-  const bankStatus = useBankStatus(legalEntity.id);
+  const { status: bankStatus, filesCanBeAdded } = useBankStatus(legalEntity.id);
   const payoutsStatus = usePayoutsStatus(legalEntity.id);
   const [connectResult, clearConnectResult] = useConnectResult();
 
@@ -597,7 +598,9 @@ function Doorway({
         <>
           <ReportsLink legalEntityId={legalEntity.id} />
           <ReconciliationLink />
-          <StartedBooks canManage={canManage} />
+          <EvidenceUploadsAllowed value={filesCanBeAdded}>
+            <StartedBooks canManage={canManage} canDecide={canConfirm} />
+          </EvidenceUploadsAllowed>
         </>
       ) : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}

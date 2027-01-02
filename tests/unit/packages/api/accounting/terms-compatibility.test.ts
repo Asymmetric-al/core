@@ -45,10 +45,25 @@ describe("a donor terms draft", () => {
 });
 
 describe("the end of a donor restriction on a saved decision", () => {
-  it("preserves the original decision exactly when neither field was returned", () => {
+  it("reads earlier decisions without an ending or a withheld reason", () => {
     const decision = decisionRow.parse(row);
     expect(decision).toStrictEqual(earlier);
-    expect(termsDecisionSchema.parse(decision)).toStrictEqual(earlier);
+    const { reasonKeptBack: _flag, ...original } = earlier;
+    expect(termsDecisionSchema.parse(original)).toStrictEqual(earlier);
+  });
+
+  it("keeps a reason that names a missionary withheld on earlier decisions", () => {
+    const decision = decisionRow.parse({
+      ...row,
+      reason: null,
+      reason_kept_back: true,
+    });
+
+    expect(termsDecisionSchema.parse(decision)).toStrictEqual({
+      ...earlier,
+      reason: null,
+      reasonKeptBack: true,
+    });
   });
 
   it.each([

@@ -479,7 +479,6 @@ describe("AL-3702: the review of the payment processor's fees", () => {
   it.each([
     ["cost_fund_missing", "Say first which fund pays"],
     ["cost_fund_not_usable", "Choose another one"],
-    ["fees_by_gift_not_ready", "nothing for your team to do"],
   ] as const)(
     "says what a team does when no fund can take the fees (%s)",
     async (reason, words) => {

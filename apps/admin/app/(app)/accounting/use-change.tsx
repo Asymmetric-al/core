@@ -226,7 +226,13 @@ export function useChange<Change, Shown, Answer = void>(
     mutationFn: ({ change, commandId }: Attempt<Change>) =>
       rules.send(change, commandId),
     onSuccess: async (answer, sent) => {
-      if ((await fateNow(sent)) !== "unknown") {
+      const seen = await fateNow(sent);
+
+      if (rules.repeatable && seen === "stored") {
+        setSettled(seen);
+      }
+
+      if (seen !== "unknown") {
         forget(sent);
         setAnnounced(rules.titlesOf(sent.change).saved);
       } else if (rules.repeatable) {
@@ -429,7 +435,10 @@ export function useChange<Change, Shown, Answer = void>(
 
   const saved = (
     <>
-      <p role="status" className="sr-only">
+      <p
+        role="status"
+        className={rules.repeatable && announced ? undefined : "sr-only"}
+      >
         {announced}
       </p>
       {savedUnseen}
@@ -438,6 +447,7 @@ export function useChange<Change, Shown, Answer = void>(
 
   return {
     sending,
+    announced: announced !== null,
     refused: mutation.status === "error" && unsettled === null,
     lastTryRefused: mutation.status === "error" && !lost,
     reset,

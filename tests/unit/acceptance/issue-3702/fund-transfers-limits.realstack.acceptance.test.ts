@@ -1,6 +1,4 @@
 import { lostPosting } from "./lost-posting-harness";
-import { randomUUID } from "node:crypto";
-
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -9,6 +7,7 @@ import type { JsonObject } from "@asym/database/types";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  feeFund,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import {
@@ -197,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("keep what the Fund holds under a condition or for others, and what it owes another Fund", () =>
+      it("keep what the Fund holds under a condition or for others", () =>
         withWells(async ({ books, other }) => {
           const { org, relief, bank } = books;
           await interest(books, relief, 30_000);
@@ -206,7 +205,6 @@ describe.skipIf(!ADMIN_URL)(
           for (const at of [
             "conditional_gift_liability",
             "agent_gift_liability",
-            "due_to_other_funds",
           ]) {
             await expect(refusals(books, asked), at).resolves.toStrictEqual([]);
             await role(db, null);
@@ -242,6 +240,32 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
+      it("keep borrowed money out of the amount a Fund may give away", () =>
+        withWells(async ({ books, other }) => {
+          const { org, relief, general } = books;
+          await interest(books, relief, 30_000);
+          await moved(
+            db,
+            org,
+            transferOf(books, free(general), relief, 7000, {
+              act: "loan",
+              entry_date: month(-1),
+              due_on: month(1),
+            }),
+          );
+          const asked = transferOf(books, free(relief), other, 30_000);
+          await expect(refusals(books, asked)).resolves.toStrictEqual([]);
+          await expect(
+            refusals(books, { ...asked, amount: 30_001 }),
+          ).resolves.toStrictEqual([
+            {
+              reason: "fund_money_restricted",
+              fund_id: relief,
+              amount: 30_000,
+            },
+          ]);
+        }));
+
       it("keep the money of the Fund's other restrictions when one of them moves", () =>
         withWells(async ({ books, wells, other }) => {
           const { org, relief } = books;
@@ -263,7 +287,7 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toStrictEqual([]);
         }));
 
-      it("let a restriction move whole although the processor kept its fee, holds back a disputed gift or a donor still owes a promise", () =>
+      it("let a restriction cover the processor fee but keep back the disputed money", () =>
         withWells(async ({ books, wells, other }) => {
           const { org, relief, bank } = books;
           const food = await decideTerms(db, org, relief, "Food", "purpose");
@@ -290,27 +314,27 @@ describe.skipIf(!ADMIN_URL)(
             credit,
           });
 
-          const [fee, disputed, promise] = [
+          const [fee, disputed] = [
             await accountFor(db, org, "processor_fee"),
             await accountFor(db, org, "processor_dispute_receivable"),
-            await accountFor(db, org, "promise_receivable"),
           ];
 
           const left = (amount: number) => [
             { reason: "fund_money_restricted", fund_id: relief, amount },
           ];
 
-          for (const lines of [
-            [
-              { account: fee, fund: relief, debit: 2000, restriction: WITHOUT },
-              paid(2000),
-            ],
-            [{ account: disputed, fund: relief, debit: 3000 }, paid(3000)],
-            [{ account: promise, fund: relief, debit: 5000 }, paid(5000)],
-          ]) {
-            await booked(lines);
-            await expect(refusals(books, asked)).resolves.toStrictEqual([]);
-          }
+          await booked([
+            { account: fee, fund: relief, debit: 2000, restriction: WITHOUT },
+            paid(2000),
+          ]);
+          await expect(refusals(books, asked)).resolves.toStrictEqual([]);
+          await booked([
+            { account: disputed, fund: relief, debit: 3000 },
+            paid(3000),
+          ]);
+          await expect(refusals(books, asked)).resolves.toStrictEqual(
+            left(97_010),
+          );
 
           await expect(
             refusals(books, transferOf(books, free(relief), other, 1)),
@@ -318,15 +342,15 @@ describe.skipIf(!ADMIN_URL)(
 
           await spent(db, books, relief, 10_000, month(-1));
           await expect(refusals(books, asked)).resolves.toStrictEqual(
-            left(90_010),
+            left(87_010),
           );
           await interest(books, relief, 2000);
           await expect(refusals(books, asked)).resolves.toStrictEqual(
-            left(90_010),
+            left(87_010),
           );
           await interest(books, relief, 1000);
           await expect(refusals(books, asked)).resolves.toStrictEqual(
-            left(91_010),
+            left(88_010),
           );
         }));
 
@@ -400,25 +424,22 @@ describe.skipIf(!ADMIN_URL)(
           const strange = await restrictionBooks(db);
           const next = await neighbourBooks(db, books);
           const own = await workerFund(db, org);
-          const fees = randomUUID();
-          await db.query(
-            `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, fund_kind,
-             system_purpose)
-           VALUES ($1, $2, $3, 'Fees', 'usd', 'system', 'fee_cover')`,
-            [fees, org.tenant, org.entity],
-          );
 
-          for (const fund of [strange.relief, next.relief, own, fees]) {
+          for (const fund of [strange.relief, next.relief, own]) {
             await expect(
               refusals(
                 books,
                 transferOf(books, free(books.general), fund, 1050),
               ),
-            ).resolves.toStrictEqual([
-              { reason: "fund_unknown", line: 3 },
-              { reason: "fund_unknown", line: 4 },
-            ]);
+            ).resolves.toStrictEqual([{ reason: "fund_unknown" }]);
           }
+
+          const fees = await feeFund(db, org);
+          await expect(
+            refusals(books, transferOf(books, wells, fees, 1050)),
+          ).resolves.toMatchObject([
+            { reason: "fund_takes_no_restricted_money" },
+          ]);
 
           for (const account of [strange.bank, next.bank, books.expense]) {
             await expect(

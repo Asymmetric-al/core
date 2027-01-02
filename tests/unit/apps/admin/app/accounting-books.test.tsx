@@ -514,6 +514,28 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     expect(view.getByText(BOOKS_REFUSED.second_person_needed)).toBeTruthy();
   });
 
+  it.each(["cost_fund_missing", "cost_fund_not_usable"] as const)(
+    "leads to the question about processing fees, and never says that nobody has to do anything (%s)",
+    async (reason) => {
+      answers.books = json(
+        found({
+          preparations: [
+            { ...prepared, waitingFor: [reason, "books_not_usable_yet"] },
+          ],
+        }),
+      );
+      const view = await section();
+      expect(view.getByText("These books can’t start yet")).toBeTruthy();
+      expect(view.getByText(BOOKS_REFUSED[reason])).toBeTruthy();
+      expect(view.queryByText(/Nobody has to do anything/u)).toBeNull();
+      expect(
+        view
+          .getByRole("link", { name: "Choose the fund for processing fees" })
+          .getAttribute("href"),
+      ).toBe("#accounting-gift-rules");
+    },
+  );
+
   it("approves with a reason and an acceptance, then shows that Asym keeps the books", async () => {
     answers.books = json(found({ canStart: true, preparations: [ready] }));
     const view = await section();

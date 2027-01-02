@@ -76,12 +76,14 @@ const started: AccountingChart = {
       name: "Clean water",
       restrictionClass: "purpose_restricted",
       isActive: true,
+      holdsAddedFees: false,
     },
     {
       fundId: "eeeeeeee-0000-4000-8000-000000000001",
       name: "Where most needed",
       restrictionClass: "unrestricted",
       isActive: false,
+      holdsAddedFees: false,
     },
   ],
   policy: { confirmed: true, notDecided: [] },
@@ -255,6 +257,15 @@ const noEntries = json({
 
 const checked = json({ state: "found", check: CHECKED_BOOKS });
 
+const noLoans = json({
+  state: "found",
+  legalEntityId: ENTITY,
+  openingEntryId: null,
+  unpaired: [],
+  suggestions: [],
+  loans: [],
+});
+
 const noRestrictions = json({
   state: "found",
   restrictions: {
@@ -298,6 +309,10 @@ const besideTheChart = (url: string) => {
 
   if (url.includes("/accounting/entries")) {
     return noEntries;
+  }
+
+  if (url.includes("/accounting/fund-transfers")) {
+    return noLoans;
   }
 
   if (url.includes("/releases/refunds/review")) {
@@ -373,7 +388,7 @@ afterEach(() => {
 async function show(canManage = true) {
   const view = render(
     <QueryClientProvider client={client}>
-      <StartedBooks canManage={canManage} />
+      <StartedBooks canManage={canManage} canDecide />
     </QueryClientProvider>,
   );
 
@@ -416,7 +431,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     const view = render(
       <QueryClientProvider client={client}>
         <BookCheckSection />
-        <StartedBooks canManage />
+        <StartedBooks canManage canDecide />
       </QueryClientProvider>,
     );
 
@@ -948,7 +963,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
 
     const view = render(
       <QueryClientProvider client={client}>
-        <StartedBooks canManage />
+        <StartedBooks canManage canDecide />
       </QueryClientProvider>,
     );
 
@@ -962,6 +977,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
 
   it("keeps the accounts it showed and says they may be old when it can't read them again", async () => {
     const view = await show();
+    await view.findByText("No loans between funds yet.");
     answers.chart = json({ error: "No" }, { status: 503 });
     await reread();
     await view.findByText("This may be out of date");

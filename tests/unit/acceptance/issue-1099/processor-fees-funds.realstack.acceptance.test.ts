@@ -13,6 +13,7 @@ import {
 } from "vitest";
 
 import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
+import { preparedOrg } from "../issue-3702/native-books-harness";
 import { read } from "../issue-1041/accounting-policy-harness";
 import { listOf } from "../issue-1041/accounting-release-harness";
 import { dayIn, refundBooks } from "../issue-1091/refunds-harness";
@@ -112,8 +113,15 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     it("says in rules without a Fund for costs that costs aren't recorded yet", async () => {
       const org = await refundBooks(db);
 
+      await expect(
+        read(db, org, { p_choices: feeChoices(null) }),
+      ).resolves.toMatchObject({
+        data: { outcome: "refused", reason: "cost_fund_missing" },
+      });
+
       const without = readRow(
-        (await read(db, org, { p_choices: feeChoices(null) })).data,
+        (await read(db, await preparedOrg(db), { p_choices: feeChoices(null) }))
+          .data,
       );
 
       const proposed = readRow(readRow(without.proposed).content);
@@ -168,9 +176,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ]);
       const page = readRow((await read(db, org)).data);
       expect(page.outcome).toBe("found");
-      expect(
-        readRow(readRow(page.proposed).content).choices,
-      ).not.toHaveProperty("native_books.processor_costs");
+      expect(readRow(readRow(page.proposed).content).choices).toHaveProperty(
+        "native_books.processor_costs",
+        feeRule(org),
+      );
     });
 
     it("offers the Funds that can bear the costs, and still names one that earlier rules chose", async () => {
@@ -213,6 +222,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         fund_id: cover,
         name: "Fee cover",
         usable: true,
+        holds_added_fees: true,
       });
 
       await confirmFeeRule(db, org, feeRule(org, { fund_id: office }));
@@ -225,6 +235,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         fund_id: office,
         name: "Office",
         usable: false,
+        holds_added_fees: false,
       });
     });
 

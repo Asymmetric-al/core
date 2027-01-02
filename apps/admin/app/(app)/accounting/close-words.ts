@@ -45,6 +45,11 @@ const RECONCILIATION: Place = {
   href: "/accounting/reconciliation",
 };
 
+const HISTORY: Place = {
+  label: "Record gifts from another system",
+  section: "entries",
+};
+
 const PERIOD_WORDS = new Map([
   ["period_not_over", "This month isn’t over yet."],
   ["period_is_open", "Soft close this month first."],
@@ -196,7 +201,7 @@ export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
   },
 };
 
-export function placeFor({ code, items }: CloseFinding) {
+function placeFor({ code, items }: CloseFinding) {
   if (
     code === "gift_changes" &&
     !items.some(({ what }) => what === "refund" || what === "dispute")
@@ -232,10 +237,39 @@ const DISPUTE_STEPS = new Map([
   ["still_owed", "It ended, but these books still show it as owed"],
 ]);
 
+const BY_HAND = new Set([
+  "gift_recorded_outside_asym",
+  "history_entry_differs",
+]);
+
+export function placesOf(finding: CloseFinding): readonly Place[] {
+  const { code, items } = finding;
+  const place = placeFor(finding);
+
+  if (
+    code === "payouts" &&
+    items.some(({ state }) => state === "by_hand_differs")
+  ) {
+    return place ? [ENTRIES, place] : [ENTRIES];
+  }
+
+  const byHand = items.filter(({ state }) => BY_HAND.has(state ?? ""));
+
+  if (code !== "gifts" || byHand.length === 0) {
+    return place ? [place] : [];
+  }
+
+  return place && byHand.length < items.length ? [place, HISTORY] : [HISTORY];
+}
+
 const leftOut = z.enum(LEFT_OUT_REASONS);
 
 function whyOf({ kind, state, what, waitsFor }: CloseItem) {
   if (kind === "gift") {
+    if (state === "history_entry_differs") {
+      return "Changed after its entry was posted";
+    }
+
     const reason = leftOut.safeParse(state);
 
     return reason.success ? LEFT_OUT[reason.data].title : "Not released yet";

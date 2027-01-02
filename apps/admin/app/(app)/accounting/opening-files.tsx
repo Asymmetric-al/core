@@ -16,13 +16,6 @@ import {
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@asym/ui/components/shadcn/field";
-import { Input } from "@asym/ui/components/shadcn/input";
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
@@ -37,10 +30,10 @@ import { RadioQuestion, focusSoon } from "./books-form";
 import { NOT_ALLOWED } from "./books-words";
 import { hasText } from "./chart-words";
 import { oneLine } from "./entries-words";
+import { FileField } from "./file-field";
 import { LockedFields } from "./locked-fields";
 import { Moment } from "./moment";
 import {
-  OPENING_FILE_ACCEPT,
   isOpeningFileMissing,
   keepOpeningFile,
   openingFilePath,
@@ -138,7 +131,6 @@ function FileForm({
   ]);
 
   const missing = problems.list("This file can’t be added yet");
-  const fileProblem = problems.problemOf(`${id}-file`);
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -166,35 +158,16 @@ function FileForm({
       </div>
       {missing}
       <LockedFields locked={keep.isPending}>
-        <Field data-invalid={fileProblem !== undefined}>
-          <FieldLabel htmlFor={`${id}-file`}>File</FieldLabel>
-          <Input
-            id={`${id}-file`}
-            type="file"
-            accept={OPENING_FILE_ACCEPT}
-            autoFocus
-            aria-invalid={fileProblem !== undefined}
-            aria-describedby={[
-              `${id}-file-description`,
-              ...(fileProblem ? [`${id}-file-problem`] : []),
-            ].join(" ")}
-            onClick={(event) => {
-              event.currentTarget.value = "";
-            }}
-            onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-              keep.reset();
-            }}
-          />
-          <FieldDescription id={`${id}-file-description`}>
-            A PDF, a photo or a CSV file, 15 MB at most. {FILES_NOT_SCANNED}
-          </FieldDescription>
-          {fileProblem ? (
-            <FieldError id={`${id}-file-problem`} role={undefined}>
-              {fileProblem}
-            </FieldError>
-          ) : null}
-        </Field>
+        <FileField
+          id={`${id}-file`}
+          description={`A PDF, a photo or a CSV file, 15 MB at most. ${FILES_NOT_SCANNED}`}
+          problem={problems.problemOf(`${id}-file`)}
+          autoFocus
+          onChoose={(chosen) => {
+            setFile(chosen);
+            keep.reset();
+          }}
+        />
         <RadioQuestion
           id={`${id}-shows`}
           question="What does it show?"

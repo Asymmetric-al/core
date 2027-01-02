@@ -21,6 +21,7 @@ export type AuditAction =
   | "crm_export_created"
   | "support_report_exported"
   | "receipt_file_downloaded"
+  | "accounting_year_exported"
   | "reimbursement_package_downloaded"
   | "post_created"
   | "post_updated"
@@ -46,6 +47,7 @@ export type ExportAuditAction = Extract<
   | "crm_export_created"
   | "support_report_exported"
   | "receipt_file_downloaded"
+  | "accounting_year_exported"
   | "reimbursement_package_downloaded"
 >;
 

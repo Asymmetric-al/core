@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import {
   ENTRY,
+  IMPORT,
   GET,
   POST,
   PREVIEW,
@@ -21,6 +22,7 @@ import {
   entryPreviewAnswerSchema,
 } from "../../../../packages/api/src/admin/accounting/entries-answer";
 import type { EntryRefusal } from "../../../../packages/api/src/admin/accounting/entries-answer";
+import { journalAnswerSchema } from "../../../../packages/api/src/admin/accounting/journal-answer";
 import { scopedClient } from "../../packages/api/admin/staff-clients";
 import {
   staffRequests,
@@ -216,6 +218,144 @@ describe.skipIf(!ADMIN_URL)(
         await run(books);
       });
     };
+
+    it("checks, posts and reopens a whole journal through the staff route and never accepts extra columns", async () => {
+      await inBooks(async (b) => {
+        const submit = async (request: JsonObject) =>
+          await IMPORT(
+            sending(`${ROUTE}/import`, {
+              legalEntityId: b.org.entity,
+              commandId: randomUUID(),
+              request:
+                request.action === "sources" || request.action === "payments"
+                  ? request
+                  : { source: "Rent", ...request },
+            }),
+          );
+
+        const sendImport = async (request: JsonObject) => {
+          const response = await submit(request);
+          expect(response.status).toBe(200);
+          expect(response.headers.get("cache-control")).toContain("no-store");
+
+          return journalAnswerSchema.parse(await response.json());
+        };
+
+        const file = {
+          size: 120,
+          sha256: "b".repeat(64),
+          version: 0,
+          mapping: {
+            columns: {
+              account: "Code",
+              fund: "Fund",
+              purpose: "Purpose",
+              amount: "Amount",
+              date: "Date",
+              reference: "Ref",
+            },
+            accounts: { cost: b.expense.id, bank: b.bank.id },
+            funds: { F: b.general },
+            functions: { P: "program" },
+          },
+          journals: [
+            {
+              date: LAST,
+              reference: "42",
+              reverse: false,
+              reason: "",
+              lines: [
+                {
+                  row: 2,
+                  account: "cost",
+                  fund: "F",
+                  purpose: "P",
+                  region: "united_states",
+                  cents: 5000,
+                },
+                {
+                  row: 3,
+                  account: "bank",
+                  fund: "F",
+                  purpose: "",
+                  region: "",
+                  cents: -5000,
+                },
+              ],
+            },
+          ],
+        };
+
+        await expect(sendImport({ action: "mapping" })).resolves.toMatchObject({
+          version: 0,
+          mapping: null,
+        });
+        expect(
+          (
+            await submit({
+              action: "preview",
+              file: { ...file, worker: "do not send" },
+            })
+          ).status,
+        ).toBe(400);
+        const plan = await sendImport({ action: "preview", file });
+
+        if (plan.outcome !== "ready") {
+          throw new Error("Expected a journal preview ready to post");
+        }
+
+        await expect(
+          sendImport({ action: "post", file, preview: plan.preview }),
+        ).resolves.toMatchObject({ outcome: "applied", version: 1 });
+        await expect(
+          sendImport({ action: "preview", file }),
+        ).resolves.toMatchObject({
+          outcome: "exact_replay",
+          entries: [{ reference: "42" }],
+        });
+        await expect(sendImport({ action: "mapping" })).resolves.toMatchObject({
+          version: 1,
+          setBy: b.org.finance.user,
+          mapping: file.mapping,
+        });
+        const journal = (await shown()).entries[0];
+
+        if (!journal) {
+          throw new Error("Missing posting");
+        }
+
+        const { entry } = entryDetailAnswerSchema.parse(
+          await (await getOne(journal.entryId)).json(),
+        );
+
+        expect(entry.journalImport).toMatchObject({
+          source: "Rent",
+          version: 1,
+        });
+        expect(entry.journalImport?.importedAt).toBeTypeOf("string");
+        await expect(sendImport({ action: "sources" })).resolves.toMatchObject({
+          outcome: "sources",
+          sources: ["Rent"],
+        });
+        await expect(
+          sendImport({
+            action: "payments",
+            lines: [{ date: LAST, cents: 5000 }],
+          }),
+        ).resolves.toMatchObject({ outcome: "payments", payments: [] });
+
+        for (const rejected of [
+          { ...file, name: "Anna.csv" },
+          { ...file, mapping: { ...file.mapping, columns: { note: "Note" } } },
+        ]) {
+          expect(
+            (await submit({ action: "preview", file: rejected })).status,
+          ).toBe(400);
+        }
+
+        expect((await shown()).entries).toHaveLength(1);
+      });
+    });
 
     it("reads the same entries and the same entry as the service", async () => {
       await inBooks(async (books) => {

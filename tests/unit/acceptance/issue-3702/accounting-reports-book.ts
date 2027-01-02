@@ -103,7 +103,7 @@ export async function chartFor(db: Client, org: Org) {
 
 export type Chart = Awaited<ReturnType<typeof chartFor>>;
 
-async function openedEarlier(db: Client, org: Org, opened: string) {
+export async function openedEarlier(db: Client, org: Org, opened: string) {
   await role(db, null);
   await db.query(
     "ALTER TABLE private.accounting_native_preparations DISABLE TRIGGER accounting_native_preparations_no_mutate",

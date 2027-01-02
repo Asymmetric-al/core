@@ -41,7 +41,7 @@ import {
   waitsFor,
   withItsDigests,
 } from "../issue-1091/refunds-harness";
-import { FEES_MIGRATION, feeBooks } from "../issue-1099/fees-harness";
+import { FEES_MIGRATION } from "../issue-1099/fees-harness";
 import { readRow, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -325,13 +325,10 @@ describe.skipIf(!ADMIN_URL)(
 
             await db.query(undoing(later).map(sqlOf).join("\n"));
 
-            const booksUnder = {
-              3: () => underThirdRules(db, () => refundBooks(db)),
-              4: () => refundBooks(db),
-              5: () => feeBooks(db),
-            };
-
-            const org = await booksUnder[version]();
+            const org =
+              version === 3
+                ? await underThirdRules(db, () => refundBooks(db))
+                : await refundBooks(db);
 
             const policies = await versionsOf(db, org.tenant);
 
@@ -341,7 +338,7 @@ describe.skipIf(!ADMIN_URL)(
                 policy.source_family === GIFTS,
             );
 
-            expect(gifts.at(-1)).toMatchObject({ rules_version: version });
+            expect(gifts).toMatchObject([{ rules_version: version }]);
             await db.query([...later.map(sqlOf), TERMS_OWNER].join("\n"));
 
             const gift = await booked(db, org, GIVEN);

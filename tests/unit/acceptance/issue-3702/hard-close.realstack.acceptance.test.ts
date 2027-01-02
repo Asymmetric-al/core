@@ -180,11 +180,15 @@ describe.skipIf(!ADMIN_URL)("AL-3702: a month closes for good", () => {
         fund_id: worker,
         one_worker: true,
         name: null,
+        code: null,
+        kind: "missionary",
+        restriction_class: "unrestricted",
+        is_active: true,
       });
       await role(db, null);
 
       const { rows } = await db.query(
-        "SELECT false AS one_worker, name FROM public.funds WHERE id = $1 AND fund_code IS NOT NULL",
+        "SELECT false AS one_worker, name, fund_code AS code FROM public.funds WHERE id = $1 AND fund_code IS NOT NULL",
         [relief],
       );
 

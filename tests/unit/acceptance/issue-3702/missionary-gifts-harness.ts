@@ -26,6 +26,7 @@ import {
   addMissionary,
   assign,
 } from "../issue-1055/fund-mapping-harness";
+import type { MappedOrg } from "../issue-1055/fund-mapping-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { attempt, role } from "../issue-2681/wp8a-rest2a-harness";
 import { ENTRIES, LINES as ENTRY_LINES } from "./accounting-entries-harness";
@@ -74,7 +75,7 @@ export async function decided(
 
 export async function assigned(
   db: Client,
-  org: Books,
+  org: MappedOrg,
   changes: Record<string, string | null>,
 ) {
   const { data, error } = await activate(

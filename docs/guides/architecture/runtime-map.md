@@ -210,6 +210,10 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/entries`                                | Node.js (no `runtime` segment export) | Caller-session entries of the books, read and post (`withOperation`)        |
 | admin      | `/api/admin/accounting/entries/[entryId]`                      | Node.js (no `runtime` segment export) | Caller-session read of one entry (`withOperation`)                          |
 | admin      | `/api/admin/accounting/entries/preview`                        | Node.js (no `runtime` segment export) | Caller-session check of an entry that stores nothing (`withOperation`)      |
+| admin      | `/api/admin/accounting/entries/import`                         | Node.js (no `runtime` segment export) | Preview and post journal imports (`withOperation`)                          |
+| admin      | `/api/admin/accounting/named-entries`                          | Node.js (no `runtime` segment export) | Read gift lines and post named entries by Fund (`withOperation`)            |
+| admin      | `/api/admin/accounting/named-entries/preview`                  | Node.js (no `runtime` segment export) | Preview a named entry (`withOperation`)                                     |
+| admin      | `/api/admin/accounting/auditor-export`                         | Node.js (no `runtime` segment export) | Download the audited records of a closed year (`withOperation`)             |
 | admin      | `/api/admin/accounting/fund-transfers`                         | Node.js (no `runtime` segment export) | Caller-session move of money between funds (`withOperation`)                |
 | admin      | `/api/admin/accounting/fund-transfers/preview`                 | Node.js (no `runtime` segment export) | Caller-session check of a move between funds (`withOperation`)              |
 | admin      | `/api/admin/accounting/reports`                                | Node.js (no `runtime` segment export) | Caller-session figures of the reports (`withOperation`)                     |

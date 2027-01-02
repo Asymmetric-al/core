@@ -576,17 +576,15 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("counts a Fund that Giving is closing at that moment as open", async () => {
+      it("checks the Fund again after waiting for Giving to close it", async () => {
         await besideEachOther(async ({ at, s1, s2, pid, posted }) => {
           await closing(s1, at);
           const waiting = open(s2, at.org);
           await expect(blockedBy(db, pid)).resolves.toBe(true);
           await launch(s1, "COMMIT");
-          expect((await waiting).data).toMatchObject(APPLIED);
+          expect((await waiting).data).toEqual(INCOMPLETE);
           await s2.query("COMMIT");
-          await expect(posted()).resolves.toEqual(
-            new Map([[at.funds.Field, 4000]]),
-          );
+          await expect(posted()).resolves.toEqual(new Map());
           await db.query("BEGIN");
           await expect(mappingOf(db, at.org)).resolves.toMatchObject({
             missionaries: [{ needs: "fund_closed" }, { needs: "not_assigned" }],

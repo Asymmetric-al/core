@@ -18,7 +18,7 @@ import {
   inTx,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { month, softClose } from "./accounting-periods-harness";
-import { NO_WORDS, decide, termsKit } from "./donor-terms-harness";
+import { NO_WORDS, termsKit } from "./donor-terms-harness";
 import {
   closed,
   fillSlots,
@@ -113,11 +113,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await softClose(db, org, THIRD);
-        await expect(
-          decide(db, org, { fund: org.fund, key: NO_WORDS }),
-        ).resolves.toMatchObject({
-          data: { outcome: "refused", reason: "terms_not_found" },
-        });
+        await decided(db, org, org.fund, NO_WORDS);
         await keptOpen(org, gift, "gift_with_undecided_terms");
         const [general, moved] = await linesOf(db, gift);
         await answered(db, org, org.fund, [lineKey(`${general?.id}`)]);
@@ -145,11 +141,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await softClose(db, org, THIRD);
-        await expect(
-          decide(db, org, { fund: org.fund, key: NO_WORDS }),
-        ).resolves.toMatchObject({
-          data: { outcome: "refused", reason: "terms_not_found" },
-        });
+        await decided(db, org, org.fund, NO_WORDS);
         await keptOpen(org, gift, "gift_with_undecided_terms");
         await answered(db, org, relief, [lineKey(await onlyLine(db, gift))]);
         await expect(closesOnceReleased(org)).resolves.toStrictEqual(CLOSES);

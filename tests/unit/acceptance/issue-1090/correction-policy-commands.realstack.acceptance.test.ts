@@ -40,12 +40,14 @@ import {
   send,
   softClose,
 } from "../issue-3702/accounting-periods-harness";
+import { filesFrom, undoing } from "../issue-3702/books-files";
 import {
   abandon,
   confirmNativePolicy,
   insertOutsideBooks,
   preparedOrg,
 } from "../issue-3702/native-books-harness";
+import { sqlOf } from "../issue-3702/posted-gifts-harness";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   CAUSES,
@@ -483,15 +485,18 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("gives every rule for gifts the same bytes as before", async () => {
+    it("changes only the retired fee choice in native gift rules and restores every previous byte on undo", async () => {
       await inTx(db, async () => {
         await role(db, null);
 
-        const digestOf = async (choices: string) =>
+        const digestsOf = async (choices: string) =>
           readRow(
             (
               await db.query(
-                `SELECT encode(sha256(convert_to(c.content, 'UTF8')), 'hex') AS digest
+                `SELECT encode(sha256(convert_to(c.content, 'UTF8')), 'hex') AS digest,
+                        encode(sha256(convert_to(
+                          (c.content::jsonb #- '{choices,native_books,processor_fee_fund}')::text,
+                          'UTF8')), 'hex') AS without_fee
                    FROM (SELECT jsonb_object_agg(k.choice, k.starting_answer) AS native
                            FROM private.accounting_native_policy_choices() AS k) AS n
                   CROSS JOIN LATERAL private.accounting_policy_content(
@@ -502,17 +507,44 @@ describe.skipIf(!ADMIN_URL)(
                 [choices],
               )
             ).rows[0],
-          ).digest;
+          );
 
-        const digests: unknown[] = [];
+        const rules = async () => {
+          const results = [];
 
-        for (const gifts of COMBINATIONS) {
-          digests.push([
-            await digestOf(JSON.stringify(gifts)),
-            await digestOf(JSON.stringify({ ...gifts, native_books: true })),
-          ]);
+          for (const gifts of COMBINATIONS) {
+            const outside = await digestsOf(JSON.stringify(gifts));
+
+            const native = await digestsOf(
+              JSON.stringify({ ...gifts, native_books: true }),
+            );
+
+            results.push({ outside: outside.digest, native });
+          }
+
+          return results;
+        };
+
+        const current = await rules();
+
+        for (const file of undoing(
+          filesFrom("20270357367003_al3702_fee_fund.sql"),
+        )) {
+          await db.query(sqlOf(file));
         }
 
+        const previous = await rules();
+
+        const digests = previous.map(({ outside, native }) => [
+          outside,
+          native.digest,
+        ]);
+
+        expect(
+          current.map(({ outside, native }) => [outside, native.digest]),
+        ).toEqual(
+          previous.map(({ outside, native }) => [outside, native.without_fee]),
+        );
         expect(digests).toEqual(STORED_GIFT_DIGESTS);
       });
     });

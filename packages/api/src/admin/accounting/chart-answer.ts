@@ -66,6 +66,7 @@ const fundSchema = z.object({
   name: z.string(),
   restrictionClass: z.enum(["unrestricted", "purpose_restricted"]),
   isActive: z.boolean(),
+  holdsAddedFees: z.boolean().default(false),
 });
 
 export type ShownFund = z.infer<typeof fundSchema>;
@@ -79,7 +80,6 @@ export const accountingChartSchema = z.object({
   designations: z.array(designationSchema),
   designatedCents: z.string().regex(/^\d+$/u),
   funds: z.array(fundSchema),
-  feeCoverFund: fundSchema.omit({ restrictionClass: true }).nullable(),
   policy: z
     .object({
       confirmed: z.boolean(),

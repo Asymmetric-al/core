@@ -77,6 +77,8 @@ import {
   callBooks,
   confirmNativePolicy,
   insertOutsideBooks,
+  paidFrom,
+  payingFund,
   prepare,
   preparedOrg,
   rowsOf,
@@ -1266,7 +1268,17 @@ describe.skipIf(!ADMIN_URL)(
       it("shows Giving's Funds as they are now, and none for a missionary", async () => {
         await inTx(db, async () => {
           const org = await bookkeeping(db);
+
+          const operations = {
+            fund_id: await payingFund(db, org),
+            name: "Operations",
+            restriction_class: "unrestricted",
+            is_active: true,
+            holds_added_fees: false,
+          };
+
           const fund = await addFund(db, org);
+
           await db.query("SET LOCAL session_replication_role = replica");
           await db.query(
             `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, fund_kind, missionary_id, restriction_class, fund_code)
@@ -1282,6 +1294,7 @@ describe.skipIf(!ADMIN_URL)(
                 restriction_class: "unrestricted",
                 is_active: true,
               },
+              operations,
             ],
           });
           await role(db, null);
@@ -1290,11 +1303,13 @@ describe.skipIf(!ADMIN_URL)(
             [fund],
           );
           expect((await chartOf(db, org)).funds).toEqual([
+            operations,
             {
               fund_id: fund,
               name: "Relief",
               restriction_class: "purpose_restricted",
               is_active: false,
+              holds_added_fees: false,
             },
           ]);
 
@@ -1309,13 +1324,46 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("leaves out the fund Core keeps for covered fees", async () => {
+      it("names each entity's own fund for added fees among the others, and never its neighbour's", async () => {
         await inTx(db, async () => {
           const org = await startedOrg(db, await provisionedTenant(db));
           await prepare(db, org);
-          await expect(chartOf(db, org)).resolves.toMatchObject({
-            funds: [{ name: "General Fund" }],
-          });
+          await grantAllEntities(db, org.finance);
+          await role(db, null);
+
+          const { rows } = await db.query(
+            "SELECT legal_entity_id FROM private.create_legal_entity_with_starter_funds($1, 'Second', 'US', 'usd', 'Second Inc.')",
+            [org.tenant],
+          );
+
+          const neighbour = readText(readRow(rows[0]).legal_entity_id);
+
+          const own = await db.query(
+            "SELECT id FROM public.funds WHERE legal_entity_id = $1 AND is_reserved_fee_cover",
+            [org.entity],
+          );
+
+          await db.query(
+            "UPDATE public.funds SET name = 'Covered elsewhere' WHERE legal_entity_id = $1 AND is_reserved_fee_cover",
+            [neighbour],
+          );
+
+          const { funds, ...rest } = await chartOf(db, org);
+
+          expect(funds).toEqual([
+            expect.objectContaining({
+              name: "General Fund",
+              holds_added_fees: false,
+            }),
+            {
+              fund_id: readText(readRow(own.rows[0]).id),
+              name: "Processing Fee Fund",
+              restriction_class: "unrestricted",
+              is_active: true,
+              holds_added_fees: true,
+            },
+          ]);
+          expect(rest).not.toHaveProperty("fee_cover_fund");
         });
       });
 
@@ -1613,7 +1661,13 @@ describe.skipIf(!ADMIN_URL)(
             readRow(readRow((await readPolicy(db, org)).data).proposed).content,
           );
 
-          expect(again.choices).toEqual(NATIVE_POLICY);
+          expect(again.choices).toEqual({
+            ...NATIVE_POLICY,
+            native_books: {
+              ...NATIVE_POLICY.native_books,
+              processor_costs: paidFrom(await payingFund(db, org)),
+            },
+          });
         });
       });
 
@@ -2130,9 +2184,17 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query("COMMIT");
         });
         await twoSessions("prepared", async ({ org, s1, s2, pid }) => {
-          const command = await confirmation(s2, org, NATIVE_POLICY);
+          const choices = {
+            ...NATIVE_POLICY,
+            native_books: {
+              ...NATIVE_POLICY.native_books,
+              processor_costs: paidFrom(await payingFund(db, org)),
+            },
+          };
+
+          const command = await confirmation(s2, org, choices);
           expect((await start(s1, org)).data).toMatchObject(APPLIED);
-          const waiting = confirm(s2, org, NATIVE_POLICY, command);
+          const waiting = confirm(s2, org, choices, command);
           await expect(blockedBy(db, pid)).resolves.toBe(true);
           await launch(s1, "COMMIT");
           expect((await waiting).data).toMatchObject(APPLIED);

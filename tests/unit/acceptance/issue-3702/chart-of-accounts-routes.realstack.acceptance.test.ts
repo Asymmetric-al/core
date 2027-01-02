@@ -250,7 +250,9 @@ describe.skipIf(!ADMIN_URL)(
               fundId: fund,
               restrictionClass: "unrestricted",
               isActive: true,
+              holdsAddedFees: false,
             },
+            { name: "Operations" },
           ],
           policy: { confirmed: true },
         });

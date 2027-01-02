@@ -443,7 +443,7 @@ export function termsKit(db: Client) {
   const audits = (tenant: string) =>
     kit.rows(
       `select user_id, resource_type, resource_id, details from public.audit_logs
-        where tenant_id=$1 and action='accounting_donor_terms_decided' order by created_at`,
+        where tenant_id=$1 and action='accounting_donor_terms_decided' order by created_at, cmin::text::int`,
       [tenant],
     );
 

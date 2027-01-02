@@ -42,15 +42,6 @@ export const NATIVE_WORDS: NativeWords = {
       not_decided: LATER,
     },
   },
-  processor_fee_fund: {
-    title: "Processing fees",
-    question: "Which fund pays the payment processor’s fees?",
-    answers: {
-      fund_of_the_gift: "The fund each gift goes to",
-      general_fund: "The general fund",
-      not_decided: LATER,
-    },
-  },
   shared_cash: {
     title: "Cash that funds share",
     question: "How is cash divided when several funds share a bank account?",

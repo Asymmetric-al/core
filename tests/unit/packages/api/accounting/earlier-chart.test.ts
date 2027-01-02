@@ -4,7 +4,7 @@ import { accountingChartSchema } from "../../../../../packages/api/src/admin/acc
 import { accountingChartRow } from "../../../../../packages/api/src/admin/accounting/chart-rows";
 
 describe("charts from before bank reconciliation", () => {
-  it("reads accounts that predate bank links", () => {
+  it("reads accounts and funds that predate bank links and fee designations", () => {
     const chart = accountingChartRow.parse({
       outcome: "found",
       legal_entity_id: "entity",
@@ -22,7 +22,14 @@ describe("charts from before bank reconciliation", () => {
           role_is_fixed: true,
         },
       ],
-      funds: [],
+      funds: [
+        {
+          fund_id: "fund",
+          name: "Books",
+          restriction_class: "unrestricted",
+          is_active: true,
+        },
+      ],
       designations: [],
       designated_cents: "0",
       policy: null,
@@ -32,12 +39,14 @@ describe("charts from before bank reconciliation", () => {
       kindIsFixed: true,
       fixedByBankAccount: null,
     });
+    expect(chart.funds[0]).toMatchObject({ holdsAddedFees: false });
 
     const previous = {
       ...chart,
       accounts: chart.accounts.map(
         ({ fixedByBankAccount: _bank, ...account }) => account,
       ),
+      funds: chart.funds.map(({ holdsAddedFees: _fees, ...fund }) => fund),
     };
 
     expect(accountingChartSchema.parse(previous)).toEqual(chart);

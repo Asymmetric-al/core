@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-3702: the two commands that close a fund or give it a donor purpose ask a postgres-owned private function whether the confirmed accounting rules name that fund for what the payment processor charges. It runs as its caller, takes the locks of the books and of the rules, and writes nothing.",
+    "AL-3702: what a release from a donor restriction may rest on counts the entries of one charge of the payment processor together. A second postgres-owned private function names them. It runs as its caller and only reads."
+  ],
+  "entries": [
+    "private.fund_pays_processing_fees(uuid,uuid) EXECUTE",
+    "private.native_charge_entries(uuid,uuid,bigint) EXECUTE"
+  ]
+}

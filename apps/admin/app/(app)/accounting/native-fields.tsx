@@ -12,6 +12,7 @@ import { RadioQuestion } from "./books-form";
 import {
   CostRuleFields,
   costRuleDraftOf,
+  costRuleMissing,
   costRuleOf,
   costRuleProblems,
 } from "./cost-rule-fields";
@@ -22,6 +23,7 @@ import {
   namedAnswer,
   namedAnswers,
 } from "./native-words";
+import { LOAN_RULE_ID } from "./section-ids";
 import { TextField } from "./text-field";
 
 import type { CostRuleDraft } from "./cost-rule-fields";
@@ -56,16 +58,16 @@ const answersOf = (choices: NativeChoices): Answers =>
     }),
   );
 
-export const nativeDraftOf = (choices: NativeChoices): NativeDraft => ({
+export const nativeDraftOf = (
+  choices: NativeChoices,
+  inForce: NativeChoices | undefined,
+): NativeDraft => ({
   answers: answersOf(choices),
-  costs: costRuleDraftOf(choices.processor_costs),
+  costs: costRuleDraftOf(
+    choices.processor_costs,
+    inForce?.processor_costs !== undefined,
+  ),
 });
-
-const feesPaidBy = (answers: Answers) =>
-  answers.get("processor_fee_fund")?.answer;
-
-const asksForFund = (answers: Answers) =>
-  feesPaidBy(answers) !== "fund_of_the_gift";
 
 const valueOf = (choice: NativeChoice, { answer, amount }: DraftAnswer) =>
   answer === AMOUNT ? (amountWords(choice)?.read(amount) ?? null) : answer;
@@ -74,12 +76,16 @@ export function nativeChoicesOf({
   answers,
   costs,
 }: NativeDraft): NativeChoices | null {
+  if (costRuleMissing(costs)) {
+    return null;
+  }
+
   const given = [...answers].map(([choice, answer]) => [
     choice,
     valueOf(choice, answer),
   ]);
 
-  const rule = asksForFund(answers) ? costRuleOf(costs) : undefined;
+  const rule = costRuleOf(costs);
 
   return (
     nativeChoicesSchema.safeParse(
@@ -93,13 +99,10 @@ export function nativeChoicesOf({
 export const amountId = (id: string, choice: NativeChoice) =>
   `${id}-${choice}-value`;
 
-export const nativeProblems = (id: string, { answers, costs }: NativeDraft) =>
-  [...answers].flatMap(([choice, given]) => {
+export const nativeProblems = (id: string, { answers, costs }: NativeDraft) => [
+  ...costRuleProblems(id, costs),
+  ...[...answers].flatMap(([choice, given]) => {
     const words = amountWords(choice);
-
-    if (choice === "processor_fee_fund") {
-      return asksForFund(answers) ? costRuleProblems(id, costs) : [];
-    }
 
     return words && valueOf(choice, given) === null
       ? [
@@ -110,7 +113,8 @@ export const nativeProblems = (id: string, { answers, costs }: NativeDraft) =>
           },
         ]
       : [];
-  });
+  }),
+];
 
 export function NativeFields({
   id,
@@ -138,6 +142,13 @@ export function NativeFields({
           only what needs it waits.
         </p>
       </div>
+      <CostRuleFields
+        id={id}
+        draft={draft.costs}
+        funds={costFunds}
+        onChange={(costs) => onChange({ ...draft, costs })}
+        messageOf={messageOf}
+      />
       {[...draft.answers].map(([choice, given]) => {
         const { question, description } = NATIVE_WORDS[choice];
         const words = amountWords(choice);
@@ -155,7 +166,11 @@ export function NativeFields({
           });
 
         return (
-          <div key={choice} className="flex flex-col gap-3">
+          <div
+            key={choice}
+            id={choice === "loans_between_funds" ? LOAN_RULE_ID : undefined}
+            className="flex flex-col gap-3"
+          >
             <RadioQuestion
               id={`${id}-${choice}`}
               question={question}
@@ -176,16 +191,6 @@ export function NativeFields({
                   inputMode="decimal"
                 />
               </div>
-            ) : null}
-            {choice === "processor_fee_fund" && asksForFund(draft.answers) ? (
-              <CostRuleFields
-                id={id}
-                draft={draft.costs}
-                funds={costFunds}
-                undecided={feesPaidBy(draft.answers) === "not_decided"}
-                onChange={(costs) => onChange({ ...draft, costs })}
-                messageOf={messageOf}
-              />
             ) : null}
           </div>
         );

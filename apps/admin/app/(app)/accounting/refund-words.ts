@@ -262,11 +262,20 @@ const BEFORE_THE_BOOKS: LeftOutWords = {
   who: "The money moved before your books opened. Ask your accountant, then confirm other rules under “When something changes later”.",
 };
 
-const NEVER_IN = new Map<RefundReason, string>([
-  ["test_payment", "It is a test payment, so there is nothing to settle."],
+const NEVER_IN = new Map<RefundReason, LeftOutWords>([
+  [
+    "test_payment",
+    {
+      title: "Its gift never goes into these books",
+      who: "It is a test payment, so there is nothing to settle.",
+    },
+  ],
   [
     "gift_recorded_outside_asym",
-    "It was recorded outside Asym first, so there is nothing to settle.",
+    {
+      title: "Its gift was recorded outside Asym first",
+      who: "No release takes it. If you recorded the gift under “Entries”, reverse that entry, then record what is left of the gift.",
+    },
   ],
 ]);
 
@@ -284,7 +293,7 @@ export function whyLeftOut(
   const never = NEVER_IN.get(reason);
 
   if (never !== undefined) {
-    return { title: "Its gift never goes into these books", who: never };
+    return never;
   }
 
   if (isGiftReason(reason)) {

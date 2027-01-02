@@ -56,6 +56,7 @@ function fund(
   id: string,
   name: string,
   overrides: {
+    legal_entity_id?: string;
     public_visibility?: "listed" | "direct_link_only";
     public_note?: string;
     shortcut_rank?: number;
@@ -384,6 +385,153 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       publicVisibility: "hidden",
       reason: "Campaign ended",
     });
+  });
+
+  const entity = "bbbbbbbb-0000-4000-8000-00000000000a";
+  const loan = "cccccccc-0000-4000-8000-00000000000a";
+
+  async function closingFund(check: () => Promise<Response>) {
+    const usual = h.fetch.getMockImplementation();
+    funds = [fund(BUILDING, "Building Fund", { legal_entity_id: entity })];
+    h.fetch.mockImplementation(async (url, init) => {
+      if (
+        url === `/api/admin/accounting/fund-transfers?legalEntityId=${entity}`
+      ) {
+        return await check();
+      }
+
+      if (!usual) {
+        throw new Error("Expected the funds route");
+      }
+
+      return await usual(url, init);
+    });
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "Close Building Fund" }));
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+
+    return within(await view.findByRole("alertdialog"));
+  }
+
+  async function finishClosing(
+    dialog: Awaited<ReturnType<typeof closingFund>>,
+  ) {
+    fireEvent.change(dialog.getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Building complete" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Close fund" }));
+    await waitFor(() =>
+      expect(
+        writes("POST", `/api/admin/organization-funds/${BUILDING}/close`),
+      ).toHaveLength(1),
+    );
+  }
+
+  const outstanding = () =>
+    Promise.resolve(
+      Response.json({
+        state: "found",
+        legalEntityId: entity,
+        openingEntryId: null,
+        unpaired: [],
+        suggestions: [],
+        loans: [
+          {
+            loanId: loan,
+            lenderId: GENERAL,
+            lender: "General",
+            borrowerId: BUILDING,
+            borrower: "Building Fund",
+            dueOn: null,
+            late: false,
+            lentCents: 50_000,
+            paidCents: 16_667,
+            openCents: 33_333,
+            entryIds: [STARTER],
+            fromOpening: false,
+          },
+        ],
+      }),
+    );
+
+  it("links to the open loan at closing and still lets the borrower close", async () => {
+    h.capabilities.push("accounting.view");
+    const dialog = await closingFund(outstanding);
+
+    const link = await dialog.findByRole("link", {
+      name: /loan from General/u,
+    });
+
+    expect(link.getAttribute("href")).toContain(`/accounting#loan-${loan}`);
+    expect(link.closest("li")?.textContent).toContain("$333.33");
+    await finishClosing(dialog);
+  });
+
+  it("neither requests nor mentions loans without permission to read Accounting", async () => {
+    const check = vi.fn(outstanding);
+    const dialog = await closingFund(check);
+    expect(dialog.queryByText(/loan/iu)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+    await finishClosing(dialog);
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it("keeps closing available while the loan check is outstanding", async () => {
+    h.capabilities.push("accounting.view");
+    const pending = Promise.withResolvers<Response>();
+    const check = vi.fn(() => pending.promise);
+    const dialog = await closingFund(check);
+    await waitFor(() => expect(check).toHaveBeenCalledOnce());
+    await finishClosing(dialog);
+    pending.resolve(await outstanding());
+  });
+
+  it("still closes if the optional loan note throws", async () => {
+    h.capabilities.push("accounting.view");
+    let tried = false;
+
+    client.setQueryData(["admin", "accounting", "entries", "loans", entity], {
+      legalEntityId: entity,
+      get loans() {
+        tried = true;
+
+        throw new Error("Unreadable loan balance");
+      },
+    });
+
+    const report = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    try {
+      const dialog = await closingFund(outstanding);
+      await waitFor(() => expect(tried).toBe(true));
+      expect(
+        dialog.queryByRole("link", { name: /loan from General/u }),
+      ).toBeNull();
+      await finishClosing(dialog);
+    } finally {
+      report.mockRestore();
+    }
+  });
+
+  it("lets a person retry the loan check without losing the closing reason", async () => {
+    h.capabilities.push("accounting.view");
+
+    const check = vi
+      .fn(outstanding)
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+    const dialog = await closingFund(check);
+    await dialog.findByText("We couldn't check for open loans.");
+    fireEvent.change(dialog.getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Building complete" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
+    await dialog.findByRole("link", { name: /loan from General/u });
+    expect(dialog.getByDisplayValue("Building complete")).toBeTruthy();
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(dialog.queryByText("We couldn't check for open loans.")).toBeNull();
   });
 
   it("explains closure before taking a reason and lets staff cancel without closing", async () => {

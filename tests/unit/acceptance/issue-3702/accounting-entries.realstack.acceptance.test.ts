@@ -1086,7 +1086,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
-    it("refuses the reserved Fund of fee cover by hand", async () => {
+    it("books a cost by hand in the Fund for the fees that donors add", async () => {
       await inBooks(db, async (books) => {
         const { org } = books;
         await role(db, null);
@@ -1105,7 +1105,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
               lines: spending(books, fund),
             }),
           ),
-        ).resolves.toMatchObject(refusedBy("fund_unknown"));
+        ).resolves.toMatchObject(APPLIED);
       });
     });
 
@@ -1170,7 +1170,15 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
             ),
           ).resolves.toMatchObject(refusedBy("reason_missing"));
           await expect(
-            post(db, org, entryOf(books, { ...dated, entry_kind: kind })),
+            post(
+              db,
+              org,
+              entryOf(books, {
+                ...dated,
+                entry_kind: kind,
+                reference: `June ${kind}`,
+              }),
+            ),
           ).resolves.toMatchObject(APPLIED);
         }
 
@@ -1194,7 +1202,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       await inBooks(db, async (books) => {
         const { org } = books;
         const ordinary = entryOf(books, { entry_date: FOURTH });
-        const adjusting = { ...ordinary, entry_kind: "adjusting" };
+
+        const adjusting = {
+          ...ordinary,
+          entry_kind: "adjusting",
+          reference: "June adjustment",
+        };
+
         await softClose(db, org, FOURTH);
         await hardClose(db, org, FOURTH);
 
@@ -1589,7 +1603,15 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           entries: 1,
           lines: 2,
         });
-        await expect(send(db, org, again)).resolves.toMatchObject(APPLIED);
+        await expect(send(db, org, again)).resolves.toMatchObject(
+          refusedBy("same_by_hand"),
+        );
+
+        const separate = entryOf(books, {
+          separate: [readText(first.entry_id)],
+        });
+
+        await expect(post(db, org, separate)).resolves.toMatchObject(APPLIED);
         await expect(stored(db, org)).resolves.toEqual({
           entries: 2,
           lines: 4,
@@ -2470,7 +2492,12 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
                 return cents > 0 ? spending(books, fund, cents) : [];
               });
 
-              const id = await posted(db, org, entryOf(books, { lines }));
+              const id = await posted(
+                db,
+                org,
+                entryOf(books, { lines, reference: randomUUID() }),
+              );
+
               await expect(readEntry(db, org, id)).resolves.toMatchObject({
                 amount: total,
               });
@@ -2676,7 +2703,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         const { org, general } = books;
         const { s1, s2, pid } = sessions;
         const one = await posting(s1, org, entryOf(books));
-        const two = await posting(s1, org, entryOf(books));
+
+        const two = await posting(
+          s1,
+          org,
+          entryOf(books, { reference: "INV-205" }),
+        );
+
         const first = readRow(await send(s1, org, one));
         const waiting = send(s2, org, two);
         await expect(blockedBy(db, pid)).resolves.toBe(true);
@@ -2729,6 +2762,29 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           await expect(idsOf(db, org)).resolves.toEqual([
             second.entry_id,
             first.entry_id,
+          ]);
+        });
+      });
+    });
+
+    it("asks the second session to check again after an identical hand entry is posted", async () => {
+      await twoSessions(async ({ books, ...sessions }) => {
+        const { org } = books;
+        const first = await posting(sessions.s1, org, entryOf(books));
+        const second = await posting(sessions.s1, org, entryOf(books));
+        expect(first.p_command_id).not.toBe(second.p_command_id);
+
+        const [one, two] = await race(
+          send(sessions.s1, org, first),
+          async () => await send(sessions.s2, org, second),
+          sessions,
+        );
+
+        expect(one).toMatchObject(APPLIED);
+        expect(two).toMatchObject({ outcome: "stale" });
+        await inTx(db, async () => {
+          await expect(idsOf(db, org)).resolves.toEqual([
+            readRow(one).entry_id,
           ]);
         });
       });

@@ -12,6 +12,7 @@ import {
 } from "vitest";
 
 import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
+import { read } from "../issue-1041/accounting-policy-harness";
 import {
   callReleases,
   listOf,
@@ -42,6 +43,8 @@ import {
   tenantAdmin,
 } from "../issue-3702/accounting-periods-harness";
 import { reportsServiceFor } from "../issue-3702/accounting-reports-harness";
+import { filesFrom, undoing } from "../issue-3702/books-files";
+import { sqlOf } from "../issue-3702/posted-gifts-harness";
 import {
   askCosts,
   balancesOf,
@@ -63,6 +66,9 @@ import {
 } from "./fees-harness";
 
 const DAY = dayIn(-1, 10);
+
+const feeFundChanges = filesFrom("20270357367003_al3702_fee_fund.sql");
+const beforeFeeFund = undoing(feeFundChanges).map(sqlOf).join("\n");
 
 describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
   "#1099 in books that Asym keeps: what the payment processor charges is a cost of the organization",
@@ -222,8 +228,14 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
-    it("waits as a whole until a Fund is named, and holds up no gift", async () => {
+    it("keeps gifts moving when earlier rules named no Fund for costs", async () => {
+      await db.query(beforeFeeFund);
       const org = await refundBooks(db);
+      await expect(
+        confirmFeeRule(db, org, null, { processor_fee_fund: "not_decided" }),
+      ).resolves.toMatchObject({ outcome: "applied" });
+      await settle(db);
+      await db.query(feeFundChanges.map(sqlOf).join("\n"));
       await readFees(db, org, [chargeOn(DAY, 10_000, 320)]);
       const review = await costReview(db, org);
       expect(blocksIn(review)).toStrictEqual([["policy", "cost_fund_missing"]]);
@@ -255,9 +267,17 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         outcome: "blocked",
         reason: "cost_fund_missing",
       });
+      await expect(read(db, org)).resolves.toMatchObject({
+        data: { outcome: "found" },
+      });
+      await expect(confirmFeeRule(db, org)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+      expect(blocksIn(await costReview(db, org))).toStrictEqual([]);
     });
 
-    it("never books a cost to the organization when the rules say each gift's Fund bears it", async () => {
+    it("does not charge the organization under the former per-gift fee choice", async () => {
+      await db.query(beforeFeeFund);
       const org = await refundBooks(db);
       await expect(
         confirmFeeRule(db, org, feeRule(org), {
@@ -300,11 +320,14 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       expect(blocksIn(await costReview(db, org))).toStrictEqual([]);
     });
 
-    it("counts a choice nobody made as the default", async () => {
+    it("uses the former default when the processor fee choice was undecided", async () => {
+      await db.query(beforeFeeFund);
       const org = await refundBooks(db);
-      await confirmFeeRule(db, org, feeRule(org), {
-        processor_fee_fund: "not_decided",
-      });
+      await expect(
+        confirmFeeRule(db, org, feeRule(org), {
+          processor_fee_fund: "not_decided",
+        }),
+      ).resolves.toMatchObject({ outcome: "applied" });
       await readFees(db, org, [chargeOn(DAY, 10_000, 320)]);
       await releaseCosts(db, org);
       await expect(balancesOf(db, org)).resolves.toStrictEqual({

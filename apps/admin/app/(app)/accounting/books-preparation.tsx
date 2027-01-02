@@ -19,7 +19,7 @@ import { AlertCircle, Hourglass } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
-import { ProblemSummary, TickBox, focusSoon } from "./books-form";
+import { FieldLink, ProblemSummary, TickBox, focusSoon } from "./books-form";
 import {
   EARLIER_RECORDS,
   LIMITS,
@@ -30,6 +30,7 @@ import {
 } from "./books-words";
 import { ChartList } from "./chart-list";
 import { Day, Moment } from "./moment";
+import { SECTIONS } from "./section-ids";
 import { ChartStatus, useChart } from "./use-chart";
 
 import type { BooksChange } from "./accounting-api";
@@ -197,6 +198,11 @@ export function EarlierRecords({
   );
 }
 
+const ASKS_FOR_FUND = new Set<BooksPreparation["waitingFor"][number]>([
+  "cost_fund_missing",
+  "cost_fund_not_usable",
+]);
+
 export function WaitingFor({
   reasons,
 }: {
@@ -209,6 +215,7 @@ export function WaitingFor({
   }
 
   const ready = first === "books_not_usable_yet";
+  const needsFund = reasons.some((reason) => ASKS_FOR_FUND.has(reason));
 
   return (
     <Alert role="note" variant={ready ? "default" : "warning"}>
@@ -232,6 +239,12 @@ export function WaitingFor({
         ) : (
           <p>{BOOKS_REFUSED[first]}</p>
         )}
+        {needsFund ? (
+          <FieldLink
+            id={SECTIONS.giftRules}
+            message="Choose the fund for processing fees"
+          />
+        ) : null}
         {ready ? (
           <p>
             Nobody has to do anything now. Until then, Asym doesn’t keep these

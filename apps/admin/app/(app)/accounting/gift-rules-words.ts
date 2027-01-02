@@ -168,7 +168,7 @@ function recordedThisWay(rulesVersion: number) {
     : "Only the income part is covered so far. Anything else waits.";
 }
 
-export function rulesInWords(rules: Rules) {
+export function rulesInWords(rules: Rules, feeFund: string | undefined) {
   const { choices, rulesVersion } = rules;
 
   return [
@@ -178,11 +178,8 @@ export function rulesInWords(rules: Rules) {
         "A gift adds to contribution income, on the date Giving shows for it. The money counts as held by your payment processor.",
     },
     {
-      title: "Fees a donor covers",
-      description:
-        rulesVersion === 1
-          ? "The extra amount is contribution income too, on a line of its own."
-          : "The extra amount is contribution income too, on a line of its own and without donor restrictions.",
+      title: "Processing fees that donors pay",
+      description: `The fee is contribution income on a line of its own, in ${feeFund ?? "a fund of its own"}${rulesVersion === 1 ? "" : ", without donor restrictions"}. The gift itself stays whole in its own fund.`,
     },
     ...(rulesVersion === 1 ? [] : OWED),
     ...(rulesVersion >= 3 ? [TOWARD_MISSIONARIES] : []),
