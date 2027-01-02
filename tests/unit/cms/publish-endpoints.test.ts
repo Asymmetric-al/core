@@ -55,6 +55,7 @@ const DOWN = () =>
 const {
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
+  webStudioPrepareBranchEndpoint,
   webStudioAddressesEndpoint,
   webStudioAddressTargetsEndpoint,
   webStudioRepairEndpoint,
@@ -153,6 +154,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     if (
       [
         "review_site_page_branch",
+        "prepare_site_page_branch",
         "read_cms_picture_uses",
         "record_cms_picture_use",
         "request_site_publish",
@@ -384,6 +386,15 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         const req = await makeReq(url.href, body ? "POST" : "GET", body, user);
         const response = await endpoint.handler(req);
         expect(response.status).toBe(409);
+
+        const refusal = z
+          .object({ code: z.string().optional() })
+          .parse(await response.json());
+
+        expect(refusal.code).toBe(
+          endpoint === webStudioPublishEndpoint ? "not_found" : undefined,
+        );
+
         expect(response.headers.get("x-asym-web-studio-refusal")).toBe(
           "site_mismatch",
         );
@@ -443,20 +454,22 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
   it("refuses publish and withdraw when caller lacks web_studio.publish or session", async () => {
     const finance = makeUser("finance");
-    await expect(
-      webStudioPublishEndpoint.handler(
-        await makeReq(
-          "https://admin.test/web-studio/api/web-studio/publish",
-          "POST",
-          {
-            siteId: SITE,
-            page: { docId: PAGE_DOC, versionId: PAGE_VER },
-            reach: "listed",
-          },
-          finance,
-        ),
+
+    const revoked = await webStudioPublishEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        {
+          siteId: SITE,
+          page: { docId: PAGE_DOC, versionId: PAGE_VER },
+          reach: "listed",
+        },
+        finance,
       ),
-    ).rejects.toMatchObject({ name: "Forbidden" });
+    );
+
+    expect(revoked.status).toBe(403);
+    await expect(revoked.json()).resolves.toMatchObject({ code: "revoked" });
 
     await expect(
       webStudioWithdrawEndpoint.handler(
@@ -959,68 +972,175 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     );
 
     expect(moved.status).toBe(409);
+    await expect(moved.json()).resolves.toMatchObject({ code: "stale" });
     expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["page_not_found", 404, "not_found"],
+    ["navigation_not_found", 404, "not_found"],
+    ["navigation_moved", 409, "stale"],
+  ] as const)(
+    "names %s without exposing the requested IDs",
+    async (reason, status, code) => {
+      mocks.readPublishDocuments.mockResolvedValueOnce({ ok: false, reason });
+
+      const response = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            navigation: { docId: NAV_DOC, updatedAt: PAGE_SAVED_AT },
+          },
+        ),
+      );
+
+      expect(response.status).toBe(status);
+      const body: unknown = await response.json();
+      expect(body).toMatchObject({ code });
+      expect(JSON.stringify(body)).not.toContain(PAGE_DOC);
+      expect(JSON.stringify(body)).not.toContain(NAV_DOC);
+    },
+  );
+
+  function readyPage() {
+    const page = { docId: PAGE_DOC, versionId: PAGE_VER };
+    mocks.readPublishDocuments.mockResolvedValueOnce({
+      ok: true,
+      pageVersion: {
+        id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "About",
+          slug: "about",
+          layout: [],
+        },
+      },
+      navigationDoc: null,
+      sitePageSubjects: new Map(),
+      sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+      readMediaAlt: async () => new Map<string, string>(),
+    });
+
+    return page;
+  }
+
+  async function publishReadyPage(page: ReturnType<typeof readyPage>) {
+    return await webStudioPublishEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        { siteId: SITE, page, reach: "listed" },
+      ),
+    );
+  }
+
+  async function refusedCommands(error: {
+    code: string;
+    message: string;
+    hint?: string;
+  }) {
+    const page = readyPage();
+    const refusal = { data: null, error };
+    mocks.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+
+    const publish = await publishReadyPage(page);
+
+    const withdraw = await webStudioWithdrawEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/withdraw",
+        "POST",
+        {
+          siteId: SITE,
+          docKind: "page",
+          docId: PAGE_DOC,
+          reason: "Event ended",
+          expectedReleaseId: PAGE_REL,
+        },
+      ),
+    );
+
+    expect(mocks.rpc.mock.calls.map(([command]) => command)).toEqual([
+      "request_site_publish",
+      "withdraw_site_release",
+    ]);
+
+    return [publish, withdraw] as const;
+  }
+
+  it.each(["55P03", "40P01", "57014", "P0001", "08006"])(
+    "replies to both commands with a definite result only when %s proves rollback",
+    async (code) => {
+      const [publish, withdraw] = await refusedCommands({
+        code,
+        message: "private database detail",
+      });
+
+      const rolledBack = code !== "08006";
+
+      for (const [response, action] of [
+        [publish, "published"],
+        [withdraw, "withdrawn"],
+      ] as const) {
+        expect(response.status).toBe(503);
+
+        const body = z
+          .object({ code: z.string(), error: z.string() })
+          .parse(await response.json());
+
+        expect(body.code).toBe(rolledBack ? "busy" : "outcome_unknown");
+        expect(body.error).toMatch(
+          rolledBack ? `Nothing was ${action}.` : /^Could not complete request/,
+        );
+      }
+
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["initial", "verified"])(
+    "answers busy when the %s address read fails",
+    async (stage) => {
+      const page = readyPage();
+
+      if (stage === "verified") {
+        readyPage();
+        mocks.livePages.mockReturnValueOnce([]);
+        mocks.rpc.mockResolvedValueOnce({
+          data: { intent_id: INTENT, resolved_reach: "listed" },
+          error: null,
+        });
+      }
+
+      mocks.livePages.mockReturnValueOnce(null);
+
+      const response = await publishReadyPage(page);
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toEqual({
+        code: "busy",
+        error:
+          "Couldn't check the website's addresses and live pages. Try again.",
+      });
+      expect(mocks.rpc).toHaveBeenCalledTimes(stage === "initial" ? 0 : 1);
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["SESSION_EXPIRED", "FRESH_PROOF_REQUIRED"] as const)(
     "preserves %s from an admitted publish or withdrawal",
     async (hint) => {
-      const page = { docId: PAGE_DOC, versionId: PAGE_VER };
-      mocks.readPublishDocuments.mockResolvedValueOnce({
-        ok: true,
-        pageVersion: {
-          id: PAGE_VER,
-          updatedAt: PAGE_SAVED_AT,
-          parent: PAGE_DOC,
-          version: {
-            id: PAGE_DOC,
-            tenant: TENANT,
-            site: SITE,
-            family: "standard",
-            title: "About",
-            slug: "about",
-            layout: [],
-          },
-        },
-        navigationDoc: null,
-        sitePageSubjects: new Map(),
-        sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
-        readMediaAlt: async () => new Map<string, string>(),
+      const [publish, withdraw] = await refusedCommands({
+        code: "42501",
+        message: "Staff verification required.",
+        hint,
       });
-
-      const refusal = {
-        data: null,
-        error: { code: "42501", message: "Staff verification required.", hint },
-      };
-
-      mocks.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
-
-      const publish = await webStudioPublishEndpoint.handler(
-        await makeReq(
-          "https://admin.test/web-studio/api/web-studio/publish",
-          "POST",
-          { siteId: SITE, page, reach: "listed" },
-        ),
-      );
-
-      const withdraw = await webStudioWithdrawEndpoint.handler(
-        await makeReq(
-          "https://admin.test/web-studio/api/web-studio/withdraw",
-          "POST",
-          {
-            siteId: SITE,
-            docKind: "page",
-            docId: PAGE_DOC,
-            reason: "Event ended",
-            expectedReleaseId: PAGE_REL,
-          },
-        ),
-      );
-
-      expect(mocks.rpc.mock.calls.map(([command]) => command)).toEqual([
-        "request_site_publish",
-        "withdraw_site_release",
-      ]);
 
       for (const response of [publish, withdraw]) {
         expect(response.status).toBe(hint === "SESSION_EXPIRED" ? 401 : 403);
@@ -1104,6 +1224,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       for (const response of [await check(), await replay()]) {
         expect(response.status).toBe(503);
         await expect(response.json()).resolves.toEqual({
+          code: "outcome_unknown",
           error: "We couldn't confirm the result. Please try again.",
         });
       }
@@ -1163,7 +1284,10 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         });
         const answer = await replay();
         expect(answer.status).toBe(200);
-        await expect(answer.json()).resolves.toEqual(original);
+        await expect(answer.json()).resolves.toEqual({
+          ...original,
+          code: "replay",
+        });
         expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
       },
     );
@@ -1175,7 +1299,10 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       });
       const res = await replay();
       expect(res.status).toBe(200);
-      await expect(res.json()).resolves.toEqual(original);
+      await expect(res.json()).resolves.toEqual({
+        ...original,
+        code: "replay",
+      });
       expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
         "read_site_publish_result",
         expect.objectContaining({
@@ -1201,8 +1328,9 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         409,
         "live_release_changed",
       ],
-      [{ code: "42501" }, 403, undefined],
-      [{ code: "08006" }, 503, undefined],
+      [{ code: "42501" }, 403, "revoked"],
+      [{ code: "08006" }, 503, "outcome_unknown"],
+      [{ code: "55P03" }, 503, "outcome_unknown"],
     ] as const)(
       "handles a refused lookup %j without opening another intent",
       async (refusal, status, code) => {
@@ -1219,12 +1347,35 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       },
     );
 
+    it("keeps the reason neutral when a receipt lookup is refused without a hint", async () => {
+      mocks.rpc.mockResolvedValue({
+        data: null,
+        error: { code: "42501", message: "Cannot check this publication." },
+      });
+
+      for (const lookup of [check, replay]) {
+        const response = await lookup();
+        expect(response.status).toBe(403);
+
+        await expect(response.json()).resolves.toEqual({
+          code: "revoked",
+          error: "This website or your access changed.",
+        });
+      }
+
+      expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+    });
+
     it("requires a new choice after expiry and rejects incomplete confirmations", async () => {
       mocks.rpc.mockResolvedValueOnce({
         data: { status: "expired" },
         error: null,
       });
-      await expect(replay()).resolves.toHaveProperty("status", 409);
+      const expired = await replay();
+      expect(expired.status).toBe(409);
+      await expect(expired.json()).resolves.toMatchObject({
+        code: "intent_expired",
+      });
 
       for (const input of [
         { ...choice, expected: undefined },
@@ -1310,6 +1461,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         navigationHeadRevision: null,
         reach: "listed",
         path: "/our-work",
+        code: "published",
         alreadyFulfilled: false,
       });
       mocks.links.mockReturnValue({ "/give": "/support" });
@@ -1390,6 +1542,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       error: null,
     });
     mocks.fulfilSitePublish.mockResolvedValueOnce({
+      code: "published",
       tenantId: TENANT,
       intentId: INTENT,
       siteId: SITE,
@@ -1518,6 +1671,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         reach: "listed",
         path: "/about",
         alreadyFulfilled: false,
+        code: "published",
       });
 
       const response = await webStudioPublishEndpoint.handler(
@@ -1591,12 +1745,162 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
   });
 
-  it("rejects a branch offset past the 1,001 rows available for review", async () => {
+  it.each([
+    ["&resume=1", null],
+    ["", ""],
+  ] as const)(
+    "requests the saved list position only for a resumed branch review (%s)",
+    async (query, search) => {
+      mocks.actorFind.mockResolvedValue([
+        { id: PAGE_DOC, slug: "about", family: "standard" },
+      ]);
+
+      const position = {
+        prepared: 250,
+        search: "story",
+        offset: 100,
+        changed: false,
+      };
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          ...position,
+          count: 251,
+          blockerCount: 0,
+          matches: 110,
+          rootBlocker: null,
+          tooLarge: false,
+          rows: [],
+          digest: "a".repeat(64),
+        },
+        error: null,
+      });
+
+      const reply = await webStudioPageBranchEndpoint.handler(
+        await makeReq(
+          `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}${query}`,
+          "GET",
+        ),
+      );
+
+      expect(reply.status).toBe(200);
+      expect(mocks.rpc).toHaveBeenCalledWith("review_site_page_branch", {
+        p_tenant_id: TENANT,
+        p_site_id: SITE,
+        p_page_doc_id: PAGE_DOC,
+        p_path: "/about",
+        p_search: search,
+        p_offset: 0,
+      });
+
+      await expect(reply.json()).resolves.toMatchObject(position);
+    },
+  );
+
+  const branchPage = (pageId: string, oldPath: string) => ({
+    pageId,
+    title: "A letter",
+    oldPath,
+    newPath: `/work${oldPath}`,
+    blocker: null,
+  });
+
+  const lastUnprepared = {
+    count: 1001,
+    matches: 1001,
+    blockerCount: 0,
+    tooLarge: true,
+    rows: [branchPage(PAGE_DOC, "/about/page-907")],
+  };
+
+  const prepared = {
+    count: 1500,
+    matches: 1400,
+    blockerCount: 3,
+    tooLarge: false,
+    rows: [
+      branchPage(SITE, "/about/page-1"),
+      branchPage(TENANT, "/about/page-2"),
+    ],
+  };
+
+  it.each([
+    ["", lastUnprepared],
+    ["&prepares=1", prepared],
+  ] as const)(
+    "gives a tab that can't prepare a large move its own limit, list and counts (%s)",
+    async (query, pages) => {
+      mocks.actorFind.mockResolvedValue([
+        { id: PAGE_DOC, slug: "about", family: "standard" },
+      ]);
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          ...lastUnprepared,
+          withPreparation: prepared,
+          prepared: 0,
+          rootBlocker: null,
+          digest: "a".repeat(64),
+        },
+        error: null,
+      });
+
+      const reply = await webStudioPageBranchEndpoint.handler(
+        await makeReq(
+          `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}${query}`,
+          "GET",
+        ),
+      );
+
+      expect(reply.status).toBe(200);
+      const answer: unknown = await reply.json();
+      expect(answer).toMatchObject(pages);
+      expect(answer).not.toHaveProperty("withPreparation");
+    },
+  );
+
+  it("advances one private batch for the signed-in publisher without opening a confirmation", async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: { prepared: 500 }, error: null });
+
+    const input = {
+      siteId: SITE,
+      docId: PAGE_DOC,
+      path: "/work",
+      digest: "a".repeat(64),
+      prepared: 250,
+      search: "stories",
+      offset: 100,
+    };
+
+    const reply = await webStudioPrepareBranchEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/prepare-branch",
+        "POST",
+        input,
+      ),
+    );
+
+    expect(reply.status).toBe(200);
+    await expect(reply.json()).resolves.toEqual({ prepared: 500 });
+    expect(mocks.rpc).toHaveBeenCalledWith("prepare_site_page_branch", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_page_doc_id: PAGE_DOC,
+      p_path: input.path,
+      p_digest: input.digest,
+      p_prepared: 250,
+      p_search: input.search,
+      p_offset: 100,
+    });
+    expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+  });
+
+  it("rejects a branch offset past the 2,001 rows available for review", async () => {
     const query = `siteId=${SITE}&docId=${PAGE_DOC}`;
 
     const response = await webStudioPageBranchEndpoint.handler(
       await makeReq(
-        `https://admin.test/web-studio/api/web-studio/page-branch?${query}&offset=1002`,
+        `https://admin.test/web-studio/api/web-studio/page-branch?${query}&offset=2002`,
         "GET",
       ),
     );
@@ -1703,6 +2007,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
       expect(response.status).toBe(503);
       await expect(response.json()).resolves.toEqual({
+        code: "busy",
         error: "We couldn’t check the pictures. Try publishing again.",
       });
       expect(mocks.rpc).toHaveBeenCalledTimes(stage === "initial" ? 0 : 1);
@@ -1785,6 +2090,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       navigationHeadRevision: 1,
       reach: "listed",
       path: "/",
+      code: "published",
       alreadyFulfilled: false,
     });
 
@@ -1866,6 +2172,8 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       }),
     );
     await expect(res.json()).resolves.toMatchObject({
+      code: "published",
+      alreadyFulfilled: false,
       intentId: INTENT,
       pageReleaseId: PAGE_REL,
       navigationReleaseId: NAV_REL,
@@ -2243,7 +2551,10 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     );
 
     expect(answer.status).toBe(409);
-    await expect(answer.json()).resolves.toEqual({ error: message });
+    await expect(answer.json()).resolves.toEqual({
+      code: "busy",
+      error: message,
+    });
     expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
   });
 

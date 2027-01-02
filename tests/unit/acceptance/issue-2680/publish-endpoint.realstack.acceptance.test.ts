@@ -511,6 +511,9 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       failNextFulfil = true;
       const failedRes = await postPublish();
       expect(failedRes.status).toBe(503);
+      await expect(failedRes.json()).resolves.toMatchObject({
+        code: "outcome_unknown",
+      });
 
       const pendingIntents = await s.admin.query(
         "select id, status, expires_at from public.publish_intents where tenant_id = $1 and page_doc_id = $2 order by created_at asc",
@@ -533,6 +536,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       const retryBody = readRow(await retryRes.json());
 
+      expect(retryBody.code).toBe("published");
       expect(retryBody.intentId).not.toBe(failedIntentId);
       expect(retryBody.pageReleaseId).toBeTruthy();
       expect(retryBody.navigationReleaseId).toBeTruthy();
@@ -2699,6 +2703,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         expect(answer.status).toBe(200);
         await expect(answer.json()).resolves.toEqual({
           ...readRow(await original.json()),
+          code: "replay",
           alreadyFulfilled: true,
         });
         await expect(releasesOf(page.id)).resolves.toHaveLength(1);
@@ -2791,7 +2796,8 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         expect(
           answers.filter((r) => r.alreadyFulfilled === false),
         ).toHaveLength(1);
-        const replay = { ...original, alreadyFulfilled: true };
+        expect(original?.code).toBe("published");
+        const replay = { ...original, code: "replay", alreadyFulfilled: true };
         expect(answers.filter((r) => r.alreadyFulfilled === true)).toEqual(
           Array.from({ length: 9 }, () => replay),
         );
@@ -2953,6 +2959,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         const refused = await publishPage(page.id, seen);
 
         expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+        expect(refused.body.code).toBe("stale");
         expect(refused.body.error).toMatch(/changed since you opened it/);
         await expect(releasesOf(page.id)).resolves.toEqual([]);
 

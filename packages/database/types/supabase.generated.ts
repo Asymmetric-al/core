@@ -26402,6 +26402,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      prepare_site_page_branch: {
+        Args: {
+          p_digest: string | null;
+          p_offset: number | null;
+          p_page_doc_id: string | null;
+          p_path: string | null;
+          p_prepared: number | null;
+          p_search: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       press_protected_link: {
         Args: {
           p_existing_landing_digest: string | null;

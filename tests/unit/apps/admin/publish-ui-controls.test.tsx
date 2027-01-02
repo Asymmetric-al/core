@@ -24,6 +24,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import { runDetached } from "../../../../apps/admin/lib/detached";
 import SitesPage from "../../../../apps/admin/app/(app)/settings/sites/page-client";
@@ -33,6 +34,7 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 import { setLimitForTest } from "../../../fixtures/cms-capacity";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { OldAddresses } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/old-addresses";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import { createPublishNotice } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-notice";
@@ -673,8 +675,8 @@ describe("Web Studio publish recovery", () => {
     );
   };
 
-  const start = async (scope = "first") => {
-    const view = render(editor(scope));
+  const start = async (scope = "first", current: string | null = null) => {
+    const view = render(editor(scope, current));
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     const button = await screen.findByRole("button", { name: "Publish now" });
     vi.useFakeTimers();
@@ -862,48 +864,166 @@ describe("Web Studio publish recovery", () => {
     },
   );
 
-  it.each(["pending", "unreachable"])(
-    "shows the publishing wait and reuses the confirmation while the result is %s",
-    async (state) => {
-      const message =
-        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
+  const busyMessage =
+    "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
 
+  const busyReply = (status: number) =>
+    Response.json({ code: "busy", error: busyMessage }, { status });
+
+  it.each([
+    [409, "unreachable"],
+    [503, "unreachable"],
+    [409, "published"],
+    [503, "published"],
+  ] as const)(
+    "checks the receipt after a missing reply and three busy %i answers when the result is %s",
+    async (status, result) => {
       const { button } = await start();
+      fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+
       fetchMock.mockImplementation(async (url) => {
         if (z.string().parse(url).endsWith("/publish-result")) {
-          if (state === "unreachable") {
-            throw new TypeError("offline");
+          if (result === "published") {
+            return Response.json(published);
           }
 
-          return Response.json({ status: "pending" });
+          throw new TypeError("offline");
         }
 
-        return Response.json({ error: message }, { status: 503 });
+        return busyReply(status);
       });
 
       fireEvent.click(button);
       await tick(5500);
-      expect(screen.getByText(message)).toBeTruthy();
-      expect(screen.queryByText(/check your connection/i)).toBeNull();
-      const first = fetchMock.mock.calls[0]?.[1]?.body;
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      await tick(5500);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+      expect(fetchMock.mock.calls[4]?.[0]).toMatch(/publish-result$/);
+      const posts = fetchMock.mock.calls.slice(0, 4);
+      expect(new Set(posts.map(([, init]) => init?.body)).size).toBe(1);
+      expect(screen.queryByText(busyMessage)).toBeNull();
+      expect(spoken).not.toContain(busyMessage);
 
-      const posts = fetchMock.mock.calls.filter(([url]) =>
-        z.string().parse(url).endsWith("/publish"),
+      const message = result === "published" ? "Published" : noAnswer.publish;
+      expect(screen.getAllByText(message).length).toBeGreaterThan(0);
+      expect(window.sessionStorage).toHaveLength(
+        result === "published" ? 0 : 1,
+      );
+    },
+  );
+
+  it("keeps an earlier lost answer when Try again gets only busy replies", async () => {
+    const { button } = await start();
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    fireEvent.click(button);
+    await tick(5500);
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+
+    fetchMock.mockImplementation(async (url) => {
+      if (z.string().parse(url).endsWith("/publish-result")) {
+        throw new TypeError("offline");
+      }
+
+      return busyReply(503);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tick(5500);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(
+      fetchMock.mock.calls.slice(5, 9).every(([, init]) => init?.body === body),
+    ).toBe(true);
+    expect(screen.getByText(noAnswer.publish)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(1);
+    expect(spoken).not.toContain(busyMessage);
+  });
+
+  it("allows time for a publication waiting for its first lock even after a later Try again", async () => {
+    const { button, unmount } = await start();
+
+    fetchMock.mockImplementation(async (url) => {
+      if (z.string().parse(url).endsWith("/publish-result")) {
+        return Response.json({ status: "not_published" });
+      }
+
+      throw new TypeError("offline");
+    });
+
+    fireEvent.click(button);
+    await tick(5500);
+    expect(screen.getByText(noAnswer.publish)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(1);
+    await tick(300_000);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tick(5500);
+    expect(screen.getByText(noAnswer.publish)).toBeTruthy();
+    unmount();
+    const reread = render(editor());
+    await tick(1);
+    expect(window.sessionStorage).toHaveLength(1);
+    expect(screen.queryByText(/no completed publication/i)).toBeNull();
+    reread.unmount();
+    await tick(300_000);
+    render(editor());
+    await tick(1);
+    expect(screen.getByText(/no completed publication/i)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(0);
+  });
+
+  it.each([
+    ["Publish", 409],
+    ["Publish", 503],
+    ["Withdraw", 409],
+    ["Withdraw", 503],
+  ] as const)(
+    "offers a new %s after all four attempts returned busy %i, including after reload",
+    async (action, status) => {
+      const { unmount } = render(editor("first", ASSET_ID));
+      fireEvent.click(screen.getByRole("button", { name: action }));
+      const name = `${action} now`;
+      const submit = await screen.findByRole("button", { name });
+
+      if (action === "Withdraw") {
+        fireEvent.change(screen.getByLabelText("Reason"), {
+          target: { value: "Family request" },
+        });
+      }
+
+      vi.useFakeTimers();
+      const message = `Another change is in progress. Try ${action} again.`;
+
+      fetchMock.mockImplementation(async () =>
+        Response.json({ code: "busy", error: message }, { status }),
       );
 
-      expect(posts).toHaveLength(8);
-      expect(posts.every(([, init]) => init?.body === first)).toBe(true);
+      fireEvent.click(submit);
+      await tick(5500);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(
+        new Set(fetchMock.mock.calls.map(([, init]) => init?.body)).size,
+      ).toBe(1);
+      expect(window.sessionStorage).toHaveLength(0);
+      expect(screen.getByText(message)).toBeTruthy();
+      const again = screen.getByRole("button", { name });
+      expect(again.hasAttribute("disabled")).toBe(false);
+      fireEvent.click(again);
+      await tick(5500);
+      expect(fetchMock).toHaveBeenCalledTimes(8);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await tick(500);
+      expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+      unmount();
+      fetchMock.mockClear();
+      render(editor("first", ASSET_ID));
+      await tick(500);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
     },
   );
 
   it.each(["succeeded", "lost"])(
     "does not keep an earlier 503 wait message when a later retry %s and result lookup fails",
     async (retryOutcome) => {
-      const waitMessage =
-        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.";
-
       const { button } = await start();
       let publishCalls = 0;
 
@@ -915,7 +1035,7 @@ describe("Web Studio publish recovery", () => {
         publishCalls += 1;
 
         if (publishCalls === 1) {
-          return Response.json({ error: waitMessage }, { status: 503 });
+          return busyReply(503);
         }
 
         if (retryOutcome === "succeeded") {
@@ -931,7 +1051,7 @@ describe("Web Studio publish recovery", () => {
       expect(
         screen.getByText(/couldn't confirm whether this was published/i),
       ).toBeTruthy();
-      expect(screen.queryByText(waitMessage)).toBeNull();
+      expect(screen.queryByText(busyMessage)).toBeNull();
     },
   );
 
@@ -1145,8 +1265,8 @@ describe("Web Studio publish recovery", () => {
     expect(dialog.queryByText(/Old links/)).toBeNull();
   });
 
-  const pickPageForWithdrawal = async () => {
-    render(editor("first", ASSET_ID));
+  const pickPageForWithdrawal = async (view = editor("first", ASSET_ID)) => {
+    render(view);
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     const dialog = within(await screen.findByRole("dialog"));
     const reason = dialog.getByLabelText<HTMLTextAreaElement>("Reason");
@@ -1180,6 +1300,73 @@ describe("Web Studio publish recovery", () => {
     expect(dialog.getByText(/fixed by hand.*Page not found/)).toBeTruthy();
   });
 
+  it("moves the keyboard to the reason when the next withdrawal is refused for another cause", async () => {
+    const { dialog, page, confirm } = await pickPageForWithdrawal();
+    fireEvent.click(page);
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "destination_changed", error: "Choose another page." },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          pages: [{ releaseId: NAV_ID, title: "New guide", path: "/new" }],
+        }),
+      );
+    fireEvent.click(confirm);
+    await dialog.findByText("Choose another page.");
+    fireEvent.click(await dialog.findByRole("button", { name: /New guide/ }));
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { code: "live_release_changed", error: "A newer version is live." },
+        { status: 409 },
+      ),
+    );
+    fireEvent.click(confirm);
+    await dialog.findByText(/The published version changed\./);
+
+    const reason = dialog
+      .getAllByRole("alert")
+      .find((alert) => alert.textContent.includes("could not finish"));
+
+    expect(reason).toBeTruthy();
+    expect(document.activeElement).toBe(reason);
+  });
+
+  it("moves the keyboard to the reason in the publish window after a withdrawal asked for another page", async () => {
+    const { dialog, page, confirm } = await pickPageForWithdrawal(
+      editor("first", ASSET_ID, false, "listed", null),
+    );
+
+    fireEvent.click(page);
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "destination_changed", error: "Choose another page." },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ pages: [] }));
+    fireEvent.click(confirm);
+    await dialog.findByText("Choose another page.");
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const publishing = within(await screen.findByRole("dialog"));
+    fireEvent.click(publishing.getByRole("button", { name: "Publish now" }));
+    await publishing.findByText("Choose a visibility reach before publishing.");
+
+    const reason = publishing
+      .getAllByRole("alert")
+      .find((alert) => alert.textContent.includes("could not finish"));
+
+    expect(reason).toBeTruthy();
+    expect(document.activeElement).toBe(reason);
+  });
+
   it.each(["choose again", "withdraw without one"])(
     "recovers from a changed destination without losing the reason, then lets staff %s",
     async (mode) => {
@@ -1204,6 +1391,9 @@ describe("Web Studio publish recovery", () => {
         );
       fireEvent.click(confirm);
       await dialog.findByText("Choose a current destination.");
+      expect(document.activeElement).toBe(
+        dialog.getByLabelText("Find a listed page"),
+      );
       expect(reason.value).toBe("Camp ended");
       expect(confirm.disabled).toBe(true);
       expect(dialog.queryByText(/Camp guide/)).toBeNull();
@@ -1474,6 +1664,413 @@ describe("Web Studio publish recovery", () => {
     return screen.getByRole("button", { name: "Withdraw now" });
   };
 
+  const toolbar = {
+    publish:
+      "We couldn't confirm this publication. Check again in a moment. The request can take up to five minutes.",
+    withdraw:
+      "We couldn't confirm this withdrawal. Check again in a moment. The request can take up to five minutes.",
+  };
+
+  async function cancelUnanswered(button: HTMLElement) {
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    fireEvent.click(button);
+    await tick(5500);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await tick(500);
+    fetchMock.mockReset();
+  }
+
+  const questionKey = () => JSON.stringify(window.sessionStorage);
+
+  async function urgentWithdrawal() {
+    const { button } = await start("first", ASSET_ID);
+    await cancelUnanswered(button);
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    const previous = questionKey();
+    expect(window.sessionStorage).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await tick(500);
+    const dialog = within(screen.getByRole("dialog"));
+    const reason = dialog.getByLabelText("Reason");
+    expect(reason.hasAttribute("disabled")).toBe(false);
+    expect(z.instanceof(HTMLTextAreaElement).parse(reason).value).toBe("");
+    expect(dialog.queryByText(/couldn't confirm/i)).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.change(reason, { target: { value: "Urgent change" } });
+    const withdraw = dialog.getByRole("button", { name: "Withdraw now" });
+
+    return { previous, withdraw };
+  }
+
+  it("clears the publication question after an urgent withdrawal succeeds", async () => {
+    const { withdraw } = await urgentWithdrawal();
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        status: "withdrawn",
+        withdrawnReleaseId: ASSET_ID,
+      }),
+    );
+
+    fireEvent.click(withdraw);
+    await tick(500);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/web-studio/api/web-studio/withdraw",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    expect(
+      JSON.parse(z.string().parse(fetchMock.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      expectedReleaseId: ASSET_ID,
+      reason: "Urgent change",
+    });
+
+    expect(window.sessionStorage).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+
+  it.each([0, 300_000])(
+    "restores only an unexpired earlier question when an urgent withdrawal is refused after %i ms",
+    async (delay) => {
+      const { previous, withdraw } = await urgentWithdrawal();
+      await tick(delay);
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ code: "live_release_changed" }, { status: 409 }),
+      );
+      fireEvent.click(withdraw);
+      await tick(500);
+      expect(screen.getByText(/The published version changed/)).toBeTruthy();
+      expect(questionKey()).toBe(delay ? "{}" : previous);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await tick(500);
+      const action = delay ? "Publish" : "Check again";
+      expect(screen.getByRole("button", { name: action })).toBeTruthy();
+      expect(screen.queryAllByText(toolbar.publish)).toHaveLength(
+        delay ? 0 : 1,
+      );
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("keeps only the urgent withdrawal when its answer is lost too", async () => {
+    const { withdraw, previous } = await urgentWithdrawal();
+    await cancelUnanswered(withdraw);
+    expect(questionKey()).not.toBe(previous);
+    expect(questionKey()).toContain(ASSET_ID);
+    expect(questionKey()).not.toContain("Urgent change");
+    expect(screen.getByText(toolbar.withdraw)).toBeTruthy();
+    expect(screen.queryByText(toolbar.publish)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await tick(500);
+    expect(
+      z.instanceof(HTMLTextAreaElement).parse(screen.getByLabelText("Reason"))
+        .value,
+    ).toBe("");
+    expect(screen.getByRole("button", { name: "Withdraw now" })).toBeTruthy();
+  });
+
+  it.each(["live_release_changed", "busy"])(
+    "puts the keyboard on the reason when a withdrawal is refused (%s)",
+    async (code) => {
+      const button = await startWithdrawal();
+      button.focus();
+
+      fetchMock.mockImplementation(async () =>
+        Response.json({ code, error: "Try again later." }, { status: 409 }),
+      );
+
+      fireEvent.click(button);
+      await tick(5500);
+      const dialog = within(screen.getByRole("dialog"));
+      const reason = dialog.getByRole("alert");
+      expect(reason.textContent).toContain("Withdrawal could not finish");
+      expect(document.activeElement).toBe(reason);
+    },
+  );
+
+  it.each(["withdrawn", "unreachable"] as const)(
+    "checks the receipt when a second withdrawal of the same version gets only busy replies and the result is %s",
+    async (result) => {
+      await cancelUnanswered(await startWithdrawal());
+      expect(screen.getByText(toolbar.withdraw)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+      await tick(500);
+
+      fireEvent.change(screen.getByLabelText("Reason"), {
+        target: { value: "Urgent change" },
+      });
+
+      const message =
+        "Somebody else is publishing on this website or changing a worker's record. Nothing was withdrawn. Try again.";
+
+      fetchMock.mockImplementation(async (url) => {
+        if (!z.string().parse(url).endsWith("/publish-result")) {
+          return Response.json(
+            { code: "busy", error: message },
+            { status: 503 },
+          );
+        }
+
+        if (result === "withdrawn") {
+          return Response.json({
+            status: "withdrawn",
+            withdrawnReleaseId: ASSET_ID,
+            replaced: false,
+          });
+        }
+
+        throw new TypeError("offline");
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Withdraw now" }));
+      await tick(5500);
+      expect(screen.queryByText(message)).toBeNull();
+      expect(spoken).not.toContain(message);
+
+      const expected = result === "withdrawn" ? "Withdrawn" : noAnswer.withdraw;
+
+      expect(screen.getAllByText(expected).length).toBeGreaterThan(0);
+      expect(window.sessionStorage).toHaveLength(
+        result === "withdrawn" ? 0 : 1,
+      );
+    },
+  );
+
+  it.each(["Try again", "Check again", "a reload"])(
+    "finds the first withdrawal through %s after two with other destinations got only busy replies",
+    async (way) => {
+      const { page, confirm } = await pickPageForWithdrawal();
+      fireEvent.click(page);
+      vi.useFakeTimers();
+      await cancelUnanswered(confirm);
+      expect(questionKey()).toContain(VER_ID);
+
+      const asked: unknown[] = [];
+      let online = false;
+
+      fetchMock.mockImplementation(async (url, init) => {
+        const { pathname } = new URL(
+          z.string().parse(url),
+          window.location.href,
+        );
+
+        if (pathname.endsWith("/withdraw")) {
+          return Response.json({ code: "busy" }, { status: 409 });
+        }
+
+        if (!pathname.endsWith("/publish-result")) {
+          return Response.json({
+            pages: [{ releaseId: NAV_ID, title: "New guide", path: "/new" }],
+          });
+        }
+
+        const { replacementReleaseId } = z
+          .object({ replacementReleaseId: z.string().optional() })
+          .parse(JSON.parse(z.string().parse(init?.body)));
+
+        asked.push(replacementReleaseId);
+
+        if (replacementReleaseId !== VER_ID) {
+          return Response.json(
+            { error: "Review the chosen destination again." },
+            { status: 409 },
+          );
+        }
+
+        if (!online) {
+          throw new TypeError("offline");
+        }
+
+        return Response.json({
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+          replaced: false,
+        });
+      });
+
+      const press = async (name: string | RegExp, delay = 500) => {
+        fireEvent.click(screen.getByRole("button", { name }));
+        await tick(delay);
+      };
+
+      const withdrawAgain = async (destination?: RegExp) => {
+        await press("Withdraw");
+        fireEvent.change(screen.getByLabelText("Reason"), {
+          target: { value: "Urgent change" },
+        });
+
+        if (destination) {
+          fireEvent.click(screen.getByRole("checkbox"));
+          await tick(500);
+          await press(destination);
+        }
+
+        await press("Withdraw now", 5500);
+        expect(screen.getAllByText(noAnswer.withdraw).length).toBeGreaterThan(
+          0,
+        );
+      };
+
+      await withdrawAgain();
+      expect(asked.splice(0)).toEqual([undefined, VER_ID]);
+      await press("Cancel");
+      await withdrawAgain(/New guide/);
+      expect(asked.splice(0)).toEqual([NAV_ID, undefined, VER_ID]);
+
+      online = true;
+
+      if (way === "a reload") {
+        cleanup();
+        render(editor("first", ASSET_ID));
+        await tick(500);
+      } else {
+        if (way === "Check again") {
+          await press("Cancel");
+        }
+
+        await press(way, 5500);
+      }
+
+      expect(asked).toEqual([NAV_ID, undefined, VER_ID]);
+      expect(
+        screen.getAllByText(
+          "Withdrawn. Your earlier request was the one that worked, so your last choice for visitors wasn't used.",
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(/couldn't match this confirmation/)).toBeNull();
+      expect(window.sessionStorage).toHaveLength(0);
+    },
+  );
+
+  it("keeps every destination of a withdrawal when another website was open during the check", async () => {
+    const { page, confirm } = await pickPageForWithdrawal();
+    fireEvent.click(page);
+    vi.useFakeTimers();
+    await cancelUnanswered(confirm);
+
+    const asked: unknown[] = [];
+    let elsewhere = true;
+
+    fetchMock.mockImplementation(async (url, init) => {
+      if (z.string().parse(url).endsWith("/withdraw")) {
+        return Response.json({ code: "busy" }, { status: 409 });
+      }
+
+      const { replacementReleaseId } = z
+        .object({ replacementReleaseId: z.string().optional() })
+        .parse(JSON.parse(z.string().parse(init?.body)));
+
+      asked.push(replacementReleaseId);
+
+      if (elsewhere) {
+        elsewhere = false;
+
+        return webStudioRefusalResponse("site_mismatch");
+      }
+
+      return replacementReleaseId
+        ? Response.json({ code: "request_key_used" }, { status: 409 })
+        : Response.json({
+            status: "withdrawn",
+            withdrawnReleaseId: ASSET_ID,
+            replaced: false,
+          });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await tick(500);
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Urgent change" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw now" }));
+    await tick(5500);
+
+    expect(asked.splice(0)).toEqual([undefined]);
+    expect(questionKey()).toContain(VER_ID);
+
+    cleanup();
+    render(editor("first", ASSET_ID));
+    await tick(500);
+
+    expect(asked).toEqual([undefined]);
+    expect(screen.getAllByText("Withdrawn").length).toBeGreaterThan(0);
+    expect(window.sessionStorage).toHaveLength(0);
+  });
+
+  it("keeps focus as the live version changes beside Check again", async () => {
+    const { button, rerender } = await start();
+    await cancelUnanswered(button);
+    const check = screen.getByRole("button", { name: "Check again" });
+    expect(document.activeElement).toBe(check);
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    rerender(editor("first", ASSET_ID));
+    await tick(1);
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+    expect(document.activeElement).toBe(check);
+    expect(screen.getByText(toolbar.publish)).toBeTruthy();
+    rerender(editor());
+    await tick(1);
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    expect(document.activeElement).toBe(check);
+  });
+
+  it("allows an urgent withdrawal while the receipt check after reload is slow", async () => {
+    const { button, unmount } = await start("first", ASSET_ID);
+    await cancelUnanswered(button);
+    unmount();
+    fetchMock.mockImplementationOnce(delayed(5000, Response.json(published)));
+    render(editor("first", ASSET_ID));
+    await tick(1);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await tick(5500);
+    expect(screen.getByRole("button", { name: "Withdraw now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await tick(500);
+    expect(screen.getByText(toolbar.publish)).toBeTruthy();
+    expect(window.sessionStorage).toHaveLength(1);
+  });
+
+  it.each([undefined, NAV_ID])(
+    "keeps a missing withdrawal open for five minutes, including after a move to %s",
+    async (movedToReleaseId) => {
+      const button = await startWithdrawal();
+      fetchMock.mockRejectedValue(new TypeError("offline"));
+      fireEvent.click(button);
+      await tick(5500);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await tick(54_500);
+
+      fetchMock
+        .mockReset()
+        .mockImplementation(async () =>
+          Response.json({ status: "not_withdrawn", movedToReleaseId }),
+        );
+
+      const check = () =>
+        fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+      check();
+      await tick(1);
+      expect(
+        screen.queryByText(/we found no withdrawal/i, { selector: "span" }),
+      ).toBeNull();
+      expect(window.sessionStorage).toHaveLength(1);
+      await tick(240_000);
+
+      check();
+      await tick(1);
+      expect(
+        screen.getByText(/we found no withdrawal/i, { selector: "span" }),
+      ).toBeTruthy();
+      expect(window.sessionStorage).toHaveLength(0);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it.each(["publish", "withdraw"] as const)(
     "only checks a closed %s dialog from the toolbar and announces the answer once",
     async (action) => {
@@ -1490,9 +2087,12 @@ describe("Web Studio publish recovery", () => {
       await tick(500);
       fetchMock.mockReset();
 
-      const answer = withdrawal ? { status: "not_withdrawn" } : published;
+      const answer = withdrawal
+        ? { status: "withdrawn", withdrawnReleaseId: ASSET_ID, replaced: false }
+        : published;
+
       fetchMock.mockImplementationOnce(delayed(1000, Response.json(answer)));
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await tick(1);
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
         "/web-studio/api/web-studio/publish-result",
@@ -1505,13 +2105,11 @@ describe("Web Studio publish recovery", () => {
       ).toBe(true);
       await tick(999);
 
-      const notice = withdrawal
-        ? "We found no withdrawal for this version. Review the published version before trying again."
-        : "Published";
+      const notice = withdrawal ? "Withdrawn" : "Published";
 
       expect(screen.getByText(notice)).toBeTruthy();
       await tick(3000);
-      expect(spoken).toEqual([noAnswer[action], noAnswer[action], notice]);
+      expect(spoken).toEqual([noAnswer[action], toolbar[action], notice]);
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(window.sessionStorage).toHaveLength(0);
     },
@@ -1592,7 +2190,7 @@ describe("Web Studio publish recovery", () => {
       await checkFromReload(status);
       expect(screen.getByText(message)).toBeTruthy();
       expect(onAccessDenied).toHaveBeenCalledTimes(denied ? 1 : 0);
-      expect(window.sessionStorage).toHaveLength(status === 401 ? 1 : 0);
+      expect(window.sessionStorage).toHaveLength(denied ? 1 : 0);
       await tick(60_000);
       expect(screen.getByText(message)).toBeTruthy();
       expect(spoken).toEqual([noAnswer.publish, withDismiss(message)]);
@@ -1604,7 +2202,7 @@ describe("Web Studio publish recovery", () => {
     "keeps the question open on a %i lookup",
     async (status) => {
       await checkFromReload(status);
-      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
       expect(window.sessionStorage).toHaveLength(1);
       expect(onAccessDenied).not.toHaveBeenCalled();
     },
@@ -1787,27 +2385,35 @@ describe("Web Studio publish recovery", () => {
           within(screen.getByRole("listitem")).getByText(unchecked),
         ).toBeTruthy();
         expect(spoken).toEqual([withDismiss(unchecked)]);
-        expect(window.sessionStorage).toHaveLength(status === 401 ? 1 : 0);
+        expect(window.sessionStorage).toHaveLength(1);
       },
     );
 
-    it("takes that explanation away once a new sign-in brings the answer", async () => {
-      await publishOnce();
-      answers.publish = () => refused(401);
-      answers.heads = () => refused(401);
-      await tick(800);
-      expect(screen.getByRole("listitem").textContent).toBe(
-        withDismiss(unchecked),
-      );
-      answers.publish = () => Response.json(published);
-      answers.heads = () => Response.json(head);
-      window.dispatchEvent(new Event("visibilitychange"));
-      await tick(100);
-      expect(screen.getByText("Published", { selector: "span" })).toBeTruthy();
-      await tick(1000);
-      expect(screen.queryByRole("listitem")).toBeNull();
-      expect(window.sessionStorage).toHaveLength(0);
-    });
+    it.each([401, 403])(
+      "checks the retained question when access returns after a %i",
+      async (status) => {
+        await publishOnce();
+        answers.publish = () => refused(status);
+        answers.heads = () =>
+          status === 401
+            ? refused(401)
+            : Response.json({ ...head, canPublish: false });
+        await tick(800);
+        expect(screen.getByRole("listitem").textContent).toBe(
+          withDismiss(unchecked),
+        );
+        answers.publish = () => Response.json(published);
+        answers.heads = () => Response.json(head);
+        window.dispatchEvent(new Event("visibilitychange"));
+        await tick(100);
+        expect(
+          screen.getByText("Published", { selector: "span" }),
+        ).toBeTruthy();
+        await tick(1000);
+        expect(screen.queryByRole("listitem")).toBeNull();
+        expect(window.sessionStorage).toHaveLength(0);
+      },
+    );
 
     const askedPaths = () =>
       fetchMock.mock.calls.flatMap(([url]) => {
@@ -1826,7 +2432,7 @@ describe("Web Studio publish recovery", () => {
       expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
       fetchMock.mockClear();
       answers.publish = () => Response.json(published);
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await tick(1000);
       await tick(1000);
       expect(screen.getByText("Published", { selector: "span" })).toBeTruthy();
@@ -1841,7 +2447,7 @@ describe("Web Studio publish recovery", () => {
       await publishOnce();
       answers.publish = () => refused(401);
       await tick(800);
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await tick(1000);
       await tick(1000);
       expect(spoken).toEqual([withDismiss(unchecked), withDismiss(unchecked)]);
@@ -1851,10 +2457,14 @@ describe("Web Studio publish recovery", () => {
     it.each([
       {
         status: 401,
-        name: "Try again",
+        name: "Check again",
         change: "the next check gets no answer",
       },
-      { status: 403, name: "Publish", change: "the right to publish is back" },
+      {
+        status: 403,
+        name: "Check again",
+        change: "the right to publish is back",
+      },
     ] as const)(
       "drops the explanation for a $status and shows “$name” when $change",
       async ({ status, name }) => {
@@ -1969,7 +2579,7 @@ describe("Web Studio publish recovery", () => {
       ).toBeNull();
       expect(screen.getByText(unchecked)).toBeTruthy();
       expect(onAccessDenied).toHaveBeenCalledOnce();
-      expect(window.sessionStorage).toHaveLength(status === 403 ? 0 : 1);
+      expect(window.sessionStorage).toHaveLength(1);
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(spoken).toEqual([
         ...(recovery === "manual" ? [noAnswer.publish] : []),
@@ -4297,6 +4907,352 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       );
     });
 
+    const largeReview = {
+      path: "/who-we-are",
+      count: 251,
+      matches: 251,
+      blockerCount: 0,
+      tooLarge: false,
+      digest: DIGEST_B,
+      search: "story",
+      offset: 0,
+      rows: [
+        {
+          pageId: DOC_ID,
+          title: "New story",
+          oldPath: "/about/new",
+          newPath: "/who-we-are/new",
+          blocker: null,
+        },
+      ],
+    };
+
+    it("keeps the search focused and the list available when a batch fails", async () => {
+      const batch = Promise.withResolvers<Response>();
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...largeReview, prepared: 250 }))
+        .mockReturnValueOnce(batch.promise);
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      const link = dialog.getByRole("link", { name: "New story" });
+      search.focus();
+      batch.reject(new TypeError("Interrupted"));
+      await dialog.findByRole("button", { name: "Check again" });
+      expect(document.activeElement).toBe(search);
+      expect(search).toHaveProperty("value", "story");
+      expect(dialog.getByRole("link", { name: "New story" })).toBe(link);
+      expect(
+        dialog.getByRole("button", { name: /Publish and change/ }),
+      ).toHaveProperty("disabled", true);
+    });
+
+    it("keeps the list, the search and the focus when a search can't be read, and says that the list is older", async () => {
+      const ready = { ...largeReview, matches: 201, prepared: 251 };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...ready, offset: 100 }))
+        .mockRejectedValueOnce(new TypeError("Interrupted"))
+        .mockResolvedValueOnce(
+          Response.json({
+            ...ready,
+            matches: 1,
+            rows: [{ ...largeReview.rows[0], title: "New start" }],
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      const link = dialog.getByRole("link", { name: "New story" });
+      search.focus();
+      fireEvent.change(search, { target: { value: "new" } });
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      expect(document.activeElement).toBe(search);
+      expect(search).toHaveProperty("value", "new");
+      expect(dialog.getByRole("link", { name: "New story" })).toBe(link);
+      expect(dialog.getByText("Showing 101–101 of 201 pages")).toBeTruthy();
+      expect(dialog.getByText("251 of 251 pages are prepared.")).toBeTruthy();
+      expect(dialog.getByRole("alert").textContent).toContain(
+        "Your newest search couldn’t be read. This list is from before it.",
+      );
+      expect(
+        dialog
+          .getByRole("button", { name: "Previous" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      expect(dialog.getByRole("button", { name: /^Publish/ })).toHaveProperty(
+        "disabled",
+        true,
+      );
+
+      fireEvent.click(retry);
+      await dialog.findByRole("link", { name: "New start" });
+      expect(dialog.queryByText(/newest search/)).toBeNull();
+
+      const again = new URL(
+        fetchCallUrl(fetchMock.mock.calls[2]?.[0] ?? ""),
+        "https://hope.example",
+      );
+
+      expect(again.searchParams.get("search")).toBe("new");
+      expect(again.searchParams.get("offset")).toBe("0");
+      expect(again.searchParams.get("prepares")).toBe("1");
+    });
+
+    it("drops invalid progress and rows but keeps the typed search while checking a changed move again", async () => {
+      const fresh = Promise.withResolvers<Response>();
+      const ready = { ...largeReview, prepared: 251, offset: 100 };
+
+      const changed = {
+        ...largeReview,
+        digest: DIGEST_A,
+        search: "",
+        prepared: 0,
+      };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json(ready))
+        .mockRejectedValueOnce(new TypeError("offline"))
+        .mockResolvedValueOnce(Response.json(changed))
+        .mockReturnValueOnce(fresh.promise)
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      expect(search).toHaveProperty("value", "story");
+      fireEvent.change(search, { target: { value: "new" } });
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      expect(dialog.getByText("251 of 251 pages are prepared.")).toBeTruthy();
+      retry.focus();
+      fireEvent.click(retry);
+      await dialog.findByText(/The website changed while you were looking/);
+      expect.soft(dialog.queryAllByText(/251/)).toHaveLength(0);
+      expect.soft(dialog.queryByRole("link", { name: "New story" })).toBeNull();
+      expect.soft(dialog.queryByText(/This list is from before/)).toBeNull();
+      expect
+        .soft(dialog.queryByText(/No pages match|No moving pages/))
+        .toBeNull();
+      expect
+        .soft(dialog.queryByText("Checking pages below this one…"))
+        .toBeTruthy();
+      expect.soft(search).toHaveProperty("value", "new");
+      expect(
+        dialog.getByRole("textbox", { name: "Search affected pages" }),
+      ).toBe(search);
+      expect(document.activeElement).toBe(retry);
+      expect(retry.textContent).toBe("Checking…");
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      const publish = dialog.getByRole("button", { name: /^Publish/ });
+      expect(publish).toHaveProperty("disabled", true);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+
+      const read = new URL(
+        fetchCallUrl(fetchMock.mock.calls[3]?.[0] ?? ""),
+        "https://hope.example",
+      );
+
+      expect.soft(read.searchParams.get("search")).toBe("new");
+      expect(read.searchParams.get("offset")).toBe("0");
+      search.focus();
+
+      fresh.resolve(
+        Response.json({
+          ...changed,
+          matches: 1,
+          rows: [{ ...largeReview.rows[0], title: "New start" }],
+        }),
+      );
+
+      await dialog.findByRole("link", { name: "New start" });
+      await dialog.findByText("All pages are ready to publish.");
+      expect(document.activeElement).toBe(search);
+      expect(search).toHaveProperty("value", "new");
+      expect(publish).toHaveProperty("disabled", false);
+      expect(
+        JSON.parse(z.string().parse(fetchMock.mock.calls[4]?.[1]?.body)),
+      ).toMatchObject({ search: "new", offset: 0, digest: DIGEST_A });
+    });
+
+    it("keeps Publish available when only saving the new search fails", async () => {
+      const ready = { ...largeReview, prepared: 251 };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json(ready))
+        .mockResolvedValueOnce(Response.json(ready))
+        .mockRejectedValueOnce(new TypeError("Interrupted"));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      search.focus();
+      fireEvent.change(search, { target: { value: "new" } });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      expect(document.activeElement).toBe(search);
+      expect(dialog.queryByRole("button", { name: "Check again" })).toBeNull();
+      expect(dialog.getByRole("link", { name: "New story" })).toBeTruthy();
+      expect(
+        dialog.getByRole("button", { name: /Publish and change/ }),
+      ).toHaveProperty("disabled", false);
+    });
+
+    it("announces readiness once when a search interrupts the final batch", async ({
+      onTestFinished,
+    }) => {
+      const pending = Promise.withResolvers<Response>();
+      const ready = { ...largeReview, prepared: 251 };
+      const message = "All pages are ready to publish.";
+      const heard = observeAnnouncements();
+      onTestFinished(heard.disconnect);
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...largeReview, prepared: 250 }))
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(Response.json(ready))
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }))
+        .mockResolvedValueOnce(Response.json({ ...ready, search: "new" }))
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      const search = await dialog.findByRole("textbox", {
+        name: "Search affected pages",
+      });
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      fireEvent.change(search, { target: { value: "new" } });
+      await dialog.findByText(message);
+      pending.resolve(Response.json({ prepared: 251 }));
+
+      await waitFor(() => expect(heard.messages).toContain(message), {
+        timeout: 4000,
+      });
+
+      fireEvent.change(search, { target: { value: "letter" } });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
+      expect(heard.messages.filter((text) => text === message)).toEqual([
+        message,
+      ]);
+    });
+
+    it("announces a changed review and keeps the new list open after an interrupted batch", async () => {
+      const review = { ...largeReview, search: "" };
+
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({ ...review, changed: true, prepared: 0 }),
+        )
+        .mockRejectedValueOnce(new TypeError("Interrupted"))
+        .mockResolvedValueOnce(Response.json({ ...review, prepared: 250 }))
+        .mockResolvedValueOnce(Response.json({ prepared: 251 }));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      expect(dialog.getByText("Review the updated addresses")).toBeTruthy();
+      expect(
+        dialog.getByRole<HTMLButtonElement>("button", {
+          name: /Publish and change|Publish now/,
+        }).disabled,
+      ).toBe(true);
+      fireEvent.click(retry);
+      await dialog.findByText("All pages are ready to publish.");
+      expect(dialog.getByRole("link", { name: "New story" })).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(fetchMock.mock.calls[3]?.[1]?.body).toContain('"prepared":250');
+    });
+
+    it("resumes preparation and the saved search without moving focus or allowing an early confirmation", async ({
+      onTestFinished,
+    }) => {
+      setLimitForTest("publish.branchRequestTime", 8675);
+      const timeouts = vi.spyOn(AbortSignal, "timeout");
+      onTestFinished(() => timeouts.mockRestore());
+      const finish = Promise.withResolvers<Response>();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({
+            path: "/who-we-are",
+            rootBlocker: null,
+            count: 2000,
+            matches: 201,
+            blockerCount: 0,
+            tooLarge: false,
+            digest: DIGEST_A,
+            prepared: 1750,
+            search: "story",
+            offset: 100,
+            rows: [
+              {
+                pageId: DOC_ID,
+                title: "Story 101",
+                oldPath: "/about/story-101",
+                newPath: "/who-we-are/story-101",
+                blocker: null,
+              },
+            ],
+          }),
+        )
+        .mockReturnValueOnce(finish.promise);
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await dialog.findByText(/Preparing 1,750 of 2,000 pages/);
+      expect(timeouts).toHaveBeenLastCalledWith(8675);
+
+      const search = dialog.getByRole<HTMLInputElement>("textbox", {
+        name: "Search affected pages",
+      });
+
+      expect(search.value).toBe("story");
+      expect(dialog.getByText(/Showing 101/)).toBeTruthy();
+
+      const submit = dialog.getByRole<HTMLButtonElement>("button", {
+        name: /Publish and change/,
+      });
+
+      expect(submit.disabled).toBe(true);
+      search.focus();
+
+      await act(async () => {
+        finish.resolve(Response.json({ prepared: 2000 }));
+        await finish.promise;
+      });
+
+      await waitFor(() => expect(submit.disabled).toBe(false));
+      expect(document.activeElement).toBe(search);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it("reviews moving descendants, supports View all with search and pagination, and sends branchDigest", async () => {
       const rows = Array.from({ length: 12 }, (_, index) => ({
         pageId: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
@@ -4662,6 +5618,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
         expect(retry.searchParams.get("offset")).toBe("0");
         expect(retry.searchParams.has("search")).toBe(false);
+        expect(retry.searchParams.get("prepares")).toBe("1");
         expect(dialog.queryByText("Unreviewed")).toBeNull();
         expect(
           dialog.queryByRole("textbox", { name: "Search affected pages" }),
@@ -5068,6 +6025,280 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       await dialog.findByText("Row 101");
       expect(document.activeElement).toBe(nextButton);
     });
+
+    it("keeps the same part of the list when the next one can't be read, and lets Next ask for it again", async () => {
+      const { dialog } = await openBranchList(150);
+      const shown = "Showing 1–1 of 150 pages";
+      const next = dialog.getByRole("button", { name: "Next" });
+      expect(dialog.getByText(shown)).toBeTruthy();
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json(
+          { error: "Could not check the addresses. Try again." },
+          { status: 503 },
+        ),
+      );
+      next.focus();
+      fireEvent.click(next);
+      const failure = await dialog.findByText(/Could not check the addresses/);
+      expect(document.activeElement).toBe(next);
+      expect(failure.textContent).toContain(
+        "That part of the list couldn’t be read. This is the part from before.",
+      );
+      expect(dialog.getByRole("link", { name: "Team" })).toBeTruthy();
+      expect(dialog.getByText(shown)).toBeTruthy();
+
+      fetchMock.mockResolvedValueOnce(
+        reviewAnswer({ title: "Row 101", count: 150 }),
+      );
+      fireEvent.click(next);
+      await dialog.findByRole("link", { name: "Row 101" });
+      expect(dialog.getByText("Showing 101–101 of 150 pages")).toBeTruthy();
+      expect(document.activeElement).toBe(next);
+      expect(
+        fetchMock.mock.calls
+          .slice(1)
+          .map(([url]) =>
+            new URL(fetchCallUrl(url), "https://hope.example").searchParams.get(
+              "offset",
+            ),
+          ),
+      ).toEqual(["100", "100"]);
+    });
+
+    it("never says that nothing matches a search that couldn't be read", async () => {
+      const { dialog, search } = await openBranchList();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json({
+            path: "/who-we-are",
+            rootBlocker: null,
+            count: 101,
+            matches: 0,
+            blockerCount: 0,
+            tooLarge: false,
+            digest: DIGEST_A,
+            rows: [],
+          }),
+        )
+        .mockRejectedValueOnce(new TypeError("Interrupted"));
+      fireEvent.change(search, { target: { value: "Choir" } });
+      await dialog.findByText("No pages match “Choir”.");
+      fireEvent.change(search, { target: { value: "Team" } });
+      expect(dialog.queryByText("No pages match “Team”.")).toBeNull();
+      await dialog.findByText(/Your newest search couldn’t be read/);
+      expect(dialog.queryByText("No pages match “Team”.")).toBeNull();
+      expect(dialog.getByText("No pages match “Choir”.")).toBeTruthy();
+      expect(search).toHaveProperty("value", "Team");
+    });
+
+    it("keeps the focus while it checks the pages again, and announces another failure", async () => {
+      const again = Promise.withResolvers<Response>();
+      const ready = { ...largeReview, prepared: 251 };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...largeReview, prepared: 250 }))
+        .mockRejectedValueOnce(new TypeError("Interrupted"))
+        .mockReturnValueOnce(again.promise)
+        .mockResolvedValueOnce(Response.json(ready));
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      const link = dialog.getByRole("link", { name: "New story" });
+      const failure = dialog.getByRole("alert");
+      retry.focus();
+      fireEvent.click(retry);
+
+      expect(document.activeElement).toBe(retry);
+      expect(retry.textContent).toBe("Checking…");
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(dialog.getByRole("status").textContent).toBe("Checking…");
+      expect(dialog.getByRole("link", { name: "New story" })).toBe(link);
+      fireEvent.click(retry);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      again.reject(new TypeError("Interrupted"));
+      await dialog.findByRole("button", { name: "Check again" });
+      const repeated = dialog.getByRole("alert");
+      expect(repeated).not.toBe(failure);
+      expect(repeated.textContent).toContain(
+        "We couldn’t check which pages move with this one.",
+      );
+      expect(document.activeElement).toBe(retry);
+
+      fireEvent.click(retry);
+      await dialog.findByText("All pages are ready to publish.");
+      expect(dialog.queryByText("Couldn’t check moving pages")).toBeNull();
+      expect(document.activeElement).toBe(
+        dialog.getByRole("heading", { name: "Publish page" }),
+      );
+    });
+
+    it("says how many pages are prepared once preparing stops, and why, between the search and the list", async () => {
+      const again = Promise.withResolvers<Response>();
+
+      const review = {
+        ...largeReview,
+        count: 2000,
+        matches: 2000,
+        prepared: 250,
+      };
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json(review))
+        .mockRejectedValueOnce(new TypeError("Interrupted"))
+        .mockReturnValueOnce(again.promise)
+        .mockReturnValueOnce(Promise.withResolvers<Response>().promise);
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      const resting = "250 of 2,000 pages are prepared.";
+      expect(dialog.queryByText(/^Preparing/)).toBeNull();
+      expect(dialog.getByText(resting)).toBeTruthy();
+
+      expect(
+        dialog
+          .getByRole("textbox", { name: "Search affected pages" })
+          .compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        retry.compareDocumentPosition(
+          dialog.getByRole("link", { name: "New story" }),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+
+      fireEvent.click(retry);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      expect(dialog.getByText(resting)).toBeTruthy();
+      again.resolve(Response.json(review));
+      await dialog.findByText(/^Preparing 250 of 2,000 pages/);
+      expect(dialog.queryByText(resting)).toBeNull();
+    });
+
+    async function failNextBeforeListChanges(list: Promise<Response>) {
+      const { dialog } = await openBranchList();
+
+      fetchMock
+        .mockRejectedValueOnce(new TypeError("offline"))
+        .mockResolvedValueOnce(reviewAnswer({ digest: DIGEST_B }))
+        .mockReturnValueOnce(list);
+      fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+
+      return dialog;
+    }
+
+    it.each(["Check again", "Cancel"])(
+      "keeps focus on %s if the changed list can't be read",
+      async (choice) => {
+        const list = Promise.withResolvers<Response>();
+        const dialog = await failNextBeforeListChanges(list.promise);
+
+        const retry = await dialog.findByRole("button", {
+          name: "Check again",
+        });
+
+        retry.focus();
+        fireEvent.click(retry);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+        expect(document.activeElement).toBe(retry);
+        expect(retry.textContent).toBe("Checking…");
+        const publish = dialog.getByRole("button", { name: /^Publish/ });
+        expect(publish).toHaveProperty("disabled", true);
+
+        if (choice === "Cancel") {
+          dialog.getByRole("button", { name: "Cancel" }).focus();
+        }
+
+        list.reject(new TypeError("offline"));
+
+        const again = await dialog.findByRole("button", {
+          name: "Check again",
+        });
+
+        expect(document.activeElement).toBe(
+          dialog.getByRole("button", { name: choice }),
+        );
+        expect(again).toBe(retry);
+        expect(publish).toHaveProperty("disabled", true);
+      },
+    );
+
+    it("keeps the search and leaves focus on Cancel if a large move shrinks while checking again", async () => {
+      const fresh = Promise.withResolvers<Response>();
+
+      fetchMock
+        .mockResolvedValueOnce(Response.json({ ...largeReview, prepared: 250 }))
+        .mockRejectedValueOnce(new TypeError("offline"))
+        .mockResolvedValueOnce(reviewAnswer({ title: "First story" }))
+        .mockReturnValueOnce(fresh.promise);
+
+      render(livePageProps());
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      const retry = await dialog.findByRole("button", { name: "Check again" });
+      retry.focus();
+      fireEvent.click(retry);
+      await dialog.findByText(/The website changed while you were looking/);
+      const cancel = dialog.getByRole("button", { name: "Cancel" });
+      cancel.focus();
+      fresh.resolve(reviewAnswer({ title: "Updated story" }));
+      await dialog.findByRole("link", { name: "Updated story" });
+      expect(
+        dialog.getByRole("textbox", { name: "Search affected pages" }),
+      ).toHaveProperty("value", "story");
+      expect(document.activeElement).toBe(cancel);
+    });
+
+    it.each(["first list", "changed list"])(
+      "holds the focus on Check again until the %s is there, then gives it to the heading",
+      async (answer) => {
+        const list = Promise.withResolvers<Response>();
+
+        if (answer === "changed list") {
+          await failNextBeforeListChanges(list.promise);
+        } else {
+          fetchMock
+            .mockRejectedValueOnce(new TypeError("offline"))
+            .mockReturnValueOnce(list.promise);
+          render(livePageProps());
+          fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+        }
+
+        const dialog = within(await screen.findByRole("dialog"));
+
+        const retry = await dialog.findByRole("button", {
+          name: "Check again",
+        });
+
+        const calls = answer === "changed list" ? 4 : 2;
+        retry.focus();
+        const held = new Set<Element | null>();
+
+        const observer = new MutationObserver(() => {
+          held.add(document.activeElement);
+        });
+
+        observer.observe(document.body, { childList: true, subtree: true });
+        fireEvent.click(retry);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(calls));
+        expect(document.activeElement).toBe(retry);
+        expect(retry.textContent).toBe("Checking…");
+
+        list.resolve(reviewAnswer({ digest: DIGEST_B, title: "New start" }));
+        await dialog.findByRole("link", { name: "New start" });
+        observer.disconnect();
+        const heading = dialog.getByRole("heading", { name: "Publish page" });
+        expect(document.activeElement).toBe(heading);
+        expect([...held].every((at) => at === retry || at === heading)).toBe(
+          true,
+        );
+      },
+    );
 
     it("shows the branch_changed refusal visibly even when no branch review is open", async () => {
       fetchMock.mockResolvedValueOnce(

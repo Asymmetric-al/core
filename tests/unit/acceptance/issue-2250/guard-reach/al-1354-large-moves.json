@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "D-18, AL-1354: the editor prepares a move with more than 250 pages below it in steps before it goes live. The editor of the release before can still move up to 1,000 pages without that. tenant_guard.prepare_site_page_branch calls private.stage_site_branch, which prepares the next pages for the person and assignment of the current command. tenant_guard.review_site_page_branch calls private.branch_review_position to show how far that is.",
+    "D-18, AL-1354: tenant_guard.request_site_publish calls private.check_branch_size, which refuses a move of more than 2,000 pages. While the move goes live, private.move_site_page_branch takes the prepared pages through private.take_site_branch. private.copy_branch_pictures copies the picture uses of the moved pages and checks again that each picture may be shown before it records the answer.",
+    "D-18, AL-1354: four of the functions check the tenant of the current command themselves. private.check_branch_size only reads, runs with the rights of its caller and finds the page through a lookup that checks the tenant. The guard receives no grant on private.site_branch_preparations."
+  ],
+  "entries": [
+    "private.branch_review_position(tenant_guard.command_context,uuid,uuid,jsonb) EXECUTE",
+    "private.check_branch_size(uuid,uuid,uuid,text) EXECUTE",
+    "private.copy_branch_pictures(uuid) EXECUTE",
+    "private.stage_site_branch(tenant_guard.command_context,uuid,uuid,text,text,integer,text,integer) EXECUTE",
+    "private.take_site_branch(public.publish_intents,integer) EXECUTE"
+  ]
+}

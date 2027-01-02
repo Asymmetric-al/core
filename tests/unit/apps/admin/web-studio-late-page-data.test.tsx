@@ -507,7 +507,7 @@ describe("FR-186: page data that arrives after the person typed", () => {
 
       expect(field("title").value).toBe("Mine");
       expect(payloadForm().modified).toBe(true);
-      expect(state().badge).toBe("Not saved");
+      expect(state().badge).toBe("Save unconfirmed");
       expect(asksBeforeUnload()).toBe(true);
       await pass(3000);
       expect(savedTitles(network)).toEqual(["Mine", "Mine"]);
@@ -668,7 +668,7 @@ describe("FR-186: page data that arrives after the person typed", () => {
       await leave();
       await returnTo({});
       expect(field(name).value).toBe("Mine");
-      expect(state().badge).toBe("Not saved");
+      expect(state().badge).toBe("Save unconfirmed");
       expect(asksBeforeUnload()).toBe(true);
       await pass(60_000);
       expect(keys).toHaveLength(1);
@@ -705,7 +705,7 @@ describe("FR-186: page data that arrives after the person typed", () => {
     await returnTo({});
     slow.release(failed(503));
     await pass(300);
-    expect(state().badge).toBe("Not saved");
+    expect(state().badge).toBe("Save unconfirmed");
     await pass(6000);
     expect(savedTitles(network)).toEqual(["Mine", "Mine"]);
     expect(state().badge).toBe("Autosaved draft");

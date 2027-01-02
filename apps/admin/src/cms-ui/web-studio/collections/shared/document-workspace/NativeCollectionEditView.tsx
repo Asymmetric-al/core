@@ -27,6 +27,7 @@ import {
   useAuth,
   useDocumentInfo,
   useDocumentTitle,
+  useForm,
   useFormBackgroundProcessing,
   useFormFields,
   useFormInitializing,
@@ -60,6 +61,7 @@ import {
 
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
+import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
 import { OldAddresses } from "./old-addresses";
 import {
@@ -72,6 +74,7 @@ import {
   DocumentPreviewLinks,
   DocumentPreviewMenu,
 } from "./document-preview-links";
+import { DocumentSaveButton } from "./document-save-button";
 import { DocumentSaveAnnouncer } from "./document-save-announcer";
 import { NativeDocumentSubtitle } from "./document-subtitle";
 import { DocumentTypedText, useDocumentFields } from "./document-typed-text";
@@ -104,7 +107,11 @@ import { mediaAddress } from "../../../media/media-upload";
 import { MENU_PLACEMENTS_QUERY_KEY } from "../../../navigation/document/menu-placements";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
-import { useOpenCreate } from "../../../shell/web-studio-document-create";
+import {
+  isCreateForm,
+  useOpenCreate,
+  useCreateProblem,
+} from "../../../shell/web-studio-document-create";
 import {
   loadedSaveKey,
   useLoadedSave,
@@ -875,7 +882,7 @@ function NativeDocumentStateSummary({
               </dd>
             ) : null}
             {item.id === "autosave" &&
-            item.label === "Not saved" &&
+            (item.label === "Not saved" || item.label === "Save unconfirmed") &&
             onRetrySave ? (
               <dd className="pt-1">
                 <Button
@@ -915,6 +922,7 @@ function NativeDocumentFormBridge({
   model,
   previewSupported,
   publishTarget,
+  adviceTarget,
   releaseHead,
   inspectorOpen,
   stateTarget,
@@ -927,6 +935,7 @@ function NativeDocumentFormBridge({
   model: NativeCollectionEditModel;
   previewSupported: boolean;
   publishTarget: HTMLSpanElement | null;
+  adviceTarget: HTMLDivElement | null;
   releaseHead: ReturnType<typeof useDocumentReleaseHead>;
   inspectorOpen: boolean;
   stateTarget: HTMLDivElement | null;
@@ -940,6 +949,7 @@ function NativeDocumentFormBridge({
     data,
     documentIsLocked,
     hasPublishedDoc,
+    id,
     isInitializing: documentIsInitializing,
     isTrashed,
     mostRecentVersionIsAutosaved,
@@ -982,6 +992,18 @@ function NativeDocumentFormBridge({
     : null;
 
   const documentId = documentIdFromData(documentData);
+
+  const { setDisabled } = useForm();
+
+  useLayoutEffect(() => {
+    if (isCreateForm(id) && documentId && !processing) {
+      setDisabled(true);
+
+      return () => setDisabled(false);
+    }
+
+    return () => undefined;
+  }, [documentId, id, processing, setDisabled]);
 
   const saveCheckedSlug = isSaveCheckedCollection(studioConfig.slug)
     ? studioConfig.slug
@@ -1028,7 +1050,10 @@ function NativeDocumentFormBridge({
     submitted,
   };
 
+  const createProblem = useCreateProblem(`/${studioConfig.slug}`, id);
+
   const stateItems = buildNativeDocumentStateItems({
+    createProblem,
     ...saveState,
     backgroundProcessing,
     coreHead,
@@ -1111,13 +1136,14 @@ function NativeDocumentFormBridge({
         payloadAsksOnLinks={!studioConfig.hasDrafts}
       />
       {studioConfig.hasDrafts ? (
-        <>
-          <DocumentUndoneText status={saveStatus} />
-          <DocumentSaveAnnouncer
-            isPaused={needsFixes(saveState)}
-            status={saveStatus}
-          />
-        </>
+        <DocumentUndoneText status={saveStatus} />
+      ) : null}
+      {studioConfig.hasDrafts || saveCheckedSlug === "navigation" ? (
+        <DocumentSaveAnnouncer
+          adviceTarget={adviceTarget}
+          isPaused={needsFixes(saveState)}
+          status={saveStatus}
+        />
       ) : null}
       {studioConfig.hasDrafts && documentId && saveKey && saveStatus ? (
         <AutosaveRetry
@@ -1206,6 +1232,7 @@ function NativeCollectionEditor({
     docPermissions,
     hasSavePermission,
     id,
+    setData,
     versionCount,
   } = useDocumentInfo();
 
@@ -1227,6 +1254,8 @@ function NativeCollectionEditor({
   const [stripStateTarget, setStripStateTarget] =
     useState<HTMLDivElement | null>(null);
 
+  const [adviceTarget, setAdviceTarget] = useState<HTMLDivElement | null>(null);
+
   const [publishTarget, setPublishTarget] = useState<HTMLSpanElement | null>(
     null,
   );
@@ -1239,6 +1268,22 @@ function NativeCollectionEditor({
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
+
+  useLayoutEffect(() => {
+    if (studioCollection !== "media" && isCreateForm(id) && documentId) {
+      return () => setData({});
+    }
+
+    return () => undefined;
+  }, [documentId, id, setData, studioCollection]);
+
+  const opening = useFirstSave(
+    studioCollection,
+    id,
+    documentId,
+    payloadEditRoot,
+  );
+
   const copying = useOpenCreate(`/${studioCollection}`, id);
   const restoreFocus = useRef(false);
 
@@ -1330,7 +1375,19 @@ function NativeCollectionEditor({
         sectionLabel={studioConfig.sectionLabel}
         currentLabel={model.heading}
       >
-        <div className="flex flex-col gap-4 px-4 py-4 sm:px-6 md:gap-6 md:py-6 lg:px-8">
+        <div className={opening ? "px-4 pt-4 sm:px-6 lg:px-8" : "contents"}>
+          <SavedDraftLink
+            path={
+              opening
+                ? `${studioConfig.listPath}/${encodeURIComponent(opening)}`
+                : null
+            }
+          />
+        </div>
+        <div
+          inert={Boolean(opening)}
+          className="flex flex-col gap-4 px-4 py-4 sm:px-6 md:gap-6 md:py-6 lg:px-8"
+        >
           <NativeCollectionEditHeader
             actions={
               <>
@@ -1442,14 +1499,35 @@ function NativeCollectionEditor({
               inert={copying}
               className={cn(
                 "payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm",
-                copying && "opacity-50",
+                (copying || opening) && "opacity-50",
                 isStale && "[&_.autosave]:hidden",
               )}
             >
               <DefaultEditView
                 {...props}
+                SaveButton={
+                  !isCreateForm(id) && collectionSlug === "navigation" ? (
+                    <DocumentSaveButton />
+                  ) : (
+                    props.SaveButton
+                  )
+                }
+                SaveDraftButton={
+                  !isCreateForm(id) && collectionSlug === "pages" ? (
+                    <DocumentSaveButton />
+                  ) : (
+                    props.SaveDraftButton
+                  )
+                }
+                BeforeDocumentMeta={
+                  <>
+                    {props.BeforeDocumentMeta}
+                    <div className="contents" ref={setAdviceTarget} />
+                  </>
+                }
                 BeforeDocumentControls={
                   <NativeDocumentFormBridge
+                    adviceTarget={adviceTarget}
                     documentTextRef={documentTextRef}
                     model={model}
                     previewSupported={previewSupported}

@@ -8,6 +8,22 @@ import { z } from "zod";
 import { provesRollback } from "../../shared/command-outcome";
 import { ApiHttpError, logApiError } from "../../shared/http-errors";
 
+const EXPECTED_PUBLICATION_ERRORS = new Set([
+  "40001",
+  "55006",
+  "40P01",
+  "57014",
+  "55P03",
+]);
+
+export function publicationBusyStatus(code: string | undefined) {
+  if (code === "40001" || code === "55006") {
+    return 409;
+  }
+
+  return provesRollback(code) ? 503 : null;
+}
+
 export type PublishBodyValue =
   | boolean
   | number
@@ -41,7 +57,28 @@ export type FulfilSitePublishInput = {
   contentDigest: string;
 };
 
+export const PUBLISH_CODES = {
+  published: "published",
+  replay: "replay",
+  stale: "stale",
+  superseded: "live_release_changed",
+  expired: "intent_expired",
+  revoked: "revoked",
+  missingOrOutsideScope: "not_found",
+  busy: "busy",
+  unknown: "outcome_unknown",
+} as const;
+
+export const PUBLISH_UNKNOWN =
+  "We couldn't confirm the result. Please try again.";
+
+export const PUBLISH_ACCESS_CHANGED = "This website or your access changed.";
+
+export const PUBLISH_REVOKED =
+  "You no longer have permission to publish on this website.";
+
 export type FulfilSitePublishResult = {
+  code: typeof PUBLISH_CODES.published | typeof PUBLISH_CODES.replay;
   tenantId: string;
   intentId: string;
   siteId: string;
@@ -69,26 +106,43 @@ const finiteNullableNumberSchema = z
   .catch(null);
 
 const fulfilPayloadSchema = z.object({
-  tenant_id: z.string().min(1),
-  intent_id: z.string().min(1),
-  site_id: z.string().min(1),
+  tenant_id: z.guid(),
+  intent_id: z.guid(),
+  site_id: z.guid(),
   reach: z.enum(["listed", "link_only"]),
-  page_release_id: nonEmptyNullableStringSchema,
-  navigation_release_id: nonEmptyNullableStringSchema,
+  page_release_id: z.guid().nullable(),
+  navigation_release_id: z.guid().nullable(),
   page_head_revision: finiteNullableNumberSchema,
   navigation_head_revision: finiteNullableNumberSchema,
   path: nonEmptyNullableStringSchema,
-  already_fulfilled: z.unknown().optional(),
+  already_fulfilled: z.boolean(),
 });
 
-function parseFulfilPayload(data: Json): FulfilSitePublishResult {
+function parseFulfilPayload(
+  data: Json,
+  input: FulfilSitePublishInput,
+): FulfilSitePublishResult {
   const parsed = fulfilPayloadSchema.safeParse(data);
 
-  if (!parsed.success) {
-    throw new ApiHttpError(500, "Failed to fulfil site publish");
+  if (
+    !parsed.success ||
+    parsed.data.intent_id.toLowerCase() !== input.intentId.toLowerCase() ||
+    (parsed.data.page_release_id === null) !== (input.pageDocId === null) ||
+    (parsed.data.navigation_release_id === null) !==
+      (input.navigationDocId === null)
+  ) {
+    throw new ApiHttpError(
+      500,
+      PUBLISH_UNKNOWN,
+      undefined,
+      PUBLISH_CODES.unknown,
+    );
   }
 
   return {
+    code: parsed.data.already_fulfilled
+      ? PUBLISH_CODES.replay
+      : PUBLISH_CODES.published,
     tenantId: parsed.data.tenant_id.toLowerCase(),
     intentId: parsed.data.intent_id.toLowerCase(),
     siteId: parsed.data.site_id.toLowerCase(),
@@ -99,7 +153,7 @@ function parseFulfilPayload(data: Json): FulfilSitePublishResult {
     navigationHeadRevision: parsed.data.navigation_head_revision,
     reach: parsed.data.reach,
     path: parsed.data.path,
-    alreadyFulfilled: Boolean(parsed.data.already_fulfilled),
+    alreadyFulfilled: parsed.data.already_fulfilled,
   };
 }
 
@@ -132,6 +186,8 @@ export async function fulfilSitePublish(
     throw new ApiHttpError(
       503,
       "Publish fulfillment is temporarily unavailable.",
+      undefined,
+      PUBLISH_CODES.busy,
     );
   }
 
@@ -188,6 +244,8 @@ export async function fulfilSitePublish(
       throw new ApiHttpError(
         503,
         "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
+        undefined,
+        PUBLISH_CODES.busy,
       );
     }
 
@@ -214,9 +272,9 @@ export async function fulfilSitePublish(
     ) {
       throw new ApiHttpError(
         409,
-        "Publish conflict",
+        "The published version changed. Review it before continuing.",
         undefined,
-        "live_release_changed",
+        PUBLISH_CODES.superseded,
       );
     }
 
@@ -227,14 +285,34 @@ export async function fulfilSitePublish(
     ) {
       throw new ApiHttpError(
         400,
-        "Invalid publish payload",
+        rpcError.hint === "intent_expired"
+          ? "This confirmation expired. Review your latest save and confirm again."
+          : "This confirmation has already been used. Review your choices and confirm again.",
         undefined,
         rpcError.hint,
       );
     }
 
+    if (rpcError.code === "22023" && rpcError.hint === "intent_pair_mismatch") {
+      throw new ApiHttpError(
+        400,
+        "The saved version changed. Review your latest save and confirm again.",
+        undefined,
+        PUBLISH_CODES.stale,
+      );
+    }
+
     if (rpcError.code === "42501") {
-      throw new ApiHttpError(403, "Forbidden");
+      if (rpcError.hint || rpcError.details) {
+        throw new ApiHttpError(403, "Forbidden");
+      }
+
+      throw new ApiHttpError(
+        403,
+        PUBLISH_ACCESS_CHANGED,
+        undefined,
+        PUBLISH_CODES.revoked,
+      );
     }
 
     if (
@@ -255,28 +333,40 @@ export async function fulfilSitePublish(
     }
 
     if (rpcError.code === "P0002") {
-      throw new ApiHttpError(404, "Publish intent not found");
-    }
-
-    if (
-      rpcError.code === "40001" ||
-      rpcError.code === "23505" ||
-      rpcError.code === "55006"
-    ) {
-      throw new ApiHttpError(409, "Publish conflict");
-    }
-
-    logApiError("cms.publish.fulfil", rpcError);
-
-    if (!provesRollback(rpcError.code)) {
       throw new ApiHttpError(
-        503,
-        "Publish outcome could not be confirmed; retry safely.",
+        404,
+        "Publish intent not found",
+        undefined,
+        PUBLISH_CODES.missingOrOutsideScope,
       );
     }
 
-    throw new ApiHttpError(500, "Failed to fulfil site publish");
+    if (rpcError.code === "23505") {
+      throw new ApiHttpError(409, "Publish conflict");
+    }
+
+    if (!EXPECTED_PUBLICATION_ERRORS.has(rpcError.code)) {
+      logApiError("cms.publish.fulfil", rpcError);
+    }
+
+    const busy = publicationBusyStatus(rpcError.code);
+
+    if (busy) {
+      throw new ApiHttpError(
+        busy,
+        "Nothing was published. Try again.",
+        undefined,
+        PUBLISH_CODES.busy,
+      );
+    }
+
+    throw new ApiHttpError(
+      503,
+      PUBLISH_UNKNOWN,
+      undefined,
+      PUBLISH_CODES.unknown,
+    );
   }
 
-  return parseFulfilPayload(data);
+  return parseFulfilPayload(data, input);
 }

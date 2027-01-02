@@ -34,6 +34,7 @@ import {
   closeStudio,
   connectStudio,
   DOC,
+  failed,
   openStudioEditor,
   OPENED,
   pass,
@@ -72,7 +73,18 @@ const page = {
   updatedAt: OPENED,
 };
 
+const guide = {
+  ...page,
+  id: "66666666-6666-4666-8666-666666666666",
+  title: "Guide",
+  slug: "guide",
+};
+
 type Server = {
+  pages: (typeof page)[];
+  listed: Promise<undefined> | null;
+  listStatus: number;
+  lists: number;
   withdrawn: boolean;
   home: boolean;
   liveHome: boolean;
@@ -83,6 +95,10 @@ type Server = {
 };
 
 const working: Server = {
+  pages: [page],
+  listed: null,
+  listStatus: 200,
+  lists: 0,
   withdrawn: false,
   home: false,
   liveHome: false,
@@ -173,7 +189,11 @@ beforeEach(() => {
     }
 
     if (pathname.endsWith("/api/pages")) {
-      return Response.json({ docs: [page], hasNextPage: false });
+      server.lists += 1;
+      const { pages: docs, listStatus: status } = server;
+      await server.listed;
+
+      return Response.json({ docs, hasNextPage: false }, { status });
     }
 
     return await studio(input, init);
@@ -566,4 +586,331 @@ describe("arriving in the menu editor from a page", () => {
     await pass(100);
     expect(labels()).toEqual(["Privacy", ""]);
   });
+});
+
+const UNAVAILABLE = /This page is unavailable on this website/;
+
+const UNCHECKED = /We couldn’t check whether this page is still there/;
+
+const linksSaying = (words: RegExp) =>
+  screen
+    .getAllByRole("group", { name: /^Link/ })
+    .filter((item) => within(item).queryByText(words))
+    .map((item) => item.getAttribute("aria-label"));
+
+const marked = () => linksSaying(UNAVAILABLE);
+
+const row = (name: RegExp) => within(screen.getByRole("group", { name }));
+
+const press = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
+const target = (id: string) => ({ page: id, sitePath: null });
+
+async function renameGuideAndSave(label: string) {
+  fireEvent.change(row(/^Link 2/).getByRole("textbox", { name: "Label" }), {
+    target: { value: label },
+  });
+  await pass(100);
+  press("Save");
+  await pass(500);
+}
+
+async function saveWithRefusal(path: string) {
+  network.answers.push(
+    failed(400, {
+      errors: [
+        {
+          message: "The following field is invalid: Page",
+          data: {
+            errors: [{ path, message: "This reference is not allowed." }],
+          },
+        },
+      ],
+    }),
+  );
+
+  await renameGuideAndSave("Our guide");
+}
+
+test.each([
+  ["a link", "items.0.page"],
+  ["a link in a group", "items.2.links.0.page"],
+])(
+  "marks every link to the page that is gone once the server refuses %s",
+  async (_, path) => {
+    server.pages = [page, guide];
+    await openMenu("", [
+      link("a", "Team", target(PAGE)),
+      link("b", "Guide", target(guide.id)),
+      {
+        kind: "group",
+        id: "g",
+        label: "About",
+        links: [link("c", "Our team", target(PAGE))],
+      },
+    ]);
+
+    expect(marked()).toEqual([]);
+    server.pages = [guide];
+    await saveWithRefusal(path);
+
+    expect(marked()).toEqual(["Link 1 — Team", "Link 1 — Our team"]);
+    expect(
+      row(/— Team$/)
+        .getByRole("button", { name: "Change page" })
+        .getAttribute("aria-describedby"),
+    ).toBe(row(/— Team$/).getByText(UNAVAILABLE).id);
+
+    press("Move Team down");
+    await pass(100);
+    expect(marked()).toContain("Link 2 — Team");
+    expect(marked()).not.toContain("Link 1 — Our guide");
+
+    press("Remove Team");
+    await pass(100);
+    press("Undo removal");
+    await pass(100);
+    expect(marked()).toContain("Link 2 — Team");
+
+    press("Save");
+    await pass(500);
+    expect(network.saves).toHaveLength(2);
+    expect(marked()).toContain("Link 2 — Team");
+  },
+);
+
+test("marks a page that went away while the first list of pages was on its way", async () => {
+  const first = Promise.withResolvers<undefined>();
+  server.pages = [page, guide];
+  server.listed = first.promise;
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.pages = [guide];
+  await saveWithRefusal("items.0.page");
+  expect(network.saves).toHaveLength(1);
+  expect(marked()).toEqual([]);
+
+  first.resolve(undefined);
+  await pass(500);
+  expect(marked()).toEqual(["Link 1 — Team"]);
+});
+
+test("says at each page link that it couldn’t be checked when the list after a refusal fails", async () => {
+  server.pages = [page, guide];
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+    link("c", "Home", { page: null, sitePath: "/" }),
+  ]);
+
+  server.pages = [guide];
+  server.listStatus = 503;
+  await saveWithRefusal("items.0.page");
+  expect(server.lists).toBe(2);
+  expect(marked()).toEqual([]);
+  expect(linksSaying(UNCHECKED)).toEqual([
+    "Link 1 — Team",
+    "Link 2 — Our guide",
+  ]);
+
+  const team = row(/— Team$/);
+  expect(team.getByText("Team · /team")).toBeTruthy();
+  const change = team.getByRole("button", { name: "Change page" });
+  expect(change.getAttribute("aria-describedby")).toBe(
+    team.getByText(UNCHECKED).id,
+  );
+
+  const retry = Promise.withResolvers<undefined>();
+  server.listed = retry.promise;
+  server.listStatus = 200;
+  fireEvent.click(change);
+  await pass(500);
+  expect(server.lists).toBe(3);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await pass(500);
+  expect(linksSaying(UNCHECKED)).toEqual([
+    "Link 1 — Team",
+    "Link 2 — Our guide",
+  ]);
+
+  retry.resolve(undefined);
+  await pass(500);
+  expect(linksSaying(UNCHECKED)).toEqual([]);
+  expect(marked()).toEqual(["Link 1 — Team"]);
+
+  await saveWithRefusal("items.0.page");
+  expect(network.saves).toHaveLength(2);
+  expect(server.lists).toBe(4);
+  server.listStatus = 503;
+  fireEvent.click(
+    row(/— Our guide$/).getByRole("button", { name: "Change page" }),
+  );
+  await pass(500);
+  expect(server.lists).toBe(5);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await pass(500);
+  expect(linksSaying(UNCHECKED)).toEqual([]);
+  expect(marked()).toEqual(["Link 1 — Team"]);
+});
+
+test("stops asking for the check once a later save is accepted", async () => {
+  server.pages = [page, guide];
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.listStatus = 503;
+  await saveWithRefusal("items.0.page");
+  expect(linksSaying(UNCHECKED)).toEqual([
+    "Link 1 — Team",
+    "Link 2 — Our guide",
+  ]);
+
+  await renameGuideAndSave("The guide");
+  expect(network.saves).toHaveLength(2);
+  expect(linksSaying(UNCHECKED)).toEqual([]);
+});
+
+test("takes the mark away when the page is back and the next save is accepted", async () => {
+  server.pages = [page, guide];
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.pages = [guide];
+  await saveWithRefusal("items.0.page");
+  expect(marked()).toEqual(["Link 1 — Team"]);
+
+  server.pages = [page, guide];
+  press("Save");
+  await pass(500);
+  expect(network.saves).toHaveLength(2);
+  expect(marked()).toEqual([]);
+});
+
+test("leaves a link unmarked when a list from before an accepted save arrives after it", async () => {
+  const first = Promise.withResolvers<undefined>();
+  const second = Promise.withResolvers<undefined>();
+  server.pages = [page, guide];
+  server.listed = first.promise;
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.pages = [guide];
+  await saveWithRefusal("items.0.page");
+
+  server.listed = second.promise;
+  first.resolve(undefined);
+  await pass(500);
+  expect(server.lists).toBe(2);
+  expect(marked()).toEqual([]);
+
+  server.pages = [page, guide];
+  server.listed = null;
+  press("Save");
+  await pass(500);
+  expect(network.saves).toHaveLength(2);
+
+  second.resolve(undefined);
+  await pass(500);
+  expect(marked()).toEqual([]);
+});
+
+async function saveDuringFirstList(pages: Server["pages"], names: string[]) {
+  const first = Promise.withResolvers<undefined>();
+  server.pages = pages;
+  server.listed = first.promise;
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  for (const name of names) {
+    await renameGuideAndSave(name);
+  }
+
+  expect(network.saves).toHaveLength(names.length);
+  expect(server.lists).toBe(1);
+  server.pages = [page, guide];
+  server.listed = null;
+
+  return first;
+}
+
+test("keeps loading instead of calling a page gone until a list from after the accepted save arrives", async () => {
+  const first = await saveDuringFirstList([guide], ["Our guide"]);
+  const second = Promise.withResolvers<undefined>();
+  server.listed = second.promise;
+  first.resolve(undefined);
+  await pass(500);
+  expect(server.lists).toBe(2);
+  expect(marked()).toEqual([]);
+  expect(row(/— Team$/).getByText(/^Loading the page/)).toBeTruthy();
+
+  second.resolve(undefined);
+  await pass(500);
+  expect(row(/— Team$/).getByText("Team · /team")).toBeTruthy();
+  expect(row(/— Team$/).queryByText(/^Loading the page/)).toBeNull();
+});
+
+test("says that a list failed instead of calling a page gone when none from after the accepted save arrives", async () => {
+  const first = await saveDuringFirstList([guide], ["Our guide"]);
+  server.listStatus = 503;
+  first.resolve(undefined);
+  await pass(500);
+  expect(server.lists).toBe(2);
+  expect(marked()).toEqual([]);
+  expect(
+    row(/— Team$/).getByText(/^We couldn’t load the page’s title and address/),
+  ).toBeTruthy();
+
+  server.listStatus = 200;
+  await renameGuideAndSave("The guide");
+  expect(server.lists).toBe(3);
+  expect(row(/— Team$/).getByText("Team · /team")).toBeTruthy();
+});
+
+test.each([
+  ["once more when it lacks a linked page", [guide], 2],
+  ["only then when it has every linked page", [page, guide], 1],
+])(
+  "ten saves during the first list read the pages %s",
+  async (_, pages, lists) => {
+    const first = await saveDuringFirstList(
+      pages,
+      Array.from({ length: 10 }, (_item, index) => `Guide ${index + 1}`),
+    );
+
+    first.resolve(undefined);
+    await pass(500);
+    expect(server.lists).toBe(lists);
+    expect(row(/— Team$/).getByText("Team · /team")).toBeTruthy();
+  },
+);
+
+test("asks for no more pages once the editor is closed", async () => {
+  const first = Promise.withResolvers<undefined>();
+  server.pages = [page, guide];
+  server.listed = first.promise;
+
+  const editor = await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  await saveWithRefusal("items.0.page");
+  expect(server.lists).toBe(1);
+
+  await editor.leaveForGood();
+  first.resolve(undefined);
+  await pass(500);
+  expect(server.lists).toBe(1);
 });

@@ -18,6 +18,7 @@ import {
   SAVE_IN_PROGRESS,
   saveKeySchema,
   WEB_STUDIO_SAVE_KEY_HEADER,
+  WEB_STUDIO_RECEIPT_CHECKED_HEADER,
   WEB_STUDIO_ACKNOWLEDGED_AT_HEADER,
 } from "../save-key";
 import {
@@ -183,6 +184,9 @@ async function recordedDocument(
   }
 
   if (!receipt) {
+    req.responseHeaders ??= new Headers();
+    req.responseHeaders.set(WEB_STUDIO_RECEIPT_CHECKED_HEADER, "1");
+
     return null;
   }
 

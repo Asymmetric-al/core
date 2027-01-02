@@ -2,6 +2,11 @@ import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useEffect, useSyncExternalStore } from "react";
 import { z } from "zod";
 
+import {
+  SAVED_DOCUMENT_GONE,
+  SAVE_KEY_USED,
+  WEB_STUDIO_RECEIPT_CHECKED_HEADER,
+} from "../../../cms/save-key";
 import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 import {
   hasOpenText,
@@ -9,18 +14,22 @@ import {
   isTextUnsent,
 } from "./web-studio-open-text";
 
+import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
+import type { JsonBodyObject } from "../../../../lib/value-guards";
+
 export type SaveFailureCause = "connection" | "server";
 
 export type SaveStopReason =
+  | SaveFailureCause
+  | "fields"
+  | WebStudioRefusal
   | "access"
   | "locked"
   | "missing"
-  | "organization"
   | "refused"
   | "session"
   | "stale"
-  | "too_large"
-  | "website";
+  | "too_large";
 
 export type SaveOutcome =
   | { readonly kind: "none" }
@@ -37,6 +46,7 @@ export type SaveOutcome =
 
 export type SaveResult = {
   readonly acknowledged?: boolean;
+  readonly explicit?: boolean;
   readonly isUnknown: boolean;
   readonly outcome: SaveOutcome;
   readonly retryAfterMs: number;
@@ -53,6 +63,7 @@ export type SaveStatus = {
   readonly corrections: number;
   readonly decidedBy: number;
   readonly failures: number;
+  readonly lastExplicit: number;
   readonly hasUnconfirmedSave: boolean;
   readonly hasUnsentText: boolean;
   readonly inFlight: ReadonlyMap<number, string | null>;
@@ -75,6 +86,7 @@ const NEVER_SAVED: SaveStatus = {
   attempt: 0,
   corrections: 0,
   decidedBy: 0,
+  lastExplicit: 0,
   failures: 0,
   hasUnconfirmedSave: false,
   hasUnsentText: false,
@@ -161,12 +173,18 @@ const STOP_REASONS = new Map<number, SaveStopReason>([
   [423, "locked"],
 ]);
 
+export function saveStopReason(status: number): SaveStopReason {
+  return STOP_REASONS.get(status) ?? "refused";
+}
+
 export const fieldRefusalSchema = z
   .object({
     errors: z.array(
       z.object({
         data: z
-          .object({ errors: z.array(z.object({ path: z.string().min(1) })) })
+          .object({
+            errors: z.array(z.looseObject({ path: z.string().min(1) })),
+          })
           .nullable()
           .catch(null),
       }),
@@ -175,6 +193,34 @@ export const fieldRefusalSchema = z
   .refine(({ errors }) =>
     errors.some(({ data }) => data !== null && data.errors.length > 0),
   );
+
+const receiptRefusal = z.object({
+  errors: z
+    .array(
+      z.object({
+        data: z.object({
+          code: z.enum([
+            SAVE_KEY_USED.data.code,
+            SAVED_DOCUMENT_GONE.data.code,
+            "stale_document",
+          ]),
+        }),
+      }),
+    )
+    .min(1),
+});
+
+export function settlesRepeatedSave(
+  response: Response,
+  body: JsonBodyObject | null,
+) {
+  return (
+    response.status === 413 ||
+    response.headers.get(WEB_STUDIO_RECEIPT_CHECKED_HEADER) === "1" ||
+    receiptRefusal.safeParse(body).success ||
+    (response.status === 400 && fieldRefusalSchema.safeParse(body).success)
+  );
+}
 
 function readRetryAfter(header: string | null): number {
   if (!header) {
@@ -226,12 +272,10 @@ export function readSaveResult(
     return decided({ kind: "ended", noticed });
   }
 
-  const mismatch = refusal === "site_mismatch" ? "website" : "organization";
-
   return decided({
     kind: "stopped",
     noticed,
-    reason: noticed ? mismatch : (STOP_REASONS.get(status) ?? "refused"),
+    reason: noticed ? refusal : saveStopReason(status),
   });
 }
 
@@ -286,7 +330,9 @@ function spokenAfter(
   spoken: SaveStatus["spoken"],
 ): SaveStatus["spoken"] {
   if (kind === "saved") {
-    return spoken === "nothing" ? "nothing" : "recovered";
+    return spoken === "failing" || spoken === "stopped"
+      ? "recovered"
+      : "nothing";
   }
 
   return SPOKEN_AFTER[kind] ?? spoken;
@@ -295,13 +341,28 @@ function spokenAfter(
 function decide(
   current: SaveStatus,
   attempt: number,
-  { acknowledged, isUnknown, outcome: answered, retryAfterMs }: SaveResult,
+  {
+    acknowledged,
+    explicit,
+    isUnknown,
+    outcome: answered,
+    retryAfterMs,
+  }: SaveResult,
   canPause: boolean,
 ): SaveStatus {
-  const staysStopped =
-    isFinal(current.outcome) && !isFinal(answered) && answered.kind !== "saved";
+  let outcome = answered;
 
-  let outcome = staysStopped ? current.outcome : answered;
+  if (
+    isFinal(current.outcome) &&
+    (answered.kind === "retrying" || answered.kind === "invalid")
+  ) {
+    outcome = {
+      kind: "stopped",
+      noticed: false,
+      reason: answered.kind === "invalid" ? "fields" : answered.cause,
+    };
+  }
+
   const failures = outcome.kind === "retrying" ? current.failures + 1 : 0;
 
   const retry =
@@ -316,6 +377,7 @@ function decide(
   return {
     ...current,
     decidedBy: attempt,
+    lastExplicit: explicit ? attempt : current.lastExplicit,
     failures,
     isOutcomeUnknown:
       answered.kind !== "saved" &&
@@ -324,7 +386,10 @@ function decide(
       (isUnknown || current.isOutcomeUnknown),
     outcome,
     retry,
-    spoken: spokenAfter(outcome, current.spoken),
+    spoken:
+      explicit && outcome.kind === "saved"
+        ? "recovered"
+        : spokenAfter(outcome, current.spoken),
   };
 }
 
@@ -403,6 +468,7 @@ export function settleEarlierSave(key: string): void {
       failures: 0,
       hasUnconfirmedSave: false,
       isOutcomeUnknown: false,
+      outcome: { kind: "none" },
     });
   }
 }
@@ -506,6 +572,17 @@ export function isAnswerMissing(status: SaveStatus | null): boolean {
 
 export function isSaveUnsettled(status: SaveStatus | null): boolean {
   return (status?.inFlight.size ?? 0) > 0 || isAnswerMissing(status);
+}
+
+export function useUnconfirmedSave(key?: string) {
+  return useSyncExternalStore(
+    subscribe,
+    () =>
+      key
+        ? isAnswerMissing(readSaveStatus(key))
+        : [...statuses.values()].some(isAnswerMissing),
+    () => false,
+  );
 }
 
 export function useSaveStatus(key: string | null): SaveStatus | null {

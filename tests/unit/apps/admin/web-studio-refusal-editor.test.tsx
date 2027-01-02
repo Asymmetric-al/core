@@ -3,9 +3,11 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
 import {
   closeStudio,
   connectStudio,
+  disconnected,
   DOC,
   failed,
   held,
@@ -59,6 +61,27 @@ async function keepForm() {
   await pass(100);
   expect(notice()).toBeTruthy();
 }
+
+test("an overlapping form check cancels menu advice even though the failed save has no refusal", async () => {
+  const network = connectStudio();
+  await openStudioEditor({ collection: "navigation" });
+  type("label", "Main");
+  network.answers.push(disconnected);
+  const heard = observeAnnouncements();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(40);
+  expect(network.saves).toHaveLength(1);
+  await refuseFormCheck(network);
+  await pass(1500);
+  heard.disconnect();
+  expect(heard.messages).toEqual([
+    expect.stringContaining("a website that isn't open now"),
+  ]);
+  await keepForm();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await pass(1500);
+  expect(notice()).toBeNull();
+});
 
 test.each([
   { collection: "pages", name: "title", save: "Save Draft" },

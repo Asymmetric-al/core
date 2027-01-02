@@ -546,14 +546,16 @@ was deleted, choose a new destination or remove that link before publishing.
 
 ### Did my page get published?
 
-If a reply goes missing, leave the dialog open. Web Studio can retry the same confirmation up to three times before checking the result. In the dialog, **Try again** sends the same choice. After you close the dialog, **Try again** only checks the result. Reloading the editor in the same tab also checks once if Web Studio could save the question for this publisher. The tab keeps no page text or withdrawal reason.
+If a reply goes missing, Web Studio can retry the same confirmation up to three times before checking the result. In the dialog, **Try again** sends the same choice. After you close the dialog, **Check again** only checks the result. Reloading the editor in the same tab also checks once if Web Studio could save the question for this publisher. The tab keeps no page text or withdrawal reason.
 
 - **Published** means the release, media uses, published version and audit entry were committed together. A later publication or withdrawal can change what visitors see. Check the page and its menu separately.
 - **Withdrawn** confirms the withdrawal of that particular version. A later version stays published.
 - If the published version changed while you were deciding, review it and the latest save before confirming again. An expired, unfinished confirmation also needs a fresh decision.
-- If Web Studio cannot confirm the result, check the connection and use **Try again**. Avoid starting another publication to test the connection. If a publish rolled back and its reply was lost, the pending confirmation can leave a reload showing “couldn’t confirm” for up to five minutes.
+- If every reply says the server is busy, the attempt is over. You can use **Publish now** or **Withdraw now** again.
+- If Web Studio cannot confirm the result, check your connection and choose **Check again** outside the dialog. A publish or withdrawal can take up to five minutes from the last submission to appear. If your access changed, reload the same tab after you regain access.
+- While you wait, you can still choose **Withdraw** for a live page or menu. Review the version and enter a new reason. Web Studio checks that version before withdrawing it. If the reply goes missing, **Check again** now checks this withdrawal.
 
-Support can check the website, document, language, approximate time and confirmation key with the original publisher. The read-only `POST /web-studio/api/web-studio/publish-result` checks current publishing rights. It takes `siteId` and `requestKey`. For a withdrawal, use the expected release ID as the key and set `withdrawal` to true. A missing result means no completed action was found for this publisher. A 503 leaves the question open. Compare the returned release IDs with the current published versions and the publication or withdrawal audit entry. Keep names, page text and withdrawal reasons out of support logs.
+Support can check the website, document, language, approximate time and confirmation key with the original publisher. The read-only `POST /web-studio/api/web-studio/publish-result` checks current publishing rights. It takes `siteId` and `requestKey`. For a withdrawal, use the expected release ID as the key and set `withdrawal` to true. A missing result means no completed action was found for this publisher. Check again after five minutes from the latest submission. A 503 from the result check leaves the question open. Compare the returned release IDs with the current published versions and the publication or withdrawal audit entry. Keep names, page text and withdrawal reasons out of support logs.
 
 ### Phase 22 D17 certification note
 

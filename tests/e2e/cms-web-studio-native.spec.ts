@@ -544,11 +544,8 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await expect(opener).toBeFocused();
       await expect(editor.locator("[data-lexical-decorator]")).toHaveCount(0);
 
-      const announcement = page.locator(
-        '[data-ui-sdk-announcer][aria-live="polite"]',
-      );
-
-      await expect(announcement).toHaveText("Choice cancelled.");
+      const announcer = '[data-ui-sdk-announcer][aria-live="polite"]';
+      await expect(drawer.locator(announcer)).toHaveText("Choice cancelled.");
 
       await page.route(
         "**/web-studio/api/web-studio/media/answers",
@@ -607,7 +604,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await expect(drawer).toBeHidden();
       await expect(editor.locator("[data-lexical-decorator]")).toHaveCount(1);
       await expect(editor).toBeFocused();
-      await expect(announcement).toHaveText("Picture added.");
+      await expect(page.locator(announcer)).toHaveText("Picture added.");
     } finally {
       await deleteNativeDraftIfCreated(page, id);
     }

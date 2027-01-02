@@ -189,11 +189,8 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
   }
 
   it("keeps the published addresses of renamed pages through both upgrades and publication", async () => {
-    const core = (prefix: string) =>
-      readFileSync(
-        `supabase/migrations/${prefix}20270357366793_al1354_page_tree.sql`,
-        "utf-8",
-      )
+    const core = (prefix: string, name = "20270357366793_al1354_page_tree") =>
+      readFileSync(`supabase/migrations/${prefix}${name}.sql`, "utf-8")
         .replace(/^BEGIN;$/m, "")
         .replace(/^COMMIT;$/m, "");
 
@@ -210,7 +207,9 @@ describe.skipIf(!ADMIN_URL)("Publishing a branch", () => {
       throw new Error("Missing page migration");
     }
 
+    const largeMoves = "20270357366923_al1354_large_moves";
     await db.query(down);
+    await db.query(core("rollback_", largeMoves));
     await db.query(core("rollback_"));
 
     const live = new Map<string, string>([

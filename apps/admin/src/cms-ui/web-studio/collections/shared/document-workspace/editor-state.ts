@@ -1,17 +1,18 @@
 import { z } from "zod";
 
 import { isNumber, isString } from "../../../../../../lib/value-guards";
-import { LOST_ANSWER_MESSAGE } from "../../../../../cms/stale-document";
+import {
+  describeSaveProblem,
+  KEEP_THEN_RELOAD,
+} from "../../../shell/web-studio-save-message";
 import {
   givingOffLabel,
   NOT_SHOWN_LABEL,
   UNCHECKED_LABEL,
 } from "../page-publication-badge";
 
-import type {
-  SaveOutcome,
-  SaveStopReason,
-} from "../../../shell/web-studio-save-status";
+import type { SaveProblem } from "../../../shell/web-studio-save-message";
+import type { SaveOutcome } from "../../../shell/web-studio-save-status";
 import type { JsonBodyObject } from "../../../../../../lib/value-guards";
 import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
 
@@ -40,6 +41,7 @@ export type CoreReleaseHeadStatus =
 
 export type NativeDocumentPrimaryStateInput = {
   backgroundProcessing: boolean;
+  createProblem?: SaveProblem | null;
   coreHead?: CoreReleaseHeadState | null;
   coreHeadStatus?: CoreReleaseHeadStatus;
   documentId: string | null;
@@ -354,24 +356,10 @@ function resolvePublicationState(
   return resolvePublicationDecision(input).state;
 }
 
-const KEEP_THEN_RELOAD = "Copy anything you want to keep, then reload.";
-const SAVE_AGAIN = "Save again to keep them.";
-
-const STOP_REASON_TEXT: Record<SaveStopReason, string> = {
-  access: "You don't have access to save this.",
-  locked: "Someone else is editing this.",
-  missing: "This is no longer here.",
-  organization: "This page belongs to another organization.",
-  refused: "The server refused this save.",
-  session: "Your session ended before your latest changes were saved.",
-  stale: "Autosave stopped because a newer version was saved somewhere else.",
-  too_large: "This is too large to save.",
-  website: "This page is for a website that isn't open now.",
-};
-
 type SaveStateInput = Pick<
   NativeDocumentPrimaryStateInput,
   | "hasDrafts"
+  | "modified"
   | "isValid"
   | "saveOutcome"
   | "saveOutcomeUnknown"
@@ -380,27 +368,30 @@ type SaveStateInput = Pick<
 >;
 
 export function describeStoppedSave({
+  modified,
   saveOutcome,
   saveOutcomeUnknown,
   saveRefused,
-}: Pick<SaveStateInput, "saveOutcome" | "saveOutcomeUnknown" | "saveRefused">):
-  | string
-  | null {
-  if (saveOutcome?.kind === "ended") {
-    return `Your session has ended. ${KEEP_THEN_RELOAD}`;
-  }
-
-  if (saveOutcome?.kind !== "stopped" && !saveRefused) {
+}: Pick<
+  SaveStateInput,
+  "modified" | "saveOutcome" | "saveOutcomeUnknown" | "saveRefused"
+>) {
+  if (
+    saveOutcome?.kind !== "ended" &&
+    saveOutcome?.kind !== "stopped" &&
+    !saveRefused
+  ) {
     return null;
   }
 
   const reason = saveOutcome?.kind === "stopped" ? saveOutcome.reason : "stale";
 
-  if (reason === "stale" && saveOutcomeUnknown) {
-    return LOST_ANSWER_MESSAGE;
-  }
-
-  return `${STOP_REASON_TEXT[reason]} ${reason === "session" ? SAVE_AGAIN : KEEP_THEN_RELOAD}`;
+  return describeSaveProblem({
+    action: "save",
+    reason: saveOutcome?.kind === "ended" ? "no_session" : reason,
+    unconfirmed: Boolean(saveOutcomeUnknown),
+    atRisk: modified,
+  });
 }
 
 export function needsFixes({
@@ -411,31 +402,22 @@ export function needsFixes({
   return (submitted && !isValid) || saveOutcome?.kind === "invalid";
 }
 
-export const SAVE_PAUSED_MESSAGE =
-  "We couldn’t confirm your save. Autosave is paused. Keep this page open.";
+function describeFailingSave(input: SaveStateInput) {
+  const { saveOutcome } = input;
 
-function describeFailingSave(input: SaveStateInput): string | null {
-  if (needsFixes(input)) {
+  if (
+    needsFixes(input) ||
+    (saveOutcome?.kind !== "paused" && saveOutcome?.kind !== "retrying")
+  ) {
     return null;
   }
 
-  if (input.saveOutcome?.kind === "paused") {
-    return SAVE_PAUSED_MESSAGE;
-  }
-
-  if (input.saveOutcome?.kind !== "retrying") {
-    return null;
-  }
-
-  if (input.saveOutcome.cause === "connection") {
-    return input.hasDrafts
-      ? "No connection. We'll keep trying. Keep this page open."
-      : "Your changes are not saved. Check your connection, then save again.";
-  }
-
-  return input.hasDrafts
-    ? "The server didn't respond. We'll keep trying. Keep this page open."
-    : "Your changes are not saved. The server didn't respond. Save again in a moment.";
+  return describeSaveProblem({
+    action: input.hasDrafts ? "autosave" : "save",
+    reason: saveOutcome.kind === "paused" ? "paused" : saveOutcome.cause,
+    unconfirmed: Boolean(input.saveOutcomeUnknown),
+    atRisk: input.modified,
+  });
 }
 
 function resolveAutosaveState(
@@ -452,13 +434,21 @@ function resolveAutosaveState(
   const stopped = describeStoppedSave(input);
 
   if (stopped) {
-    return { description: stopped, label: "Stopped", tone: "danger" };
+    return {
+      description: stopped.description,
+      label: "Stopped",
+      tone: "danger",
+    };
   }
 
   const failing = describeFailingSave(input);
 
   if (failing) {
-    return { description: failing, label: "Not saved", tone: "danger" };
+    return {
+      description: failing.description,
+      label: failing.label,
+      tone: "danger",
+    };
   }
 
   if (needsFixes(input)) {
@@ -538,6 +528,12 @@ function resolvePreviewState(
 export function resolveNativeDocumentPrimaryState(
   input: NativeDocumentPrimaryStateInput,
 ): NativeDocumentPrimaryState {
+  if (input.createProblem && !input.processing) {
+    const { description, label } = describeSaveProblem(input.createProblem);
+
+    return { description, label, tone: "danger" };
+  }
+
   const stopped = describeStoppedSave(input);
 
   if (stopped) {
@@ -545,8 +541,8 @@ export function resolveNativeDocumentPrimaryState(
       description:
         input.saveRefused && !input.saveOutcomeUnknown
           ? `A newer version was saved somewhere else after you opened this. ${KEEP_THEN_RELOAD}`
-          : stopped,
-      label: "Not saved",
+          : stopped.description,
+      label: stopped.label,
       tone: "danger",
     };
   }
@@ -594,7 +590,11 @@ export function resolveNativeDocumentPrimaryState(
   const failing = describeFailingSave(input);
 
   if (failing) {
-    return { description: failing, label: "Not saved", tone: "danger" };
+    return {
+      description: failing.description,
+      label: failing.label,
+      tone: "danger",
+    };
   }
 
   if (input.backgroundProcessing) {
@@ -607,8 +607,15 @@ export function resolveNativeDocumentPrimaryState(
 
   if (needsFixes(input)) {
     return {
-      description: "Some fields need fixing before this can save.",
-      label: "Needs fixes",
+      description: input.saveOutcomeUnknown
+        ? describeSaveProblem({
+            action: "save",
+            reason: "fields",
+            unconfirmed: true,
+            atRisk: input.modified,
+          }).description
+        : "Some fields need fixing before this can save.",
+      label: input.saveOutcomeUnknown ? "Save unconfirmed" : "Needs fixes",
       tone: "danger",
     };
   }

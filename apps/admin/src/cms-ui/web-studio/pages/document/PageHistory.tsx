@@ -28,11 +28,15 @@ import {
 import {
   isWebStudioRefusal,
   WEB_STUDIO_REFUSAL_HEADER,
-  WEB_STUDIO_REFUSAL_MESSAGES,
 } from "../../../../cms/auth/web-studio-refusal";
 import { historyNameInSentence } from "../../../../cms/page-history-name";
 import { useWebStudioRefusalNotice } from "../../shell/web-studio-refusal-notice";
-import { readSaveStatus } from "../../shell/web-studio-save-status";
+import { saveAdvice } from "../../shell/web-studio-save-message";
+import {
+  readSaveStatus,
+  saveStopReason,
+  useSaveStatus,
+} from "../../shell/web-studio-save-status";
 import { sameInstant } from "../../../../cms/stale-document";
 import { Link, usePathname } from "../../routing";
 import { versionsDocumentId } from "../../shell/web-studio-document-save";
@@ -106,7 +110,22 @@ const refusal = z.object({
   ),
 });
 
-async function restoreProblem(response: Response) {
+async function restoreProblem(
+  response: Response,
+  unconfirmed: boolean,
+  busy: boolean,
+) {
+  const message = saveAdvice({
+    action: "restore",
+    atRisk: false,
+    reason: busy ? "server" : saveStopReason(response.status),
+    unconfirmed,
+  });
+
+  if (unconfirmed || busy) {
+    return message;
+  }
+
   if (response.status === 400) {
     const result = refusal.safeParse((await readJsonBody(response)).body);
     const field = result.data?.errors[0]?.data?.errors[0]?.message;
@@ -132,7 +151,7 @@ async function restoreProblem(response: Response) {
     return "Sign in again to restore this version.";
   }
 
-  return "We couldn’t confirm the restore. Choose Restore as a new draft again to check it.";
+  return message;
 }
 
 function focusReload(button: HTMLButtonElement | null) {
@@ -154,6 +173,7 @@ function RestoreDraft({
   const [changed, setChanged] = useState(false);
   const key = loadedSaveKey("pages", id);
   const openRefusal = useWebStudioRefusalNotice();
+  const status = useSaveStatus(key);
 
   if (error === openRefusal) {
     setError("");
@@ -179,16 +199,22 @@ function RestoreDraft({
       );
 
       if (!response.ok) {
-        const status = readSaveStatus(key);
+        const result = readSaveStatus(key);
         const reason = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
 
         if (isWebStudioRefusal(reason)) {
           setError(reason);
         } else if (
           !readLoadedSave(key)?.conflict &&
-          !(status?.outcome.kind === "retrying" && status.hasUnconfirmedSave)
+          !(result?.outcome.kind === "retrying" && result.hasUnconfirmedSave)
         ) {
-          setError(await restoreProblem(response));
+          setError(
+            await restoreProblem(
+              response,
+              Boolean(result?.hasUnconfirmedSave),
+              result?.outcome.kind === "retrying",
+            ),
+          );
         }
 
         return;
@@ -197,7 +223,12 @@ function RestoreDraft({
       loadDocument(documentUrl(id), { replace: true });
     } catch {
       setError(
-        "We couldn’t confirm the restore. Choose Restore as a new draft again to check it.",
+        saveAdvice({
+          action: "restore",
+          reason: "connection",
+          unconfirmed: true,
+          atRisk: false,
+        }),
       );
     } finally {
       setSaving(false);
@@ -247,7 +278,12 @@ function RestoreDraft({
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {isWebStudioRefusal(error)
-            ? WEB_STUDIO_REFUSAL_MESSAGES[error]
+            ? saveAdvice({
+                action: "restore",
+                reason: error,
+                unconfirmed: Boolean(status?.hasUnconfirmedSave),
+                atRisk: false,
+              })
             : error}
         </p>
       ) : null}
