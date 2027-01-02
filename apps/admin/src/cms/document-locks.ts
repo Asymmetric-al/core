@@ -364,7 +364,7 @@ async function keepOwnLock(
     return;
   }
 
-  const leavePlace = await takeSavePlace(req.payload.db);
+  const leavePlace = await takeSavePlace(req.payload);
   let hasLeft = false;
 
   try {

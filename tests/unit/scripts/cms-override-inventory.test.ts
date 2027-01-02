@@ -80,6 +80,14 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
     expect(failures[0]?.message).toMatch(/listed 1, found 2/);
   });
 
+  it("allows the queue of the saves to name the adapter once, and fails a read there", () => {
+    const place = "const places = payload.db[PLACES];\n";
+    const file = "apps/admin/src/cms/payload-save-queue.ts";
+    expect(judge(file, place)).toEqual([]);
+    const failures = judge(file, `${place}payload.db.find({});\n`);
+    expect(failures[0]?.message).toMatch(/listed 1, found 2/);
+  });
+
   it("allows the qualification lock and rejects a fifth direct database site", () => {
     const file = "scripts/cms/lib/payload-qualification-body.mjs";
     const source = readFileSync(path.resolve(file), "utf-8");

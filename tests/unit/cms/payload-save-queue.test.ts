@@ -119,7 +119,7 @@ describe("saves leave one Payload connection free for the reads they wait on", (
     const db = keepOneConnectionForReads({ ...driver }, { max: 2 });
 
     const first = String(await db.beginTransaction());
-    const check = takeSavePlace(db);
+    const check = takeSavePlace({ db });
     const second = db.beginTransaction();
     await db.commitTransaction(first);
     const leave = await check;

@@ -64,10 +64,10 @@ function createPlaces(count: number, longestWaitMs: number) {
   };
 }
 
-export async function takeSavePlace(
-  adapter: SaveTransactions & { [PLACES]?: Places },
-): Promise<() => void> {
-  const places = adapter[PLACES];
+export async function takeSavePlace(payload: {
+  db: SaveTransactions & { [PLACES]?: Places };
+}): Promise<() => void> {
+  const places = payload.db[PLACES];
   await places?.take();
 
   return () => places?.giveBack();
