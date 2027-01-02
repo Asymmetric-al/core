@@ -23,6 +23,12 @@
 | `private.offboarding_manifest(public.tenant_offboarding_exports)`                        | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_omitted_columns(text)`                                              | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_reason(text)`                                                       | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_ordinary_pictures(uuid)`                                            | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_care_tasks(uuid)`                                                   | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_row_filter(text)`                                                   | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_folders(uuid)`                                                      | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_key_refusal(uuid, text, text)`                                      | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_refused_file(text, text, text)`                                     | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_rows_page(text, uuid, jsonb)`                                       | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_sources()`                                                          | INVOKER  | `postgres` (owner)                  |
 | `private.password_proof_is_recent()`                                                     | INVOKER  | `postgres` (owner)                  |
@@ -34,5 +40,6 @@ Each `platform` command first checks the operator list and the second factor. It
 runs as the caller and adds no right.
 `read_offboarding_export_for_download` is the one function here that a person who is not an operator
 may use. It answers only the recipient the export names, while the export is `ready` and the
-organization `closed`, after a password sign-in of the last ten minutes. Everyone else gets nothing.
+organization `closed`, after a password sign-in of the last ten minutes, and never to a login that
+is banned or deleted. Everyone else gets nothing.
 It checks no membership, because a closed organization admits none.

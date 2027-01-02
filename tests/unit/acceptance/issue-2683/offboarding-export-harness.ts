@@ -121,8 +121,8 @@ export class OffboardingWorld {
       }
 
       await this.store(
-        "cms-media",
-        `${this.uuid(tenant)}/${"deep/".repeat(40)}sp\u00E9cial.webp`,
+        "email-assets",
+        `email-assets/${this.uuid(tenant)}/${"deep/".repeat(40)}sp\u00E9cial.webp`,
         `${name} deep picture`,
       );
     }
@@ -133,7 +133,7 @@ export class OffboardingWorld {
     );
   }
 
-  private async store(bucket: string, key: string, text: string) {
+  async store(bucket: string, key: string, text: string) {
     await this.db.query(
       "insert into storage.objects (bucket_id, name) values ($1, $2)",
       [bucket, key],
@@ -307,8 +307,8 @@ export class OffboardingWorld {
     );
   }
 
-  async started(session: string): Promise<ExportAnswer> {
-    const response = await this.start(session);
+  async started(session: string, body: JsonObject = {}): Promise<ExportAnswer> {
+    const response = await this.start(session, body);
 
     if (response.status !== 201) {
       throw new Error(`The export did not start: ${await response.text()}`);

@@ -3,7 +3,11 @@ import { createHash } from "node:crypto";
 import type { z } from "zod";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
-import { TENANT_EXPORT_BUCKET } from "../../storage/tenant-export-store";
+import {
+  exportKeyRefusal,
+  TENANT_EXPORT_BUCKET,
+} from "../../storage/tenant-export-key";
+import type { ExportKeyRefusal } from "../../storage/tenant-export-key";
 import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
 import {
@@ -32,6 +36,7 @@ interface StepResult {
   sha256?: string;
   byteSize?: number;
   files?: (
+    | { refused: ExportKeyRefusal }
     | { missing: true }
     | { missing: false; sha256: string; byteSize: number }
   )[];
@@ -80,11 +85,27 @@ async function storeRows({ storage }: StepRun, step: StepOf<"rows">) {
   return { sha256: step.sha256, byteSize: step.byteSize };
 }
 
-async function measureFiles({ storage }: StepRun, step: StepOf<"files">) {
+async function measureFiles(
+  { storage }: StepRun,
+  step: StepOf<"files">,
+  tenantId: string,
+) {
   const files: NonNullable<StepResult["files"]> = [];
 
-  for (const { bucket, key } of step.files) {
-    const body = await storage.read(bucket, key);
+  for (const file of step.files) {
+    if ("refused" in file) {
+      files.push({ refused: file.refused });
+      continue;
+    }
+
+    const refused = exportKeyRefusal(tenantId, file.bucket, file.key);
+
+    if (refused) {
+      files.push({ refused });
+      continue;
+    }
+
+    const body = await storage.read(file.bucket, file.key, tenantId);
     files.push(
       body
         ? { missing: false, ...(await measureBytes(body)) }
@@ -186,6 +207,7 @@ async function storeArchive(
     const stored = await run.storage.read(
       TENANT_EXPORT_BUCKET,
       step.storageKey,
+      step.manifest.tenantId,
     );
 
     const found = stored ? await measureBytes(stored) : null;
@@ -207,6 +229,7 @@ async function storeArchive(
 async function carryOut(
   run: StepRun,
   step: OffboardingStep,
+  tenantId: string,
 ): Promise<StepResult | null> {
   switch (step.kind) {
     case "rows": {
@@ -214,7 +237,7 @@ async function carryOut(
     }
 
     case "files": {
-      return await measureFiles(run, step);
+      return await measureFiles(run, step, tenantId);
     }
 
     case "archive": {
@@ -232,7 +255,7 @@ async function carryOut(
 export async function runOffboardingStep(run: StepRun) {
   const { client, exportId } = run;
 
-  const { status, step } = commandAnswer(
+  const { status, tenantId, step } = commandAnswer(
     await client.rpc("claim_tenant_offboarding_step", {
       p_export_id: exportId,
     }),
@@ -243,7 +266,7 @@ export async function runOffboardingStep(run: StepRun) {
     return { status, step: null };
   }
 
-  const result = await carryOut(run, step);
+  const result = await carryOut(run, step, tenantId);
 
   if (!result) {
     return await runOffboardingStep(run);

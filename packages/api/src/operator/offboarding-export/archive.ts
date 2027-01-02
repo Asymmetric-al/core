@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { TENANT_EXPORT_BUCKET } from "../../storage/tenant-export-store";
+import { TENANT_EXPORT_BUCKET } from "../../storage/tenant-export-key";
 import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
 import type { OffboardingEntry, OffboardingManifest } from "./contract";
@@ -14,7 +14,7 @@ interface ArchiveMember {
   path: string;
   byteSize: number;
   sha256: string;
-  source: Uint8Array | { bucket: string; key: string };
+  source: Uint8Array | { bucket: string; key: string; tenantId: string };
 }
 
 export class ArchiveSourceChangedError extends Error {
@@ -94,6 +94,8 @@ export function planArchive(
   const members = new Map<string, ArchiveMember>();
   const rows: object[] = [];
   const files: object[] = [];
+  const refusedFiles: object[] = [];
+  const { tenantId } = manifest;
 
   for (const entry of entries) {
     if (entry.kind === "rows") {
@@ -104,12 +106,21 @@ export function planArchive(
         path,
         byteSize,
         sha256,
-        source: { bucket: TENANT_EXPORT_BUCKET, key: entry.storageKey },
+        source: {
+          bucket: TENANT_EXPORT_BUCKET,
+          key: entry.storageKey,
+          tenantId,
+        },
       });
       continue;
     }
 
     for (const file of entry.files) {
+      if ("refused" in file) {
+        refusedFiles.push(file);
+        continue;
+      }
+
       if (file.missing) {
         files.push(file);
         continue;
@@ -122,13 +133,13 @@ export function planArchive(
         path,
         byteSize,
         sha256,
-        source: { bucket, key },
+        source: { bucket, key, tenantId },
       });
     }
   }
 
   const contents = Buffer.from(
-    `${JSON.stringify({ ...manifest, rows, files }, null, 2)}\n`,
+    `${JSON.stringify({ ...manifest, rows, files, refusedFiles }, null, 2)}\n`,
   );
 
   return [
@@ -152,7 +163,8 @@ async function* memberBytes(
     return;
   }
 
-  const body = await storage.read(member.source.bucket, member.source.key);
+  const { bucket, key, tenantId } = member.source;
+  const body = await storage.read(bucket, key, tenantId);
 
   if (!body) {
     throw new ArchiveSourceChangedError(`${member.path} is no longer stored`);

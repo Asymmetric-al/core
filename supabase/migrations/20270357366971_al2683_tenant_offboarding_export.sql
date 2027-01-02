@@ -24,9 +24,19 @@
 --
 -- What an archive holds: every public table with a tenant_id, the organization's own row,
 -- and every cms table that names the organization itself or through its parent document.
--- Link verifiers, sealed credentials and the mail provider key are left out by column
--- (private.offboarding_omitted_columns). Sealed Member Care files are left out because
--- their case rows are in private. Nothing here deletes a row or an object.
+-- Nothing here deletes a row or an object. What it leaves out of every organization, and
+-- names in every manifest whether or not the organization has any:
+--   Member Care, ordinary and sealed: its tables, the pictures of its notes, the tasks made
+--     from it, and mail that moved into it or is not sorted yet. An organization's own
+--     administrators cannot read these, so an export cannot hand them over
+--     (private.offboarding_sources, offboarding_row_filter and offboarding_files_page);
+--   what a payment or mail provider sent, whole or by column;
+--   link verifiers, sealed credentials and the mail provider key, by column
+--     (private.offboarding_omitted_columns).
+--
+-- Storage is read with the service key, which no policy limits. So a stored key is asked for
+-- only when it is plain and inside the organization's own folder
+-- (private.offboarding_key_refusal). Any other is recorded as refused, by its digest.
 --
 -- Locks: SHARE ROW EXCLUSIVE on public.tenants and auth.users, for the foreign keys. Each
 -- wait is at most five seconds.
@@ -64,6 +74,7 @@ CREATE TABLE public.tenant_offboarding_exports (
   row_count bigint NOT NULL DEFAULT 0,
   file_count bigint NOT NULL DEFAULT 0,
   missing_file_count bigint NOT NULL DEFAULT 0,
+  refused_file_count bigint NOT NULL DEFAULT 0,
   archive_storage_key text,
   archive_sha256 text
     CONSTRAINT tenant_offboarding_exports_digest_form CHECK (archive_sha256 ~ '^[0-9a-f]{64}$'),
@@ -187,11 +198,129 @@ COMMENT ON FUNCTION private.offboarding_cms_scope(oid, text, integer) IS
   'How a cms table names its organization: by itself, or through its parent document. NULL '
   'for a table that belongs to no organization.';
 
+CREATE FUNCTION private.offboarding_ordinary_pictures(p_tenant_id uuid)
+RETURNS TABLE (asset_id uuid, content_hash text, generation text)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT a.id, a.content_hash, COALESCE(a.generation, '')
+    FROM public.media_assets AS a
+   WHERE a.tenant_id = p_tenant_id AND a.care_purpose IS NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM public.media_uses AS u
+        WHERE u.tenant_id = a.tenant_id AND u.asset_id = a.id
+          AND (u.care_activity_id IS NOT NULL OR u.care_private_note_id IS NOT NULL));
+$$;
+
+COMMENT ON FUNCTION private.offboarding_ordinary_pictures(uuid) IS
+  'The pictures of an organization that were neither uploaded for Member Care nor used in it. '
+  'An offboarding export holds these and no others.';
+
+CREATE FUNCTION private.offboarding_care_tasks(p_tenant_id uuid)
+RETURNS TABLE (task_id uuid)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT t.id
+    FROM public.mission_control_tasks AS t
+   WHERE t.tenant_id = p_tenant_id
+     AND (pg_catalog.starts_with(t.source_module, 'member_care')
+       OR pg_catalog.starts_with(t.issue_type, 'member_care'))
+  UNION
+  SELECT i.task_id
+    FROM public.mission_control_attention_items AS i
+   WHERE i.tenant_id = p_tenant_id AND i.task_id IS NOT NULL
+     AND pg_catalog.starts_with(i.issue_type, 'member_care');
+$$;
+
+COMMENT ON FUNCTION private.offboarding_care_tasks(uuid) IS
+  'The tasks an organization made from Member Care. Their titles name a person in care.';
+
+CREATE FUNCTION private.offboarding_row_filter(p_source_name text)
+RETURNS text
+LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT f.filter_sql
+    FROM (VALUES
+      ('public.media_assets',
+       't.id IN (SELECT o.asset_id FROM private.offboarding_ordinary_pictures($1) AS o)'),
+      ('public.media_uses',
+       't.asset_id IN (SELECT o.asset_id FROM private.offboarding_ordinary_pictures($1) AS o)'),
+      ('public.media_storage_generations',
+       '(t.content_hash, t.generation) IN (
+          SELECT o.content_hash, o.generation FROM private.offboarding_ordinary_pictures($1) AS o)'),
+      ('public.media_purge_claims',
+       '(t.asset_id IN (SELECT o.asset_id FROM private.offboarding_ordinary_pictures($1) AS o)
+         OR t.generation_id IN (
+           SELECT g.id FROM public.media_storage_generations AS g
+             JOIN private.offboarding_ordinary_pictures($1) AS o USING (content_hash, generation)
+            WHERE g.tenant_id = $1))'),
+      ('public.mission_control_tasks',
+       't.id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c)'),
+      ('public.mission_control_task_comments',
+       't.task_id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c)'),
+      ('public.mission_control_task_links',
+       't.task_id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c)
+        AND NOT pg_catalog.starts_with(t.record_type, ''member_care'')'),
+      ('public.mission_control_task_events',
+       't.task_id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c)'),
+      ('public.mission_control_task_reminders',
+       't.task_id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c)'),
+      ('public.mission_control_attention_items',
+       'NOT pg_catalog.starts_with(t.issue_type, ''member_care'')
+        AND (t.task_id IS NULL
+          OR t.task_id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c))'),
+      ('public.mission_control_automation_activity_logs',
+       'pg_catalog.strpos(t::text, ''member_care'') = 0
+        AND NOT t.created_tasks OPERATOR(pg_catalog.&&)
+          ARRAY(SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c)'),
+      ('public.email_inbound_messages',
+       't.withdrawn_at IS NULL AND t.body_retrieval_status NOT IN (''pending'', ''processing'')'),
+      ('public.support_inbound_routing_reviews',
+       't.inbound_email_id IN (
+          SELECT m.id FROM public.email_inbound_messages AS m
+           WHERE m.tenant_id = $1 AND m.withdrawn_at IS NULL
+             AND m.body_retrieval_status NOT IN (''pending'', ''processing''))'),
+      ('public.workflow_dispatch_requests',
+       '(t.subject_type IS DISTINCT FROM ''email_inbound_message'' OR t.subject_id IN (
+          SELECT m.id::text FROM public.email_inbound_messages AS m
+           WHERE m.tenant_id = $1 AND m.withdrawn_at IS NULL
+             AND m.body_retrieval_status NOT IN (''pending'', ''processing'')))
+        AND t.id NOT IN (
+          SELECT d.id FROM public.email_inbound_messages AS m
+           CROSS JOIN LATERAL (VALUES (m.initial_dispatch_request_id), (m.routing_failure_dispatch_id)) AS d (id)
+           WHERE m.tenant_id = $1 AND d.id IS NOT NULL
+             AND (m.withdrawn_at IS NOT NULL OR m.body_retrieval_status IN (''pending'', ''processing'')))'),
+      ('public.email_send_logs',
+       '(t.purpose IS DISTINCT FROM ''support_reply'' OR t.id IN (
+          SELECT r.outbound_send_log_id FROM public.support_messages AS r WHERE r.tenant_id = $1))'),
+      ('public.email_events',
+       '(t.resend_message_id IS NULL OR t.resend_message_id NOT IN (
+          SELECT l.resend_message_id FROM public.email_send_logs AS l
+           WHERE l.tenant_id = $1 AND l.resend_message_id IS NOT NULL AND l.purpose = ''support_reply''
+             AND NOT EXISTS (
+               SELECT 1 FROM public.support_messages AS r
+                WHERE r.tenant_id = l.tenant_id AND r.outbound_send_log_id = l.id)))'),
+      ('public.communication_events',
+       '(t.email_send_log_id IS NULL OR t.email_send_log_id NOT IN (
+          SELECT l.id FROM public.email_send_logs AS l
+           WHERE l.tenant_id = $1 AND l.purpose = ''support_reply''
+             AND NOT EXISTS (
+               SELECT 1 FROM public.support_messages AS r
+                WHERE r.tenant_id = l.tenant_id AND r.outbound_send_log_id = l.id)))')
+    ) AS f (source_name, filter_sql)
+   WHERE f.source_name = p_source_name;
+$$;
+
+COMMENT ON FUNCTION private.offboarding_row_filter(text) IS
+  'The rows an offboarding export keeps of an ordinary table that also holds traces of Member '
+  'Care. $1 is the organization. A conversation that moved to sealed care leaves a withdrawn '
+  'message, and a reply log no support message names. NULL where a table needs no filter.';
+
 CREATE FUNCTION private.offboarding_sources()
 RETURNS TABLE (source_name text, table_id oid, scope_sql text)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
 AS $$
-  SELECT n.nspname || '.' || c.relname, c.oid, s.scope_sql
+  SELECT n.nspname || '.' || c.relname, c.oid,
+         s.scope_sql || COALESCE(' AND ' || private.offboarding_row_filter(n.nspname || '.' || c.relname), '')
     FROM pg_catalog.pg_class AS c
     JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
    CROSS JOIN LATERAL (
@@ -207,13 +336,16 @@ AS $$
    WHERE n.nspname IN ('public', 'cms')
      AND c.relkind IN ('r', 'p')
      AND NOT c.relispartition
-     AND NOT (n.nspname = 'public' AND c.relname = 'tenant_offboarding_exports')
+     AND NOT (n.nspname = 'public'
+       AND c.relname IN ('tenant_offboarding_exports', 'stripe_raw_events', 'stripe_connect_events'))
+     AND c.relname !~ '^(member|sealed)_care(_|$)'
      AND s.scope_sql IS NOT NULL;
 $$;
 
 COMMENT ON FUNCTION private.offboarding_sources() IS
   'The tables an offboarding export reads and the predicate that keeps each to one '
-  'organization ($1). Read from the catalog, so a new tenant table is never forgotten.';
+  'organization ($1). Read from the catalog, so a new tenant table is never forgotten. Member '
+  'Care tables and raw payment provider events are never among them.';
 
 CREATE FUNCTION private.offboarding_omitted_columns(p_source_name text)
 RETURNS text[]
@@ -222,14 +354,26 @@ AS $$
   SELECT COALESCE(pg_catalog.array_agg(o.column_name ORDER BY o.column_name COLLATE "C"), '{}')
     FROM (VALUES
       ('public.account_claim_requests', 'token_sha256'),
+      ('public.donation_saga_outbox', 'gateway_response'),
+      ('public.donation_saga_outbox', 'request_params'),
+      ('public.email_events', 'raw_event'),
+      ('public.email_inbound_messages', 'payload'),
       ('public.legacy_account_invitations', 'link_token_sha256'),
       ('public.membership_invitations', 'selector'),
       ('public.membership_invitations', 'verifier_digest'),
+      ('public.missionaries', 'health_signals'),
+      ('public.missionaries', 'health_status'),
+      ('public.missionaries', 'last_check_in'),
+      ('public.missionaries', 'manual_attention'),
+      ('public.payment_event_cases', 'provider_object'),
+      ('public.pledge_charge_attempts', 'gateway_response'),
       ('public.protected_action_links', 'code_digest'),
       ('public.protected_action_links', 'landing_digest'),
       ('public.protected_action_links', 'sealed_credential'),
       ('public.protected_action_links', 'selector'),
       ('public.protected_action_links', 'verifier_digest'),
+      ('public.recurring_provider_ops', 'req_params'),
+      ('public.recurring_provider_ops', 'res_payload'),
       ('public.site_domain_verification_attempts', 'challenge_token'),
       ('public.tenant_email_settings', 'resend_api_key_encrypted')
     ) AS o (source_name, column_name)
@@ -237,8 +381,9 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION private.offboarding_omitted_columns(text) IS
-  'Columns an offboarding export leaves out: link verifiers, sealed credentials and the mail '
-  'provider key. The manifest names them.';
+  'Columns an offboarding export leaves out: link verifiers, sealed credentials, the mail '
+  'provider key, what a provider was sent or answered word for word, and what Member Care '
+  'notes on a missionary. The manifest names them.';
 
 CREATE FUNCTION private.offboarding_key_columns(p_table oid)
 RETURNS text[]
@@ -317,28 +462,80 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION private.offboarding_folders(p_tenant_id uuid)
+RETURNS TABLE (bucket text, folder text, listed boolean)
+LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  VALUES ('cms-media', p_tenant_id::text || '/', true),
+         ('gift-files', p_tenant_id::text || '/', true),
+         ('private-files', p_tenant_id::text || '/', false),
+         ('email-assets', 'email-assets/' || p_tenant_id::text || '/', true),
+         ('profiles', 'avatars/' || p_tenant_id::text || '/', true),
+         ('profiles', 'covers/' || p_tenant_id::text || '/', true);
+$$;
+
+COMMENT ON FUNCTION private.offboarding_folders(uuid) IS
+  'The Storage folders an offboarding export may read for one organization. Only the rows of '
+  'private.stored_files say what private-files holds, so that folder is not listed. The '
+  'pictures of the Member Care editor, in document-uploads, are in no folder here.';
+
+CREATE FUNCTION private.offboarding_key_refusal(p_tenant_id uuid, p_bucket text, p_key text)
+RETURNS text
+LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN p_key ~ '[\\?#\u0001-\u001F\u007F-\u009F]' OR p_key ~* '%(25)*(2f|5c)'
+      OR pg_catalog.regexp_replace(p_key, '%(25)*2e', '.', 'gi') ~ '(^|/)\.{0,2}(/|$)' THEN 'unsafe_key'
+    WHEN NOT EXISTS (
+      SELECT 1 FROM private.offboarding_folders(p_tenant_id) AS f
+       WHERE f.bucket = p_bucket AND pg_catalog.starts_with(p_key, f.folder)
+    ) THEN 'outside_organization'
+  END;
+$$;
+
+COMMENT ON FUNCTION private.offboarding_key_refusal(uuid, text, text) IS
+  'Why an offboarding export does not ask Storage for a key, or NULL when it may. A URL folds '
+  'dot segments, so a planted key could otherwise climb to another bucket or service with the '
+  'service key. packages/api/src/storage/tenant-export-key.ts holds the same rule.';
+
+CREATE FUNCTION private.offboarding_refused_file(p_bucket text, p_key text, p_reason text)
+RETURNS jsonb
+LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT pg_catalog.jsonb_build_object('bucket', p_bucket, 'refused', p_reason, 'keySha256',
+    pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_key, 'UTF8')), 'hex'));
+$$;
+
+COMMENT ON FUNCTION private.offboarding_refused_file(text, text, text) IS
+  'How a manifest records a file that was not read: its key may name another organization, so '
+  'only the key''s digest is given.';
+
 CREATE FUNCTION private.offboarding_files_page(p_tenant_id uuid, p_after jsonb)
 RETURNS TABLE (files jsonb, next_key jsonb)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
 AS $$
-  WITH prefix (bucket, start) AS (
-    VALUES ('cms-media', p_tenant_id::text || '/'),
-           ('gift-files', p_tenant_id::text || '/'),
-           ('email-assets', 'email-assets/' || p_tenant_id::text || '/'),
-           ('profiles', 'avatars/' || p_tenant_id::text || '/'),
-           ('profiles', 'covers/' || p_tenant_id::text || '/'),
-           ('document-uploads', 'editor/' || p_tenant_id::text || '/')
+  WITH ordinary AS MATERIALIZED (
+    SELECT o.asset_id, o.content_hash, o.generation
+      FROM private.offboarding_ordinary_pictures(p_tenant_id) AS o
   ), held AS (
     SELECT o.bucket_id AS bucket, o.name AS object_key, NULL::text AS sha256
       FROM storage.objects AS o
-      JOIN prefix AS p ON p.bucket = o.bucket_id AND pg_catalog.starts_with(o.name, p.start)
+      JOIN private.offboarding_folders(p_tenant_id) AS f
+        ON f.listed AND f.bucket = o.bucket_id AND pg_catalog.starts_with(o.name, f.folder)
+     -- A picture's key is its digest, then its generation if it has one, and '-w' and a
+     -- width for a smaller copy. One that no ordinary picture names may be from care.
+     WHERE o.bucket_id <> 'cms-media'
+        OR (pg_catalog.left(pg_catalog.split_part(o.name, '/', 2), 64),
+            pg_catalog.left(pg_catalog.split_part(o.name, '/', 3), 36))
+           IN (SELECT p.content_hash, p.generation FROM ordinary AS p)
     UNION ALL
     SELECT 'cms-media', a.master_key, a.content_hash
-      FROM public.media_assets AS a
+      FROM public.media_assets AS a JOIN ordinary AS p ON p.asset_id = a.id
      WHERE a.tenant_id = p_tenant_id AND a.status IN ('ready', 'contained') AND a.master_key IS NOT NULL
     UNION ALL
     SELECT 'cms-media', v.value ->> 'key', v.value ->> 'sha256'
-      FROM public.media_assets AS a CROSS JOIN LATERAL pg_catalog.jsonb_each(a.variants) AS v
+      FROM public.media_assets AS a JOIN ordinary AS p ON p.asset_id = a.id
+     CROSS JOIN LATERAL pg_catalog.jsonb_each(a.variants) AS v
      WHERE a.tenant_id = p_tenant_id AND a.status IN ('ready', 'contained')
     UNION ALL
     SELECT 'gift-files', f.storage_key, f.sha256
@@ -347,9 +544,12 @@ AS $$
     UNION ALL
     SELECT f.bucket, f.object_key, f.sha256
       FROM private.stored_files AS f
-     WHERE f.tenant_id = p_tenant_id AND f.status = 'ready' AND f.kind <> 'sealed_care_file'
+      JOIN private.file_kinds AS k ON k.kind = f.kind
+     WHERE f.tenant_id = p_tenant_id AND f.status = 'ready'
+       AND NOT 'care.access' = ANY (k.read_by || k.add_by || k.hold_by)
   ), page AS (
     SELECT h.bucket, h.object_key, pg_catalog.max(h.sha256) AS sha256,
+           private.offboarding_key_refusal(p_tenant_id, h.bucket, h.object_key) AS refused,
            pg_catalog.row_number() OVER (ORDER BY h.bucket COLLATE "C", h.object_key COLLATE "C") AS n
       FROM held AS h
      WHERE h.object_key IS NOT NULL
@@ -359,8 +559,10 @@ AS $$
      ORDER BY h.bucket COLLATE "C", h.object_key COLLATE "C"
      LIMIT 26
   )
-  SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-             'bucket', p.bucket, 'key', p.object_key, 'recordedSha256', p.sha256)
+  SELECT COALESCE(pg_catalog.jsonb_agg(CASE WHEN p.refused IS NULL
+             THEN pg_catalog.jsonb_build_object(
+               'bucket', p.bucket, 'key', p.object_key, 'recordedSha256', p.sha256)
+             ELSE private.offboarding_refused_file(p.bucket, p.object_key, p.refused) END
              ORDER BY p.n) FILTER (WHERE p.n <= 25), '[]'::jsonb),
          CASE WHEN pg_catalog.count(*) > 25 THEN
            (pg_catalog.array_agg(pg_catalog.jsonb_build_array(p.bucket, p.object_key) ORDER BY p.n))[25]
@@ -370,7 +572,8 @@ $$;
 
 COMMENT ON FUNCTION private.offboarding_files_page(uuid, jsonb) IS
   'Twenty-five stored files of one organization: what Storage holds under its folders, and '
-  'what its rows say it holds, so a lost object is reported and not skipped.';
+  'what its rows say it holds, so a lost object is reported and not skipped. Member Care files '
+  'are never among them, and a key no export may ask for is recorded as refused.';
 
 CREATE FUNCTION private.plan_offboarding_steps(p_export public.tenant_offboarding_exports)
 RETURNS void
@@ -404,6 +607,7 @@ AS $$
     'rowCount', p_export.row_count,
     'fileCount', p_export.file_count,
     'missingFileCount', p_export.missing_file_count,
+    'refusedFileCount', p_export.refused_file_count,
     'archiveSha256', p_export.archive_sha256,
     'archiveSizeBytes', p_export.archive_size_bytes,
     'completedSteps', (
@@ -616,7 +820,8 @@ BEGIN
   PERFORM private.lock_platform_operator_row(v_operator);
   v_export := private.hold_offboarding_export(p_export_id, v_operator);
   IF v_export.status NOT IN ('queued', 'running') THEN
-    RETURN pg_catalog.jsonb_build_object('status', v_export.status, 'step', NULL);
+    RETURN pg_catalog.jsonb_build_object(
+      'status', v_export.status, 'tenantId', v_export.tenant_id, 'step', NULL);
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.tenants AS t WHERE t.id = v_export.tenant_id AND t.status = 'closed'
@@ -651,7 +856,8 @@ BEGIN
              storage_key = v_folder || 'archive.tar'
        WHERE s.export_id = v_export.id AND s.step_name = v_step.step_name
       RETURNING * INTO v_step;
-      RETURN pg_catalog.jsonb_build_object('status', v_export.status, 'step',
+      RETURN pg_catalog.jsonb_build_object(
+        'status', v_export.status, 'tenantId', v_export.tenant_id, 'step',
         pg_catalog.jsonb_build_object(
           'kind', 'archive', 'claimId', v_claim, 'name', v_step.step_name,
           'storageKey', v_step.storage_key,
@@ -665,7 +871,8 @@ BEGIN
          SET claim_id = v_claim, claimed_at = pg_catalog.now(), attempts = s.attempts + 1,
              files = v_files, next_key = v_next
        WHERE s.export_id = v_export.id AND s.step_name = v_step.step_name;
-      RETURN pg_catalog.jsonb_build_object('status', v_export.status, 'step',
+      RETURN pg_catalog.jsonb_build_object(
+        'status', v_export.status, 'tenantId', v_export.tenant_id, 'step',
         pg_catalog.jsonb_build_object(
           'kind', 'files', 'claimId', v_claim, 'name', v_step.step_name, 'files', v_files));
     END IF;
@@ -687,13 +894,15 @@ BEGIN
              || pg_catalog.lpad(s.page::text, 6, '0') || '-' || v_sha256 || '.ndjson'
      WHERE s.export_id = v_export.id AND s.step_name = v_step.step_name
     RETURNING * INTO v_step;
-    RETURN pg_catalog.jsonb_build_object('status', v_export.status, 'step',
+    RETURN pg_catalog.jsonb_build_object(
+        'status', v_export.status, 'tenantId', v_export.tenant_id, 'step',
       pg_catalog.jsonb_build_object(
         'kind', 'rows', 'claimId', v_claim, 'name', v_step.step_name,
         'storageKey', v_step.storage_key, 'sha256', v_step.sha256,
         'byteSize', v_step.byte_size, 'content', v_content));
   END LOOP;
-  RETURN pg_catalog.jsonb_build_object('status', v_export.status, 'step', NULL);
+  RETURN pg_catalog.jsonb_build_object(
+      'status', v_export.status, 'tenantId', v_export.tenant_id, 'step', NULL);
 END;
 $$;
 
@@ -710,6 +919,7 @@ AS $$
     'rowCount', p_export.row_count,
     'fileCount', p_export.file_count,
     'missingFileCount', p_export.missing_file_count,
+    'refusedFileCount', p_export.refused_file_count,
     'tables', (
       SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
           'name', t.source_name, 'rows', t.rows_read,
@@ -723,7 +933,10 @@ AS $$
         ) AS t),
     'notIncluded', pg_catalog.jsonb_build_array(
       'Tables in the private, authz and platform schemas',
-      'Files of sealed Member Care cases',
+      'Member Care records, pictures and files, which this export leaves out of every organization',
+      'Pictures that no ordinary picture record names',
+      'Mail that Support Hub withdrew or had not finished sorting',
+      'Raw webhook events of the payment provider',
       'Unfinished uploads, temporary import files and operator debugging files'));
 $$;
 
@@ -771,6 +984,7 @@ DECLARE
   v_step private.tenant_offboarding_export_steps;
   v_files jsonb;
   v_missing bigint := 0;
+  v_refused bigint := 0;
 BEGIN
   PERFORM private.lock_platform_operator_row(v_operator);
   v_export := private.hold_offboarding_export(p_export_id, v_operator);
@@ -805,20 +1019,28 @@ BEGIN
     IF pg_catalog.jsonb_typeof(p_files) IS DISTINCT FROM 'array'
        OR pg_catalog.jsonb_array_length(p_files) <> pg_catalog.jsonb_array_length(v_step.files)
        OR EXISTS (
-         SELECT 1 FROM pg_catalog.jsonb_array_elements(p_files) AS f (value)
-          WHERE ((f.value ->> 'missing')::boolean
-             OR (f.value ->> 'sha256' ~ '^[0-9a-f]{64}$' AND (f.value ->> 'byteSize')::bigint >= 0)
+         SELECT 1
+           FROM pg_catalog.jsonb_array_elements(v_step.files) WITH ORDINALITY AS c (value, n)
+           JOIN pg_catalog.jsonb_array_elements(p_files) WITH ORDINALITY AS r (value, n) USING (n)
+          WHERE (r.value ->> 'refused' IN ('unsafe_key', 'outside_organization')
+             OR (c.value ->> 'refused' IS NULL AND r.value ->> 'refused' IS NULL
+               AND ((r.value ->> 'missing')::boolean
+                 OR (r.value ->> 'sha256' ~ '^[0-9a-f]{64}$' AND (r.value ->> 'byteSize')::bigint >= 0)))
             ) IS NOT TRUE
        ) THEN
       RAISE EXCEPTION 'platform: the result does not match the files that were claimed' USING ERRCODE = '22023';
     END IF;
-    SELECT COALESCE(pg_catalog.jsonb_agg(c.value || CASE
-               WHEN (r.value ->> 'missing')::boolean THEN '{"missing": true}'::jsonb
-               ELSE pg_catalog.jsonb_build_object(
+    SELECT COALESCE(pg_catalog.jsonb_agg(CASE
+               WHEN c.value ->> 'refused' IS NOT NULL THEN c.value
+               WHEN r.value ->> 'refused' IS NOT NULL THEN private.offboarding_refused_file(
+                 c.value ->> 'bucket', c.value ->> 'key', r.value ->> 'refused')
+               WHEN (r.value ->> 'missing')::boolean THEN c.value || '{"missing": true}'::jsonb
+               ELSE c.value || pg_catalog.jsonb_build_object(
                  'missing', false, 'sha256', r.value ->> 'sha256', 'byteSize', (r.value ->> 'byteSize')::bigint)
              END ORDER BY c.n), '[]'::jsonb),
-           pg_catalog.count(*) FILTER (WHERE (r.value ->> 'missing')::boolean)
-      INTO v_files, v_missing
+           pg_catalog.count(*) FILTER (WHERE r.value ->> 'refused' IS NULL AND (r.value ->> 'missing')::boolean),
+           pg_catalog.count(*) FILTER (WHERE r.value ->> 'refused' IS NOT NULL)
+      INTO v_files, v_missing, v_refused
       FROM pg_catalog.jsonb_array_elements(v_step.files) WITH ORDINALITY AS c (value, n)
       JOIN pg_catalog.jsonb_array_elements(p_files) WITH ORDINALITY AS r (value, n) USING (n);
   ELSIF (p_sha256 ~ '^[0-9a-f]{64}$' AND p_byte_size > 0) IS NOT TRUE THEN
@@ -851,8 +1073,10 @@ BEGIN
   ELSE
     UPDATE public.tenant_offboarding_exports AS e
        SET row_count = e.row_count + v_step.row_count,
-           file_count = e.file_count + COALESCE(pg_catalog.jsonb_array_length(v_files), 0) - v_missing,
-           missing_file_count = e.missing_file_count + v_missing, updated_at = pg_catalog.now()
+           file_count = e.file_count + COALESCE(pg_catalog.jsonb_array_length(v_files), 0)
+             - v_missing - v_refused,
+           missing_file_count = e.missing_file_count + v_missing,
+           refused_file_count = e.refused_file_count + v_refused, updated_at = pg_catalog.now()
      WHERE e.id = v_export.id;
   END IF;
   RETURN pg_catalog.jsonb_build_object('status', v_export.status, 'recorded', true);
@@ -899,7 +1123,14 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  IF NOT private.staff_session_is_current(v_caller, (auth.jwt() ->> 'session_id')::uuid) THEN
+  -- Auth ends no session when it bans a login, so the ban is read here. The row is read as
+  -- JSON because the stand-in auth schema of the CI database has neither column.
+  IF NOT private.staff_session_is_current(v_caller, (auth.jwt() ->> 'session_id')::uuid)
+     OR NOT EXISTS (
+       SELECT 1 FROM auth.users AS u CROSS JOIN LATERAL pg_catalog.to_jsonb(u) AS login (facts)
+        WHERE u.id = v_caller AND login.facts ->> 'deleted_at' IS NULL
+          AND ((login.facts ->> 'banned_until')::timestamptz > pg_catalog.clock_timestamp()) IS NOT TRUE
+     ) THEN
     RAISE EXCEPTION 'Sign in again.' USING ERRCODE = '42501', HINT = 'SESSION_EXPIRED';
   END IF;
   IF NOT private.password_proof_is_recent() THEN
@@ -959,6 +1190,15 @@ $$;
 ALTER FUNCTION private.offboarding_cms_scope(oid, text, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.offboarding_cms_scope(oid, text, integer)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_ordinary_pictures(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_ordinary_pictures(uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_care_tasks(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_care_tasks(uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_row_filter(text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_row_filter(text)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 ALTER FUNCTION private.offboarding_sources() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.offboarding_sources()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -970,6 +1210,15 @@ REVOKE ALL ON FUNCTION private.offboarding_key_columns(oid)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 ALTER FUNCTION private.offboarding_rows_page(text, uuid, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.offboarding_rows_page(text, uuid, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_folders(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_folders(uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_key_refusal(uuid, text, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_key_refusal(uuid, text, text)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_refused_file(text, text, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_refused_file(text, text, text)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 ALTER FUNCTION private.offboarding_files_page(uuid, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.offboarding_files_page(uuid, jsonb)

@@ -470,7 +470,7 @@ There is no screen or background worker yet: call the routes from the operations
 
 1. Start it. `POST /api/operator/offboarding-exports` with `tenantId`, `recipientUserId`, `reason` (1 to 500 characters) and `idempotencyKey`. The same key with the same recipient and reason answers the same export.
 2. Run it. `POST /api/operator/offboarding-exports/{exportId}/step` with `{}` does one step. Repeat while `status` is `running`, including when `step` is `null`. A repeated or interrupted call is safe. The last step builds the archive and needs the longest time.
-3. Read the progress. `GET /api/operator/offboarding-exports?tenantId={tenantId}` gives the steps done, the counts, and `missingFileCount`: files that a record or Storage names but that could not be read. The archive's `manifest.json` lists each one.
+3. Read the progress. `GET /api/operator/offboarding-exports?tenantId={tenantId}` gives the steps done, the counts, `missingFileCount` and `refusedFileCount`. A missing file is one that a record or Storage names but that could not be read. A refused file was not asked for, because its name is not plain (`unsafe_key`) or lies outside the organization's own folder (`outside_organization`). The archive's `manifest.json` lists both: a missing file by its name, and a refused one under `refusedFiles` by its bucket, the reason and the SHA-256 digest of its name, since the name may point at another organization.
 4. When `status` is `ready`, tell the recipient to sign in on Core's own admin address with their password and to open `/api/offboarding-exports/{exportId}/download` within ten minutes. Nobody else can download it, operators included. Each download is recorded.
 
 | Status   | Meaning                                                                                                                                                                                  |
@@ -478,7 +478,17 @@ There is no screen or background worker yet: call the routes from the operations
 | `paused` | The operator it ran for left the list. Another operator sends `POST /api/operator/offboarding-exports/{exportId}/resume` with a `reason` and carries on. Finished steps are not repeated |
 | `failed` | A file changed or vanished after it was read, so the archive would not match its manifest. `failureReason` names it. Start a new export with a new key                                   |
 
-The archive is a `.tar` file: `manifest.json` with every digest, `rows/<table>/<page>.ndjson` and `files/<bucket>/<key>`. It holds the tables of `public` and `cms`. It leaves out the tables of `private`, `authz` and `platform` (accounting, field accounts, expenses and sealed Member Care among them), the files of sealed Member Care cases, and the secret columns the manifest names. It does hold ordinary Member Care records, so the recipient must be someone who may read them.
+The archive is a `.tar` file: `manifest.json` with every digest, `rows/<table>/<page>.ndjson` and `files/<bucket>/<key>`. It holds the tables of `public` and `cms`. It leaves out the tables of `private`, `authz` and `platform` (accounting, field accounts, expenses and sealed Member Care among them), and the columns the manifest names: secrets, raw provider requests and answers, and what Member Care notes on a missionary. Raw webhook events of the payment provider are left out whole.
+
+**Member Care is never in this export.** An organization's administrators cannot read Member Care by being administrators, so the archive leaves out, for every organization:
+
+- every Member Care record, ordinary and sealed: notes, activities, goals and requirements;
+- the pictures in those notes, the care editor's pictures and the files of sealed cases, with the rows that describe them;
+- tasks, reminders and attention items made from Member Care;
+- mail that moved into sealed care with its replies, and mail Support Hub had not finished sorting;
+- any picture in Storage that no ordinary picture record names, because nobody can tell whether it came from care.
+
+The manifest's `notIncluded` says so in the same words for every organization. It never says whether an organization has such records or how many. Don't add that yourself when you tell the recipient. To hand over Member Care records, the owner must first decide who may receive them and with what clearance. No command does it today, so don't copy them by another way.
 
 Check Storage's upload limit for the project before a large export. An archive above it can't be stored, and the step answers `500`.
 

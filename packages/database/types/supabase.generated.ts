@@ -19533,6 +19533,7 @@ export type Database = {
           paused_reason: string | null;
           reason: string;
           recipient_user_id: string;
+          refused_file_count: number;
           row_count: number;
           started_by_user_id: string;
           status: string;
@@ -19558,6 +19559,7 @@ export type Database = {
           paused_reason?: string | null;
           reason: string;
           recipient_user_id: string;
+          refused_file_count?: number;
           row_count?: number;
           started_by_user_id: string;
           status?: string;
@@ -19582,6 +19584,7 @@ export type Database = {
           paused_reason?: string | null;
           reason?: string;
           recipient_user_id?: string;
+          refused_file_count?: number;
           row_count?: number;
           started_by_user_id?: string;
           status?: string;

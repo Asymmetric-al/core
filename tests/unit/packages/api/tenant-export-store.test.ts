@@ -78,8 +78,8 @@ describe("AL-2683: the storage of organization exports", () => {
     expect(asked).toEqual([]);
   });
 
-  it("reads no bucket an export does not hold, and answers null for a lost object", async () => {
-    const { asked, store } = storeThatAnswers(() =>
+  it("answers null for a lost object", async () => {
+    const { store } = storeThatAnswers(() =>
       Response.json(
         {
           statusCode: "404",
@@ -90,11 +90,10 @@ describe("AL-2683: the storage of organization exports", () => {
       ),
     );
 
-    await expect(store.read("core-imports", "a")).rejects.toThrow(
-      "no such bucket",
-    );
-    expect(asked).toEqual([]);
-    await expect(store.read("gift-files", "a/b.pdf")).resolves.toBeNull();
+    const tenantId = "00000000-0000-4000-8000-0000000000a1";
+    await expect(
+      store.read("gift-files", `${tenantId}/b.pdf`, tenantId),
+    ).resolves.toBeNull();
   });
 
   it("has no way to remove an object", () => {

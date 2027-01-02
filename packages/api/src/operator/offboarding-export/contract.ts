@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { exportKeyRefusals } from "../../storage/tenant-export-key";
+
 const sha256 = z.string().regex(/^[\da-f]{64}$/);
 const count = z.number().int().nonnegative();
 
@@ -19,6 +21,7 @@ export const offboardingExportSchema = z.object({
   rowCount: count,
   fileCount: count,
   missingFileCount: count,
+  refusedFileCount: count,
   archiveSha256: sha256.nullable(),
   archiveSizeBytes: count.nullable(),
   completedSteps: count,
@@ -39,7 +42,14 @@ const claimedFileSchema = z.object({
   recordedSha256: z.string().nullable(),
 });
 
-const finishedFileSchema = z.discriminatedUnion("missing", [
+const refusedFileSchema = z.object({
+  bucket: z.string().min(1),
+  refused: z.enum(exportKeyRefusals),
+  keySha256: sha256,
+});
+
+const finishedFileSchema = z.union([
+  refusedFileSchema,
   claimedFileSchema.extend({ missing: z.literal(true) }),
   claimedFileSchema.extend({
     missing: z.literal(false),
@@ -72,7 +82,7 @@ const stepSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("files"),
     ...claimed,
-    files: z.array(claimedFileSchema),
+    files: z.array(z.union([refusedFileSchema, claimedFileSchema])),
   }),
   z.object({
     kind: z.literal("archive"),
@@ -86,6 +96,7 @@ export type OffboardingStep = z.infer<typeof stepSchema>;
 
 export const claimAnswerSchema = z.object({
   status: exportStatus,
+  tenantId: z.guid(),
   step: stepSchema.nullable(),
 });
 

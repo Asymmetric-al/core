@@ -9,7 +9,7 @@ import {
 } from "../../shared/request-session-client";
 import { openTenantExportStorage } from "../../storage/media-store";
 import { onlyTheRecordedBytes } from "../../storage/private-file-store";
-import { TENANT_EXPORT_BUCKET } from "../../storage/tenant-export-store";
+import { TENANT_EXPORT_BUCKET } from "../../storage/tenant-export-key";
 
 import { downloadAnswerSchema } from "./contract";
 import { commandAnswer, OffboardingCommandError } from "./run-step";
@@ -82,6 +82,7 @@ async function download(
   const body = await storage.read(
     TENANT_EXPORT_BUCKET,
     file.archive_storage_key,
+    file.tenant_id,
   );
 
   if (!body) {

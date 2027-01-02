@@ -2,18 +2,11 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 import { openBytes } from "./private-file-store";
 import { isAlreadyStored } from "./receipt-file-store";
-
-export const TENANT_EXPORT_BUCKET = "tenant-exports";
-
-const READABLE_BUCKETS = new Set([
+import {
+  encodedExportKey,
+  exportKeyRefusal,
   TENANT_EXPORT_BUCKET,
-  "cms-media",
-  "gift-files",
-  "private-files",
-  "email-assets",
-  "profiles",
-  "document-uploads",
-]);
+} from "./tenant-export-key";
 
 const EXPORT_KEY =
   /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\/(?:archive\.tar|parts\/[\w.]+\/\d{6}-[\da-f]{64}\.ndjson)$/;
@@ -22,6 +15,7 @@ export interface TenantExportStorage {
   read: (
     bucket: string,
     key: string,
+    tenantId: string,
   ) => Promise<ReadableStream<Uint8Array> | null>;
   write: (
     key: string,
@@ -34,12 +28,15 @@ export function createTenantExportStorage(
   admin: AdminSupabaseClient,
 ): TenantExportStorage {
   return {
-    async read(bucket, key) {
-      if (!READABLE_BUCKETS.has(bucket)) {
-        throw new Error("An export reads no such bucket.");
+    async read(bucket, key, tenantId) {
+      if (exportKeyRefusal(tenantId, bucket, key)) {
+        throw new Error("An export reads only its organization's own files.");
       }
 
-      return await openBytes(admin, { bucket, object_key: key });
+      return await openBytes(admin, {
+        bucket,
+        object_key: encodedExportKey(key),
+      });
     },
     async write(key, body, contentType) {
       if (!EXPORT_KEY.test(key)) {

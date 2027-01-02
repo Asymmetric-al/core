@@ -37,10 +37,16 @@ DROP FUNCTION private.record_offboarding_event(public.tenant_offboarding_exports
 DROP FUNCTION private.offboarding_export_json(public.tenant_offboarding_exports);
 DROP FUNCTION private.plan_offboarding_steps(public.tenant_offboarding_exports);
 DROP FUNCTION private.offboarding_files_page(uuid, jsonb);
+DROP FUNCTION private.offboarding_refused_file(text, text, text);
+DROP FUNCTION private.offboarding_key_refusal(uuid, text, text);
+DROP FUNCTION private.offboarding_folders(uuid);
 DROP FUNCTION private.offboarding_rows_page(text, uuid, jsonb);
 DROP FUNCTION private.offboarding_key_columns(oid);
 DROP FUNCTION private.offboarding_omitted_columns(text);
 DROP FUNCTION private.offboarding_sources();
+DROP FUNCTION private.offboarding_row_filter(text);
+DROP FUNCTION private.offboarding_care_tasks(uuid);
+DROP FUNCTION private.offboarding_ordinary_pictures(uuid);
 DROP FUNCTION private.offboarding_cms_scope(oid, text, integer);
 DROP TABLE private.tenant_offboarding_export_steps;
 DROP TABLE public.tenant_offboarding_exports;
