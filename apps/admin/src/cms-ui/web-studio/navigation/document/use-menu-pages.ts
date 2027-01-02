@@ -23,15 +23,15 @@ import type { FormField } from "payload";
 
 export type PageChoice = MenuPage & { name: string; address: string | null };
 
-type SaveAnswers = {
-  savedAt: string | null;
-  refusedPage: FormField | undefined;
-};
+type SaveAnswers = { savedAt: string | null; refusals: number };
 
 export function useMenuPages(
   site: string | null,
   linkedPages: readonly string[],
-  { savedAt, refusedPage }: SaveAnswers,
+  {
+    savedAt,
+    refusedPage,
+  }: { savedAt: string | null; refusedPage: FormField | undefined },
 ) {
   const {
     config: {
@@ -40,18 +40,19 @@ export function useMenuPages(
   } = useConfig();
 
   const editor = useId();
-  const [lastRefused, setLastRefused] = useState(refusedPage);
+  const [refusal, setRefusal] = useState({ refusedPage, savedAt, refusals: 0 });
+  const { refusals } = refusal;
 
-  if (refusedPage && refusedPage !== lastRefused) {
-    setLastRefused(refusedPage);
+  if (refusedPage && refusedPage !== refusal.refusedPage) {
+    setRefusal({ refusedPage, savedAt, refusals: refusals + 1 });
   }
 
-  const answers = useRef<SaveAnswers>({ savedAt, refusedPage: lastRefused });
+  const answers = useRef<SaveAnswers>({ savedAt, refusals });
   const answersBeforeRead = useRef<SaveAnswers | null>(null);
 
   useLayoutEffect(() => {
-    answers.current = { savedAt, refusedPage: lastRefused };
-  }, [lastRefused, savedAt]);
+    answers.current = { savedAt, refusals };
+  }, [refusals, savedAt]);
 
   function beginRead() {
     answersBeforeRead.current = answers.current;
@@ -75,7 +76,7 @@ export function useMenuPages(
         ? await fetchSitePages({ apiRoute: api, siteId: site, signal })
         : [];
 
-      return { pages, savedAt: before.savedAt };
+      return { pages, ...before };
     },
   });
 
@@ -112,12 +113,12 @@ export function useMenuPages(
     if (
       before &&
       !isFetching &&
-      (before.refusedPage !== lastRefused ||
+      (before.refusals !== refusals ||
         (isLacking && before.savedAt !== savedAt))
     ) {
       runDetached(refetch());
     }
-  }, [isFetching, isLacking, lastRefused, refetch, savedAt]);
+  }, [isFetching, isLacking, refetch, refusals, savedAt]);
 
   return {
     choices,
@@ -125,6 +126,11 @@ export function useMenuPages(
     isFetching,
     isPending,
     isReadAfterSave: data?.savedAt === savedAt,
+    hasFailedAfterRefusal:
+      isError &&
+      !isFetching &&
+      refusal.savedAt === savedAt &&
+      data?.refusals !== refusals,
     refetch,
   };
 }
