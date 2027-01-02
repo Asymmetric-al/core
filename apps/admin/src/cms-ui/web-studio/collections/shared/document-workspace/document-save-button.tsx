@@ -93,7 +93,6 @@ export function DocumentSaveButton() {
       aria-keyshortcuts={hint.ariaKeyshortcuts}
       buttonId={draft ? "action-save-draft" : "action-save"}
       buttonStyle={draft ? "secondary" : undefined}
-      className={draft ? "save-draft" : undefined}
       disabled={!modified || uploadStatus === "uploading"}
       onClick={() => runDetached(save())}
       size="medium"
