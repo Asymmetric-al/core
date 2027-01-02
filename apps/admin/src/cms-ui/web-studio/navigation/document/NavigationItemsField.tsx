@@ -25,7 +25,6 @@ import { Label } from "@asym/ui/components/shadcn/label";
 import { cn } from "@asym/ui/lib/utils";
 import {
   useAllFormFields,
-  useAuth,
   useDocumentInfo,
   useForm,
   useFormInitializing,
@@ -52,7 +51,10 @@ import {
 
 import { isJsonBodyArray, isString } from "../../../../../lib/value-guards";
 import { sameInstant } from "../../../../cms/stale-document";
-import { isLockedByAnotherEditor } from "../../collections/shared/document-workspace/editor-state";
+import {
+  loadedSaveKey,
+  useLoadedSaveOf,
+} from "../../shell/web-studio-loaded-save";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
 import { usePagePublication } from "../../collections/shared/list-workspace/page-publication";
 import {
@@ -68,7 +70,12 @@ import {
 import { MenuDestination } from "./MenuDestination";
 import { FROM_MENU, useMenuPlacements } from "./menu-placements";
 import { useMenuPages } from "./use-menu-pages";
+import {
+  EditButton,
+  useIsHeld,
+} from "../../collections/shared/document-workspace/held-document";
 import { UndoRemoval } from "../../collections/shared/document-workspace/UndoRemoval";
+import { useIsAskingWhoEdits } from "../../collections/shared/document-workspace/use-editing-look";
 
 import type { MenuAction, MenuGroup, MenuRow } from "./menu-editor";
 import { Link, useSearchParams } from "../../routing";
@@ -127,29 +134,24 @@ function ConfirmChange({
           </Button>
           {question.type === "remove" ? (
             <>
-              <Button
-                type="button"
+              <EditButton
                 variant="outline"
                 disabled={!canKeep}
                 onClick={() => accept(question.group.id, "keep")}
               >
                 Keep links at the top
-              </Button>
-              <Button
-                type="button"
+              </EditButton>
+              <EditButton
                 variant="destructive"
                 onClick={() => accept(question.group.id, "remove")}
               >
                 Remove group and {count} {count === 1 ? "link" : "links"}
-              </Button>
+              </EditButton>
             </>
           ) : (
-            <Button
-              type="button"
-              onClick={() => accept(question.row.id, "button")}
-            >
+            <EditButton onClick={() => accept(question.row.id, "button")}>
               Replace button
-            </Button>
+            </EditButton>
           )}
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -230,7 +232,7 @@ type PageRequest = { pageId: string; linkId: string | null; add: boolean };
 function usePageShortcut(
   menuId: string | undefined,
   siteId: string | null,
-  { ready, locked }: { ready: boolean; locked: boolean },
+  { ready, isHeld }: { ready: boolean; isHeld: boolean },
   onReady: (
     target: NonNullable<ReturnType<typeof useMenuPlacements>["data"]>,
     request: PageRequest,
@@ -292,7 +294,7 @@ function usePageShortcut(
   }
 
   const waiting =
-    locked && request.add
+    isHeld && request.add
       ? refuse(
           "Somebody else is editing this menu, so this page isn’t in it yet.",
         )
@@ -312,27 +314,28 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const [fields, dispatch] = useAllFormFields();
   const form = useForm();
 
-  const { data, id, currentEditor, documentIsLocked, hasSavePermission } =
-    useDocumentInfo();
-
-  const { user } = useAuth();
+  const { data, id, hasSavePermission } = useDocumentInfo();
   const initializing = useFormInitializing();
   const modified = useFormModified();
   const processing = useFormProcessing();
 
-  const locked = isLockedByAnotherEditor({
-    currentEditor,
-    documentIsLocked: Boolean(documentIsLocked),
-    userId: user?.id,
-  });
+  const menu = {
+    collection: "navigation",
+    id: isString(id) ? id : "",
+  } as const;
+
+  const loaded = useLoadedSaveOf(loadedSaveKey(menu.collection, menu.id));
+  const isAsking = useIsAskingWhoEdits(menu, loaded);
+  const isHeld = useIsHeld();
 
   const disabled =
     readOnly ||
-    (isString(id) && locked) ||
     form.disabled ||
     !hasSavePermission ||
     processing ||
     initializing;
+
+  const isClosed = disabled || isHeld;
 
   const announce = useStatusAnnouncer();
   const [question, setQuestion] = useState<Confirmation | null>(null);
@@ -389,7 +392,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   }, [fields, disabled]);
 
   function write(next: MenuRow[], focusId?: string) {
-    if (disabled) {
+    if (isClosed) {
       return;
     }
 
@@ -413,7 +416,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const shortcut = usePageShortcut(
     isString(id) ? id : undefined,
     site,
-    { ready: !disabled, locked },
+    { ready: !isClosed && !isAsking, isHeld },
     (target, { linkId, add: append }) => {
       const chosen = target.menus[0];
 
@@ -522,8 +525,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   ` with ${count} ${count === 1 ? "link" : "links"}`}
               </span>
               <div className="flex flex-wrap gap-1">
-                <Button
-                  type="button"
+                <EditButton
                   variant="outline"
                   size="icon-sm"
                   aria-label={`Move ${name} up`}
@@ -531,9 +533,8 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   onClick={() => run(row.id, "up")}
                 >
                   <ArrowUp aria-hidden />
-                </Button>
-                <Button
-                  type="button"
+                </EditButton>
+                <EditButton
                   variant="outline"
                   size="icon-sm"
                   aria-label={`Move ${name} down`}
@@ -541,9 +542,8 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   onClick={() => run(row.id, "down")}
                 >
                   <ArrowDown aria-hidden />
-                </Button>
-                <Button
-                  type="button"
+                </EditButton>
+                <EditButton
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Remove ${name}`}
@@ -556,7 +556,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   }}
                 >
                   <Trash2 aria-hidden />
-                </Button>
+                </EditButton>
               </div>
             </div>
             <Field>
@@ -564,6 +564,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
               <Input
                 id={labelId}
                 value={row.label}
+                readOnly={isHeld}
                 aria-describedby={issue ? issueId : undefined}
                 aria-invalid={issue?.path === `${path}.label`}
                 onChange={(event) =>
@@ -578,7 +579,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   pages={pages}
                   publication={publication}
                   site={site}
-                  disabled={disabled}
+                  disabled={isClosed}
                   change={(link, focusId) =>
                     write(updateRow(items, link), focusId)
                   }
@@ -586,7 +587,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                 {!parent && (purpose === "primary" || row.prominent) && (
                   <Label>
                     <Checkbox
-                      disabled={disabled}
+                      disabled={isClosed}
                       checked={row.prominent}
                       onCheckedChange={() => {
                         if (button && button.id !== row.id) {
@@ -600,8 +601,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   </Label>
                 )}
                 {parent ? (
-                  <Button
-                    type="button"
+                  <EditButton
                     size="sm"
                     variant="outline"
                     disabled={full}
@@ -609,13 +609,12 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   >
                     <CornerUpLeft aria-hidden />
                     Move out of group
-                  </Button>
+                  </EditButton>
                 ) : (
                   groups.length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {groups.map((group) => (
-                        <Button
-                          type="button"
+                        <EditButton
                           key={group.id}
                           size="multiline"
                           variant="outline"
@@ -629,7 +628,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                             Move into{" "}
                             {group.label || `group ${items.indexOf(group) + 1}`}
                           </span>
-                        </Button>
+                        </EditButton>
                       ))}
                       {row.prominent && (
                         <p className="text-sm text-muted-foreground">
@@ -644,15 +643,14 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
             {row.kind === "group" && (
               <>
                 {row.links.map((link, i) => renderRow(link, i, row))}
-                <Button
-                  type="button"
+                <EditButton
                   variant="outline"
                   disabled={linkLimit || count >= GROUP_LIMIT}
                   onClick={() => add(createLink(crypto.randomUUID()), row)}
                 >
                   <Plus aria-hidden />
                   Add link to group
-                </Button>
+                </EditButton>
                 <p className="text-sm text-muted-foreground">
                   {count} of {GROUP_LIMIT} links
                 </p>
@@ -702,17 +700,15 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
         ))}
       {items.map((row, index) => renderRow(row, index))}
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
+        <EditButton
           variant="outline"
           disabled={full || linkLimit}
           onClick={() => add(createLink(crypto.randomUUID()))}
         >
           <Plus aria-hidden />
           Add link
-        </Button>
-        <Button
-          type="button"
+        </EditButton>
+        <EditButton
           variant="outline"
           disabled={full || linkLimit}
           onClick={() =>
@@ -726,7 +722,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
         >
           <Plus aria-hidden />
           Add group
-        </Button>
+        </EditButton>
       </div>
       <UndoRemoval
         label="Menu changes"

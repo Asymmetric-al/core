@@ -45,7 +45,7 @@ export function hasInvalidField(fields: FormState): boolean {
   );
 }
 
-function holdsOtherValues(before: FormState, after: FormState): boolean {
+export function holdsOtherValues(before: FormState, after: FormState): boolean {
   const paths = Object.keys(after);
 
   return (
@@ -66,10 +66,12 @@ function subscribeToConnection(listener: () => void) {
 
 export function useAutosaveRetry({
   address,
+  isHeld,
   saveKey,
   status,
 }: {
   address: `/${string}`;
+  isHeld: boolean;
   saveKey: string;
   status: SaveStatus;
 }): void {
@@ -106,10 +108,12 @@ export function useAutosaveRetry({
   const isPaused = isSavePaused(status);
 
   const isRetrying =
+    !isHeld &&
     !isPaused &&
     (status.outcome.kind === "retrying" || status.outcome.kind === "paused");
 
   const isStopped =
+    isHeld ||
     isPaused ||
     status.outcome.kind === "ended" ||
     status.outcome.kind === "stopped";

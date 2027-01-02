@@ -31,6 +31,7 @@ const FINGERPRINTS = new Map([
   [1, "aac084c70d44ed2813c2a4e69bb5049e811049f52690195a49cffb6e886d032f"],
   [2, "194dc904d6524aa7f10d0329a3873e0f4e1a24dd8fdb296565ee231ef0432b1a"],
   [3, "74f70c4673c54f46c8d63d20bb8ee59eabc5f0d0446a2c3c412fbbb94308e687"],
+  [4, "81592d096ef94914a40c78bdcc74439ede5a74aca69d0b695a45c4b02f9c81c4"],
 ]);
 
 const names = Object.keys(CAPACITY_PROFILE.budgets).filter(

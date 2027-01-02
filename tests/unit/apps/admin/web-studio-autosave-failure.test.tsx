@@ -227,7 +227,6 @@ const refusals = [
   ["404", failed(404), "This is no longer here."],
   ["409 for a newer save", stale, "a newer version was saved"],
   ["413", failed(413), "This is too large to save."],
-  ["423", failed(423), "Someone else is editing this."],
   ["418", failed(418), "The server refused this save."],
 ] as const;
 
@@ -523,11 +522,6 @@ describe("FR-88: what a screen reader hears", () => {
       "offline",
       disconnected,
       "We couldn’t confirm the save. Check your connection and save the menu again.",
-    ],
-    [
-      "locked",
-      failed(423),
-      `Your latest changes are not saved. Someone else is editing this. ${KEEP}`,
     ],
     [
       "denied",

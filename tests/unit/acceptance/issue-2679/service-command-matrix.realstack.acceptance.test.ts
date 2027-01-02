@@ -13,6 +13,7 @@ import {
   LOCKED_DOCUMENTS_SLUG,
   withOrganizationLocks,
 } from "../../../../apps/admin/src/cms/document-locks";
+import { editingAnswer } from "../../../../apps/admin/src/cms/editor-calls";
 import { SERVICE_COMMANDS } from "../../../../apps/admin/src/cms/ports/service-commands";
 import { serviceContext } from "../../../../apps/admin/src/cms/ports/service-context";
 import { ensureSitePresentation } from "../../../../apps/admin/src/cms/site-presentation-step";
@@ -218,17 +219,9 @@ async function departures() {
       `%:${tab}`,
     );
 
-  const check = withOrganizationLocks(
-    async (args: {
-      req: Request;
-      collectionSlug: string;
-      id: string;
-      returnLockStatus: boolean;
-      updateLastEdited: boolean;
-    }) => args.returnLockStatus,
-  );
+  const check = withOrganizationLocks(async () => null);
 
-  const enter = async (user: Person) =>
+  const enter = async (user: Person) => {
     await check({
       req: await s.reqFor(
         user,
@@ -239,6 +232,14 @@ async function departures() {
       returnLockStatus: true,
       updateLastEdited: false,
     });
+
+    const held = await rows(
+      "select parent_id from cms.payload_locked_documents_rels where pages_id=$1",
+      page.id,
+    );
+
+    return held.length === 1;
+  };
 
   const leave = async (user: Person) =>
     await s.payload.delete({
@@ -581,6 +582,106 @@ async function save() {
   });
 }
 
+async function takeover() {
+  const { id } = await s.page(tenant, site);
+  const holder = await s.person(tenant);
+  const key = `studio-lease:pages:${id}`;
+  const address = "/web-studio/api/web-studio/editing";
+  const headers = { "x-asym-web-studio-editor-call": `${randomUUID()}:1` };
+
+  await s.payload.db.create({
+    collection: LOCKED_DOCUMENTS_SLUG,
+    data: {
+      document: { relationTo: "pages", value: id },
+      user: { relationTo: "principal-links", value: holder.id },
+    },
+    req: await s.reqFor(holder),
+  });
+
+  const ask = async (who: Person) =>
+    await s.restAs(
+      who,
+      "GET",
+      `${address}?collection=pages&id=${id}`,
+      undefined,
+      { headers },
+    );
+
+  const shown = editingAnswer.parse((await ask(editor)).json);
+  expect(shown).toMatchObject({ holder: holder.id, state: "another" });
+
+  const take = async (who: Person) =>
+    await s.restAs(
+      who,
+      "POST",
+      address,
+      {
+        collection: "pages",
+        id,
+        generation: shown.generation,
+        holder: shown.holder,
+        savedAt: shown.savedAt,
+      },
+      { headers },
+    );
+
+  const state = async () => ({
+    drafts: await rows(
+      "select id, autosave from cms._pages_v where parent_id=$1 order by id",
+      id,
+    ),
+    events: await rows(
+      "select cause from cms.page_checkpoints where page_id=$1 order by cause",
+      id,
+    ),
+    leases: await rows(
+      "select data->>'actor' as actor from cms.payload_kv where key=$1",
+      key,
+    ),
+    locks: await rows(
+      `select u.principal_links_id as holder from cms.payload_locked_documents_rels d
+       join cms.payload_locked_documents_rels u on u.parent_id=d.parent_id and u.path='user'
+       where d.pages_id=$1`,
+      id,
+    ),
+  });
+
+  const before = await state();
+  expect(before.locks).toEqual([{ holder: holder.id }]);
+
+  for (const person of [outsider, revoked]) {
+    expect(hidden).toContain((await ask(person)).status);
+    expect(hidden).toContain((await take(person)).status);
+  }
+
+  await interrupt(
+    `insert on cms.payload_kv for each row when (new.key='${key}')`,
+    async () => {
+      expect((await take(editor)).status).toBeGreaterThanOrEqual(500);
+    },
+  );
+  await expect(state()).resolves.toEqual(before);
+  await expect(take(editor)).resolves.toMatchObject({ status: 200 });
+  const after = await state();
+  expect(after).toMatchObject({
+    events: [{ cause: "taken_over" }],
+    leases: [{ actor: editor.id }],
+    locks: [{ holder: editor.id }],
+  });
+  await expect(take(editor)).resolves.toMatchObject({ status: 409 });
+
+  const startDelete = async (who: Person) => {
+    await transaction({ ...who, selectedWebsite: site }, (req) =>
+      s.service.lockDeletedDocument(req, { collection: "pages", id }),
+    );
+  };
+
+  await expect(startDelete(holder)).rejects.toMatchObject({ status: 423 });
+  await expect(startDelete(editor)).resolves.toBeUndefined();
+  await expect(state()).resolves.toEqual(after);
+  await s.admin.query("delete from cms.payload_kv where key=$1", [key]);
+}
+
 async function conflict() {
   const { id, url, current } = await rollingDraft();
 
@@ -737,9 +838,38 @@ async function history() {
   await expect(s.service.pageNeedsPruning(s.payload, scope)).resolves.toBe(
     true,
   );
+  expect(before).toHaveLength(351);
+  const first = await s.service.readPageHistory(s.payload, scope);
+  expect(first).toHaveLength(20);
   await expect(
-    s.service.readPageHistory(s.payload, scope),
-  ).resolves.toHaveLength(351);
+    s.service.readPageHistoryKeys(s.payload, other),
+  ).resolves.toEqual([]);
+  await expect(
+    s.service.readPageHistoryKeys(s.payload, scope),
+  ).resolves.toEqual(first?.map((row) => row.id));
+  const end = first?.at(-1);
+
+  if (!end) {
+    throw new Error("Expected the first window of page history");
+  }
+
+  const next = await s.service.readPageHistory(s.payload, scope, undefined, {
+    before: [end.updated_at.toISOString(), end.id],
+  });
+
+  expect(next).toHaveLength(20);
+  expect(next?.[0]?.id).toBe(end.previous);
+  await expect(
+    s.service.readPageHistoryKeys(s.payload, scope, {
+      before: [end.updated_at.toISOString(), end.id],
+    }),
+  ).resolves.toEqual(next?.map((row) => row.id));
+  await expect(
+    s.service.readPageHistoryKeys(s.payload, scope, { version: end.id }),
+  ).resolves.toEqual([end.id]);
+  expect(
+    new Set([...(first ?? []), ...(next ?? [])].map((row) => row.id)).size,
+  ).toBe(40);
   await prune(other);
 
   const denied = await s.restAs(
@@ -765,6 +895,66 @@ async function history() {
   expect(kept).toContainEqual(before.find((row) => row.latest === true));
   await prune(scope);
   await expect(historyRows()).resolves.toEqual(kept);
+  const menuSite = randomUUID();
+  await s.site(tenant, menuSite);
+  const stored = await s.navigation(tenant, menuSite);
+  const menuScope = { tenantId: tenant, siteId: menuSite, menuId: stored.id };
+  await s.admin.query(
+    `insert into cms.menu_checkpoints(tenant,site_id,menu_id,saved_at,cause,snapshot,created_at)
+    select n.tenant,n.site_id,n.id,n.updated_at-i*interval '1 minute',event,
+      jsonb_build_object('label',i::text),case when i=350 then now() else now()-interval '45 days' end
+    from cms.navigation n cross join generate_series(0,350) i
+    cross join unnest(array['saved','before_restore','taken_over']) event
+    where n.id=$1`,
+    [stored.id],
+  );
+
+  const menuRows = () =>
+    rows(
+      `select id,cause,saved_at,snapshot->>'label' as title from cms.menu_checkpoints
+     where menu_id=$1 order by saved_at desc,cause`,
+      stored.id,
+    );
+
+  const initial = await menuRows();
+  expect(initial).toHaveLength(1053);
+  const published = z.date().parse(initial.at(-6)?.saved_at).toISOString();
+  const protect = new Set([published]);
+
+  const pruneMenu = () =>
+    s.service.pruneMenuVersions(s.payload, menuScope, protect);
+
+  await s.service.pruneMenuVersions(
+    s.payload,
+    { ...menuScope, siteId: away },
+    protect,
+  );
+  await expect(menuRows()).resolves.toEqual(initial);
+  await interrupt(
+    `delete on cms.menu_checkpoints for each row when (old.menu_id='${stored.id}')`,
+    async () => {
+      await expect(pruneMenu()).rejects.toThrow(Error);
+    },
+  );
+  await expect(menuRows()).resolves.toEqual(initial);
+
+  for (const count of [855, 657, 459, 309, 309]) {
+    await pruneMenu();
+    const remaining = await menuRows();
+    expect(remaining).toHaveLength(count);
+    expect(remaining).toEqual([
+      ...initial.slice(0, 303),
+      ...initial.slice(303 - count),
+    ]);
+  }
+
+  await expect(
+    s.service.readMenuHistory(s.payload, menuScope),
+  ).resolves.toMatchObject(
+    Array.from({ length: 20 }, (_, index) => ({
+      title: String(index),
+    })),
+  );
 }
 
 async function folders() {
@@ -937,13 +1127,15 @@ const matrix: Proof[] = [
     ],
   },
   {
-    name: "A takeover, form placement, checkpoint and save receipt commit together",
+    name: "A form placement, checkpoint and save receipt commit together",
     reads: ["lockSaveReceipt"],
     writes: [
+      "checkEditorLease",
       "lockWebsiteForm",
       "insertSaveReceipt",
       "protectPageDraft",
       "recordPageCheckpoint",
+      "recordMenuCheckpoint",
     ],
     exercise: save,
     evidence: [
@@ -956,9 +1148,30 @@ const matrix: Proof[] = [
     ],
   },
   {
+    name: "A takeover keeps the draft and moves the lock and the turn together",
+    reads: ["readEditing"],
+    writes: ["takeOverEditing", "lockDeletedDocument"],
+    exercise: takeover,
+    evidence: [
+      {
+        file: "cms-editing",
+        title: "answers only for a document on the editor's website",
+        proves: "foreign website and organization",
+      },
+    ],
+  },
+  {
     name: "A refused save preserves exactly one conflict",
     reads: [],
-    writes: ["markPageConflict"],
+    writes: ["markPageConflict", "markMenuConflict"],
+    evidence: [
+      {
+        file: "cms-page-history",
+        title:
+          "keeps menu versions private and appends a restored draft only once",
+        proves: "menu conflict, transfer and restore receipt replay",
+      },
+    ],
     exercise: conflict,
   },
   {
@@ -984,8 +1197,13 @@ const matrix: Proof[] = [
   },
   {
     name: "Each cleanup pass respects current protection and the deletion ceiling",
-    reads: ["pageNeedsPruning", "readPageHistory"],
-    writes: ["prunePageVersions"],
+    reads: [
+      "pageNeedsPruning",
+      "readPageHistoryKeys",
+      "readPageHistory",
+      "readMenuHistory",
+    ],
+    writes: ["prunePageVersions", "pruneMenuVersions"],
     exercise: history,
     evidence: [
       {

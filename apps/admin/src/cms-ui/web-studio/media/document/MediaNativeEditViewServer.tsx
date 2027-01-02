@@ -1,44 +1,17 @@
 import { isString } from "../../../../../lib/value-guards";
 import { readMediaEditorStatus } from "../../../../cms/tenancy/core-session";
+import { editViewProps } from "../../collections/shared/document-workspace/edit-view-server-props";
 import { MediaNativeEditView } from "./MediaNativeEditView";
 
-import type { DocumentViewServerProps } from "payload";
+import type { EditViewServerProps } from "../../collections/shared/document-workspace/edit-view-server-props";
 
-type MediaNativeEditViewServerProps = Pick<
-  DocumentViewServerProps,
-  | "BeforeDocumentMeta"
-  | "Description"
-  | "EditMenuItems"
-  | "LivePreview"
-  | "SaveButton"
-  | "SaveDraftButton"
-  | "doc"
-  | "documentSubViewType"
-  | "formState"
-  | "viewType"
-> & { initPageResult: Pick<DocumentViewServerProps["initPageResult"], "req"> };
-
-export async function MediaNativeEditViewServer(
-  props: MediaNativeEditViewServerProps,
-) {
+export async function MediaNativeEditViewServer(props: EditViewServerProps) {
   const id: unknown = props.doc?.id;
 
-  const custody = isString(id)
-    ? await readMediaEditorStatus(props.initPageResult.req, id)
-    : null;
+  const [custody, view] = await Promise.all([
+    isString(id) ? readMediaEditorStatus(props.initPageResult.req, id) : null,
+    editViewProps("media", props),
+  ]);
 
-  return (
-    <MediaNativeEditView
-      custody={custody}
-      documentSubViewType={props.documentSubViewType}
-      formState={props.formState}
-      viewType={props.viewType}
-      BeforeDocumentMeta={props.BeforeDocumentMeta}
-      Description={props.Description}
-      EditMenuItems={props.EditMenuItems}
-      LivePreview={props.LivePreview}
-      SaveButton={props.SaveButton}
-      SaveDraftButton={props.SaveDraftButton}
-    />
-  );
+  return <MediaNativeEditView {...view} custody={custody} />;
 }

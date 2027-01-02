@@ -28,7 +28,7 @@ export const requiredCases = [
     "FR-143: what a person types",
     "a publisher fixes one old web address",
     "a publisher sees what happens to old links",
-    "FR-88: the browser asks nothing",
+    "FR-88: the browser asks once",
     "the signed-in Reports screen",
     "redirects unauthenticated Web Studio users",
     "returns 404 on retired public CMS routes",

@@ -305,13 +305,13 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
 });
 
 describe("Payload's document locks stay inside the organization (AL-2675, council C3 and round 2 CR2)", () => {
-  it("the built configuration admits no lock create, and only the selected organization's locks to read, take over or release (D-18: WP6 part 2b signs Web Studio in as principal-links)", async () => {
+  it("the built configuration admits no lock create and no lock change, only the selected organization's locks to read, and only the editor's own to release (D-18: WP6 part 2b signs Web Studio in as principal-links)", async () => {
     // Payload builds the lock collection with every signed-in user allowed
     // every operation (payload/dist/locked-documents/config.js). The access is
     // set on the configuration Payload is built from, so a development
     // server's hot reload, which rebuilds the collections from a fresh
     // configuration without running onInit again, keeps it (CR2, lens 1 I2).
-    const { lockAccessInOrganization, lockHeldByCaller } =
+    const { lockAccessInOrganization, ownLockInOrganization } =
       await import("../../../apps/admin/src/cms/document-locks");
 
     const locks = config.collections.find(
@@ -321,6 +321,7 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     assert.isDefined(locks);
     const { access } = locks;
     assert.isDefined(access.create);
+    assert.isDefined(access.update);
     const payload = new BasePayload();
     payload.config = config;
 
@@ -333,20 +334,13 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     });
 
     const createAllowed = await access.create({ req, slug: locks.slug });
+    const updateAllowed = await access.update({ req, slug: locks.slug });
 
     expect(createAllowed).toBe(false);
+    expect(updateAllowed).toBe(false);
 
-    const operations: ("read" | "update" | "delete")[] = [
-      "read",
-      "update",
-      "delete",
-    ];
-
-    for (const operation of operations) {
-      expect(access[operation], operation).toBe(lockAccessInOrganization);
-    }
-
-    expect(locks.hooks?.beforeChange).toContain(lockHeldByCaller);
+    expect(access.read).toBe(lockAccessInOrganization);
+    expect(access.delete).toBe(ownLockInOrganization);
     expect(config.onInit).toBeUndefined();
   });
 

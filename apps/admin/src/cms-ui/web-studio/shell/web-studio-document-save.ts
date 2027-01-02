@@ -6,34 +6,44 @@ import {
   readDocumentScopeForSend,
 } from "@asym/database/document-scope";
 import { isSessionHeld, watchSessionEnd } from "@asym/database/session-hold";
+import { getDataFromFormState } from "payload/shared";
 import { z } from "zod";
 
 import {
+  EDITING_MOVED_CODE,
   isSaveCheckedCollection,
   staleDocumentAnswer,
   readInstant,
+  sameInstant,
 } from "../../../cms/stale-document";
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
+import { LOCK_GENERATION_HEADER } from "../../../cms/editor-calls";
 import {
   advanceLoadedSave,
   afterPendingSave,
   isOutdatedRestore,
   loadedSaveKey,
+  readEditingTurn,
   readLoadedSave,
+  refuseEditing,
   refuseLoadedSave,
 } from "./web-studio-loaded-save";
-import { isTextUnsent } from "./web-studio-open-text";
+import { comparableText, isTextUnsent } from "./web-studio-open-text";
 import {
   settlesRepeatedSave,
+  dismissRestoreRefusal,
   ENDED_SCOPE,
   fieldRefusalSchema,
+  HELD_SAVE,
   holdSave,
   LOST_ANSWER,
   MISSED_SESSION,
   readFinalRefusal,
   readSaveResult,
   refuseSave,
+  resetSaveStatus,
+  showMenuRestore,
   settleEarlierSave,
   settleSave,
   STALE_SAVE,
@@ -43,8 +53,12 @@ import {
 import { content, nameSave, sendWithin } from "./web-studio-save-request";
 import { keepSavedForm, readForm } from "./web-studio-sent-form";
 
-import type { SaveCheckedCollection } from "../../../cms/stale-document";
-import type { SaveResult } from "./web-studio-save-status";
+import type {
+  SaveCheckedCollection,
+  StaleDocument,
+} from "../../../cms/stale-document";
+import type { Holder } from "./web-studio-loaded-save";
+import type { MenuRestoreResult, SaveResult } from "./web-studio-save-status";
 import type { DocumentScope } from "@asym/database/document-scope";
 import type { FormState } from "payload";
 
@@ -144,6 +158,7 @@ type Submission = {
 
 type PendingSave = Pick<Submission, "request" | "sentText" | "scope"> & {
   autosave: boolean;
+  menuRestore: boolean;
   sentForm: FormState | null;
 };
 
@@ -155,6 +170,24 @@ export type EditorRequests = {
     answer: Promise<Response>;
   } | null;
 };
+
+const menuRestoreBody = z.strictObject({ restoreVersion: z.guid() });
+
+async function isMenuRestore(key: string, request: Request) {
+  if (
+    !key.startsWith("navigation/") ||
+    !request.headers.get("content-type")?.startsWith("application/json")
+  ) {
+    return false;
+  }
+
+  const body: unknown = await request
+    .clone()
+    .json()
+    .catch(() => null);
+
+  return menuRestoreBody.safeParse(body).success;
+}
 
 async function sameSave(first: PendingSave, next: PendingSave) {
   if (
@@ -191,7 +224,20 @@ function currentScope({
     : null;
 }
 
+function whoHolds(
+  status: number,
+  conflict: StaleDocument | null,
+  refusal: string | null,
+): Holder | null {
+  if (conflict?.code === EDITING_MOVED_CODE) {
+    return "another_tab";
+  }
+
+  return status === 423 && !refusal ? "another" : null;
+}
+
 function readAnswer(
+  key: string,
   command: PendingSave,
   { send, request }: Submission,
   scope: DocumentScope,
@@ -208,6 +254,12 @@ function readAnswer(
         copy.headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
       }
 
+      const turn = readEditingTurn(key);
+
+      if (turn !== undefined) {
+        copy.headers.set(LOCK_GENERATION_HEADER, String(turn));
+      }
+
       const response = await send(copy);
 
       const answer: unknown = await response
@@ -221,24 +273,27 @@ function readAnswer(
         return null;
       }
 
-      const stale =
+      const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
+
+      const conflict =
         response.status === 409 ? staleDocumentAnswer.parse(answer) : null;
+
+      const heldBy = whoHolds(response.status, conflict, refusal);
+      const stale = heldBy ? null : conflict;
 
       const fieldErrors =
         response.status === 400
           ? fieldRefusalSchema.safeParse(answer).data?.errors
           : undefined;
 
-      let result = stale
+      const answered = stale
         ? {
             ...STALE_SAVE,
             acknowledged: readInstant(stale.acknowledgedAt) !== null,
           }
-        : readSaveResult(
-            response,
-            fieldErrors !== undefined,
-            response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
-          );
+        : readSaveResult(response, fieldErrors !== undefined, refusal);
+
+      let result = heldBy ? HELD_SAVE : answered;
 
       if (
         result.outcome.kind === "stopped" &&
@@ -248,7 +303,15 @@ function readAnswer(
         result = { ...result, acknowledged: true };
       }
 
-      return { response, answer, fieldErrors, savedAt, stale, result };
+      return {
+        response,
+        answer,
+        fieldErrors,
+        heldBy,
+        savedAt,
+        stale,
+        result,
+      };
     },
   );
 }
@@ -267,6 +330,65 @@ function skippedSave(refusal?: string | null): Response {
       status: 409,
       headers: refusal ? { [WEB_STUDIO_REFUSAL_HEADER]: refusal } : undefined,
     },
+  );
+}
+
+export function reportMenuRestore(
+  key: string,
+  loaded: ReturnType<typeof readLoadedSave>,
+  result: MenuRestoreResult,
+) {
+  const current = readLoadedSave(key);
+
+  if (loaded?.owner && current?.owner === loaded.owner) {
+    showMenuRestore(key, result, current.loadedAt);
+
+    return;
+  }
+
+  const answer = loaded?.whileAway?.current;
+
+  if (answer?.key === key) {
+    answer.result = { ...answer.result, menuRestore: result };
+  }
+}
+
+export function resumeMenuRestore(key: string, hasTypedText: boolean) {
+  const away = readLoadedSave(key)?.whileAway;
+
+  if (
+    away?.current?.key !== key ||
+    away.current.result.menuRestore === undefined ||
+    (hasTypedText && away.current.stale !== null)
+  ) {
+    return false;
+  }
+
+  showMenuRestore(key, away.current.result.menuRestore);
+  away.current = null;
+
+  return true;
+}
+
+function needsMenuComparison(
+  key: string,
+  command: PendingSave,
+  savedAt: string,
+) {
+  const shownAt = readLoadedSave(key)?.loadedAt;
+
+  if (isOutdatedRestore(command, shownAt) && sameInstant(savedAt, shownAt)) {
+    return false;
+  }
+
+  const sent = command.sentForm;
+  const current = readForm(key);
+
+  return (
+    sent &&
+    current &&
+    comparableText(getDataFromFormState(sent, true)) !==
+      comparableText(getDataFromFormState(current, true))
   );
 }
 
@@ -335,6 +457,12 @@ export function sendDocumentSave(
       return skippedSave();
     }
 
+    if (loaded?.isHeld) {
+      settle(HELD_SAVE);
+
+      return skippedSave();
+    }
+
     const refusal = loaded?.conflict ? STALE_SAVE : readFinalRefusal(key);
 
     if (autosave && refusal) {
@@ -347,7 +475,17 @@ export function sendDocumentSave(
       return failedAnswer(null);
     }
 
-    const wanted = { autosave, request, scope, sentForm, sentText };
+    const menuRestore = await isMenuRestore(key, request);
+
+    const wanted = {
+      autosave,
+      request,
+      scope,
+      sentForm,
+      sentText,
+      menuRestore,
+    };
+
     let command = requests?.unconfirmed ?? wanted;
 
     for (;;) {
@@ -372,6 +510,7 @@ export function sendDocumentSave(
       }
 
       const read = await readAnswer(
+        key,
         command,
         submission,
         current,
@@ -392,7 +531,7 @@ export function sendDocumentSave(
 
         const mustAsk =
           (unanswered || staysOpen) &&
-          !isOutdatedRestore(command.request, readLoadedSave(key)?.loadedAt);
+          !isOutdatedRestore(command, readLoadedSave(key)?.loadedAt);
 
         requests.unconfirmed = mustAsk ? command : null;
       }
@@ -406,23 +545,61 @@ export function sendDocumentSave(
       }
 
       const savedAt = read?.savedAt ?? null;
-      const stale = read?.stale ?? null;
+
+      const replayedRestore =
+        command !== wanted &&
+        command.menuRestore &&
+        !(await sameSave(command, wanted));
+
+      const stale =
+        replayedRestore && savedAt
+          ? {
+              code: "stale_document" as const,
+              collection: "navigation" as const,
+              id: key.slice("navigation/".length),
+              loadedAt: loaded?.loadedAt ?? null,
+              savedAt,
+            }
+          : (read?.stale ?? null);
+
       const isSettled = savedAt !== null || result.outcome.kind === "invalid";
 
       if (isSettled || stale) {
         onAccepted();
       }
 
+      const heldBy = read?.heldBy ?? null;
+      const isHeld = heldBy !== null;
+
+      const restoreRefused =
+        command.menuRestore &&
+        read &&
+        (command === wanted || result.acknowledged) &&
+        (isHeld || [400, 404].includes(read.response.status)) &&
+        !read.response.headers.has(WEB_STUDIO_REFUSAL_HEADER);
+
       if (!isOpen()) {
-        if (loaded?.whileAway) {
+        if (loaded?.whileAway && (!restoreRefused || !replayedRestore)) {
           loaded.whileAway.current = {
             attempt,
+            heldBy,
             key,
-            result,
-            savedAt,
+            result:
+              replayedRestore && savedAt
+                ? { ...STALE_SAVE, acknowledged: true }
+                : result,
+            savedAt: command.menuRestore ? null : savedAt,
             sentText: command.sentText,
             stale,
           };
+        }
+
+        if (
+          command.menuRestore &&
+          !replayedRestore &&
+          currentScope(command.scope)
+        ) {
+          return read?.response ?? failedAnswer(null);
         }
 
         return skippedSave(
@@ -430,24 +607,70 @@ export function sendDocumentSave(
         );
       }
 
-      if (savedAt) {
+      if (replayedRestore && savedAt && stale) {
+        showMenuRestore(key, null);
+        refuseLoadedSave(key, stale);
+        settle({ ...STALE_SAVE, acknowledged: true });
+
+        return skippedSave();
+      }
+
+      if (savedAt && !command.menuRestore) {
         advanceLoadedSave(key, loaded, savedAt);
         keepSavedForm(key, savedAt, command.sentForm);
       }
 
-      const isOver = isSettled || read?.response.status === 413;
+      const isOver =
+        isSettled || restoreRefused || read?.response.status === 413;
 
       if (command !== wanted && isOver && !(await sameSave(command, wanted))) {
-        settleEarlierSave(key);
+        if (restoreRefused) {
+          resetSaveStatus(key);
+        } else {
+          settleEarlierSave(key);
+        }
+
         command = wanted;
         continue;
+      }
+
+      const isPageRestore = command.request.method === "POST";
+      const isRestore = isPageRestore || command.menuRestore;
+
+      const isMissing =
+        result.outcome.kind === "stopped" &&
+        result.outcome.reason === "missing";
+
+      if (heldBy) {
+        refuseEditing(key, heldBy, !isRestore);
+      } else if (isMissing && !readLoadedSave(key)?.deletion) {
+        refuseEditing(key, "another", false);
+      }
+
+      if (
+        read &&
+        ((isHeld && isRestore) ||
+          (stale &&
+            !stale.acknowledgedAt &&
+            (isPageRestore ||
+              (command.menuRestore &&
+                !replayedRestore &&
+                !needsMenuComparison(key, command, stale.savedAt)))))
+      ) {
+        dismissRestoreRefusal(key, attempt);
+
+        return read.response;
       }
 
       if (stale && loaded?.owner) {
         refuseLoadedSave(key, stale);
       }
 
-      settle(result);
+      if (restoreRefused) {
+        dismissRestoreRefusal(key, attempt);
+      } else {
+        settle(result);
+      }
 
       if (!read) {
         return failedAnswer(
@@ -457,7 +680,7 @@ export function sendDocumentSave(
 
       const { answer, response } = read;
 
-      if (announced && !response.ok) {
+      if ((isHeld && sentForm) || (announced && !response.ok)) {
         return withoutMessage(response, read.fieldErrors);
       }
 

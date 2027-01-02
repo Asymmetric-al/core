@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { FragmentHistory } from "@asym/ui/components/fragment-history";
 
+import { standBetween, traverse } from "./web-studio-browser-back";
 import {
   asksBeforeUnload,
   closeStudio,
@@ -23,8 +24,6 @@ import {
   type,
 } from "./web-studio-payload-editor";
 
-const { setImmediate } = globalThis;
-
 const navigation = Object.assign(new EventTarget(), {
   currentEntry: null,
   entries: () => [],
@@ -33,11 +32,6 @@ const navigation = Object.assign(new EventTarget(), {
 vi.stubGlobal("navigation", navigation);
 
 let network: ReturnType<typeof connectStudio>;
-
-const realTurn = () =>
-  new Promise((resolve) => {
-    setImmediate(resolve);
-  });
 
 const invalid = failed(400, {
   errors: [
@@ -253,20 +247,21 @@ describe("FR-88: leaving a page with unsaved text", () => {
   });
 });
 
-test("raises no prompt for the one reload the stale notice begins, and asks again after it, because Reload is itself the choice to leave", async () => {
+test("asks before the Reload of the stale notice, because the typed words would be gone", async () => {
   await openStudioEditor();
   network.answers.push(stale);
   type("title", "One");
   await pass(3000);
-  expect(asksBeforeUnload()).toBe(true);
 
-  const prompts: boolean[] = [];
+  let asks = false;
+
   act(() => {
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-    prompts.push(asksBeforeUnload(), asksBeforeUnload());
+    asks = asksBeforeUnload();
   });
 
-  expect(prompts).toEqual([false, true]);
+  expect(asks).toBe(true);
+  expect(field("title").value).toBe("One");
 });
 
 test("keeps the answer of a good save out of the question", async () => {
@@ -312,27 +307,11 @@ describe("FR-179: Back and Forward ask the same question", () => {
 
   afterEach(() => window.removeEventListener("popstate", hear));
 
-  async function traverse(steps: number, settle = () => pass(300)) {
-    window.history.go(steps);
-
-    for (let turn = 0; turn < 8; turn += 1) {
-      await act(async () => {
-        await realTurn();
-      });
-    }
-
-    await settle();
-  }
-
   async function openBetweenTwoPages(
     options?: Parameters<typeof openStudioEditor>[0],
   ) {
     await openStudioEditor(options);
-    const here = window.location.pathname;
-    window.history.replaceState({}, "", LIST);
-    window.history.pushState({}, "", here);
-    window.history.pushState({}, "", LEAVE_LINK);
-    await traverse(-1);
+    await standBetween(LIST);
     heardByTheRouter.length = 0;
   }
 

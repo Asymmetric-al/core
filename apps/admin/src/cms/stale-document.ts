@@ -2,6 +2,11 @@ import { z } from "zod";
 
 export const WEB_STUDIO_LOADED_AT_HEADER = "x-asym-web-studio-loaded-at";
 
+export const EDITING_MOVED_CODE = "editing_moved";
+
+export const PAGES_BUSY =
+  "Somebody else is changing the page structure. Your text is still here. Try again.";
+
 export const STALE_DOCUMENT_CODE = "stale_document";
 
 export const STALE_DOCUMENT_MESSAGE =
@@ -10,7 +15,7 @@ export const STALE_DOCUMENT_MESSAGE =
 export const LOST_ANSWER_MESSAGE =
   "An earlier save may have gone through without this page hearing back. Copy anything you want to keep, then reload.";
 
-const SAVE_CHECKED_COLLECTIONS = [
+export const SAVE_CHECKED_COLLECTIONS = [
   "pages",
   "navigation",
   "forms",
@@ -19,6 +24,21 @@ const SAVE_CHECKED_COLLECTIONS = [
 
 export type SaveCheckedCollection = (typeof SAVE_CHECKED_COLLECTIONS)[number];
 
+export const DOCUMENT_NAMES: Record<SaveCheckedCollection, string> = {
+  forms: "form",
+  media: "image",
+  navigation: "menu",
+  pages: "page",
+};
+
+export const heldByAnother = (name: string) =>
+  `Someone else is editing this ${name}. Wait until they finish, then try again.`;
+
+export const noLongerHere = (name: string) => `This ${name} is no longer here.`;
+
+export const openSomewhereElse = (name: string) =>
+  `You have this ${name} open for editing somewhere else. Save and close it there, or open the ${name} and take over editing.`;
+
 export function isSaveCheckedCollection(
   value: unknown,
 ): value is SaveCheckedCollection {
@@ -26,7 +46,7 @@ export function isSaveCheckedCollection(
 }
 
 const staleDocumentSchema = z.object({
-  code: z.literal(STALE_DOCUMENT_CODE),
+  code: z.enum([STALE_DOCUMENT_CODE, EDITING_MOVED_CODE]),
   collection: z.enum(SAVE_CHECKED_COLLECTIONS),
   id: z.string(),
   loadedAt: z.string().nullable(),
@@ -68,6 +88,15 @@ export function sameInstant(
   const leftInstant = readInstant(left);
 
   return leftInstant !== null && leftInstant === readInstant(right);
+}
+
+export function isSavedLater(
+  first: string | null | undefined,
+  second: string | null | undefined,
+): boolean {
+  const [firstAt, secondAt] = [readInstant(first), readInstant(second)];
+
+  return firstAt !== null && secondAt !== null && firstAt > secondAt;
 }
 
 const savedAtValue = z

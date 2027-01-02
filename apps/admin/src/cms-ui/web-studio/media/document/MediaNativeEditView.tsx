@@ -14,12 +14,18 @@ import { NativeCollectionEditView } from "../../collections/shared/document-work
 import { PicturePanel } from "../PicturePanel";
 import { useRouter } from "../../routing";
 import {
+  loadedSaveKey,
+  useHasHeardGone,
+  useIsDocumentHeld,
+} from "../../shell/web-studio-loaded-save";
+import {
   MediaContainButton,
   MediaDeleteButton,
 } from "../media-library-controls";
 
 import type { JsonBodyValue } from "../../../../../lib/value-guards";
-import type { AuthenticatedUser, DocumentViewClientProps } from "payload";
+import type { StudioEditViewProps } from "../../collections/shared/document-workspace/NativeCollectionEditView";
+import type { AuthenticatedUser } from "payload";
 
 export function canContainMediaAsset(
   user: AuthenticatedUser | JsonBodyValue,
@@ -30,10 +36,14 @@ export function canContainMediaAsset(
 export function MediaNativeEditView({
   custody,
   ...props
-}: DocumentViewClientProps & { custody?: "contained" | "deleted" | null }) {
+}: StudioEditViewProps & { custody?: "contained" | "deleted" | null }) {
   const { user } = useAuth();
   const { id, data, docPermissions } = useDocumentInfo();
   const router = useRouter();
+
+  const saveKey = isString(id) ? loadedSaveKey("media", id) : null;
+  const isHeld = useIsDocumentHeld(saveKey, props.otherEditor);
+  const isGone = useHasHeardGone(saveKey);
 
   const alt =
     isPlainObject(data) && "alt" in data && isString(data.alt)
@@ -85,6 +95,7 @@ export function MediaNativeEditView({
               id={id}
               label={label}
               fileDeleted={deleted}
+              isHeld={isHeld && !isGone}
               onFileDeleted={() => setConfirmed({ id, status: "deleted" })}
               onDeleted={() =>
                 router.push(getWebStudioCollectionConfig("media").listPath)

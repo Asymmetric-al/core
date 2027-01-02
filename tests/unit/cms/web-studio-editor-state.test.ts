@@ -10,8 +10,8 @@ import {
 const baseInput = {
   backgroundProcessing: false,
   documentId: "42",
-  documentIsLocked: false,
   hasDrafts: true,
+  isHeld: false,
   isTrashed: false,
   isValid: true,
   modified: false,
@@ -351,7 +351,7 @@ describe("Web Studio editor state adapter", () => {
       { backgroundProcessing: true },
       { processing: true },
       { modified: true },
-      { documentIsLocked: true },
+      { isHeld: true, modified: true },
       { hasDrafts: false },
     ]) {
       const items = buildNativeDocumentStateItems({
@@ -445,20 +445,34 @@ describe("Web Studio editor state adapter", () => {
       },
     );
 
-    it("names the lock, the trash and a running save first, and a stopped save before them all", () => {
-      const others = [
-        { documentIsLocked: true },
-        { isTrashed: true },
-        { processing: true },
-      ];
+    it("names the trash and a running save first, and a stopped save before them", () => {
+      const others = [{ isTrashed: true }, { processing: true }];
 
       expect(
         others.map((other) => labels({ ...failing, ...other })[0]),
-      ).toEqual(["Locked", "In trash", "Saving"]);
+      ).toEqual(["In trash", "Saving"]);
       expect(
         others.map((other) => labels({ ...stopped, ...other })[0]),
-      ).toEqual(["Not saved", "Not saved", "Not saved"]);
+      ).toEqual(["Not saved", "Not saved"]);
     });
+
+    it.each([
+      ["nothing failed", {}],
+      ["a save failed", failing],
+      ["a save was refused", stopped],
+    ])(
+      "says Read only to a reader and Not saved to an editor with own words when %s",
+      (_name, other) => {
+        expect(labels({ ...other, isHeld: true, modified: false })).toEqual([
+          "Read only",
+          "Stopped",
+        ]);
+        expect(labels({ ...other, isHeld: true })).toEqual([
+          "Not saved",
+          "Stopped",
+        ]);
+      },
+    );
 
     it.each(["connection", "server"] as const)(
       "does not promise to keep trying where nothing autosaves (%s)",

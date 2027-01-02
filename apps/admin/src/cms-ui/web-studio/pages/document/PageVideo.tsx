@@ -45,6 +45,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { z } from "zod";
 
 import { VideoNode } from "../../../../cms/video-node";
+import { HeldText } from "./held-text";
 
 type Editing = { video: CmsVideo; nodeKey: string };
 
@@ -191,10 +192,6 @@ function VideoTools() {
     }
   }, [errors]);
 
-  if (!editable) {
-    return null;
-  }
-
   function close() {
     setDialog((current) => ({ ...current, open: false }));
     setErrors({});
@@ -276,16 +273,18 @@ function VideoTools() {
 
   return (
     <>
-      <Button
-        data-page-video=""
-        type="button"
-        variant="outline"
-        size="sm"
-        className="mb-2"
-        onClick={() => setDialog(opened({}))}
-      >
-        Add video
-      </Button>
+      {editable && (
+        <Button
+          data-page-video=""
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mb-2"
+          onClick={() => setDialog(opened({}))}
+        >
+          Add video
+        </Button>
+      )}
       <Dialog open={dialog.open} onOpenChange={close}>
         <DialogContent scrollable>
           <DialogHeader>
@@ -351,7 +350,7 @@ function VideoTools() {
               <DialogClose render={<Button variant="outline" type="button" />}>
                 Cancel
               </DialogClose>
-              <Button type="submit">
+              <Button type="submit" disabled={!editable}>
                 {video ? "Save video" : "Insert video"}
               </Button>
             </DialogFooter>
@@ -364,5 +363,8 @@ function VideoTools() {
 
 export const PageVideo = createClientFeature({
   nodes: [EditorVideoNode],
-  plugins: [{ Component: VideoTools, position: "aboveContainer" }],
+  plugins: [
+    { Component: VideoTools, position: "aboveContainer" },
+    { Component: HeldText, position: "normal" },
+  ],
 });

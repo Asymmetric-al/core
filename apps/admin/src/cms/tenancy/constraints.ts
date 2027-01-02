@@ -548,6 +548,19 @@ function extraTableIndexes(
   t: Columns,
 ): [string, ConstraintBuilder][] {
   switch (tableName) {
+    case "_pages_v": {
+      return [
+        [
+          "page_history_order_idx",
+          index("page_history_order_idx").on(
+            column(t, "parent_id"),
+            column(t, "updated_at"),
+            column(t, "id"),
+          ),
+        ],
+      ];
+    }
+
     case "pages": {
       return [
         [
@@ -648,6 +661,47 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
   }
 
   const versionId = column(getTableColumns<PgTable>(versions), "id");
+
+  const navigation = schema.tables.navigation;
+
+  if (!navigation) {
+    throw new Error("cms constraint: missing table navigation");
+  }
+
+  const menuId = column(getTableColumns<PgTable>(navigation), "id");
+
+  schema.tables.menu_checkpoints = pgSchema("cms").table(
+    "menu_checkpoints",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      tenant: text("tenant").notNull(),
+      siteId: uuid("site_id").notNull(),
+      locale: text("locale").notNull().default("en"),
+      menuId: uuid("menu_id")
+        .notNull()
+        .references(() => menuId, { onDelete: "cascade" }),
+      savedAt: timestamp("saved_at", { withTimezone: true }).notNull(),
+      snapshot: jsonb("snapshot").notNull(),
+      actor: uuid("actor"),
+      cause: text("cause").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      unique("menu_checkpoints_event_key").on(
+        table.menuId,
+        table.savedAt,
+        table.cause,
+      ),
+      rawCheck("menu_checkpoints_tenant_check", tenantCheck("tenant")),
+      check("menu_checkpoints_locale_check", sql`locale = 'en'`),
+      check(
+        "menu_checkpoints_cause_check",
+        sql`cause in ('saved','taken_over','conflict','before_restore','restored')`,
+      ),
+    ],
+  );
 
   schema.tables.page_checkpoints = pgSchema("cms").table(
     "page_checkpoints",

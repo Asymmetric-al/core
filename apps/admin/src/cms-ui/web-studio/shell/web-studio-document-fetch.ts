@@ -21,6 +21,7 @@ import {
   watchSessionEnd,
 } from "@asym/database/session-hold";
 
+import { readLoadedSave } from "./web-studio-loaded-save";
 import { runDetached } from "../../../../lib/detached";
 import { isString } from "../../../../lib/value-guards";
 import {
@@ -33,6 +34,7 @@ import {
 } from "../../../cms/auth/web-studio-refusal";
 import {
   countEditorCalls,
+  EDITING_PATH,
   EDITOR_CALL_HEADER,
   EDITOR_LEFT_HEADER,
 } from "../../../cms/editor-calls";
@@ -50,6 +52,10 @@ import {
   sendDocumentSave,
 } from "./web-studio-document-save";
 import { endpoint } from "./web-studio-create-command";
+import {
+  documentDeleteOf,
+  sendDocumentDelete,
+} from "./web-studio-document-delete";
 import { followCall } from "./web-studio-refusal-notice";
 
 /**
@@ -162,8 +168,8 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   ).toUpperCase();
 }
 
-const KEPT_BY_PAYLOAD =
-  /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
+const NOT_A_CHANGE =
+  /\/(?:payload-locked-documents|payload-preferences|web-studio\/editing)(?:\/|$)/;
 
 const ANSWERS_ANYBODY =
   /\/(?:access|payload-preferences|principal-links)(?:\/|$)/;
@@ -197,7 +203,7 @@ function isPersonsChange(
     method !== "GET" &&
     method !== "HEAD" &&
     !headers.has("x-payload-http-method-override") &&
-    !KEPT_BY_PAYLOAD.test(pathname)
+    !NOT_A_CHANGE.test(pathname)
   );
 }
 
@@ -249,6 +255,9 @@ export function installWebStudioDocumentFetch(
   target.addEventListener("pagehide", ({ persisted }) => {
     isClosing = !persisted;
   });
+
+  const editorCall = () =>
+    isClosing ? editorCalls.sentWhileClosing : editorCalls.next();
 
   const refused = () =>
     retiredScopeResponse({ errors: [{ message: "Unauthorized" }] });
@@ -333,10 +342,7 @@ export function installWebStudioDocumentFetch(
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
       headers.set(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER, scope.assignmentId);
-      headers.set(
-        EDITOR_CALL_HEADER,
-        isClosing ? editorCalls.sentWhileClosing : editorCalls.next(),
-      );
+      headers.set(EDITOR_CALL_HEADER, editorCall());
 
       if (scope.generation !== undefined) {
         headers.set(
@@ -359,6 +365,10 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
+    if (save || pathname.endsWith(EDITING_PATH)) {
+      headers.set(EDITOR_CALL_HEADER, editorCall());
+    }
+
     const isRelease = leavesWithThePage(method, pathname, init);
 
     if (isRelease) {
@@ -371,12 +381,15 @@ export function installWebStudioDocumentFetch(
         headers,
       });
 
-    const sendOther = () => {
+    const sendOther = async () => {
       if (!isCreate) {
-        return (isRelease ? call.send : send)(input, { ...init, headers });
+        return await (isRelease ? call.send : send)(input, {
+          ...init,
+          headers,
+        });
       }
 
-      return sendDocumentCreate({
+      return await sendDocumentCreate({
         request: request(),
         location: target.location,
         scope,
@@ -384,6 +397,10 @@ export function installWebStudioDocumentFetch(
         refused,
       });
     };
+
+    if (save && readLoadedSave(save.key)?.isHeld) {
+      return Promise.resolve(Response.json({ errors: [] }, { status: 409 }));
+    }
 
     const answered = save
       ? sendDocumentSave(save, {
@@ -433,10 +450,19 @@ export function installWebStudioDocumentFetch(
       return original(input, init);
     }
 
-    const preference = storedPreferenceKey(appPathname(url.pathname));
+    const pathname = appPathname(url.pathname);
+    const preference = storedPreferenceKey(pathname);
 
     if (!preference) {
-      return sendOwn(url, input, init);
+      const deletion = isWebStudioApiPath(pathname)
+        ? documentDeleteOf(requestMethod(input, init), pathname)
+        : null;
+
+      return deletion
+        ? sendDocumentDelete(deletion, (signal) =>
+            sendOwn(url, input, { ...init, signal }),
+          )
+        : sendOwn(url, input, init);
     }
 
     return sendPreference(

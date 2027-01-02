@@ -3,6 +3,7 @@ import { loadWithLimits } from "../fixtures/cms-capacity";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  readMenuReleases,
   readPageReleases,
   readPruningProtection,
 } from "../../src/cms/publish/page-history";
@@ -35,6 +36,8 @@ function historyClient({
   headId = live,
   failure = "",
   reads = [],
+  queries = [],
+  menu = false,
   otherPublishedAt = new Date().toISOString(),
   staff = true,
 }: {
@@ -43,6 +46,8 @@ function historyClient({
   headId?: string;
   failure?: string;
   reads?: string[];
+  queries?: URLSearchParams[];
+  menu?: boolean;
   otherPublishedAt?: string;
   staff?: boolean;
 } = {}) {
@@ -50,7 +55,7 @@ function historyClient({
     tenant_id: scope.tenantId,
     site_id: scope.siteId,
     doc_id: scope.pageId,
-    doc_kind: "page",
+    doc_kind: menu ? "navigation" : "page",
     locale: "en",
   };
 
@@ -90,6 +95,7 @@ function historyClient({
           ...release,
           id: randomUUID(),
           doc_version_id: otherVersion,
+          doc_updated_at: menu ? later : savedAt,
           published_at: otherPublishedAt,
         },
         {
@@ -130,10 +136,16 @@ function historyClient({
     for (const [column, filter] of searchParams) {
       if (filter.startsWith("eq.")) {
         query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("in.(")) {
+        query.in(column, filter.slice(4, -1).split(","));
       }
     }
 
-    if (table === "site_releases" || table === "tenant_member_directory") {
+    if (table === "site_releases") {
+      queries.push(searchParams);
+    }
+
+    if (searchParams.has("limit")) {
       const offset = Number(searchParams.get("offset"));
 
       query
@@ -150,6 +162,112 @@ function historyClient({
 function history(options?: Parameters<typeof historyClient>[0]) {
   return readPageReleases(historyClient(options), scope);
 }
+
+const menuScope = {
+  tenantId: scope.tenantId,
+  siteId: scope.siteId,
+  menuId: scope.pageId,
+};
+
+describe("Publication reads for a history window", () => {
+  it.each(["page", "menu"])(
+    "asks for releases of the shown %s saves and checks a live source outside the window",
+    async (kind) => {
+      const menu = kind === "menu";
+      const queries: URLSearchParams[] = [];
+      const client = historyClient({ menu, queries });
+      const key = menu ? later : otherVersion;
+
+      const result = defined(
+        await (menu
+          ? readMenuReleases(client, menuScope, [key])
+          : readPageReleases(client, scope, [key])),
+      );
+
+      expect(result.labelsFor(key, new Date(earlier))).toEqual({
+        published: true,
+        live: false,
+      });
+      expect(result.liveSavedAt).toBe(Date.parse(earlier));
+      expect([...result.publishedThrough.keys()]).toEqual([key]);
+      expect(
+        queries.some(
+          (query) =>
+            query.get(menu ? "doc_updated_at" : "doc_version_id") ===
+            `in.(${key})`,
+        ),
+      ).toBe(true);
+      expect(
+        queries.every(
+          (query) =>
+            query.has(menu ? "doc_updated_at" : "doc_version_id") ||
+            query.get("id") === `eq.${live}`,
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it.each(["page", "menu"])(
+    "withholds %s labels on overflow without taking away cleanup's own budget",
+    async (kind) => {
+      const api = await loadWithLimits(
+        [
+          ["history.releaseRows", 1],
+          ["history.protectedVersions", 2],
+        ],
+        () => import("../../src/cms/publish/page-history"),
+      );
+
+      const menu = kind === "menu";
+      const queries: URLSearchParams[] = [];
+      const client = historyClient({ menu, queries });
+
+      const result = menu
+        ? await api.readMenuReleases(client, menuScope, [earlier, later])
+        : await api.readPageReleases(client, scope, [version, otherVersion]);
+
+      expect(result).toBeNull();
+      expect(
+        queries.map((query) => [query.get("offset"), query.get("limit")]),
+      ).toEqual([
+        ["0", "2"],
+        ["1", "1"],
+      ]);
+
+      const cleanup = menu
+        ? (await api.readMenuReleases(client, menuScope))?.protectedVersions
+        : await api.readPruningProtection(client, scope, editor);
+
+      expect(cleanup).toEqual(
+        new Set(menu ? [earlier, later] : [version, otherVersion]),
+      );
+    },
+  );
+
+  it.each(["page", "menu"])(
+    "stops %s protection on the first excess release before asking for staff",
+    async (kind) => {
+      const api = await loadWithLimits(
+        [["history.protectedVersions", 1]],
+        () => import("../../src/cms/publish/page-history"),
+      );
+
+      const menu = kind === "menu";
+      const reads: string[] = [];
+      const client = historyClient({ menu, reads });
+
+      const result = menu
+        ? await api.readMenuReleases(client, menuScope)
+        : await api.readPruningProtection(client, scope, editor);
+
+      expect(result).toBeNull();
+      expect(reads.filter((table) => table === "site_releases")).toHaveLength(
+        2,
+      );
+      expect(reads).not.toContain("tenant_member_directory");
+    },
+  );
+});
 
 describe("Publication labels for a saved page version", () => {
   it("keeps an old live release and a recent release protected, without labelling later text on the same rolling version", async () => {

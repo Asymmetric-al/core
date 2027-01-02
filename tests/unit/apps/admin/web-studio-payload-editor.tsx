@@ -37,22 +37,35 @@ import {
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
 import { withOwnEditor } from "../../../../apps/admin/src/cms/own-editor";
 import { CreateRetryEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/CreateRetryEditView";
-import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
+import { MediaNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView";
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
 import { VersionsLoadedSave } from "../../../../apps/admin/src/cms-ui/web-studio/shell/versions-loaded-save";
+import {
+  giveTurnBack,
+  readTurnsHere,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
 import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   PathnameContext,
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { installStudioBrowser } from "./web-studio-browser";
+import { LOCKS_PATH } from "./web-studio-editing-server";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import type { Editing } from "../../../../apps/admin/src/cms/editor-calls";
+import type {
+  EditedCollection,
+  EditingServer,
+  Values,
+} from "./web-studio-editing-server";
 import type { ComponentProps, ReactNode } from "react";
 
 export const DOC = "11111111-1111-4111-8111-111111111111";
@@ -62,6 +75,7 @@ export const PERSON = "00000000-0000-4000-8000-0000000000c1";
 
 const ALL_ALLOWED = {
   create: true,
+  delete: true,
   fields: true,
   read: true,
   update: true,
@@ -76,8 +90,6 @@ type StudioUser = NonNullable<
 function studioUser(): StudioUser {
   return { id: PERSON, collection: "users", email: "editor@example.org" };
 }
-
-type StudioCollection = "forms" | "media" | "navigation" | "pages";
 
 const FIELDS = {
   forms: ["title"],
@@ -104,7 +116,7 @@ payload.config = await buildConfig({
       slug: "pages",
       admin: { useAsTitle: "title" },
       fields: [textField("title", true), textField("summary")],
-      lockDocuments: false,
+      lockDocuments: { duration: 300 },
       versions: {
         maxPerDoc: 50,
         drafts: {
@@ -117,21 +129,21 @@ payload.config = await buildConfig({
       slug: "forms",
       admin: { useAsTitle: "title" },
       fields: [textField("title", true)],
-      lockDocuments: false,
+      lockDocuments: { duration: 300 },
       versions: false,
     },
     {
       slug: "navigation",
       admin: { useAsTitle: "label" },
       fields: [textField("label", true)],
-      lockDocuments: false,
+      lockDocuments: { duration: 300 },
       versions: false,
     },
     {
       slug: "media",
       admin: { useAsTitle: "alt" },
       fields: [textField("alt", true), textField("credit")],
-      lockDocuments: false,
+      lockDocuments: { duration: 300 },
       versions: false,
     },
   ],
@@ -148,13 +160,23 @@ const clientConfig = createClientConfig({
   user: true,
 });
 
+const unlockedClient = {
+  ...clientConfig,
+  collections: clientConfig.collections.map((entry) =>
+    Object.hasOwn(FIELDS, entry.slug)
+      ? { ...entry, lockDocuments: false as const }
+      : entry,
+  ),
+};
+
 const bodySchema = z
-  .looseObject({
+  .object({
     alt: z.string().optional(),
     label: z.string().optional(),
     summary: z.string().optional(),
     title: z.string().optional(),
   })
+  .catchall(z.json())
   .catch({});
 
 type SaveBody = z.infer<typeof bodySchema>;
@@ -176,12 +198,29 @@ const browserForm = await new Response("", {
   headers: { "content-type": "application/x-www-form-urlencoded" },
 }).formData();
 
+const PageFormData = window.FormData;
+
+const BrowserFormData = new Proxy(browserForm.constructor, {
+  construct(create, [form]: [HTMLFormElement?]) {
+    const data = z.custom<FormData>().parse(Reflect.construct(create, []));
+
+    for (const [name, value] of form ? new PageFormData(form) : []) {
+      data.append(name, value);
+    }
+
+    return data;
+  },
+});
+
 async function readBody(request: Request) {
   const bytes = await request.clone().text();
+  const kind = request.headers.get("content-type") ?? "";
 
-  const text = request.headers
-    .get("content-type")
-    ?.startsWith("multipart/form-data")
+  if (kind.startsWith("application/x-www-form-urlencoded")) {
+    return { bytes, body: {} };
+  }
+
+  const text = kind.startsWith("multipart/form-data")
     ? sentTextSchema.parse((await request.formData()).get("_payload"))
     : bytes;
 
@@ -272,6 +311,7 @@ export const savedAs =
     saved({ ...save, body: change(save.body) });
 
 const preferenceSchema = z.object({ value: z.json() });
+const askedPictures = z.object({ assetIds: z.array(z.string()) });
 
 type StoredValue = z.infer<typeof preferenceSchema>["value"];
 
@@ -304,7 +344,10 @@ function studioNetwork() {
 
   const preferences = new Map<string, StoredValue>();
 
+  const historyRequests: URLSearchParams[] = [];
+
   const network = {
+    historyRequests,
     answers,
     canPublish: false,
     losesPreferences: false,
@@ -326,10 +369,25 @@ function studioNetwork() {
         window.location.href,
       );
 
-      const method = init?.method ?? request?.method ?? "GET";
+      if (
+        pathname.endsWith("/page-history") ||
+        pathname.endsWith("/menu-history")
+      ) {
+        historyRequests.push(new URLSearchParams(search));
+      }
+
+      const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
       const headers = new Headers(init?.headers ?? request?.headers);
 
-      if (/\/api\/(forms|pages|navigation)(\/|$)/.test(pathname)) {
+      const { editing } = formStateServer;
+
+      const isAboutEditing =
+        pathname.includes(LOCKS_PATH) || pathname.endsWith(EDITING_PATH);
+
+      if (
+        /\/api\/(forms|pages|navigation)(\/|$)/.test(pathname) ||
+        (editing && (isAboutEditing || /\/api\/media(\/|$)/.test(pathname)))
+      ) {
         const save: Save = {
           ...(await readBody(
             new Request(
@@ -343,8 +401,12 @@ function studioNetwork() {
           url: `${pathname}${search}`,
         };
 
-        if (method === "GET") {
-          return Response.json({ docs: [] });
+        if (
+          method === "GET" ||
+          (editing &&
+            (isAboutEditing || headers.has("x-payload-http-method-override")))
+        ) {
+          return (await editing?.answer(save)) ?? Response.json({ docs: [] });
         }
 
         if (pathname.includes("/access/")) {
@@ -363,7 +425,7 @@ function studioNetwork() {
           throw new TypeError("Failed to fetch");
         }
 
-        if (method.toUpperCase() === "POST") {
+        if (method === "POST") {
           const { value } = preferenceSchema.parse(
             await new Request(
               request ?? new URL(pathname, window.location.href),
@@ -375,6 +437,29 @@ function studioNetwork() {
         }
 
         return Response.json({ value: preferences.get(preference) ?? null });
+      }
+
+      if (pathname.endsWith("/web-studio/media/answers")) {
+        const { assetIds } = askedPictures.parse(
+          await new Request(
+            request ?? new URL(pathname, window.location.href),
+            init,
+          ).json(),
+        );
+
+        return Response.json(
+          assetIds.map((assetId) => ({
+            assetId,
+            lastDay: null,
+            reason: "unanswered",
+            revision: 0,
+            safety: null,
+            siteId: SITE,
+            source: null,
+            state: "needs_review",
+            website: "Harbor Light",
+          })),
+        );
       }
 
       if (pathname.endsWith("/web-studio/heads")) {
@@ -417,6 +502,10 @@ const originalFetch = window.fetch;
 export async function closeStudio() {
   cleanup();
 
+  for (const key of readTurnsHere()) {
+    giveTurnBack(key);
+  }
+
   for (const release of openGates) {
     release(saved);
   }
@@ -427,8 +516,11 @@ export async function closeStudio() {
   formStateServer.answer = null;
   formStateServer.drawerFields = undefined;
   formStateServer.config = undefined;
+  formStateServer.editing = undefined;
+  formStateServer.load = undefined;
+  router.refresh.mockReset();
   refusedFields.clear();
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(10_000);
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -436,7 +528,7 @@ export async function closeStudio() {
 }
 
 export function connectStudio() {
-  vi.stubGlobal("FormData", browserForm.constructor);
+  vi.stubGlobal("FormData", BrowserFormData);
   vi.useFakeTimers();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const network = studioNetwork();
@@ -490,6 +582,8 @@ export const formStatePace = { ms: 0, failNextDrawer: false };
 type FormStateServer = {
   config?: typeof clientConfig;
   drawerFields?: FormState;
+  editing?: EditingServer;
+  load?: (collection: EditedCollection, id: string) => Promise<EditorOptions>;
   answer:
     | ((
         args: unknown,
@@ -504,6 +598,13 @@ export const router = {
   push: vi.fn(),
   refresh: vi.fn(),
   replace: vi.fn(),
+};
+
+const appRouter = {
+  ...router,
+  bfcacheId: "studio",
+  forward: vi.fn(),
+  prefetch: vi.fn(),
 };
 
 function StudioLink({
@@ -529,7 +630,11 @@ function Adapter({ children }: { children: ReactNode }) {
         searchParams,
       }}
     >
-      <SearchParamsContext value={searchParams}>{children}</SearchParamsContext>
+      <AppRouterContext value={appRouter}>
+        <SearchParamsContext value={searchParams}>
+          {children}
+        </SearchParamsContext>
+      </AppRouterContext>
     </RouterAdapterContext>
   );
 }
@@ -594,26 +699,22 @@ export const LEAVE_LINK = "/web-studio/collections/media";
 
 type PageData = {
   updatedAt?: string;
-  values?: {
-    alt?: string;
-    family?: string;
-    label?: string;
-    summary?: string;
-    title?: string;
-  };
+  values?: Values;
 };
 
 type EditorOptions = {
   id?: string;
   autosaved?: boolean;
-  collection?: StudioCollection;
+  beside?: EditorOptions;
+  canSave?: boolean;
+  collection?: EditedCollection;
   dataId?: string;
   fields?: FormState;
   isLeft?: boolean;
   isTakenOut?: boolean;
   isNew?: boolean;
   isPublished?: boolean;
-  lockedBy?: string;
+  otherEditor?: Editing | null;
   pageData?: PageData;
   payloadOnly?: boolean;
   search?: string;
@@ -638,17 +739,13 @@ export function sessionDeadlines() {
   };
 }
 
-function MediaEditView(props: ComponentProps<typeof PagesNativeEditView>) {
-  return <NativeCollectionEditView {...props} studioCollection="media" />;
-}
-
 function FormEditView(props: ComponentProps<typeof PagesNativeEditView>) {
   return <CreateRetryEditView {...props} collection="forms" />;
 }
 
 const EDIT_VIEWS = {
   forms: FormEditView,
-  media: MediaEditView,
+  media: MediaNativeEditView,
   navigation: NavigationNativeEditView,
   pages: PagesNativeEditView,
 } as const;
@@ -660,7 +757,7 @@ export function PageLink({
 }: {
   id?: string;
   name: string;
-  collection?: StudioCollection;
+  collection?: EditedCollection;
 }) {
   const [DocumentDrawer, , { openDrawer }] = useDocumentDrawer({
     collectionSlug: collection,
@@ -679,15 +776,18 @@ export function PageLink({
 
 const payloadCreateProps = Object.fromEntries([["initialData", null]]);
 
+const namesNoEditor = Object.fromEntries([["currentEditor", undefined]]);
+
 function Editor({
   autosaved = false,
+  canSave = true,
   collection = "pages",
   fields,
   id = DOC,
   dataId = id,
   isNew = false,
   isPublished = false,
-  lockedBy,
+  otherEditor,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
@@ -745,6 +845,7 @@ function Editor({
       BeforeDocumentMeta={<FormReader />}
       documentSubViewType="default"
       formState={{}}
+      otherEditor={otherEditor}
       viewType="document"
     />
   );
@@ -760,17 +861,16 @@ function Editor({
         <DocumentInfoProvider
           id={isNew ? undefined : id}
           collectionSlug={collection}
-          currentEditor={
-            lockedBy ? { ...studioUser(), id: lockedBy } : studioUser()
-          }
+          currentEditor={studioUser()}
+          {...(formStateServer.editing && namesNoEditor)}
           docPermissions={ALL_ALLOWED}
           hasPublishedDoc={isPublished}
           hasPublishPermission
-          hasSavePermission
+          hasSavePermission={canSave}
           {...(isNew ? payloadCreateProps : { initialData: document })}
           initialState={initialState}
           isEditing={!isNew}
-          isLocked={lockedBy !== undefined}
+          isLocked={false}
           lastUpdateTime={0}
           mostRecentVersionIsAutosaved={autosaved}
           redirectAfterDuplicate={!useDocumentDrawerContext().drawerSlug}
@@ -783,7 +883,7 @@ function Editor({
             isPreviewEnabled={false}
             url={undefined}
           >
-            {versionId ? (
+            {versionId || versionView !== undefined ? (
               <PathnameContext.Provider value={window.location.pathname}>
                 <VersionsLoadedSave />
                 {versionView}
@@ -799,8 +899,30 @@ function Editor({
   );
 }
 
+const documentCollection = z.enum(["forms", "navigation", "pages", "media"]);
+
+const lockRequestSchema = z.object({
+  id: z.string().optional(),
+  collectionSlug: documentCollection,
+  returnLockStatus: z.boolean().optional(),
+  updateLastEdited: z.boolean().optional(),
+});
+
+function keepLock(args: unknown) {
+  const { id, collectionSlug, returnLockStatus, updateLastEdited } =
+    lockRequestSchema.parse(args);
+
+  if (id && returnLockStatus) {
+    formStateServer.editing?.checkForm(
+      collectionSlug,
+      id,
+      updateLastEdited ?? false,
+    );
+  }
+}
+
 const documentRequestSchema = z.object({
-  collectionSlug: z.enum(["forms", "navigation", "pages", "media"]),
+  collectionSlug: documentCollection,
   docID: z.string().optional(),
   drawerSlug: z.string(),
 });
@@ -810,8 +932,11 @@ const renderDocument = withOwnEditor(
     data: {},
     Document: (
       <Editor
+        {...(docID && (await formStateServer.load?.(collectionSlug, docID)))}
         collection={collectionSlug}
-        fields={formStateServer.drawerFields}
+        {...(formStateServer.drawerFields && {
+          fields: formStateServer.drawerFields,
+        })}
         id={docID}
         isNew={docID === undefined}
         summaryField={<PageLink id={DOC} name="Back to the first page" />}
@@ -842,6 +967,10 @@ const serverFunction: ComponentProps<
 
   if (name !== "form-state") {
     return { items: [], page: 1, totalDocs: 0 };
+  }
+
+  if (formStateServer.editing) {
+    keepLock(args);
   }
 
   if (formStateServer.answer) {
@@ -875,11 +1004,12 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   clock.savedAt = Date.parse(OPENED);
   serverFunctions.length = 0;
   modifiedSeen.length = 0;
+  const versionsPath = options.versionView === undefined ? "" : "/versions";
   const search = options.search ? `?${options.search}` : "";
   window.history.replaceState(
     null,
     "",
-    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : ""}${search}`,
+    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : versionsPath}${search}`,
   );
 
   const queryClient = new QueryClient({
@@ -887,21 +1017,29 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   });
 
   const studio = ({
+    beside,
     isLeft = false,
     isTakenOut = false,
     ...shown
   }: EditorOptions) => {
-    const editor = isTakenOut ? null : (
-      <Activity mode={isLeft ? "hidden" : "visible"}>
-        <Editor {...shown} />
-      </Activity>
+    const editor = (
+      <>
+        {isTakenOut ? null : (
+          <Activity mode={isLeft ? "hidden" : "visible"}>
+            <Editor {...shown} />
+          </Activity>
+        )}
+        {beside ? <Editor {...beside} /> : null}
+      </>
     );
 
     return (
       <QueryClientProvider client={queryClient}>
         <RootProviders
           data={{
-            clientConfig: formStateServer.config ?? clientConfig,
+            clientConfig:
+              formStateServer.config ??
+              (formStateServer.editing ? clientConfig : unlockedClient),
             dateFNSKey: "en-US",
             dir: "ltr",
             fallbackLang: "en",
@@ -968,13 +1106,16 @@ export async function openStudioEditor(options: EditorOptions = {}) {
 
   return {
     ...view,
+    arrives: (next: EditorOptions) => {
+      shown = { ...shown, ...next };
+      view.rerender(studio(shown));
+    },
     leave: () => show({ isLeft: true }),
     leaveForGood: async () => {
       await show({ isLeft: true });
       await show({ isTakenOut: true });
     },
     pageDataArrives: (pageData: PageData) => show({ pageData }),
-    unlock: () => show({ lockedBy: undefined }),
     returnTo: (pageData = shown.pageData) =>
       show({ isLeft: false, isTakenOut: false, pageData }),
   };

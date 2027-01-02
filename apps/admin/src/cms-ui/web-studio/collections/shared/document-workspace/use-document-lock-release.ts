@@ -1,131 +1,96 @@
-import { useAuth, useDocumentInfo } from "@payloadcms/ui";
-import { extractID, formatAdminURL } from "payload/shared";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
+import { useAuth } from "@payloadcms/ui";
+import { useCallback, useEffect } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
+import {
+  giveTurnBack,
+  keepTurnHere,
+  loadedSaveKey,
+  namesTheTab,
+  readTurnsHere,
+} from "../../../shell/web-studio-loaded-save";
+import { runWithin } from "../../../shell/web-studio-save-request";
 
 import type { WebStudioCollectionConfig } from "../../config";
-import type { User } from "payload";
 
-type DocumentLock = ReturnType<
-  typeof useDocumentInfo
->["documentLockState"]["current"];
+type Holder = string | number;
 
-function isOwnLockWithoutEditor(
-  currentEditor: User | null | undefined,
-  lock: DocumentLock,
-  userId: string | number,
-): boolean {
-  if (currentEditor || !lock?.isLocked) {
-    return false;
+const ANSWER_LIMIT_MS = 5000;
+
+async function sendRelease(key: string, holder: Holder): Promise<void> {
+  const [collection = "", documentId = ""] = key.split("/");
+
+  const ownLock = new URLSearchParams({
+    "where[document.relationTo][equals]": collection,
+    "where[document.value][equals]": documentId,
+    "where[user.value][equals]": String(holder),
+  });
+
+  const response = await fetch(
+    `${WEB_STUDIO_API_PATH}/payload-locked-documents?${ownLock}`,
+    { credentials: "include", keepalive: true, method: "DELETE" },
+  ).catch(() => null);
+
+  if (!response?.ok && namesTheTab(key)) {
+    keepTurnHere(key);
   }
-
-  return extractID(lock.user) === userId;
 }
 
-function useTakenOverLock() {
-  const { user } = useAuth();
-
-  const {
-    currentEditor,
-    documentLockState,
-    setCurrentEditor,
-    setDocumentIsLocked,
-  } = useDocumentInfo();
-
-  useLayoutEffect(() => {
-    if (
-      user &&
-      isOwnLockWithoutEditor(currentEditor, documentLockState.current, user.id)
-    ) {
-      setCurrentEditor?.(user);
-      setDocumentIsLocked?.(true);
-    }
-  }, [
-    currentEditor,
-    documentLockState,
-    setCurrentEditor,
-    setDocumentIsLocked,
-    user,
-  ]);
+async function release(key: string, holder: Holder): Promise<void> {
+  if (giveTurnBack(key)) {
+    await runWithin(undefined, ANSWER_LIMIT_MS, () => sendRelease(key, holder));
+  }
 }
 
-function useHolderUntilLeft(
-  documentId: string | null,
-  holder: string | number | null,
-) {
-  const [known, setKnown] = useState({ documentId, holder });
-
-  if (
-    known.documentId !== documentId ||
-    (holder !== null && holder !== known.holder)
-  ) {
-    setKnown({ documentId, holder });
+export function releaseOwnLocks(holder: Holder): void {
+  for (const key of readTurnsHere()) {
+    runDetached(release(key, holder));
   }
-
-  return known.holder;
 }
 
 export function useDocumentLockRelease({
-  apiRoute,
   collection,
   documentId,
-  holder,
+  isEdited = false,
 }: {
-  apiRoute: string;
   collection: WebStudioCollectionConfig["slug"];
   documentId: string | null;
-  holder: string | number | null;
-}) {
-  useTakenOverLock();
-  const releaseFor = useHolderUntilLeft(documentId, holder);
+  isEdited?: boolean;
+}): () => Promise<void> {
+  const holder = useAuth().user?.id ?? null;
+  const key = documentId && loadedSaveKey(collection, documentId);
+
+  const giveBack = useCallback(async () => {
+    if (key && holder !== null) {
+      await release(key, holder);
+    }
+  }, [holder, key]);
 
   useEffect(() => {
-    if (!documentId || releaseFor === null) {
-      return () => undefined;
+    if (key && isEdited) {
+      keepTurnHere(key);
     }
+  });
 
-    const release = () => {
-      const ownLock = new URLSearchParams({
-        "where[document.relationTo][equals]": collection,
-        "where[document.value][equals]": documentId,
-        "where[user.value][equals]": String(releaseFor),
-      });
-
-      const address = formatAdminURL({
-        apiRoute,
-        path: "/payload-locked-documents",
-      });
-
-      runDetached(
-        Promise.allSettled([
-          fetch(`${address}?${ownLock}`, {
-            credentials: "include",
-            keepalive: true,
-            method: "DELETE",
-          }),
-        ]),
-      );
-    };
-
-    const releaseOnUnload = (event: PageTransitionEvent) => {
+  useEffect(() => {
+    const giveBackOnUnload = (event: PageTransitionEvent) => {
       if (!event.persisted) {
-        release();
+        runDetached(giveBack());
       }
     };
 
-    window.addEventListener("pagehide", releaseOnUnload);
+    window.addEventListener("pagehide", giveBackOnUnload);
 
     return () => {
-      window.removeEventListener("pagehide", releaseOnUnload);
+      const address = `${window.location.pathname.toLowerCase()}/`;
+      window.removeEventListener("pagehide", giveBackOnUnload);
 
-      if (
-        !`${window.location.pathname}/`.includes(
-          `/collections/${collection}/${documentId}/`,
-        )
-      ) {
-        release();
+      if (!address.includes(`/collections/${key}/`)) {
+        runDetached(giveBack());
       }
     };
-  }, [apiRoute, collection, documentId, releaseFor]);
+  }, [giveBack, key]);
+
+  return giveBack;
 }

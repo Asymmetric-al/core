@@ -24,6 +24,7 @@ import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
 import { boundedSearchParams } from "@/src/cms/web-studio-native-list";
 import { WebStudioUnavailable } from "@/src/cms-ui/web-studio/shell/web-studio-unavailable";
 import { WebStudioPageScope } from "@/src/cms-ui/web-studio/shell/web-studio-document";
+import { WebStudioShownPage } from "@/src/cms-ui/web-studio/shell/web-studio-shown-page";
 
 /** Block: sibling of the preview route, and the Payload admin cannot prerender (see `(payload)/layout.tsx`). */
 export const instant = false;
@@ -159,12 +160,16 @@ const Page = async ({ params, searchParams }: Args) => {
     "collections/pages/create",
   ].includes(path.join("/"));
 
-  const rendered = await renderRootPage({
-    config,
-    importMap,
-    params,
-    searchParams: Promise.resolve(boundedSearch),
-  });
+  const rendered = (
+    <WebStudioShownPage>
+      {await renderRootPage({
+        config,
+        importMap,
+        params,
+        searchParams: Promise.resolve(boundedSearch),
+      })}
+    </WebStudioShownPage>
+  );
 
   return (
     <WebStudioPageScope scope={access.scope}>

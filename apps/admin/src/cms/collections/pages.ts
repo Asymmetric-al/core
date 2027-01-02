@@ -28,11 +28,13 @@ import { pageProseRule } from "../page-prose";
 import { validateStartingTemplate } from "../starters";
 import { sectionRule } from "../section-rules";
 import {
+  answerPagesBusy,
   pageTreeRule,
   keepPageChildren,
   onePagePlacement,
 } from "../tenancy/page-tree";
 import { checkpointPage, checkpointConflict } from "../tenancy/page-history";
+import { refuseEditedDelete } from "../tenancy/stale-save";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
@@ -43,7 +45,7 @@ export const Pages: CollectionConfig = tenantScoped(
     authorship: true,
     hooks: {
       afterChange: [checkpointPage],
-      afterError: [checkpointConflict],
+      afterError: [checkpointConflict, answerPagesBusy],
       beforeOperation: [
         refuseRestoreUnderLock,
         recordPageWriteMode,
@@ -58,7 +60,7 @@ export const Pages: CollectionConfig = tenantScoped(
             ? { ...data, articleDate: new Date().toISOString().slice(0, 10) }
             : data,
       ],
-      beforeDelete: [keepPageChildren],
+      beforeDelete: [keepPageChildren, refuseEditedDelete("pages")],
     },
     admin: {
       baseFilter: pagesBaseFilter,
@@ -73,7 +75,7 @@ export const Pages: CollectionConfig = tenantScoped(
               "/src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx#PagesNativeListView",
           },
           edit: studioDocumentEditViews(
-            "/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx#PagesNativeEditView",
+            "/src/cms-ui/web-studio/pages/document/PagesNativeEditViewServer.tsx#PagesNativeEditViewServer",
             true,
           ),
           ...webStudioCreateFlowView(

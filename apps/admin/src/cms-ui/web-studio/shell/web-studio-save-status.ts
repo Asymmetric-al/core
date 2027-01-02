@@ -24,7 +24,7 @@ export type SaveStopReason =
   | "fields"
   | WebStudioRefusal
   | "access"
-  | "locked"
+  | "held"
   | "missing"
   | "refused"
   | "session"
@@ -44,7 +44,18 @@ export type SaveOutcome =
       readonly reason: SaveStopReason;
     };
 
+export type MenuRestoreResult =
+  | "restored"
+  | {
+      version: string;
+      title: string;
+      message: string | null;
+      reloadFrom?: string;
+      uncertain: boolean;
+    };
+
 export type SaveResult = {
+  readonly menuRestore?: MenuRestoreResult;
   readonly acknowledged?: boolean;
   readonly explicit?: boolean;
   readonly isUnknown: boolean;
@@ -59,6 +70,7 @@ type SaveRetry = {
 };
 
 export type SaveStatus = {
+  readonly menuRestore?: MenuRestoreResult | null;
   readonly attempt: number;
   readonly corrections: number;
   readonly decidedBy: number;
@@ -124,6 +136,31 @@ function subscribe(listener: () => void) {
   };
 }
 
+export function showMenuRestore(
+  key: string,
+  result: MenuRestoreResult | null,
+  loadedAt?: string | null,
+) {
+  const current = statuses.get(key);
+
+  if (!current) {
+    return;
+  }
+
+  const menuRestore =
+    result !== null &&
+    result !== "restored" &&
+    result.reloadFrom &&
+    loadedAt &&
+    Date.parse(loadedAt) > Date.parse(result.reloadFrom)
+      ? { ...result, message: null, reloadFrom: undefined }
+      : result;
+
+  if (current.menuRestore !== menuRestore) {
+    publish(key, { ...current, menuRestore });
+  }
+}
+
 export function readSaveStatus(key: string): SaveStatus | null {
   return statuses.get(key) ?? null;
 }
@@ -139,6 +176,12 @@ const decided = (
 ): SaveResult => ({ isUnknown, outcome, retryAfterMs });
 
 export const LOST_ANSWER = decided(retrying("connection"), { isUnknown: true });
+
+export const HELD_SAVE = decided({
+  kind: "stopped",
+  noticed: true,
+  reason: "held",
+});
 
 export const STALE_SAVE = decided({
   kind: "stopped",
@@ -170,7 +213,6 @@ const STOP_REASONS = new Map<number, SaveStopReason>([
   [404, "missing"],
   [410, "missing"],
   [413, "too_large"],
-  [423, "locked"],
 ]);
 
 export function saveStopReason(status: number): SaveStopReason {
@@ -376,6 +418,7 @@ function decide(
 
   return {
     ...current,
+    ...(answered.kind === "saved" && { menuRestore: null }),
     decidedBy: attempt,
     lastExplicit: explicit ? attempt : current.lastExplicit,
     failures,
@@ -459,6 +502,23 @@ export function settleSave(
   );
 }
 
+export function dismissRestoreRefusal(key: string, attempt: number) {
+  const current = statuses.get(key);
+
+  if (!current) {
+    return;
+  }
+
+  const inFlight = new Map(current.inFlight);
+  inFlight.delete(attempt);
+
+  const prior = current.hasUnconfirmedSave
+    ? { ...NEVER_SAVED, attempt: current.attempt, decidedBy: attempt }
+    : current;
+
+  publish(key, { ...prior, inFlight });
+}
+
 export function settleEarlierSave(key: string): void {
   const current = statuses.get(key);
 
@@ -515,6 +575,8 @@ export function resetSaveStatus(key: string, hasUnconfirmedSave = false): void {
   if (current) {
     publish(key, {
       ...NEVER_SAVED,
+      menuRestore:
+        current.menuRestore === "restored" ? null : current.menuRestore,
       attempt: current.attempt,
       decidedBy: current.decidedBy,
       hasUnconfirmedSave,

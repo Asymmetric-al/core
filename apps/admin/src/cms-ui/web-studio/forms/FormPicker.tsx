@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { z } from "zod";
 
+import { useOwnField } from "../collections/shared/document-workspace/held-document";
 import { documentReferenceId } from "../collections/shared/document-workspace/use-document-release-head";
 import type { RelationshipFieldClientProps } from "payload";
 
@@ -133,7 +134,7 @@ export function SiteDocumentPicker({
     confirmation ? "pages" : "forms",
   );
 
-  const field = useField<string | null>(
+  const field = useOwnField<string | null>(
     confirmation
       ? { path: "confirmationPage" }
       : { potentiallyStalePath: path },
@@ -164,7 +165,11 @@ export function SiteDocumentPicker({
       <Select
         items={items}
         disabled={
-          readOnly || field.disabled || !documents.data || !items.length
+          readOnly ||
+          field.disabled ||
+          field.isHeld ||
+          !documents.data ||
+          !items.length
         }
         value={value ?? (confirmation ? "none" : null)}
         onValueChange={(next) => field.setValue(next === "none" ? null : next)}

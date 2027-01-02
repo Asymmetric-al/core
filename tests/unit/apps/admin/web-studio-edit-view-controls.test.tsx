@@ -6,6 +6,7 @@ import {
   render,
   renderHook,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import {
   afterEach,
@@ -25,11 +26,13 @@ import {
 import { LexicalExtensionComposer } from "../../../../node_modules/.bun/node_modules/@lexical/react/dist/LexicalExtensionComposer.js";
 import { loadWithLimits } from "../../../fixtures/cms-capacity";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
+import { answerWhoEdits, NOBODY_EDITS } from "./web-studio-who-edits";
 
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import Link from "next/link";
+import type { Editing } from "../../../../apps/admin/src/cms/editor-calls";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 const ME = "00000000-0000-4000-8000-0000000000a1";
 const OTHER = "00000000-0000-4000-8000-0000000000b2";
@@ -38,7 +41,6 @@ function documentInfo() {
   return {
     id: 42,
     collectionSlug: "pages",
-    currentEditor: null,
     data: {
       id: 42,
       _status: "draft",
@@ -48,11 +50,6 @@ function documentInfo() {
     },
     docPermissions: { read: true, update: true },
     documentIsLocked: false,
-    documentLockState: { current: { isLocked: false, user: null } },
-    setCurrentEditor: (currentEditor: unknown) =>
-      Object.assign(fixture.info, { currentEditor }),
-    setDocumentIsLocked: (documentIsLocked: boolean) =>
-      Object.assign(fixture.info, { documentIsLocked }),
     hasPublishedDoc: false,
     hasPublishPermission: true,
     hasSavePermission: true,
@@ -64,7 +61,15 @@ function documentInfo() {
   };
 }
 
+const COLLEAGUE_EDITS: Editing = {
+  ...NOBODY_EDITS,
+  state: "another",
+  holder: OTHER,
+  email: "river@example.org",
+};
+
 const fixture = {
+  editing: NOBODY_EDITS,
   info: documentInfo(),
   modified: false,
   user: { id: ME },
@@ -98,6 +103,8 @@ vi.mock(
     useAuth: () => ({ user: fixture.user }),
     useConfig: () => ({
       config: {
+        collections: [],
+        globals: [],
         admin: { routes: { account: "/account" } },
         serverURL: "",
         routes: { api: "/web-studio/api", admin: "/web-studio" },
@@ -106,7 +113,13 @@ vi.mock(
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => ({ code: "en" }),
-    useForm: () => ({ isValid: true }),
+    useModal: () => ({
+      closeModal: vi.fn(),
+      isModalOpen: () => false,
+      modalState: {},
+    }),
+    useAllFormFields: () => [{}],
+    useForm: () => ({ formRef: { current: null }, isValid: true }),
     useFormBackgroundProcessing: () => false,
     useFormInitializing: () => false,
     useFormModified: () => fixture.modified,
@@ -146,6 +159,7 @@ beforeEach(() => {
       );
     }
   });
+  fixture.editing = NOBODY_EDITS;
   fixture.user = { id: ME };
   fixture.info = documentInfo();
   fixture.modified = false;
@@ -154,6 +168,12 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/web-studio/collections/pages/42");
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const address = new URL(url, window.location.href);
+
+    const whoEdits = answerWhoEdits(url, fixture.editing);
+
+    if (whoEdits) {
+      return whoEdits;
+    }
 
     if (
       init?.method === "DELETE" &&
@@ -181,6 +201,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.history.replaceState(null, "", "/web-studio");
   cleanup();
   queryClient.clear();
   vi.unstubAllGlobals();
@@ -295,46 +316,39 @@ describe("the edit view offers nothing the server refuses (WP6 rest, pull reques
     ).toEqual(new Set(["/web-studio/preview/pages/42"]));
   });
 
-  it("never says another editor is active on the person's own lock", () => {
-    Object.assign(fixture.info, {
-      documentIsLocked: true,
-      currentEditor: { id: ME },
-    });
+  it("never says another editor is active on the person's own lock", async () => {
+    fixture.editing = { ...NOBODY_EDITS, state: "mine", holder: ME };
     editor();
-    expect(screen.queryAllByText("Locked")).toEqual([]);
-    expect(
-      screen.queryAllByText("Another editor is active on this document."),
-    ).toEqual([]);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryAllByText("Read only")).toEqual([]);
+    expect(screen.queryAllByRole("group", { name: /is editing this/ })).toEqual(
+      [],
+    );
   });
 
-  it("never says another editor is active on a page that was never saved", () => {
+  it("never says another editor is active on a page that was never saved", async () => {
+    fixture.editing = COLLEAGUE_EDITS;
     Object.assign(fixture.info, {
       id: undefined,
       data: { _status: "draft", tenant: 7 },
-      documentIsLocked: true,
     });
     fixture.modified = true;
     editor();
-    expect(screen.queryAllByText("Locked")).toEqual([]);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryAllByText("Read only")).toEqual([]);
     expect(screen.getAllByText("Unsaved changes").length).toBeGreaterThan(0);
   });
 
-  it("says Locked when another person holds the lock", () => {
-    Object.assign(fixture.info, {
-      documentIsLocked: true,
-      currentEditor: { id: OTHER },
-    });
+  it("says Read only when another person holds the lock", async () => {
+    fixture.editing = COLLEAGUE_EDITS;
     editor();
-    expect(screen.getAllByText("Locked").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Read only")).length).toBeGreaterThan(0);
   });
 });
 
 describe("leaving a document gives its edit lock back (FR-183)", () => {
-  function editorHoldingLock(holder: string) {
-    Object.assign(fixture.info, {
-      documentIsLocked: true,
-      currentEditor: { id: holder },
-    });
+  function editorHoldingLock() {
+    fixture.info.documentIsLocked = true;
 
     return editor();
   }
@@ -346,7 +360,7 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted }));
 
   it("releases the person's own lock on this document, and no other, when the page is left", () => {
-    const view = editorHoldingLock(ME);
+    const view = editorHoldingLock();
     expect(released).toEqual([]);
 
     leaveFor("/web-studio/collections/pages");
@@ -364,7 +378,7 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
   });
 
   it("releases it when the browser loads another page or closes the tab", () => {
-    editorHoldingLock(ME);
+    editorHoldingLock();
     hidePage(false);
     expect(released).toHaveLength(1);
   });
@@ -377,31 +391,39 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
   });
 
   it("keeps it while the browser may bring the page back with its text", () => {
-    editorHoldingLock(ME);
+    editorHoldingLock();
     hidePage(true);
     expect(released).toEqual([]);
   });
 
   it("keeps it on the document's own pages, such as Versions", () => {
-    const view = editorHoldingLock(ME);
+    const view = editorHoldingLock();
     leaveFor("/web-studio/collections/pages/42/versions");
     view.unmount();
     expect(released).toEqual([]);
   });
 
-  it("asks nothing with unsaved text once another person holds the lock", () => {
+  it("names only the person's own lock once another person holds the page", async () => {
     fixture.modified = true;
-    editorHoldingLock(OTHER);
+    fixture.editing = COLLEAGUE_EDITS;
+    editor();
+    await screen.findAllByText("Not saved");
     hidePage(false);
-    expect(released).toEqual([]);
+    expect(
+      released.map(({ searchParams }) =>
+        searchParams.get("where[user.value][equals]"),
+      ),
+    ).toEqual([ME]);
   });
 
-  it("asks nothing when another person holds the lock, or nobody does", () => {
-    const locked = editorHoldingLock(OTHER);
+  it("asks nothing when the person only read, whoever holds the lock", async () => {
+    fixture.editing = COLLEAGUE_EDITS;
+    const held = editor();
+    await screen.findAllByText("Read only");
     leaveFor("/web-studio/collections/pages");
-    locked.unmount();
+    held.unmount();
 
-    fixture.info = documentInfo();
+    fixture.editing = NOBODY_EDITS;
     window.history.replaceState(null, "", "/web-studio/collections/pages/42");
     const free = editor();
     leaveFor("/web-studio/collections/pages");
@@ -411,97 +433,21 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
     expect(released).toEqual([]);
   });
 
-  describe("after the person took the document over, and the page was read again", () => {
-    const readAgain = () =>
-      Object.assign(fixture.info, {
-        currentEditor: undefined,
-        documentIsLocked: false,
-        documentLockState: { current: { isLocked: true, user: { id: ME } } },
-      });
-
-    const takeOver = () => {
-      readAgain();
-      const view = editor();
-      view.rerender(editorElement());
-
-      return view;
-    };
-
-    it("releases the lock they took", () => {
-      const view = takeOver();
-      leaveFor("/web-studio/collections/pages");
-      view.unmount();
-      expect(
-        released.map(({ searchParams }) =>
-          searchParams.get("where[user.value][equals]"),
-        ),
-      ).toEqual([ME]);
-    });
-
-    it("knows the lock is theirs before the tab can be closed", () => {
-      const seen: unknown[] = [];
-
-      function FirstToRun() {
-        useEffect(() => {
-          seen.push(fixture.info.currentEditor);
-        }, []);
-
-        return null;
-      }
-
-      readAgain();
-      render(
-        <>
-          <FirstToRun />
-          {editorElement()}
-        </>,
-      );
-
-      expect(seen).toEqual([{ id: ME }]);
-    });
-
-    it("does not tell them that another editor is active once they type", () => {
-      const view = takeOver();
-      fixture.info.documentIsLocked = true;
-      view.rerender(editorElement());
-      expect(screen.queryAllByText("Locked")).toEqual([]);
-    });
-
-    it("releases it after a save too", () => {
-      const view = takeOver();
-      fixture.info.documentIsLocked = false;
-      view.rerender(editorElement());
-      leaveFor("/web-studio/collections/pages");
-      view.unmount();
-      expect(released).toHaveLength(1);
-    });
-  });
-
-  it("asks nothing when another person took the document over", () => {
-    Object.assign(fixture.info, {
-      currentEditor: undefined,
-      documentLockState: { current: { isLocked: true, user: OTHER } },
-    });
-    const view = editor();
-    view.rerender(editorElement());
+  it("gives my turn back once, and asks nothing when I come back and only read", async () => {
+    fixture.editing = { ...NOBODY_EDITS, state: "mine", holder: ME };
+    const mine = editor();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     leaveFor("/web-studio/collections/pages");
-    view.unmount();
-    expect(released).toEqual([]);
-  });
+    mine.unmount();
+    expect(released).toHaveLength(1);
 
-  it("believes the page, not an old note of the lock, once another person holds it", () => {
-    Object.assign(fixture.info, {
-      currentEditor: { id: OTHER },
-      documentIsLocked: true,
-      documentLockState: { current: { isLocked: true, user: { id: ME } } },
-    });
-    const view = editor();
-    view.rerender(editorElement());
-
-    expect(fixture.info.currentEditor).toEqual({ id: OTHER });
+    fixture.editing = NOBODY_EDITS;
+    window.history.replaceState(null, "", "/web-studio/collections/pages/42");
+    const read = editor();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     leaveFor("/web-studio/collections/pages");
-    view.unmount();
-    expect(released).toEqual([]);
+    read.unmount();
+    expect(released).toHaveLength(1);
   });
 
   const savedBeforeTheLastCheckWasAnswered = () => {

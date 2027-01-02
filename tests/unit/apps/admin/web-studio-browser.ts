@@ -38,3 +38,22 @@ export function installStudioBrowser(rowsAreInView: () => boolean) {
     removeListener: nothing,
   }));
 }
+
+export function installPopovers() {
+  const methods = ["showPopover", "hidePopover"].filter(
+    (method) => !(method in HTMLElement.prototype),
+  );
+
+  for (const method of methods) {
+    Object.defineProperty(HTMLElement.prototype, method, {
+      configurable: true,
+      value: vi.fn(),
+    });
+  }
+
+  return () => {
+    for (const method of methods) {
+      Reflect.deleteProperty(HTMLElement.prototype, method);
+    }
+  };
+}

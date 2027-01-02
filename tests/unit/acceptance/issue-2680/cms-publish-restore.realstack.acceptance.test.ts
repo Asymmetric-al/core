@@ -166,6 +166,16 @@ async function liveReleaseId(
   return res.rows[0]?.release_id ?? null;
 }
 
+function readHistoryEntries(result: unknown): unknown[] {
+  const entries: unknown = readColumn(result, "entries");
+
+  if (!Array.isArray(entries)) {
+    throw new TypeError("Expected history entries");
+  }
+
+  return entries;
+}
+
 describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS live-head delete refusal (real stack)", () => {
   it.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
     expect(ADMIN_URL).not.toBe("");
@@ -609,16 +619,47 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       expect(after.some((row) => row.version_title === "Save 27")).toBe(false);
       expect(after.some((row) => row.version_title === "Save 28")).toBe(true);
 
-      const history = await s.restAs(
-        publisherA,
-        "GET",
-        `/web-studio/api/web-studio/page-history?page=${pageId}`,
-        undefined,
-        { extraCookie: cookie },
-      );
+      async function allEntries() {
+        const entries: unknown[] = [];
+        const ids = new Set<string>();
+        let cursorQuery = "";
 
-      expect(history.status).toBe(200);
-      expect(readColumn(history.json, "entries")).toEqual(
+        do {
+          const history = await s.restAs(
+            publisherA,
+            "GET",
+            `/web-studio/api/web-studio/page-history?page=${pageId}${cursorQuery}`,
+            undefined,
+            { extraCookie: cookie },
+          );
+
+          expect(history.status).toBe(200);
+          const batch = readHistoryEntries(history.json);
+          expect(batch.length).toBeLessThanOrEqual(20);
+          entries.push(...batch);
+
+          for (const item of batch) {
+            ids.add(readRowId(item));
+          }
+
+          expect(ids.size).toBe(entries.length);
+          const cursor = readColumn(history.json, "before");
+
+          if (cursor === null) {
+            break;
+          }
+
+          expect(readText(cursor).split(",")[1]).toBe(readRowId(batch.at(-1)));
+          cursorQuery = `&before=${encodeURIComponent(readText(cursor))}`;
+        } while (entries.length <= after.length);
+
+        expect(entries.length).toBeGreaterThan(100);
+        expect(entries.length).toBeLessThanOrEqual(after.length);
+
+        return entries;
+      }
+
+      await expect(allEntries()).resolves.toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             id: versionId,
@@ -638,18 +679,9 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
 
       try {
-        const former = await s.restAs(
-          publisherA,
-          "GET",
-          `/web-studio/api/web-studio/page-history?page=${pageId}`,
-          undefined,
-          { extraCookie: cookie },
-        );
-
-        expect(JSON.stringify(former.json)).toContain(
-          "Before a former colleague took over",
-        );
-        expect(JSON.stringify(former.json)).not.toContain("Staff fin-a");
+        const former = JSON.stringify(await allEntries());
+        expect(former).toContain("Before a former colleague took over");
+        expect(former).not.toContain("Staff fin-a");
       } finally {
         await s.admin.query(
           "update authz.memberships set is_active=true, revoked_at=null where id=$1",
@@ -961,6 +993,79 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           slug: readText(livePageB.slug),
         },
       });
+
+      const menuRelease = async () =>
+        await s.admin.query(
+          `select h.release_id,h.head_revision,to_jsonb(r) as release from public.site_release_heads h join public.site_releases r on h.release_id=r.id
+         where h.tenant_id=$1 and h.site_id=$2 and h.doc_kind='navigation' and h.doc_id=$3 and h.status='live'`,
+          [A, SITE_A, liveNavA.id],
+        );
+
+      const publicMenu = await menuRelease();
+      expect(publicMenu.rows).toHaveLength(1);
+
+      const privateMenu = async (data: Record<string, string>, time: string) =>
+        await s.restAs(
+          publisherA,
+          "PATCH",
+          `/web-studio/api/navigation/${liveNavA.id}?depth=0`,
+          data,
+          {
+            extraCookie: "sb-test-user=pub-a",
+            headers: {
+              "x-asym-web-studio-loaded-at": time,
+              "x-asym-web-studio-save-key": randomUUID(),
+            },
+          },
+        );
+
+      const draft = await privateMenu(
+        { label: "Private menu" },
+        readText(liveNavA.updatedAt),
+      );
+
+      expect(draft.status).toBe(200);
+
+      const history = await s.restAs(
+        publisherA,
+        "GET",
+        `/web-studio/api/web-studio/menu-history?menu=${liveNavA.id}`,
+        undefined,
+        { extraCookie: "sb-test-user=pub-a" },
+      );
+
+      expect(history.status).toBe(200);
+
+      const earlier = readText(
+        readColumn(readHistoryEntries(history.json)[1], "id"),
+      );
+
+      expect(readColumn(readHistoryEntries(history.json)[1], "live")).toBe(
+        true,
+      );
+
+      const restoredMenu = await privateMenu(
+        { restoreVersion: earlier },
+        readText(readColumn(draft.json, "doc", "updatedAt")),
+      );
+
+      expect(restoredMenu.status).toBe(200);
+      expect((await menuRelease()).rows).toEqual(publicMenu.rows);
+      expect(history.json).toMatchObject({ liveBeforeHistory: false });
+      await s.admin.query(
+        "delete from cms.menu_checkpoints where menu_id=$1 and saved_at=$2",
+        [liveNavA.id, liveNavA.updatedAt],
+      );
+
+      const afterRollout = await s.restAs(
+        publisherA,
+        "GET",
+        `/web-studio/api/web-studio/menu-history?menu=${liveNavA.id}`,
+        undefined,
+        { extraCookie: "sb-test-user=pub-a" },
+      );
+
+      expect(afterRollout.json).toMatchObject({ liveBeforeHistory: true });
 
       const reqPubA = () =>
         s.reqFor(publisherA, new Headers({ cookie: "sb-test-user=pub-a" }));

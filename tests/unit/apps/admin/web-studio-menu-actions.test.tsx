@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import { fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 
+import { installPopovers } from "./web-studio-browser";
 import {
   closeStudio,
   connectStudio,
@@ -10,24 +11,7 @@ import {
   pass,
 } from "./web-studio-payload-editor";
 
-beforeAll(() => {
-  const methods = ["showPopover", "hidePopover"].filter(
-    (method) => !(method in HTMLElement.prototype),
-  );
-
-  for (const method of methods) {
-    Object.defineProperty(HTMLElement.prototype, method, {
-      configurable: true,
-      value: vi.fn(),
-    });
-  }
-
-  return () => {
-    for (const method of methods) {
-      Reflect.deleteProperty(HTMLElement.prototype, method);
-    }
-  };
-});
+beforeAll(installPopovers);
 
 beforeEach(() => {
   connectStudio();

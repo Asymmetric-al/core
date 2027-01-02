@@ -7,15 +7,20 @@ import {
 import { useEffect, useEffectEvent, useLayoutEffect, useReducer } from "react";
 import { z } from "zod";
 
-import { readInstant } from "../../../../../cms/stale-document";
+import { isSavedLater } from "../../../../../cms/stale-document";
 import {
   isAnswerAwaited,
+  noteDeletion,
   passOverPageData,
   resumeSave,
   takePageData,
 } from "../../../shell/web-studio-loaded-save";
+import { resumeMenuRestore } from "../../../shell/web-studio-document-save";
 import { useSavedTexts } from "../../../shell/web-studio-saved-texts";
+import { readSavedForm } from "../../../shell/web-studio-sent-form";
+import { holdsOtherValues } from "./use-autosave-retry";
 
+import type { Deletion } from "../../../shell/web-studio-loaded-save";
 import type { RecordedText } from "../../../shell/web-studio-saved-texts";
 import type { FormState } from "payload";
 import type { RefObject } from "react";
@@ -26,7 +31,6 @@ export type DocumentText = {
     ReturnType<typeof useForm>,
     "dispatchFields" | "setModified"
   > | null;
-  readonly hasAgreedToReload: boolean;
   readonly hasLeft: boolean;
   readonly isModified: boolean;
   readonly saveKey: string | null;
@@ -37,7 +41,6 @@ export type DocumentText = {
 export const NO_DOCUMENT_TEXT: DocumentText = {
   documentId: undefined,
   form: null,
-  hasAgreedToReload: false,
   hasLeft: false,
   isModified: false,
   saveKey: null,
@@ -51,12 +54,6 @@ const pageSavedAtSchema = z
   .nullable()
   .catch(null);
 
-function isSavedLater(first: string | null, second: string | null): boolean {
-  const [firstAt, secondAt] = [readInstant(first), readInstant(second)];
-
-  return firstAt !== null && secondAt !== null && firstAt > secondAt;
-}
-
 function asFirstValues(fields: FormState): FormState {
   return Object.fromEntries(
     Object.entries(fields).map(([path, field]) => [
@@ -66,13 +63,26 @@ function asFirstValues(fields: FormState): FormState {
   );
 }
 
+const isUnsent = (
+  { fields }: RecordedText,
+  saveKey: string | null,
+  savedAt: string | null,
+): boolean =>
+  !saveKey ||
+  !savedAt ||
+  holdsOtherValues(readSavedForm(saveKey, { updatedAt: savedAt }), fields);
+
 export function DocumentTextRecord({
+  deletion,
   isSending,
+  onKeep,
   savedAt,
   saveKey,
   textRef,
 }: {
+  deletion: Deletion | null;
   isSending: boolean;
+  onKeep: (keepsText: boolean) => void;
   savedAt: string | null;
   saveKey: string | null;
   textRef: RefObject<DocumentText>;
@@ -82,22 +92,45 @@ export function DocumentTextRecord({
   const modified = useFormModified();
 
   useEffect(() => {
-    const { hasLeft, stored, typed } = textRef.current;
+    const { hasLeft, typed } = textRef.current;
+
+    const keeps =
+      deletion !== null &&
+      !modified &&
+      typed !== null &&
+      isUnsent(typed, saveKey, savedAt);
+
+    onKeep(keeps && deletion !== "done");
+
+    if (keeps) {
+      if (deletion === "failed") {
+        setModified(true);
+      }
+
+      return;
+    }
+
+    if (deletion === "failed" && saveKey) {
+      noteDeletion(saveKey, null);
+    }
+
     const now = { fields, isSending, savedAt };
     const unsaved = hasLeft && typed?.isSending ? typed : now;
 
     textRef.current = {
       ...textRef.current,
-      ...(modified ? { stored, typed: unsaved } : { stored: now, typed: null }),
+      ...(modified ? { typed: unsaved } : { stored: now, typed: null }),
       form: { dispatchFields, setModified },
       isModified: modified,
       saveKey,
     };
   }, [
+    deletion,
     dispatchFields,
     fields,
     isSending,
     modified,
+    onKeep,
     savedAt,
     saveKey,
     setModified,
@@ -112,23 +145,16 @@ export function DocumentPageData({
 }: {
   textRef: RefObject<DocumentText>;
 }): null {
-  const {
-    collectionSlug,
-    id,
-    initialData,
-    initialState,
-    isInitializing,
-    isStale,
-    setIsStale,
-  } = useDocumentInfo();
+  const { collectionSlug, id, initialData, initialState, isInitializing } =
+    useDocumentInfo();
 
   const savedTexts = useSavedTexts();
   const [, runEffectsNow] = useReducer((runs: number) => runs + 1, 0);
+
   const pageData = isInitializing ? undefined : initialState;
 
   const settle = useEffectEvent(() => {
-    const { form, hasAgreedToReload, hasLeft, saveKey, ...last } =
-      textRef.current;
+    const { form, hasLeft, saveKey, ...last } = textRef.current;
 
     const pageSavedAt = pageSavedAtSchema.parse(initialData);
     const isSameDocument = last.documentId === id;
@@ -140,14 +166,15 @@ export function DocumentPageData({
       isAnswerAwaited(saveKey, pageSavedAt);
 
     const typed =
-      isSameDocument &&
-      !hasAgreedToReload &&
-      (!hasLeft || last.typed?.isSending || isAwaited)
+      isSameDocument && (!hasLeft || last.typed?.isSending || isAwaited)
         ? last.typed
         : null;
 
     const received =
-      isSameDocument && hasLeft && saveKey
+      isSameDocument &&
+      hasLeft &&
+      saveKey &&
+      !resumeMenuRestore(saveKey, typed !== null)
         ? resumeSave(saveKey, typed !== null)
         : null;
 
@@ -162,7 +189,6 @@ export function DocumentPageData({
     textRef.current = {
       ...textRef.current,
       documentId: id,
-      hasAgreedToReload: false,
       hasLeft: false,
       stored,
       typed,
@@ -192,8 +218,6 @@ export function DocumentPageData({
 
     if (saveKey && pageSavedAt) {
       passOverPageData(saveKey, received ?? kept.savedAt, pageSavedAt);
-    } else if (!kept.isSending && isSavedLater(pageSavedAt, kept.savedAt)) {
-      setIsStale(true);
     }
   });
 
@@ -220,16 +244,6 @@ export function DocumentPageData({
       settle();
     }
   }, [pageData]);
-
-  useEffect(() => {
-    if (!isStale) {
-      return () => undefined;
-    }
-
-    return () => {
-      textRef.current = { ...textRef.current, hasAgreedToReload: true };
-    };
-  }, [isStale, textRef]);
 
   return null;
 }

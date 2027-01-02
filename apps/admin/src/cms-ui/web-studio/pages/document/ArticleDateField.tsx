@@ -7,9 +7,11 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { useField, WatchCondition } from "@payloadcms/ui";
+import { WatchCondition } from "@payloadcms/ui";
 import type { TextFieldClientProps } from "payload";
 import type { ComponentProps } from "react";
+
+import { useOwnField } from "../../collections/shared/document-workspace/held-document";
 
 export function ArticleDateInput({
   id,
@@ -40,9 +42,8 @@ export function ArticleDateField({
   path: fieldPath,
   readOnly,
 }: Pick<TextFieldClientProps, "path" | "readOnly">) {
-  const { disabled, errorMessage, path, setValue, showError, value } = useField<
-    string | null
-  >({ potentiallyStalePath: fieldPath });
+  const { disabled, errorMessage, isHeld, path, setValue, showError, value } =
+    useOwnField<string | null>({ potentiallyStalePath: fieldPath });
 
   return (
     <WatchCondition path={path}>
@@ -51,6 +52,7 @@ export function ArticleDateField({
         name={path}
         value={value ?? ""}
         disabled={readOnly || disabled}
+        readOnly={isHeld}
         error={showError ? errorMessage : undefined}
         onChange={(event) => setValue(event.target.value || null)}
       />

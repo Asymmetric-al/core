@@ -26,6 +26,7 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { shownAlerts } from "../../helpers/shown-alerts";
+import { answerWhoEdits } from "./web-studio-who-edits";
 
 import type { usePreferences } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import type { ComponentProps, ReactNode } from "react";
@@ -85,6 +86,8 @@ vi.mock(
         typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
       >()
     ).ServerFunctionsContext,
+    ConfigProvider: ({ children }: { children: ReactNode }) => children,
+    useRouteCache: () => ({}),
     DefaultEditView: ({
       BeforeDocumentControls,
     }: {
@@ -97,17 +100,19 @@ vi.mock(
     useServerFunctions: () => ({ serverFunction: recentDocs }),
     useConfig: () => ({
       config: {
+        collections: [],
+        globals: [],
         admin: { routes: { account: "/account", logout: "/logout" } },
         routes: { admin: "/web-studio", api: fixture.api },
       },
     }),
     useDocumentDrawerContext: () => ({}),
-    useModal: () => ({}),
+    useModal: () => ({ isModalOpen: () => false }),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => fixture.locale,
     useAllFormFields: () => [fixture.fields],
-    useForm: () => ({ isValid: true }),
+    useForm: () => ({ formRef: { current: null }, isValid: true }),
     useFormFields: (select: (context: [object]) => boolean) =>
       select([fixture.fields]),
     useRouter: () => fixture.router,
@@ -165,6 +170,12 @@ beforeEach(() => {
     throw new Error("Unexpected additional head request");
   });
   vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    const whoEdits = answerWhoEdits(path);
+
+    if (whoEdits) {
+      return Promise.resolve(whoEdits);
+    }
+
     if (
       path === "/web-studio-api/payload-preferences/pinned-documents" &&
       !init?.method

@@ -29,6 +29,12 @@ import {
   webStudioScope,
   writeHeaders,
 } from "./web-studio";
+import {
+  comeBackTo,
+  editingNotice,
+  takeOverEditing,
+} from "./web-studio-editing";
+import { documentLocks } from "./web-studio-records";
 
 export { writeHeaders } from "./web-studio";
 
@@ -243,7 +249,7 @@ export async function expectOnlyScope(
   }
 }
 
-export async function openEditor(page: Page, site: Site) {
+async function openDraft(page: Page, site: Site) {
   const url = `${adminBaseURL}/web-studio/collections/pages/${site.pageId}`;
   const title = page.getByRole("textbox", { name: /^Title/ });
   const failedRequests: string[] = [];
@@ -309,12 +315,7 @@ export async function openEditor(page: Page, site: Site) {
         .first()
         .isVisible();
 
-      const lockDialogVisible = await page
-        .getByRole("dialog", { name: /Document locked/i })
-        .or(page.locator("#document-locked"))
-        .or(page.getByText(/currently editing|Someone else is editing this/i))
-        .first()
-        .isVisible();
+      const lockNoticeVisible = await editingNotice(page, "page").isVisible();
 
       const { diagnostic } = classifyEditorStall({
         url: page.url(),
@@ -322,7 +323,7 @@ export async function openEditor(page: Page, site: Site) {
         hydrated,
         disabled,
         loadingVisible,
-        lockDialogVisible,
+        lockNoticeVisible,
         failedRequests,
         consoleErrors,
         networkLog,
@@ -340,7 +341,6 @@ export async function openEditor(page: Page, site: Site) {
     }
 
     await expect(page).toHaveURL(url);
-    await expect(title).toBeEditable();
     expect(await webStudioScope(page)).toMatchObject({
       tenant: site.tenantId,
       website: site.siteId,
@@ -351,6 +351,11 @@ export async function openEditor(page: Page, site: Site) {
     page.off("console", onConsole);
     page.off("pageerror", onPageError);
   }
+}
+
+export async function openEditor(page: Page, site: Site) {
+  await openDraft(page, site);
+  await expect(page.getByRole("textbox", { name: /^Title/ })).toBeEditable();
 }
 
 export async function editTitle(page: Page, site: Site, title: string) {
@@ -1044,28 +1049,51 @@ export async function expectNoCarryOver(
 export async function expectStalePublish(
   page: Page,
   site: Site,
+  opened: { id: string; savedAt: string },
   newTitle: string,
 ) {
   const dialog = await publishDialog(page);
   const concurrent = await page.context().newPage();
 
   try {
-    await openEditor(concurrent, site);
+    await openDraft(concurrent, site);
+    await takeOverEditing(concurrent, "page");
     await saveTitle(concurrent, site, newTitle);
     expectReceipt(site, newTitle);
+    await comeBackTo(page);
+    await expect(
+      page.getByRole("group", {
+        name: "You’re editing this page in another tab.",
+        includeHidden: true,
+      }),
+    ).toBeVisible();
   } finally {
-    await concurrent.close();
+    await concurrent.close({ runBeforeUnload: true });
   }
 
+  await expect.poll(() => documentLocks("pages", site.pageId)).toBe(0);
+  await expect(
+    dialog.getByText("A newer version was saved", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Publish now" }),
+  ).toBeDisabled();
+
   const before = storedState(site);
-  const conflict = await confirmPublish(page);
+
+  const conflict = await requestPublish(
+    page,
+    site,
+    await writeHeaders(page, adminBaseURL),
+    opened.id,
+    opened.savedAt,
+  );
+
   expect(conflict.status()).toBe(409);
-
-  const message =
-    "This page changed since you opened it. Reload the latest draft before publishing.";
-
-  expect(await conflict.json()).toMatchObject({ error: message });
-  await expect(dialog.getByText(message, { exact: true })).toBeVisible();
+  expect(await conflict.json()).toMatchObject({
+    error:
+      "This page changed since you opened it. Reload the latest draft before publishing.",
+  });
   expect(storedState(site)).toEqual(before);
 }
 

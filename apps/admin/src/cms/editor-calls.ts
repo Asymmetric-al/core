@@ -1,6 +1,27 @@
+import { z } from "zod";
+
 export const EDITOR_CALL_HEADER = "x-asym-web-studio-editor-call";
 
+export const LOCK_GENERATION_HEADER = "x-asym-web-studio-lock-generation";
+
 export const EDITOR_LEFT_HEADER = "x-asym-web-studio-editor-left";
+
+export const EDITING_PATH = "/web-studio/editing";
+
+export const editingAnswer = z.object({
+  state: z.enum(["another", "another_tab", "mine", "nobody"]),
+  holder: z.guid().nullable(),
+  email: z.string().nullable(),
+  generation: z.int().nonnegative(),
+  lastActivity: z.iso.datetime().nullable(),
+  savedAt: z.iso.datetime(),
+});
+
+export type Editing = z.infer<typeof editingAnswer>;
+
+export const DOCUMENT_GONE = { error: "This document is unavailable." };
+
+export const documentGone = z.object({ error: z.literal(DOCUMENT_GONE.error) });
 
 export type EditorCall = { readonly order: number; readonly page: string };
 

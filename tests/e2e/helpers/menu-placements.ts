@@ -32,7 +32,7 @@ export async function placementsForUnpublishedPage(response: APIResponse) {
 
 export async function answerForUnpublishedPages(page: Page) {
   await page.context().route(asksForPlacements, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 2 });
 
     await route.fulfill({
       response,

@@ -14,6 +14,12 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
+import { DOCUMENT_NAMES, heldByAnother } from "../../../cms/stale-document";
+import {
+  answerToDelete,
+  unknownDeletion,
+} from "../shell/web-studio-document-delete";
+import { askWhoEdits } from "../shell/web-studio-editing";
 import type { JsonBodyValue } from "../../../../lib/value-guards";
 
 const HEX_UUID =
@@ -56,9 +62,14 @@ export type MediaUploadOutcome =
       checkStatus?: boolean;
     };
 
-export type MediaDeleteOutcome =
-  | { ok: true }
-  | { ok: false; message: string; fileDeleted?: boolean };
+export type MediaDeleteFailure = {
+  ok: false;
+  message: string;
+  fileDeleted?: boolean;
+  isUnknown?: boolean;
+};
+
+export type MediaDeleteOutcome = { ok: true } | MediaDeleteFailure;
 
 const DETAIL_LABELS: Record<MediaDetailsField, string> = {
   alt: "Alt text",
@@ -734,14 +745,31 @@ export async function uploadMediaFile(
 }
 
 export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
-  const deleted = await attempt(() =>
-    ownApiFetch("/api/cms/media/delete", jsonPost({ assetId: id })),
+  const now = await askWhoEdits({ collection: "media", id });
+
+  if (now === null) {
+    return {
+      ok: false,
+      message: "We couldn’t check who is editing this image. Try again.",
+    };
+  }
+
+  if (now !== "gone" && now.state === "another") {
+    return { ok: false, message: heldByAnother(DOCUMENT_NAMES.media) };
+  }
+
+  const deleted = await answerToDelete((signal) =>
+    ownApiFetch("/api/cms/media/delete", {
+      ...jsonPost({ assetId: id }),
+      signal,
+    }),
   );
 
   if (!deleted) {
     return {
       ok: false,
-      message: `The image could not be deleted. ${NO_CONNECTION}`,
+      message: unknownDeletion("the image"),
+      isUnknown: true,
     };
   }
 
@@ -752,10 +780,11 @@ export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
     };
   }
 
-  const removed = await attempt(() =>
+  const removed = await answerToDelete((signal) =>
     fetch(withAppBasePath(REMOVE_PATH), {
       ...jsonPost({ assetId: id }),
       credentials: "same-origin",
+      signal,
     }),
   );
 

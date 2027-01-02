@@ -34,7 +34,13 @@ One module owns each part; use it rather than a second copy.
 | `…/document-workspace/use-autosave-retry.ts`       | Sending the form's current text again; never from a second timer elsewhere                                         |
 | `…/document-workspace/editor-state.ts`             | The words in the badge and the Autosave row                                                                        |
 | `…/document-workspace/document-save-announcer.tsx` | The one status region a screen reader hears, once per change                                                       |
-| `…/document-workspace/document-leave-guard.tsx`    | The question before leaving unsaved text or closing its drawer; a deliberate reload uses `reloadWebStudioDocument` |
+| `…/document-workspace/document-leave-guard.tsx`    | The question before leaving unsaved text or closing its drawer; a reload without it uses `reloadWebStudioDocument` |
+| `shell/web-studio-loaded-save.ts`                  | What the open form started from, and whether somebody else holds the document                                      |
+| `…/document-workspace/use-editing-look.ts`         | When the editor asks who is editing                                                                                |
+| `…/document-workspace/editing-notice.tsx`          | Who is editing, above the form, and taking over in place                                                           |
+| `…/document-workspace/held-document.tsx`           | That every field of the editor around it can only be read while somebody else holds the document                   |
+| `…/document-workspace/readable-text-inputs.tsx`    | That Payload's text boxes stay within reach of the keyboard then                                                   |
+| `pages/document/held-text.tsx`                     | The same for the body text of a page, which a window that was still open can't change either                       |
 | `…/document-workspace/document-page-data.tsx`      | Keeping typed and saved text when a page's data arrives late                                                       |
 | `…/document-workspace/document-open-once.tsx`      | One editor for each document in a tab, and one new page at a time: a drawer over it says so                        |
 | `shell/web-studio-saved-texts.tsx`                 | The last saved text of documents that were left, for the editor Back builds anew                                   |

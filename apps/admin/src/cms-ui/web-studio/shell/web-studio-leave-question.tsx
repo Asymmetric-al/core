@@ -42,12 +42,27 @@ const LeaveQuestionContext = createContext<AskBeforeLeaving>((leave) =>
 
 export const useAskBeforeLeaving = () => useContext(LeaveQuestionContext);
 
+type OpenedWindow = {
+  readonly isOpen: boolean;
+  readonly openedOn?: number;
+  readonly slug: string;
+};
+
 export function topModalSlug(
-  modalState: ReturnType<typeof useModal>["modalState"] = {},
+  modalState: Readonly<Record<string, OpenedWindow>> = {},
 ) {
   return Object.values(modalState)
     .filter((modal) => modal.isOpen)
     .sort((a, b) => (b.openedOn ?? 0) - (a.openedOn ?? 0))[0]?.slug;
+}
+
+export function useTopDrawer(): HTMLElement | undefined {
+  const slug = topModalSlug(useModal().modalState);
+
+  return slug
+    ? (document.querySelector<HTMLElement>(`.drawer[id="${slug}"]`) ??
+        undefined)
+    : undefined;
 }
 
 function PayloadQuestionCloser({

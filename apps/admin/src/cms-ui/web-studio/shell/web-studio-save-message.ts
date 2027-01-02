@@ -15,7 +15,7 @@ const REASON: Record<SaveStopReason, string> = {
   access: "You don't have access to save this.",
   connection: "Check your connection.",
   fields: "Fix the marked fields and save again.",
-  locked: "Someone else is editing this.",
+  held: "You can only read this right now. The notice above the form says why.",
   missing: "This is no longer here.",
   scope_mismatch: "This page belongs to another organization.",
   refused: "The server refused this save.",
@@ -127,7 +127,7 @@ function gateAdvice(problem: SaveProblem, reason: WebStudioRefusal) {
 const RESTORE_REASON: Partial<Record<SaveStopReason, string>> = {
   access: "You don't have access to this version.",
   connection: "",
-  locked: "Someone else is editing this page.",
+  held: "Somebody else is editing this.",
   missing: "This version is no longer available to you.",
   server: REASON.server,
   too_large: "This request is too large.",
@@ -198,6 +198,10 @@ export function saveAdvice(problem: SaveProblem) {
     return reason === "stale"
       ? `${prefix}It was changed somewhere else since then. Copy anything you want to keep, then open it from the list.`
       : `${prefix}${REASON[reason]}`;
+  }
+
+  if (reason === "held") {
+    return `${prefix}${REASON.held}`;
   }
 
   if (reason === "fields") {

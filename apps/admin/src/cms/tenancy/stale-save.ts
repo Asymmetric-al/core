@@ -4,7 +4,9 @@ import { z } from "zod";
 import { isObjectValue } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
 import {
+  checkEditorLease,
   isServicePortRequest,
+  lockDeletedDocument,
   lockNewestPageSave,
   lockNewestSave,
   protectPageDraft,
@@ -23,6 +25,7 @@ import type { JsonBodyValue } from "../../../lib/value-guards";
 import type { SaveCheckedCollection, StaleDocument } from "../stale-document";
 import type {
   CollectionBeforeChangeHook,
+  CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
   PayloadRequest,
 } from "payload";
@@ -135,7 +138,11 @@ export function refuseStaleSave(
 
     const compareTime = loaded.stated || loaded.autosave;
 
-    if (collection !== "pages" && !compareTime) {
+    if (
+      (collection === "media" || collection === "forms") &&
+      !compareTime &&
+      !readEditingActor(req)
+    ) {
       return data;
     }
 
@@ -162,6 +169,8 @@ export function refuseStaleSave(
       if (compareTime && current.savedAt !== loaded.instant) {
         throw new APIError(STALE_DOCUMENT_MESSAGE, 409, stale);
       }
+
+      await checkEditorLease(req, { collection, id }, current.savedAt);
 
       const originalParent =
         idOf(originalDoc.parentPage)?.toLowerCase() ?? null;
@@ -196,6 +205,8 @@ export function refuseStaleSave(
       throw new NotFound(req.t);
     }
 
+    await checkEditorLease(req, { collection, id }, newest);
+
     if (!compareTime || newest === loaded.instant) {
       return data;
     }
@@ -210,5 +221,15 @@ export function refuseStaleSave(
     };
 
     throw new APIError(STALE_DOCUMENT_MESSAGE, 409, stale);
+  };
+}
+
+export function refuseEditedDelete(
+  collection: SaveCheckedCollection,
+): CollectionBeforeDeleteHook {
+  return async ({ id, req }) => {
+    if (!isServicePortRequest(req)) {
+      await lockDeletedDocument(req, { collection, id: String(id) });
+    }
   };
 }

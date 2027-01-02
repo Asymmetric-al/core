@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { keepOneConnectionForReads } from "../../../apps/admin/src/cms/payload-save-queue";
+import {
+  keepOneConnectionForReads,
+  takeSavePlace,
+} from "../../../apps/admin/src/cms/payload-save-queue";
 
 function adapter() {
   let next = 0;
@@ -109,6 +112,22 @@ describe("saves leave one Payload connection free for the reads they wait on", (
     await expect(db.commitTransaction(third)).rejects.toThrow("commit failed");
 
     await expect(db.beginTransaction()).resolves.toBe("save-2");
+  });
+
+  it("gives a check a place between the saves without opening a transaction", async () => {
+    const driver = adapter();
+    const db = keepOneConnectionForReads({ ...driver }, { max: 2 });
+
+    const first = String(await db.beginTransaction());
+    const check = takeSavePlace({ db });
+    const second = db.beginTransaction();
+    await db.commitTransaction(first);
+    const leave = await check;
+    await settled();
+    expect(driver.beginTransaction).toHaveBeenCalledOnce();
+
+    leave();
+    await expect(second).resolves.toBe("save-2");
   });
 
   it("keeps the saves still waiting when the time limit of a save that got its turn passes", async () => {

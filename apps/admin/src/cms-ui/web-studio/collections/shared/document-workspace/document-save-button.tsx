@@ -17,6 +17,7 @@ import { useEffect, useRef } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import { topModalSlug } from "../../../shell/web-studio-leave-question";
+import { useIsHeld } from "./held-document";
 
 export function useFrontEditor() {
   const { drawerSlug } = useDocumentDrawerContext();
@@ -32,6 +33,7 @@ export function DocumentSaveButton() {
 
   const { formRef, submit } = useForm();
   const modified = useFormModified();
+  const isHeld = useIsHeld();
   const { t } = useTranslation();
   const draft = collectionSlug === "pages";
   const label = draft ? t("version:saveDraft") : t("general:save");
@@ -63,7 +65,7 @@ export function DocumentSaveButton() {
 
   async function save() {
     if (!draft) {
-      await submit({ disableSuccessStatus: true });
+      await submit({ disableSuccessStatus: collectionSlug === "navigation" });
 
       return;
     }
@@ -93,7 +95,7 @@ export function DocumentSaveButton() {
       aria-keyshortcuts={hint.ariaKeyshortcuts}
       buttonId={draft ? "action-save-draft" : "action-save"}
       buttonStyle={draft ? "secondary" : undefined}
-      disabled={!modified || uploadStatus === "uploading"}
+      disabled={!modified || isHeld || uploadStatus === "uploading"}
       onClick={() => runDetached(save())}
       size="medium"
       type="button"

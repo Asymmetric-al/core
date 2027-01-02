@@ -525,6 +525,27 @@ const budgets = {
     owner: "apps/admin/src/cms-ui/web-studio/media/media-upload.ts",
     basis: inherited("AL-1388"),
   },
+  "history.pageRows": {
+    lane: "staff",
+    unit: "entries per history window",
+    limit: 20,
+    owner: "apps/admin/src/cms/ports/page-history-port.ts",
+    basis: inherited("AL-1349"),
+  },
+  "history.releaseRows": {
+    lane: "staff",
+    unit: "release rows per history window",
+    limit: 1000,
+    owner: "packages/api/src/cms/publish/page-history.ts",
+    basis: inherited("AL-1346"),
+  },
+  "history.protectedVersions": {
+    lane: "staff",
+    unit: "publication or protection entries per document",
+    limit: 100_000,
+    owner: "apps/admin/src/cms/ports/service-port.ts",
+    basis: inherited("AL-1346"),
+  },
   "history.pruneAbove": {
     lane: "background",
     unit: "ordinary versions",
@@ -1147,7 +1168,7 @@ export const REQUIRED_CELLS: Readonly<Record<Lane, readonly string[]>> = {
 };
 
 export const CAPACITY_PROFILE = {
-  version: 3,
+  version: 4,
   budgets,
   cohorts: {
     minimum: unmeasured,

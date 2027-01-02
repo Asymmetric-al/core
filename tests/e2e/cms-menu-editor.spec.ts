@@ -21,7 +21,8 @@ import {
   writeHeaders,
   NO_IDLE_CONNECTION,
 } from "./helpers/web-studio";
-import { storedMenuItems } from "./helpers/web-studio-records";
+import { editingNotice } from "./helpers/web-studio-editing";
+import { documentLocks, storedMenuItems } from "./helpers/web-studio-records";
 
 import type { Browser, Locator, Page, TestInfo } from "@playwright/test";
 
@@ -250,7 +251,7 @@ async function checkRefusedShortcuts(
   await expect(row(page, title)).toHaveCount(0);
 
   await page.route(request, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 2 });
     const data = await placementsForUnpublishedPage(response);
     expect(data.menus.map(({ id }) => id)).toEqual([footer]);
     await route.fulfill({
@@ -296,18 +297,7 @@ async function checkLockedShortcut(
     );
     await chooseSecondWebsite(other, adminBaseURL);
     await label(row(page, "Home")).fill("Home page");
-    await expect
-      .poll(async () => {
-        const locks = await page.request.get(
-          `${root}/api/payload-locked-documents?where[document.value][equals]=${footer}&where[document.relationTo][equals]=navigation`,
-          { headers: NO_IDLE_CONNECTION },
-        );
-
-        return z
-          .object({ docs: z.array(z.unknown()) })
-          .parse(await locks.json()).docs.length;
-      })
-      .toBe(1);
+    await expect.poll(() => documentLocks("navigation", footer)).toBe(1);
 
     const checked = other.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -319,17 +309,15 @@ async function checkLockedShortcut(
 
     await other.goto(`${menus}/${footer}?addPage=${pageId}`);
     expect((await checked).status()).toBe(200);
-    await expect(
-      other.getByRole("heading", { name: "Document locked" }),
-    ).toBeVisible();
-    await other.getByRole("button", { name: "View read-only" }).click();
-    const locked = other.locator('fieldset[aria-label="Menu items"]');
-
-    const savedLabel = locked.locator('input[id^="menu-label-"]');
-
-    await expect(locked).toHaveAttribute("disabled", "");
-    await expect(savedLabel).toBeDisabled();
+    await expect(editingNotice(other, "menu")).toContainText(
+      "You can read it here. If you take over, they can no longer save.",
+    );
+    const locked = builder(other);
+    const savedLabel = label(row(other, "Home"));
+    await expect(savedLabel).toHaveJSProperty("readOnly", true);
     await expect(savedLabel).toHaveValue("Home");
+    await expect(button(row(other, "Home"), "Remove Home")).toBeDisabled();
+    await expect(button(other, "Add link")).toBeDisabled();
     await expect(
       locked.getByRole("link", { name: `Back to “${title}”`, exact: true }),
     ).toBeVisible();
@@ -418,7 +406,7 @@ for (const width of [390, 820, 1440]) {
       await page.route(
         (url) => asksForPlacements(url) && !url.searchParams.has("menuId"),
         async (route) => {
-          const response = await route.fetch();
+          const response = await route.fetch({ maxRetries: 2 });
           const body = await placementsForUnpublishedPage(response);
 
           expect(body.menus.map((item) => item.id).sort()).toEqual(

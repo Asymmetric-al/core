@@ -341,7 +341,7 @@ async function replay(
 
   const { operation } = command;
 
-  if (operation === "restore") {
+  if (operation === "restore" && command.collection === "pages") {
     throw new ReplayedSaveError(200, {
       ...doc,
       message: req.t("version:restoredSuccessfully"),
@@ -429,7 +429,13 @@ export async function checkSaveReceipt(
   }
 
   const operation =
-    input.operation === "restoreVersion" ? "restore" : input.operation;
+    input.operation === "restoreVersion" ||
+    (collection.slug === "navigation" &&
+      input.operation === "update" &&
+      isObjectValue(data) &&
+      "restoreVersion" in data)
+      ? "restore"
+      : input.operation;
 
   const collectionName = collection.slug;
   const templateDigest = req.context[TEMPLATE_DIGEST];

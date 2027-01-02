@@ -29,6 +29,10 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { runDetached } from "../../../../../lib/detached";
+import {
+  EditButton,
+  useIsHeld,
+} from "../../collections/shared/document-workspace/held-document";
 import { applyPageTitle, changeDestination, pageWarning } from "./menu-editor";
 
 import type { PagePublication } from "../../collections/shared/list-workspace/page-publication";
@@ -95,8 +99,7 @@ function PageChoices({
       </p>
       <div ref={list} className="grid gap-1 overflow-y-auto">
         {found.slice(0, limit).map((page) => (
-          <Button
-            type="button"
+          <EditButton
             key={page.id}
             variant="ghost"
             size="multiline"
@@ -106,7 +109,7 @@ function PageChoices({
               <span>{page.name}</span>{" "}
               <span className="text-muted-foreground">{addressText(page)}</span>
             </span>
-          </Button>
+          </EditButton>
         ))}
         {found.length > limit && (
           <Button type="button" variant="outline" onClick={showMore}>
@@ -140,6 +143,7 @@ export function MenuDestination({
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const isHeld = useIsHeld();
   const current = pages.choices?.find((page) => page.id === link.page);
   const value = link.sitePath ?? (link.href === null ? "page" : "web");
   const id = `destination-${link.id}`;
@@ -196,6 +200,7 @@ export function MenuDestination({
             <Input
               id={`web-${link.id}`}
               value={link.href ?? ""}
+              readOnly={isHeld}
               placeholder="https://"
               inputMode="url"
               onChange={(event) =>
@@ -271,13 +276,12 @@ export function MenuDestination({
               </DialogContent>
             </Dialog>
             {current?.title && link.label !== current.title && (
-              <Button
-                type="button"
+              <EditButton
                 variant="outline"
                 onClick={() => change(applyPageTitle(link, current), link.id)}
               >
                 Use the page’s title
-              </Button>
+              </EditButton>
             )}
           </div>
           {!site && <p>Choose a website first.</p>}

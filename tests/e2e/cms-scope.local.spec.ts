@@ -116,8 +116,8 @@ test(
 
       await test.step("A later save makes the open publish dialog stale and the last release stays live", async () => {
         await saveTitle(page, A1, stale);
-        expectReceipt(A1, stale);
-        await expectStalePublish(page, A1, newer);
+        const opened = expectReceipt(A1, stale);
+        await expectStalePublish(page, A1, opened, newer);
         expect(await expectVisitorSees(A1, change, [stale, newer])).toBe(
           lastGood,
         );

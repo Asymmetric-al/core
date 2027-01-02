@@ -25,6 +25,7 @@ import type {
   registerUploadedMedia,
   deleteMediaFile,
   readUploads,
+  MediaDeleteOutcome,
   RecoveryEntry,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
 
@@ -1352,6 +1353,41 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
     );
     expect(onDeleted).not.toHaveBeenCalled();
   });
+
+  it("still says why a delete failed when somebody has taken the image over since", async () => {
+    const answer = Promise.withResolvers<MediaDeleteOutcome>();
+    adapter.remove.mockReturnValueOnce(answer.promise);
+
+    const control = (isHeld: boolean) => (
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        isHeld={isHeld}
+        label="A new well"
+        onDeleted={vi.fn<() => void>()}
+      />
+    );
+
+    const { rerender } = render(control(false));
+    fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    rerender(control(true));
+    answer.resolve({ ok: false, message: "Forbidden" });
+    await expect(
+      within(screen.getByRole("alertdialog")).findByRole("alert"),
+    ).resolves.toHaveProperty(
+      "textContent",
+      expect.stringContaining("Forbidden"),
+    );
+    expect(
+      screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled"),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(adapter.remove).toHaveBeenCalledOnce();
+  });
 });
 
 describe("the media library's dialogs are never left busy, and keep a stored file's retry (fix round F4)", () => {
@@ -1527,12 +1563,21 @@ describe("the media library's thumbnails (invariant 5)", () => {
 
 describe("the delete dialog says what is true at each stage (WP7 item zero, #2839 10:03)", () => {
   it.each([
-    "The image could not be deleted. Check your connection and try again.",
-    "We could not confirm removal from the library. Try again.",
+    {
+      heading: "We couldn’t confirm the deletion",
+      isUnknown: true,
+      message:
+        "We don’t know yet whether the image was deleted. Check your connection, then try again.",
+    },
+    {
+      heading: "Image deletion could not finish",
+      isUnknown: false,
+      message: "We could not confirm removal from the library. Try again.",
+    },
   ])(
-    "heads the failure “%s” with a heading true before and after the file is gone",
-    async (message) => {
-      adapter.remove.mockResolvedValueOnce({ ok: false, message });
+    "heads the failure “$message” with a heading true before and after the file is gone",
+    async ({ heading, isUnknown, message }) => {
+      adapter.remove.mockResolvedValueOnce({ isUnknown, message, ok: false });
       render(
         <MediaDeleteButton
           remove={adapter.remove}
@@ -1548,8 +1593,7 @@ describe("the delete dialog says what is true at each stage (WP7 item zero, #283
         "alert",
       );
 
-      expect(alert.textContent).toContain("Image deletion could not finish");
-      expect(alert.textContent).toContain(message);
+      expect(alert.textContent).toBe(`${heading}${message}`);
       expect(alert.textContent).not.toContain("The image was not deleted");
     },
   );

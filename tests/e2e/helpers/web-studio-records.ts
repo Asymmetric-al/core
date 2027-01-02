@@ -92,6 +92,29 @@ export async function storedMenuItems(id: string) {
   return storedMenu.parse(rows[0]).items;
 }
 
+export async function documentLocks(
+  collection: "navigation" | "pages",
+  id: string,
+) {
+  const column = `${collection}_id`;
+
+  const rows = await readRows(
+    `select from cms.payload_locked_documents_rels where path = 'document' and ${column} = $1`,
+    id,
+  );
+
+  return rows.length;
+}
+
+export async function newestPageTitle(id: string) {
+  const rows = await readRows(
+    "select version_title as title from cms._pages_v where parent_id = $1 and latest",
+    id,
+  );
+
+  return z.object({ title: z.string() }).parse(rows[0]).title;
+}
+
 export async function firstPageVersion(id: string) {
   const rows = await readRows(
     "select id from cms._pages_v where parent_id = $1 order by created_at, id limit 1",

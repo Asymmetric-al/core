@@ -3,6 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { isValidElement } from "react";
 import { renderToStaticMarkup, renderToReadableStream } from "react-dom/server";
 import {
@@ -16,11 +17,14 @@ import {
 } from "vitest";
 
 import { WebStudioPageScope } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
+import { WebStudioShownPage } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-shown-page";
 import {
   WEB_STUDIO_SEGMENT,
   WEB_STUDIO_TENANT_COOKIE,
 } from "../../../../packages/auth/web-studio";
 import { DocumentScopeProvider } from "../../../../packages/database/document-scope";
+
+import type { ReactNode } from "react";
 
 /**
  * A client navigation inside Web Studio renders the page again but not the
@@ -69,6 +73,24 @@ const state = vi.hoisted(() => ({
   linked: vi.fn<(query: unknown) => { docs: object[] }>(),
   searches: new Array<unknown>(),
 }));
+
+const router = {
+  back: vi.fn<() => void>(),
+  forward: vi.fn<() => void>(),
+  push: vi.fn<() => void>(),
+  replace: vi.fn<() => void>(),
+  prefetch: vi.fn<() => void>(),
+  refresh: vi.fn<() => void>(),
+  bfcacheId: "",
+};
+
+const markup = (view: ReactNode) =>
+  renderToStaticMarkup(
+    <AppRouterContext value={router}>{view}</AppRouterContext>,
+  );
+
+const inside = (view: ReactNode) =>
+  isValidElement<{ children?: ReactNode }>(view) ? view.props.children : null;
 
 const session = JSON.stringify({
   access_token: "scope-user",
@@ -424,7 +446,7 @@ describe.each([
     expect(provider.type).toBe(DocumentScopeProvider);
     expect(provider.props.scope).toEqual(SCOPE_B);
     expect(provider.props.segment).toBe(WEB_STUDIO_SEGMENT);
-    expect(renderToStaticMarkup(element.props.children)).toContain(content);
+    expect(markup(element.props.children)).toContain(content);
   });
 });
 
@@ -483,7 +505,7 @@ describe("Web Studio page admission", () => {
     state.signedIn = true;
     const args = page(path ? path.split("/") : []);
     await generateMetadata(args);
-    await CatchAllPage(args);
+    const scoped = inside(await CatchAllPage(args));
     expect(state.metadata).toBe(1);
     const savedRowCount = path === "collections/pages" ? ["payload"] : [];
 
@@ -502,6 +524,10 @@ describe("Web Studio page admission", () => {
       "payload",
       ...starterReads,
     ]);
+
+    const shown = starterReads.length > 0 ? inside(scoped) : scoped;
+    expect(isValidElement(shown) && shown.type).toBe(WebStudioShownPage);
+    expect(markup(shown)).toBe("<p>Payload view</p>");
   });
 
   it("uses the same page title for a direct visit to a missing address", async () => {
@@ -859,9 +885,7 @@ describe("a link that the editor could not open on this website", () => {
   )("keeps the normal missing-document answer for $docs", async ({ docs }) => {
     state.linked.mockReturnValue({ docs });
 
-    expect(renderToStaticMarkup(await visit("pages", LINKED_DOC))).toContain(
-      "Payload view",
-    );
+    expect(markup(await visit("pages", LINKED_DOC))).toContain("Payload view");
     expect(state.linked).toHaveBeenCalledOnce();
   });
 

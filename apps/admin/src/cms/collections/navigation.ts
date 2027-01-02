@@ -15,7 +15,14 @@ import {
   navigationItemsRule,
   uniqueMenuRule,
 } from "../tenancy/navigation-rules";
+import {
+  prepareMenuRestore,
+  protectMenu,
+  checkpointMenu,
+} from "../tenancy/menu-history";
+import { checkpointConflict } from "../tenancy/page-history";
 import { refuse } from "../tenancy/refusal";
+import { refuseEditedDelete } from "../tenancy/stale-save";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import { isJsonBodyArray, isString } from "../../../lib/value-guards";
@@ -81,6 +88,13 @@ export const Navigation: CollectionConfig = tenantScoped(
     slug: "navigation",
     authorship: true,
     versions: false,
+    hooks: {
+      beforeOperation: [prepareMenuRestore],
+      beforeChange: [protectMenu],
+      afterChange: [checkpointMenu],
+      beforeDelete: [refuseEditedDelete("navigation")],
+      afterError: [checkpointConflict],
+    },
     admin: {
       defaultColumns: ["purpose", "label", "updatedAt"],
       useAsTitle: "label",
@@ -93,7 +107,7 @@ export const Navigation: CollectionConfig = tenantScoped(
               "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView",
           },
           edit: studioDocumentEditViews(
-            "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView",
+            "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditViewServer.tsx#NavigationNativeEditViewServer",
           ),
         },
       },

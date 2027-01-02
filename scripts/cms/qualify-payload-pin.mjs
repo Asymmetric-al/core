@@ -1013,6 +1013,11 @@ async function runChecks(options) {
 
     // 3. Ownership and grants.
     const ownership = await admin.query(`
+      WITH ordinary_tables AS (
+        SELECT oid FROM pg_class WHERE relnamespace = 'cms'::regnamespace
+          AND relkind IN ('r', 'p')
+          AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass, 'cms.library_folder_audit'::regclass, 'cms.page_checkpoints'::regclass, 'cms.menu_checkpoints'::regclass, 'cms.publish_capacity_audit'::regclass)
+      )
       SELECT
         (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'cms') AS schema_owner,
         (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
@@ -1021,10 +1026,9 @@ async function runChecks(options) {
            AND typowner <> 'cms_owner'::regrole) AS foreign_types,
         (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
            AND relkind IN ('r', 'p')) AS tables,
-        (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
-           AND relkind IN ('r', 'p')
-           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass, 'cms.library_folder_audit'::regclass, 'cms.page_checkpoints'::regclass, 'cms.publish_capacity_audit'::regclass)
-           AND has_table_privilege('cms_runtime', oid, 'SELECT')
+        (SELECT count(*)::int FROM ordinary_tables) AS ordinary_tables,
+        (SELECT count(*)::int FROM ordinary_tables
+         WHERE has_table_privilege('cms_runtime', oid, 'SELECT')
            AND has_table_privilege('cms_runtime', oid, 'INSERT')
            AND has_table_privilege('cms_runtime', oid, 'UPDATE')
            AND has_table_privilege('cms_runtime', oid, 'DELETE')) AS runtime_rw_tables,
@@ -1038,8 +1042,12 @@ async function runChecks(options) {
           AND NOT has_table_privilege('cms_runtime', 'cms.library_folder_audit', 'DELETE')) AS folder_audit_grants,
         (has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'SELECT')
           AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'INSERT')
-          AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'DELETE')
-          AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'UPDATE')) AS checkpoint_grants,
+          AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'DELETE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'UPDATE')
+          AND has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'SELECT')
+          AND has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'INSERT')
+          AND has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'DELETE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.menu_checkpoints', 'UPDATE')) AS checkpoint_grants,
         (has_table_privilege('cms_runtime', 'cms.publish_capacity_audit', 'INSERT')
           AND NOT has_table_privilege('cms_runtime', 'cms.publish_capacity_audit', 'SELECT, UPDATE, DELETE')) AS publish_capacity_grants,
         has_table_privilege('cms_runtime', 'cms.payload_migrations', 'SELECT') AS ledger_select,
@@ -1072,9 +1080,9 @@ async function runChecks(options) {
       own,
     );
     record(
-      "cms_runtime can only read the migration ledger and append publication evidence. It cannot update receipts, folder history or checkpoints.",
-      own.tables > 0 &&
-        own.runtime_rw_tables === own.tables - 5 &&
+      "cms_runtime can only read the migration ledger and append publication evidence. It cannot update receipts, folder history or checkpoints, or delete page checkpoints directly.",
+      own.ordinary_tables > 0 &&
+        own.runtime_rw_tables === own.ordinary_tables &&
         own.receipt_grants &&
         own.folder_audit_grants &&
         own.checkpoint_grants &&

@@ -63,6 +63,10 @@ import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
 import { SavedDraftLink, useFirstSave } from "./document-first-save";
 import { DocumentOpenOnce } from "./document-open-once";
+import { MenuHistory } from "../../../pages/document/PageHistory";
+import { EditingNotice } from "./editing-notice";
+import { HeldDelete } from "./held-delete";
+import { DocumentEditor } from "./held-document";
 import { OldAddresses } from "./old-addresses";
 import {
   DocumentPageData,
@@ -82,7 +86,6 @@ import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
   documentIdFromData,
-  isLockedByAnotherEditor,
   documentHeading,
   glanceNativeDocumentStateItems,
   needsFixes,
@@ -90,6 +93,7 @@ import {
 import { NativeRevertToPublished } from "./native-revert-status";
 import { NativeDocumentWorkspaceSettingsDialog } from "./NativeDocumentWorkspaceSettingsDialog";
 import { usePopupTriggerRoles } from "./popup-trigger-roles";
+import { ReadableTextInputs } from "./readable-text-inputs";
 import {
   DocumentPublishControls,
   EMPTY_GIVING_LIST_MESSAGE,
@@ -114,6 +118,7 @@ import {
 } from "../../../shell/web-studio-document-create";
 import {
   loadedSaveKey,
+  useIsDocumentHeld,
   useLoadedSave,
   useStaleDocument,
 } from "../../../shell/web-studio-loaded-save";
@@ -130,6 +135,7 @@ import type {
   JsonBodyObject,
   JsonBodyValue,
 } from "../../../../../../lib/value-guards";
+import type { Editing } from "../../../../../cms/editor-calls";
 import type { DocumentText } from "./document-page-data";
 import type { NativeDocumentStateTone } from "./editor-state";
 import type {
@@ -150,7 +156,11 @@ function warnPreferenceDev(context: string, cause: unknown) {
   }
 }
 
-export type NativeCollectionEditViewProps = DocumentViewClientProps & {
+export type StudioEditViewProps = DocumentViewClientProps & {
+  otherEditor?: Editing | null;
+};
+
+export type NativeCollectionEditViewProps = StudioEditViewProps & {
   documentPanel?: ReactNode;
   documentActions?: ReactNode;
   documentSummary?: ReactNode;
@@ -451,7 +461,10 @@ function NativeCollectionEditHeader({
     <header className="flex flex-col gap-3 md:gap-4 xl:flex-row xl:items-end xl:justify-between">
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-balance wrap-break-word">
+          <h1
+            tabIndex={-1}
+            className="min-w-0 text-2xl font-semibold tracking-tight text-balance wrap-break-word"
+          >
             {heading}
           </h1>
           <span ref={setStatusTarget} className="flex items-center" />
@@ -919,12 +932,14 @@ function NoPayloadPublishButton() {
  */
 function NativeDocumentFormBridge({
   documentTextRef,
+  editingTarget,
   model,
   previewSupported,
   publishTarget,
   adviceTarget,
   releaseHead,
   inspectorOpen,
+  otherEditor,
   stateTarget,
   statusTarget,
   stripCompactTarget,
@@ -932,12 +947,14 @@ function NativeDocumentFormBridge({
   studioConfig,
 }: {
   documentTextRef: RefObject<DocumentText>;
+  editingTarget: HTMLDivElement | null;
   model: NativeCollectionEditModel;
   previewSupported: boolean;
   publishTarget: HTMLSpanElement | null;
   adviceTarget: HTMLDivElement | null;
   releaseHead: ReturnType<typeof useDocumentReleaseHead>;
   inspectorOpen: boolean;
+  otherEditor: Editing | null;
   stateTarget: HTMLDivElement | null;
   statusTarget: HTMLSpanElement | null;
   stripCompactTarget: HTMLDivElement | null;
@@ -945,7 +962,6 @@ function NativeDocumentFormBridge({
   studioConfig: WebStudioCollectionConfig;
 }) {
   const {
-    currentEditor,
     data,
     documentIsLocked,
     hasPublishedDoc,
@@ -959,11 +975,12 @@ function NativeDocumentFormBridge({
 
   const documentData = isJsonBodyRecord(data) ? data : null;
   const queryClient = useQueryClient();
-  const { user } = useAuth();
   const hasInvalidFields = useFormFields(([fields]) => hasInvalidField(fields));
   const backgroundProcessing = useFormBackgroundProcessing();
   const formInitializing = useFormInitializing();
-  const modified = useFormModified();
+  const isMarked = useFormModified();
+  const [keepsText, setKeepsText] = useState(false);
+  const modified = isMarked || keepsText;
   const processing = useFormProcessing();
   const submitted = useFormSubmitted();
 
@@ -992,8 +1009,7 @@ function NativeDocumentFormBridge({
     : null;
 
   const documentId = documentIdFromData(documentData);
-
-  const { setDisabled } = useForm();
+  const { disabled: formDisabled, setDisabled } = useForm();
 
   useLayoutEffect(() => {
     if (isCreateForm(id) && documentId && !processing) {
@@ -1021,26 +1037,23 @@ function NativeDocumentFormBridge({
     saveCheckedSlug,
     documentId,
     documentUpdatedAt,
-    saveCheckedSlug === "pages" ? documentData : null,
+    isPublishableCollection ? documentData : null,
+    otherEditor,
   );
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
-  const isLockedByAnother = isLockedByAnotherEditor({
-    currentEditor,
-    documentIsLocked: documentId !== null && Boolean(documentIsLocked),
-    userId: user?.id,
-  });
+  const isHeld = loadedSave?.isHeld ?? otherEditor !== null;
+  const deletion = loadedSave?.deletion ?? null;
 
   useDocumentLockRelease({
-    apiRoute: releaseHead.apiRoute,
     collection: studioConfig.slug,
     documentId,
-    holder:
-      (documentIsLocked || modified) && !isLockedByAnother && user
-        ? user.id
-        : null,
+    isEdited: documentIsLocked || modified,
   });
+
+  const isSending =
+    processing || backgroundProcessing || (saveStatus?.inFlight.size ?? 0) > 0;
 
   const openVersionId = useOpenVersionId(releaseHead, updatedAt);
 
@@ -1061,7 +1074,7 @@ function NativeDocumentFormBridge({
     currentUpdatedAt: updatedAt,
     currentVersionId: openVersionId,
     documentId,
-    documentIsLocked: documentId !== null && isLockedByAnother,
+    isHeld,
     hasDrafts: studioConfig.hasDrafts,
     hasPublishedDoc,
     isTrashed: Boolean(isTrashed),
@@ -1121,37 +1134,68 @@ function NativeDocumentFormBridge({
 
   return (
     <>
+      {saveCheckedSlug && documentId && !isCreateForm(id) ? (
+        <EditingNotice
+          key={documentId}
+          edited={{ collection: saveCheckedSlug, id: documentId }}
+          hasWords={modified}
+          isSending={isSending}
+          loaded={loadedSave}
+          place={editingTarget}
+          savesByItself={studioConfig.hasDrafts}
+          textRef={documentTextRef}
+        />
+      ) : null}
       <DocumentTextRecord
-        isSending={
-          processing ||
-          backgroundProcessing ||
-          (saveStatus?.inFlight.size ?? 0) > 0
-        }
+        deletion={deletion}
+        isSending={isSending}
+        onKeep={setKeepsText}
         savedAt={updatedAt}
         saveKey={saveKey}
         textRef={documentTextRef}
       />
       <DocumentLeaveGuard
         isUnsaved={modified}
-        payloadAsksOnLinks={!studioConfig.hasDrafts}
+        payloadAsksOnLinks={isMarked && !studioConfig.hasDrafts}
       />
       {studioConfig.hasDrafts ? (
-        <DocumentUndoneText status={saveStatus} />
+        <DocumentUndoneText
+          isDeleting={deletion !== null}
+          status={saveStatus}
+        />
       ) : null}
       {studioConfig.hasDrafts || saveCheckedSlug === "navigation" ? (
         <DocumentSaveAnnouncer
           adviceTarget={adviceTarget}
           isPaused={needsFixes(saveState)}
-          status={saveStatus}
+          status={isHeld ? null : saveStatus}
         />
       ) : null}
       {studioConfig.hasDrafts && documentId && saveKey && saveStatus ? (
         <AutosaveRetry
           address={`/${studioConfig.slug}/${documentId}`}
+          isHeld={isHeld}
           saveKey={saveKey}
           status={saveStatus}
         />
       ) : null}
+      {publishTarget &&
+      documentId &&
+      studioConfig.slug === "navigation" &&
+      !isCreateForm(id)
+        ? createPortal(
+            <MenuHistory
+              key={documentId}
+              id={documentId}
+              hasNewer={Boolean(loadedSave?.conflict) && !isHeld}
+              isHeld={isHeld}
+              formDisabled={formDisabled}
+              modified={modified}
+              saving={isSending}
+            />,
+            publishTarget,
+          )
+        : null}
       {publishTarget &&
       publishDocKind &&
       publishDocId &&
@@ -1219,6 +1263,7 @@ function NativeCollectionEditor({
   documentSummary,
   hideMediaPreview,
   inspectorPanel,
+  otherEditor = null,
   studioCollection,
   ...props
 }: NativeCollectionEditViewProps) {
@@ -1260,6 +1305,10 @@ function NativeCollectionEditor({
     null,
   );
 
+  const [editingTarget, setEditingTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
+
   const [payloadEditRoot, setPayloadEditRoot] = useState<HTMLDivElement | null>(
     null,
   );
@@ -1268,6 +1317,13 @@ function NativeCollectionEditor({
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
+
+  const isHeld = useIsDocumentHeld(
+    documentId && isSaveCheckedCollection(studioCollection)
+      ? loadedSaveKey(studioCollection, documentId)
+      : null,
+    otherEditor,
+  );
 
   useLayoutEffect(() => {
     if (studioCollection !== "media" && isCreateForm(id) && documentId) {
@@ -1465,6 +1521,7 @@ function NativeCollectionEditor({
             </Alert>
           ) : null}
 
+          <div className="contents" ref={setEditingTarget} />
           {documentSummary}
           <NativeDocumentWorkspaceSettingsDialog
             open={settingsOpen}
@@ -1500,56 +1557,58 @@ function NativeCollectionEditor({
               className={cn(
                 "payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm",
                 (copying || opening) && "opacity-50",
-                isStale && "[&_.autosave]:hidden",
+                (isStale || isHeld) && "[&_.autosave]:hidden",
               )}
             >
-              <DefaultEditView
-                {...props}
-                SaveButton={
-                  !isCreateForm(id) && collectionSlug === "navigation" ? (
-                    <DocumentSaveButton />
-                  ) : (
-                    props.SaveButton
-                  )
-                }
-                SaveDraftButton={
-                  !isCreateForm(id) && collectionSlug === "pages" ? (
-                    <DocumentSaveButton />
-                  ) : (
-                    props.SaveDraftButton
-                  )
-                }
-                BeforeDocumentMeta={
-                  <>
-                    {props.BeforeDocumentMeta}
-                    <div className="contents" ref={setAdviceTarget} />
-                  </>
-                }
-                BeforeDocumentControls={
-                  <NativeDocumentFormBridge
-                    adviceTarget={adviceTarget}
-                    documentTextRef={documentTextRef}
-                    model={model}
-                    previewSupported={previewSupported}
-                    publishTarget={publishTarget}
-                    releaseHead={releaseHead}
-                    inspectorOpen={workspace.inspectorOpen}
-                    stateTarget={stateTarget}
-                    statusTarget={statusTarget}
-                    stripCompactTarget={stripCompactTarget}
-                    stripStateTarget={stripStateTarget}
-                    studioConfig={studioConfig}
-                  />
-                }
-                Status={<NativeRevertToPublished />}
-                // Preview is offered by the workspace (Details "Open preview"
-                // and the phone Preview menu). Payload's unnamed icon-only
-                // link button would duplicate it, so its slot stays empty
-                // (a null slot falls back to Payload's default button).
-                PreviewButton={<NoPayloadPreviewButton />}
-                PublishButton={<NoPayloadPublishButton />}
-                UnpublishButton={<NoPayloadPublishButton />}
-              />
+              <DocumentEditor collection={studioCollection} isHeld={isHeld}>
+                <ReadableTextInputs root={payloadEditRoot} />
+                <HeldDelete root={payloadEditRoot} />
+                <DefaultEditView
+                  {...props}
+                  SaveButton={
+                    isCreateForm(id) ? props.SaveButton : <DocumentSaveButton />
+                  }
+                  SaveDraftButton={
+                    isCreateForm(id) ? (
+                      props.SaveDraftButton
+                    ) : (
+                      <DocumentSaveButton />
+                    )
+                  }
+                  BeforeDocumentMeta={
+                    <>
+                      {props.BeforeDocumentMeta}
+                      <div className="contents" ref={setAdviceTarget} />
+                    </>
+                  }
+                  BeforeDocumentControls={
+                    <NativeDocumentFormBridge
+                      adviceTarget={adviceTarget}
+                      documentTextRef={documentTextRef}
+                      editingTarget={editingTarget}
+                      model={model}
+                      previewSupported={previewSupported}
+                      publishTarget={publishTarget}
+                      releaseHead={releaseHead}
+                      inspectorOpen={workspace.inspectorOpen}
+                      otherEditor={otherEditor}
+                      stateTarget={stateTarget}
+                      statusTarget={statusTarget}
+                      stripCompactTarget={stripCompactTarget}
+                      stripStateTarget={stripStateTarget}
+                      studioConfig={studioConfig}
+                    />
+                  }
+                  Status={<NativeRevertToPublished />}
+                  // Preview is offered by the workspace (Details "Open preview"
+                  // and the phone Preview menu). Payload's unnamed icon-only
+                  // link button would duplicate it, so its slot stays empty
+                  // (a null slot falls back to Payload's default button).
+                  PreviewButton={<NoPayloadPreviewButton />}
+                  PublishButton={<NoPayloadPublishButton />}
+                  UnpublishButton={<NoPayloadPublishButton />}
+                />
+              </DocumentEditor>
               <DocumentPageData textRef={documentTextRef} />
               {documentPanel}
             </div>

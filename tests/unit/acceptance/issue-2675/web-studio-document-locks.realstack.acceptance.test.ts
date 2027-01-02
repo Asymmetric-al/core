@@ -1,31 +1,3 @@
-/**
- * AL-2675 real-stack acceptance (WP2b, first release, slice C; council C3
- * and round 2 CR2): document locks work inside one organization and never
- * across two.
- *
- * In Payload 4.0.0-beta.9 the `form-state` server function checks only admin
- * access, then, asked for a document's lock status, writes a row to
- * `payload-locked-documents` with `req.payload.db.create`, for any document
- * id (`@payloadcms/ui/dist/utilities/handleFormStateLocking.js`). The lock
- * collection itself grants create, read, update and delete to any signed-in
- * user (`payload/dist/locked-documents/config.js`), so a REST create does the
- * same. Run against Payload's own `form-state` handler before the C3 fix,
- * both paths wrote a lock row on the other organization's document.
- *
- * Round 2 restores locks inside the organization, because they are the only
- * protection against two editors overwriting each other: Web Studio's
- * `form-state` asks for lock status only for a document the person can read
- * in the organization they selected, and the lock collection admits no
- * create and shows, takes over or releases only that organization's locks
- * (`apps/admin/src/cms/document-locks.ts`). The first two cases are C3's
- * and stay as they were. Round 3 (CR6) adds a super administrator, whom read
- * access lets see every organization: the lock still stays in the one they
- * selected.
- *
- * Runs Payload on TENANT_GUARD_IT_ADMIN_DATABASE_URL, which in CI's `migrate`
- * job carries Payload's migrations: skips without it, except in that job,
- * where it fails. Its documents have fresh slugs and are deleted afterwards.
- */
 import { z } from "zod";
 import { isObjectValue } from "../../../../packages/auth/guards";
 import type { ServiceWrite } from "../../../../apps/admin/src/cms/ports/fixture-port";
@@ -385,12 +357,98 @@ describe.skipIf(!ADMIN_URL)(
       expect(String(readRequiredRow(rows[0]).user_id)).toBe(idOf(editorA1.id));
     });
 
-    it("a second editor of the organization sees who holds the lock, and no second lock is written", async () => {
-      const result = await formStateAs(editorA2, documentOfA);
-      expect(result.lockedState?.isLocked).toBe(true);
-      expect(idOf(result.lockedState?.user)).toBe(idOf(editorA1.id));
-      await expect(locksOn(documentOfA)).resolves.toHaveLength(1);
-      await expect(locksSeenBy(editorA2, documentOfA)).resolves.toHaveLength(1);
+    it.each(["the person who holds the lock", "a second editor"])(
+      "a check by %s writes no second lock and names no holder in its answer",
+      async (who) => {
+        const person = who === "a second editor" ? editorA2 : editorA1;
+        const held = await locksOn(documentOfA);
+        const result = await formStateAs(person, documentOfA);
+        expect(result.state).toBeDefined();
+        expect(result.lockedState).toBeUndefined();
+        expect(held).toHaveLength(1);
+        await expect(locksOn(documentOfA)).resolves.toEqual(held);
+        await expect(locksSeenBy(person, documentOfA)).resolves.toHaveLength(1);
+      },
+    );
+
+    it("shows a lock to the check while typing, the list and the browser, not to the editor that Payload opens", async () => {
+      const { getIsLocked } =
+        await import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/getIsLocked.js");
+
+      const held = await locksOn(documentOfA);
+      const { id } = documentOfA;
+      const collectionConfig = payload.collections.navigation?.config;
+
+      const browser = async (payloadAPI: "local" | "REST" = "local") =>
+        await createPayloadRequest({
+          payload,
+          req: {
+            headers: new Headers({ cookie: "session=second-editor" }),
+            payloadAPI,
+            user: editorA2,
+          },
+        });
+
+      await expect(
+        getIsLocked({
+          id,
+          collectionConfig,
+          isEditing: true,
+          req: await browser(),
+        }),
+      ).resolves.toEqual({ isLocked: false });
+
+      await webStudioFormState({
+        ...formStateArgs(editorA2, documentOfA),
+        req: await browser(),
+      });
+      await expect(locksOn(documentOfA)).resolves.toEqual(held);
+
+      const list = await payload.find({
+        collection: "navigation",
+        depth: 0,
+        includeLockStatus: true,
+        overrideAccess: false,
+        req: await browser(),
+        where: { id: { equals: id } },
+      });
+
+      expect(list.docs).toMatchObject([
+        { _isLocked: true, _userEditing: editorA1.id },
+      ]);
+
+      await expect(
+        payload.find({
+          collection: LOCKS,
+          depth: 0,
+          overrideAccess: false,
+          req: await browser("REST"),
+          where: {
+            and: [
+              { "document.relationTo": { equals: "navigation" } },
+              { "document.value": { equals: id } },
+            ],
+          },
+        }),
+      ).resolves.toMatchObject({
+        docs: [{ id: readRequiredRow(held[0]).id }],
+      });
+    });
+
+    it("an editor releases only the lock they hold", async () => {
+      const held = await locksOn(documentOfA);
+
+      await expect(
+        settled(
+          payload.delete({
+            collection: LOCKS,
+            id: readRequiredRow(held[0]).id,
+            overrideAccess: false,
+            user: editorA2,
+          }),
+        ),
+      ).resolves.toBe("Forbidden");
+      await expect(locksOn(documentOfA)).resolves.toEqual(held);
     });
 
     it("shows the current website's locks only, even with the same person and organization", async () => {
@@ -504,33 +562,39 @@ describe.skipIf(!ADMIN_URL)(
       expect(String(readRequiredRow(rows[0]).user_id)).toBe(idOf(editorA1.id));
     });
 
-    it("a take-over inside the organization hands the lock to the person taking over, and never moves it to another document", async () => {
-      const [lock] = await locksSeenBy(editorA2, documentOfA);
-      // Payload's take-over sends the person's own user; here the body also
-      // names someone else and another organization's document.
-      await payload.update({
-        collection: LOCKS,
-        id: readRequiredRow(lock).id,
-        data: {
-          user: { relationTo: "principal-links", value: editorB.id },
-          document: { relationTo: "navigation", value: documentOfB.id },
-        },
-        overrideAccess: false,
-        user: editorA2,
-      });
-      const rows = await locksOn(documentOfA);
-      expect(rows).toHaveLength(1);
-      expect(String(readRequiredRow(rows[0]).user_id)).toBe(idOf(editorA2.id));
-      await expect(locksOnDocumentOfB()).resolves.toBe(0);
-    });
+    it.each(["the person who holds the lock", "a second editor"])(
+      "%s can't change a lock through the lock collection",
+      async (who) => {
+        const person = who === "a second editor" ? editorA2 : editorA1;
+        const held = await locksOn(documentOfA);
+
+        await expect(
+          settled(
+            payload.update({
+              collection: LOCKS,
+              id: readRequiredRow(held[0]).id,
+              data: {
+                user: { relationTo: "principal-links", value: editorA2.id },
+                document: { relationTo: "navigation", value: documentOfB.id },
+              },
+              overrideAccess: false,
+              user: person,
+            }),
+          ),
+        ).resolves.toBe("Forbidden");
+        expect(held).toHaveLength(1);
+        await expect(locksOn(documentOfA)).resolves.toEqual(held);
+        await expect(locksOnDocumentOfB()).resolves.toBe(0);
+      },
+    );
 
     it("leaving the document releases the lock, as Payload's edit view does on unmount", async () => {
-      const [lock] = await locksSeenBy(editorA2, documentOfA);
+      const [lock] = await locksSeenBy(editorA1, documentOfA);
       await payload.delete({
         collection: LOCKS,
         id: readRequiredRow(lock).id,
         overrideAccess: false,
-        user: editorA2,
+        user: editorA1,
       });
       await expect(locksOn(documentOfA)).resolves.toEqual([]);
     });
@@ -642,15 +706,7 @@ describe.skipIf(!ADMIN_URL)(
         })(args);
       };
 
-      await formStateAs(editorA1, documentOfA);
-      const [taken] = await locksSeenBy(editorA2, documentOfA);
-      await payload.update({
-        collection: LOCKS,
-        id: readRequiredRow(taken).id,
-        data: { user: { relationTo: "principal-links", value: editorA2.id } },
-        overrideAccess: false,
-        user: editorA2,
-      });
+      await formStateAs(editorA2, documentOfA);
 
       const stale = `left-editor:${editorA2.id}:old-${page}`;
       const fresh = `left-editor:${editorA2.id}:active-${page}`;
@@ -862,14 +918,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(createResponse.status).toBe(404);
         await expect(provider(create)).resolves.toMatchObject({ status: 403 });
 
-        const listed = await rest.GET(
-          await fromOtherOrganization(
-            "GET",
-            `/web-studio/api/payload-locked-documents?where[document.value][equals]=${documentOfA.id}`,
-          ),
-          { params: Promise.resolve({ slug: [LOCKS] }) },
+        const list = await fromOtherOrganization(
+          "GET",
+          `/web-studio/api/payload-locked-documents?where[document.value][equals]=${documentOfA.id}`,
         );
 
+        const listResponse = await rest.GET(list.clone(), {
+          params: Promise.resolve({ slug: [LOCKS] }),
+        });
+
+        expect(listResponse.status).toBe(404);
+        const listed = await provider(list);
         expect(readRow(await listed.json()).docs).toEqual([]);
 
         for (const method of ["PATCH", "DELETE"] as const) {

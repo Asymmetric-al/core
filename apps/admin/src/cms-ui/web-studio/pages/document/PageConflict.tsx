@@ -16,6 +16,7 @@ import { getDataFromFormState } from "payload/shared";
 import { useState } from "react";
 import { z } from "zod";
 
+import { useTopDrawer } from "../../shell/web-studio-leave-question";
 import {
   loadedSaveKey,
   readLoadedSave,
@@ -24,12 +25,37 @@ import { readForm, readSavedForm } from "../../shell/web-studio-sent-form";
 import {
   PageColumn,
   usePageComparison,
-  ReferenceGuide,
+  ComparisonGuide,
+  writtenText,
 } from "./page-comparison";
 
-function ConflictColumns({ id }: { id: string }) {
+import type { SaveCheckedCollection } from "../../../../cms/stale-document";
+
+type Draft = { id: string; collection: SaveCheckedCollection };
+
+const unsavedWork = (key: string) =>
+  getDataFromFormState(readForm(key) ?? {}, true);
+
+function WrittenText({ id, collection }: Draft) {
+  const [text] = useState(() =>
+    writtenText(unsavedWork(loadedSaveKey(collection, id))),
+  );
+
+  return (
+    <PageColumn
+      heading="Your unsaved work"
+      loading={null}
+      text={text}
+      copyText={() => text}
+    />
+  );
+}
+
+function ConflictColumns({ id, collection }: Draft) {
+  const menu = collection === "navigation";
+
   const [local] = useState(() => {
-    const key = loadedSaveKey("pages", id);
+    const key = loadedSaveKey(collection, id);
     const loaded = readLoadedSave(key);
     const saved = readSavedForm(key, { updatedAt: loaded?.loadedAt });
 
@@ -39,19 +65,19 @@ function ConflictColumns({ id }: { id: string }) {
 
     return {
       original,
-      unsaved: getDataFromFormState(readForm(key) ?? {}, true),
+      unsaved: unsavedWork(key),
     };
   });
 
   const current = useQuery({
-    queryKey: ["web-studio", "page-conflict", id],
+    queryKey: ["web-studio", "page-conflict", menu, id],
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     queryFn: async ({ signal }) => {
       const response = await fetch(
-        `${WEB_STUDIO_API_PATH}/web-studio/page-history?page=${id}`,
+        `${WEB_STUDIO_API_PATH}/web-studio/${menu ? "menu-history?menu" : "page-history?page"}=${id}&currentOnly=true`,
         { signal, cache: "no-store" },
       );
 
@@ -67,26 +93,49 @@ function ConflictColumns({ id }: { id: string }) {
     },
   });
 
-  const text = usePageComparison(local.original, current.data, local.unsaved);
+  const text = usePageComparison(
+    local.original,
+    current.data,
+    local.unsaved,
+    menu,
+  );
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-3">
-      {text.hasReferences ? <ReferenceGuide /> : null}
-      <PageColumn heading="Started from" text={text.original} />
+      <ComparisonGuide text={text} />
+      <PageColumn
+        heading="Started from"
+        loading={text.loading}
+        text={text.original}
+        copyText={text.copy.original}
+      />
       <PageColumn
         heading="Current draft"
-        loading={current.isPending}
+        loading={current.isPending ? "Loading the draft…" : text.loading}
         text={text.current}
+        copyText={text.copy.current}
       />
-      <PageColumn heading="Your unsaved work" text={text.local} />
+      <PageColumn
+        heading="Your unsaved work"
+        loading={text.loading}
+        text={text.local}
+        copyText={text.copy.local}
+      />
     </div>
   );
 }
 
-export function PageConflict({ id }: { id: string }) {
-  if (!readForm(loadedSaveKey("pages", id))) {
+export function PageConflict({ id, collection }: Draft) {
+  const drawer = useTopDrawer();
+
+  if (!readForm(loadedSaveKey(collection, id))) {
     return null;
   }
+
+  const Comparison =
+    collection === "pages" || collection === "navigation"
+      ? ConflictColumns
+      : WrittenText;
 
   return (
     <Dialog>
@@ -97,7 +146,11 @@ export function PageConflict({ id }: { id: string }) {
           </Button>
         }
       />
-      <DialogContent scrollable className="sm:max-w-6xl">
+      <DialogContent
+        scrollable
+        className="sm:max-w-6xl"
+        portalProps={{ container: drawer }}
+      >
         <DialogHeader>
           <DialogTitle>Compare changes</DialogTitle>
           <DialogDescription>
@@ -105,7 +158,7 @@ export function PageConflict({ id }: { id: string }) {
             be saved automatically.
           </DialogDescription>
         </DialogHeader>
-        <ConflictColumns id={id} />
+        <Comparison id={id} collection={collection} />
       </DialogContent>
     </Dialog>
   );

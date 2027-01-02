@@ -35,6 +35,13 @@ export const INVENTORY_ALLOWLIST = Object.freeze([
       "The lock collection's access reads lock rows directly to find their documents, then filters every one through the person's own read access.",
   }),
   Object.freeze({
+    file: "apps/admin/src/cms/payload-save-queue.ts",
+    rule: "payload-db",
+    count: 1,
+    reason:
+      "The check behind typing takes a place in the queue of the saves, which is kept on the adapter; it reads and writes no CMS data.",
+  }),
+  Object.freeze({
     file: "apps/admin/src/cms/payload-pool-verdict.ts",
     rule: "payload-db",
     count: 1,

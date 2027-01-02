@@ -56,16 +56,18 @@ function DialogOverlay({
 function DialogContent({
   className,
   children,
+  portalProps,
   showCloseButton = true,
   scrollable = false,
   ...props
 }: DialogPrimitive.Popup.Props & {
+  portalProps?: Pick<DialogPrimitive.Portal.Props, "container">;
   showCloseButton?: boolean;
   /** Keep long content inside the viewport with the standard dialog inset. */
   scrollable?: boolean;
 }) {
   return (
-    <DialogPortal data-slot="dialog-portal">
+    <DialogPortal data-slot="dialog-portal" {...portalProps}>
       <DialogOverlay />
       <DialogPrimitive.Popup
         data-slot="dialog-content"

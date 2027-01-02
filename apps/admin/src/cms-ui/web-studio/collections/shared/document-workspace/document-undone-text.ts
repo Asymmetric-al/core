@@ -17,8 +17,10 @@ const isSettled = ({ hasUnsentText, inFlight, outcome }: SaveStatus) =>
   (outcome.kind === "none" || outcome.kind === "saved");
 
 export function DocumentUndoneText({
+  isDeleting,
   status,
 }: {
+  isDeleting: boolean;
   status: SaveStatus | null;
 }): null {
   const form = useForm();
@@ -28,7 +30,7 @@ export function DocumentUndoneText({
   const savedBy = useRef(0);
 
   useEffect(() => {
-    if (status && !isSettled(status)) {
+    if (isDeleting || (status && !isSettled(status))) {
       return () => undefined;
     }
 
@@ -65,10 +67,9 @@ export function DocumentUndoneText({
     );
 
     return () => clearTimeout(timer);
-  }, [fields, form, modified, status]);
+  }, [fields, form, isDeleting, modified, status]);
 
-  const isStored =
-    !modified && status?.outcome.kind === "saved" && isSettled(status);
+  const isStored = !modified && status !== null && isSettled(status);
 
   useEffect(() => {
     if (isStored && !form.isValid) {

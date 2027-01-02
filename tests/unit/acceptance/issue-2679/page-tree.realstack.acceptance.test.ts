@@ -2,12 +2,23 @@ import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 
+import { Client } from "pg";
 import { z } from "zod";
+
+import { createPayloadRequest } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import {
   isCallable,
   isObjectValue,
 } from "../../../../apps/admin/lib/value-guards";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import type { CmsStack, Person } from "./cms-harness";
@@ -283,6 +294,86 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
       await s.admin.query("rollback");
     }
   }, 20_000);
+
+  it("asks for another try when deleting a page and saving its menu wait for each other", async () => {
+    const { id: siteId } = await s.site(tenant);
+    const { id } = await s.page(tenant, siteId, { slug: "linked" });
+    await s.navigation(tenant, siteId, [{ label: "Linked", page: id }]);
+    const trigger = `pause_${id.replaceAll("-", "")}`;
+    const menuSave = new Client({ connectionString: ADMIN_URL });
+    await menuSave.connect();
+
+    await s.admin
+      .query(`create function cms.${trigger}() returns trigger language plpgsql as $$
+      begin perform pg_advisory_xact_lock(hashtext('${id}')); return old; end; $$;
+      create trigger ${trigger} before delete on cms.pages for each row
+      when (old.id='${id}') execute function cms.${trigger}()`);
+
+    try {
+      await s.admin.query("select pg_advisory_lock(hashtext($1))", [id]);
+      await menuSave.query("begin");
+      await menuSave.query("set local deadlock_timeout='20s'");
+      await menuSave.query(
+        "select from cms.navigation_items where page_id=$1 for update",
+        [id],
+      );
+
+      const deleting = Promise.allSettled([
+        s.service.serviceDelete(s.payload, { collection: "pages", id }),
+      ]);
+
+      await expect(waitUntilBlocked({ done: false })).resolves.toBe(true);
+
+      const linking = menuSave.query(
+        "select from cms.pages where id=$1 for key share",
+        [id],
+      );
+
+      await expect
+        .poll(
+          async () =>
+            (
+              await s.admin.query(
+                "select from pg_stat_activity where cardinality(pg_blocking_pids(pid))>0",
+              )
+            ).rows.length,
+          { interval: 25, timeout: 10_000 },
+        )
+        .toBe(2);
+      await s.admin.query("select pg_advisory_unlock(hashtext($1))", [id]);
+      const [deleted] = await deleting;
+      assert(deleted.status === "rejected", "The deletion went through");
+      const error = z.instanceof(Error).parse(deleted.reason);
+      const config = s.payload.collections.pages?.config;
+      assert(config);
+      const req = await createPayloadRequest({ payload: s.payload });
+
+      await expect(
+        Promise.all(
+          config.hooks.afterError.map(
+            async (answer) =>
+              await answer({ collection: config, context: {}, error, req }),
+          ),
+        ),
+      ).resolves.toContainEqual({
+        status: 503,
+        response: {
+          errors: [
+            {
+              message:
+                "Somebody else is changing the page structure. Your text is still here. Try again.",
+            },
+          ],
+        },
+      });
+      await expect(linking).resolves.toMatchObject({ rowCount: 1 });
+    } finally {
+      await menuSave.query("rollback");
+      await menuSave.end();
+      await s.admin.query("select pg_advisory_unlock_all()");
+      await s.admin.query(`drop function cms.${trigger}() cascade`);
+    }
+  }, 40_000);
 
   it("changes an address on one page at a time while allowing a shared text edit", async () => {
     const { id } = await s.site(tenant);

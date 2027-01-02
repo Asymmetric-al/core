@@ -21,10 +21,7 @@ import {
   WebStudioServerFunctionUnavailable,
   WebStudioServerFunctionUnavailableError,
 } from "../../../../apps/admin/src/cms/web-studio-server-function";
-import {
-  documentHeading,
-  isLockedByAnotherEditor,
-} from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
+import { documentHeading } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
 import {
   countWhereConditions,
   defaultSortLabel,
@@ -163,39 +160,7 @@ describe("AL-2728 behavior preservation guards", () => {
   });
 
   describe("editor-state, admin-collections, and payload-list-grid preservation", () => {
-    it("preserves editor lock ownership, unpublished version counts, and headings", () => {
-      expect(
-        isLockedByAnotherEditor({
-          documentIsLocked: false,
-          currentEditor: { id: "u-2" },
-          userId: "u-1",
-        }),
-      ).toBe(false);
-
-      expect(
-        isLockedByAnotherEditor({
-          documentIsLocked: true,
-          currentEditor: { id: 42 },
-          userId: "42",
-        }),
-      ).toBe(false);
-
-      expect(
-        isLockedByAnotherEditor({
-          documentIsLocked: true,
-          currentEditor: { id: "u-2" },
-          userId: "u-1",
-        }),
-      ).toBe(true);
-
-      expect(
-        isLockedByAnotherEditor({
-          documentIsLocked: true,
-          currentEditor: {},
-          userId: "u-1",
-        }),
-      ).toBe(true);
-
+    it("preserves headings", () => {
       expect(
         documentHeading({
           title: "doc-1",

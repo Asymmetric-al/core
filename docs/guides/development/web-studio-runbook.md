@@ -498,7 +498,7 @@ change can merge.
 1. In the Supabase production project, open **Connect** and copy the **Session pooler** Postgres URL. The host should look like `aws-0-<region>.pooler.supabase.com`; do not use the direct `db.<ref>.supabase.co` URL.
 2. Prepare the verified runtime pair: the session-pooler URI with exactly one `sslmode=verify-full`, and server-only `PAYLOAD_DATABASE_SSL_CA` containing the trusted PEM downloaded from that project's Database settings. Remove `sslrootcert`, `sslcert`, `sslkey`, `ssl`, and `uselibpqcompat` URI options when using the PEM variable; the runtime rejects conflicting TLS settings. The CA is public, but database credentials remain opaque. A certificate failure requires checking the project's current CA and hostname.
 3. Qualify this pair in an isolated preview first. The production release package must schedule the same approved environment update and redeployment; production execution is outside the modernization delivery. If `SUPABASE_DB_URL` is also used by hosted CLI scripts, supply its trusted local `sslrootcert` file separately rather than assuming the product PEM variable configures psql.
-4. Keep `PAYLOAD_DATABASE_POOL_MAX` unset unless the Supabase pool size is deliberately raised. The runtime defaults to `2` on Vercel/protected deployments and raises a lower value to `2`. When document locking is enabled, a REST update or delete of an existing document holds one connection for its Payload transaction and reads the lock on a second connection. With a pool of one, that read can reach the five-second connection timeout and fail the operation. Creating a document does not require this lock read. So that saves never use up every connection and wait for each other, a server opens at most one transaction fewer than its pool holds (`apps/admin/src/cms/payload-save-queue.ts`): with `2`, saves that arrive together on one server run one after another, and a save that has waited five seconds for its turn is refused. The `cms_runtime` role itself takes 10 connections, five servers at once; a sixth server is refused with `too many connections for role "cms_runtime"` until one closes its idle connections, after five seconds.
+4. Keep `PAYLOAD_DATABASE_POOL_MAX` unset unless the Supabase pool size is deliberately raised. The runtime defaults to `2` on Vercel/protected deployments and raises a lower value to `2`. When document locking is enabled, a REST update or delete of an existing document holds one connection for its Payload transaction and reads the lock on a second connection. With a pool of one, that read can reach the five-second connection timeout and fail the operation. Creating a document does not require this lock read. So that saves never use up every connection and wait for each other, a server opens at most one transaction fewer than its pool holds (`apps/admin/src/cms/payload-save-queue.ts`): with `2`, saves that arrive together on one server run one after another, and a save that has waited five seconds for its turn is refused. The check that runs while somebody types waits in the same queue when it has to place or renew an edit lock, because it can wait for a save that needs the second connection. If its turn doesn't come within five seconds, the editor still gets the answer about the form, the server logs `A typing check could not place or renew an edit lock`, and a later check tries again. The `cms_runtime` role itself takes 10 connections, five servers at once; a sixth server is refused with `too many connections for role "cms_runtime"` until one closes its idle connections, after five seconds.
 5. Keep `RESEND_API_KEY` configured in production. Payload auth email uses Payload's official Resend adapter and defaults to `Mission Control <noreply@asymmetric.al>` unless `PAYLOAD_EMAIL_FROM_ADDRESS` / `PAYLOAD_EMAIL_FROM_NAME` override it.
 6. Redeploy the admin app from the current production branch/commit.
 7. Verify `https://admin.asymmetric.al/web-studio` while signed in, then run `vercel logs --environment production --since 30m --query web-studio --level fatal` and confirm no new Web Studio fatal entries appear.
@@ -583,6 +583,58 @@ its questions, choose another picture or remove the section again.
 | Wizard POST 403                                           | Not staff / wrong session                                                                                                                         |
 | `verify:data-boundary` fails                              | Direct `@asym/database` import in `app/api`                                                                                                       |
 | Nested `<html>` / hydration warning                       | `(payload)/layout.tsx` must embed public `RootProviders` with `getRootLayoutData`; do not use Payload `RootLayout` under the admin root layout    |
+
+### Recover a page or menu
+
+One person edits a page, menu, image or page form at a time. Anyone else who
+opens it can read it, but not change or delete it. A notice above the form says
+who is editing and when they were last active. Everybody who may edit the
+document can choose **Take over editing**. On a page or menu this also keeps the
+last saved draft as a checkpoint in the history. A save of the other person that
+arrives before the handover is kept, and the new person starts from it. After
+the handover no save of theirs is stored while the new person holds the
+document, not even one that was already on its way, and no bulk edit from the
+list either. Their tab says who is editing when they next type, save or come
+back to it, and what they had not saved stays in that tab only. Publishing and
+withdrawing keep working while somebody else edits, with the saved draft.
+
+Reading alone does not keep a document. The lock ends when the person leaves, or
+five minutes after their last change. On an image or page form each save ends it
+too, and the next change starts it again. Once it has ended, a tab that was
+waiting says that nobody else is editing and offers **Continue editing**. If the
+other person finishes while you are opening the document, or while you are on
+another screen of Web Studio, it opens for you by itself, with the newest saved
+draft. On a page or menu your own second tab has to take over too. Images and
+page forms count all your tabs as one, so there only a save from an older
+version is refused.
+
+If a Delete gets no answer within 30 seconds, Web Studio says that it doesn’t
+know yet whether the page, menu, image or page form was deleted. Unsaved text
+stays in the form and still counts as unsaved. Check the connection, then try
+again. If it is gone, the notice says so: copy what you want to keep, then
+reload. **Delete image** first asks who is editing the image. If it gets no
+answer, it deletes nothing and says so.
+
+Choose **Compare changes** to check **Started from**, **Current draft** and
+**Your unsaved work**, also after a conflicting save. An image or page form
+shows only your unsaved work. Copy what you want to keep before you reload. If
+somebody saved a newer version while you still have unsaved text, taking over
+waits until you have reloaded.
+
+Open **Menu history** on a saved menu or the versions list on a page. Compare
+the earlier version with the current draft, then choose **Restore as a new
+draft**. Save local edits first. Restore repeats validation and keeps the
+previous draft in history. Visitors see the same live release until you publish.
+
+Apply the additive Payload migration `20270101_093732_menu_history` before
+deploying the menu editor. Existing menus acquire their first checkpoint when
+edited or taken over. Older servers do not record these checkpoints. Roll
+forward if any exist. The down migration refuses to discard them.
+
+After a save, cleanup can trim more than 120 ordinary versions back to 100
+in bounded batches. It keeps the current draft, live and recently published
+sources and recent conflict and takeover checkpoints. If membership or
+publication information is unavailable, cleanup waits for a later save.
 
 ### Did my page get saved?
 

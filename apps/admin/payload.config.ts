@@ -20,7 +20,15 @@ import {
   webStudioFoldersCommandEndpoint,
   webStudioFoldersReadEndpoint,
 } from "./src/cms/folders/endpoints";
-import { keepDocumentLocksInOrganization } from "./src/cms/document-locks";
+import {
+  answerGoneDocument,
+  answerHeldDocument,
+  keepDocumentLocksInOrganization,
+} from "./src/cms/document-locks";
+import {
+  webStudioEditingReadEndpoint,
+  webStudioTakeoverEndpoint,
+} from "./src/cms/editing-endpoint";
 import { keepActivityOnWebsite } from "./src/cms/website-preferences";
 import { keepListsWithinBudget } from "./src/cms/list-preferences";
 import {
@@ -33,7 +41,10 @@ import {
 } from "./src/cms/payload-database-config";
 import { resolvePayloadEmailAdapter } from "./src/cms/payload-runtime-integrations";
 import { keepOneConnectionForReads } from "./src/cms/payload-save-queue";
-import { pageHistoryEndpoint } from "./src/cms/page-history-endpoint";
+import {
+  pageHistoryEndpoint,
+  menuHistoryEndpoint,
+} from "./src/cms/page-history-endpoint";
 import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
 import { webStudioPageOrderEndpoint } from "./src/cms/page-order-endpoint";
@@ -172,12 +183,19 @@ export default buildConfig({
     webStudioFoldersReadEndpoint,
     webStudioFoldersCommandEndpoint,
     pageHistoryEndpoint,
+    menuHistoryEndpoint,
+    webStudioEditingReadEndpoint,
+    webStudioTakeoverEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered
     // with JSON that says why: 401 for an ended session, 409 for a page
     // opened for another organization (plan 5.2; auth/web-studio-refusal.ts).
-    afterError: [webStudioRefusalAfterError],
+    afterError: [
+      webStudioRefusalAfterError,
+      answerHeldDocument,
+      answerGoneDocument,
+    ],
   },
   i18n: {
     translations: {

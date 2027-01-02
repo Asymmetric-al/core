@@ -27,6 +27,7 @@ import {
 } from "../../../../cms/page-address";
 import {
   sameInstant,
+  STALE_DOCUMENT_CODE,
   staleDocumentAnswer,
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../../cms/stale-document";
@@ -38,6 +39,9 @@ import type { SitePageSummary } from "../shared/page-tree-model";
 
 const MOVE_UNCONFIRMED =
   "Couldn’t save the move. Check your connection and try again.";
+
+const SAVED_SINCE =
+  "This page was saved since you opened the list. Reload the list and try again.";
 
 const serverErrorSchema = z.object({
   error: z.string().min(1).optional().catch(undefined),
@@ -347,9 +351,7 @@ export function MovePageDialog({
     } else if (reconciled.kind === "stale") {
       setSaving(false);
       setStaleConflict(true);
-      setError(
-        "Somebody else saved this page since you opened the list. Reload the list and try again.",
-      );
+      setError(SAVED_SINCE);
     } else if (reconciled.kind === "offline") {
       setSaving(false);
       setError(message);
@@ -429,16 +431,15 @@ export function MovePageDialog({
 
     setSaving(false);
 
-    if (response.status === 409 && staleDocumentAnswer.parse(body)) {
+    const conflict =
+      response.status === 409 ? staleDocumentAnswer.parse(body) : null;
+
+    if (conflict?.code === STALE_DOCUMENT_CODE) {
       setStaleConflict(true);
-      setError(
-        "Somebody else saved this page since you opened the list. Reload the list and try again.",
-      );
-
-      return;
+      setError(SAVED_SINCE);
+    } else {
+      setError(refusal ?? "Couldn’t move this page. Try again.");
     }
-
-    setError(refusal ?? "Couldn’t move this page. Try again.");
   }
 
   return (

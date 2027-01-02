@@ -12,13 +12,17 @@ import type {
   FormQuestion,
   PublicFormDefinition,
 } from "@asym/lib/cms/public-form";
-import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { ArrowDown, ArrowUp, LockKeyhole } from "lucide-react";
 import { useId } from "react";
+
+import {
+  EditButton,
+  useIsHeld,
+} from "../collections/shared/document-workspace/held-document";
 
 export function Words({
   label,
@@ -32,6 +36,7 @@ export function Words({
   long?: boolean;
 }) {
   const id = useId();
+  const isHeld = useIsHeld();
 
   return (
     <div className="grid min-w-0 gap-2">
@@ -40,12 +45,14 @@ export function Words({
         <Textarea
           id={id}
           value={value}
+          readOnly={isHeld}
           onChange={(event) => change(event.target.value)}
         />
       ) : (
         <Input
           id={id}
           value={value}
+          readOnly={isHeld}
           onChange={(event) => change(event.target.value)}
         />
       )}
@@ -87,8 +94,7 @@ function Order({
 }) {
   return (
     <>
-      <Button
-        type="button"
+      <EditButton
         variant="outline"
         size="icon"
         aria-label={`Move ${label} up`}
@@ -96,9 +102,8 @@ function Order({
         onClick={() => onMove(index - 1)}
       >
         <ArrowUp aria-hidden="true" />
-      </Button>
-      <Button
-        type="button"
+      </EditButton>
+      <EditButton
         variant="outline"
         size="icon"
         aria-label={`Move ${label} down`}
@@ -106,7 +111,7 @@ function Order({
         onClick={() => onMove(index + 1)}
       >
         <ArrowDown aria-hidden="true" />
-      </Button>
+      </EditButton>
     </>
   );
 }
@@ -142,8 +147,7 @@ function Choices({
               label={choice.label}
               onMove={(to) => change(move(choices, index, to))}
             />
-            <Button
-              type="button"
+            <EditButton
               variant="outline"
               disabled={choices.length <= 2}
               onClick={() =>
@@ -151,18 +155,17 @@ function Choices({
               }
             >
               Remove choice
-            </Button>
+            </EditButton>
           </div>
         </div>
       ))}
-      <Button
-        type="button"
+      <EditButton
         variant="outline"
         disabled={choices.length >= MAX_FORM_CHOICES}
         onClick={() => change([...choices, newChoice(choices.length)])}
       >
         Add choice
-      </Button>
+      </EditButton>
     </div>
   );
 }
@@ -237,15 +240,14 @@ export function FormQuestions({
                 onMove={(to) => replace(move(questions, index, to))}
               />
               {!original && (
-                <Button
-                  type="button"
+                <EditButton
                   variant="outline"
                   onClick={() =>
                     replace(questions.filter((other) => other.id !== item.id))
                   }
                 >
                   Remove question
-                </Button>
+                </EditButton>
               )}
             </div>
             <Words
@@ -306,9 +308,8 @@ export function FormQuestions({
         </p>
         <div className="flex flex-wrap gap-2">
           {Object.entries(questionTypes).map(([type, label]) => (
-            <Button
+            <EditButton
               key={type}
-              type="button"
               variant="outline"
               disabled={questions.length >= fixed.length + MAX_EXTRA_QUESTIONS}
               onClick={() => {
@@ -318,7 +319,7 @@ export function FormQuestions({
               }}
             >
               {label}
-            </Button>
+            </EditButton>
           ))}
         </div>
       </div>

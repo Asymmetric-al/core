@@ -22,6 +22,8 @@ import {
 } from "./helpers/web-studio";
 
 import { observeAnnouncements } from "./helpers/web-studio-announcements";
+import { editingAnswer } from "./helpers/web-studio-editing";
+import { newestPageTitle } from "./helpers/web-studio-records";
 
 import type { Page, TestInfo } from "@playwright/test";
 
@@ -274,6 +276,44 @@ async function loseAnswer(
   }
 }
 
+async function loadOlderVersions(page: Page) {
+  const more = page.getByRole("button", { name: "Show older versions" });
+  const release = Promise.withResolvers<boolean>();
+  await page.route(
+    (url) =>
+      url.pathname.endsWith("/page-history") && url.searchParams.has("before"),
+    async (route) => {
+      await release.promise;
+      await route.fulfill({ status: 503 });
+    },
+    { times: 1 },
+  );
+
+  try {
+    await more.press("Enter");
+
+    const loading = page.getByRole("button", {
+      name: "Loading older versions…",
+    });
+
+    await expect(loading).toBeFocused();
+    await expect(loading).toHaveAttribute("aria-busy", "true");
+  } finally {
+    release.resolve(true);
+  }
+
+  await expect(page.getByText(/couldn’t load older versions/)).toBeVisible();
+  await expect(more).toBeFocused();
+  await more.press("Enter");
+  await expect(
+    page.getByRole("link", { name: /, entry 21 of [0-9]+$/ }),
+  ).toBeFocused();
+  await expect(page.locator('[data-ui-sdk-announcer=""]')).toContainText(
+    /Loaded [1-9][0-9]* older version/,
+  );
+  await expect(page.getByText(/couldn’t load older versions/)).toHaveCount(0);
+}
+
 async function exerciseEditor(
   page: Page,
   db: Client,
@@ -328,13 +368,36 @@ async function exerciseEditor(
     return;
   }
 
+  await db.query(
+    `insert into cms._pages_v (parent_id, version_tenant, version_site_id, version_title, updated_at)
+     select parent_id, version_tenant, version_site_id, 'Earlier draft ' || i,
+       updated_at + i * interval '1 millisecond'
+     from cms._pages_v cross join generate_series(1,19) i where id=$1 and parent_id=$2`,
+    [before, id],
+  );
+
   const address = `${adminBaseURL}/web-studio/collections/${path}`;
-  await page.goto(`${address}/versions`);
+  await page
+    .getByRole("navigation", { name: "Document views" })
+    .getByRole("link", { name: /^Versions/ })
+    .click();
+  await expect(page).toHaveURL(`${address}/versions`);
   await expect(
     page.getByRole("heading", { name: "Page history" }),
   ).toBeVisible();
   await expect(
     page.getByText("Saved by you", { exact: true }).first(),
+  ).toBeVisible();
+  await loadOlderVersions(page);
+  await expect(
+    page.getByText("Earliest saved version", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByText(
+        /Schema not recorded|Section schema|Text schema|Starter version/,
+      )
+      .first(),
   ).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("history-list.png") });
   await page
@@ -353,6 +416,16 @@ async function exerciseEditor(
     path: test.info().outputPath("history-compare.png"),
   });
 
+  await page.getByRole("link", { name: "All versions" }).click();
+
+  const earlier = page
+    .getByRole("link", { name: /^Compare .+, entry [0-9]+ of [0-9]+$/ })
+    .last();
+
+  await expect(earlier).toBeFocused();
+  await earlier.press("Enter");
+  await expect(page).toHaveURL(`${address}/versions/${before}`);
+
   const restore = async () => {
     await page.getByRole("button", { name: "Restore as a new draft" }).click();
     await expect(page.getByRole("dialog")).toContainText(
@@ -361,9 +434,13 @@ async function exerciseEditor(
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
   };
 
+  const whoEdits = editingAnswer(page, "GET");
+
   await loseAnswer(page, db, id, `pages/versions/${before}`, false, restore);
   await expect(page).toHaveURL(address);
+  await whoEdits;
   await expect(title).toHaveValue(/^Receipt /);
+  await expect(title).toBeEditable();
 
   const status = page.locator('[data-ui-sdk-announcer=""]');
 
@@ -855,6 +932,103 @@ for (const recovery of ["switch", "sign-in"] as const) {
     expect(new Set(ids).size).toBe(1);
   });
 }
+
+test("@cms a second tab takes over a saved page by keyboard", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await openForm(page, "page");
+
+  const id = await createDraftPage(
+    page,
+    adminBaseURL,
+    `First draft ${randomUUID()}`,
+  );
+
+  const address = `${adminBaseURL}/web-studio/collections/pages/${id}`;
+  const second = await page.context().newPage();
+
+  try {
+    await page.goto(address);
+    const title = page.getByRole("textbox", { name: /^Title/ }).first();
+
+    const nextAutosave = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "PATCH" &&
+          new URL(response.url()).pathname.endsWith(`/pages/${id}`) &&
+          response.url().includes("autosave=true"),
+      );
+
+    const written = nextAutosave();
+    await title.fill("A saved title");
+    expect((await written).status()).toBe(200);
+    await second.goto(address);
+    const take = second.getByRole("button", { name: "Take over editing" });
+    await expect(take).toBeVisible();
+    const next = second.getByRole("textbox", { name: /^Title/ }).first();
+    await expect(next).toHaveJSProperty("readOnly", true);
+    await next.focus();
+    await expect(next).toBeFocused();
+    await next.press("ControlOrMeta+a");
+    await expect(next).toHaveJSProperty("selectionEnd", "A saved title".length);
+    await next.press("x");
+    await expect(next).toHaveValue("A saved title");
+    const body = second.locator('[data-lexical-editor="true"]').first();
+    await expect(body).toHaveAttribute("contenteditable", "false");
+    await expect(body).toHaveAttribute("aria-readonly", "true");
+    await body.focus();
+    await expect(body).toBeFocused();
+    const savedBody = await body.textContent();
+    await body.press("x");
+    await expect(body).toHaveText(savedBody ?? "");
+    await expect(
+      second.getByRole("button", { name: /add layout section/i }),
+    ).toHaveCount(0);
+    await take.press("Enter");
+    await expect(next).toBeFocused();
+    await expect(next).toBeEditable();
+    await expect(body).toHaveAttribute("contenteditable", "true");
+    await expect(next).toHaveValue("A saved title");
+    await expect(second.locator('[data-ui-sdk-announcer=""]')).toHaveText(
+      "You can edit this page now.",
+    );
+
+    await title.fill("My unsaved title");
+    await page.getByRole("button", { name: "Compare changes" }).press("Enter");
+    const comparison = page.getByRole("dialog", { name: "Compare changes" });
+    await expect(comparison).toContainText("My unsaved title");
+    await expect(
+      comparison.getByRole("button", { name: "Copy Your unsaved work" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(title).toHaveJSProperty("readOnly", true);
+    await title.focus();
+    await expect(title).toBeFocused();
+    const resumed = nextAutosave();
+    await page
+      .getByRole("button", { name: "Take over editing" })
+      .press("Enter");
+    const response = await resumed;
+    expect(response.status()).toBe(200);
+    expect(await newestPageTitle(id)).toBe("My unsaved title");
+    await expect(title).toHaveValue("My unsaved title");
+  } finally {
+    await second.close();
+    const db = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+
+    try {
+      await db.query("delete from cms.save_receipts where document_id=$1", [
+        id,
+      ]);
+      await db.query("delete from cms._pages_v where parent_id=$1", [id]);
+      await db.query("delete from cms.pages where id=$1", [id]);
+    } finally {
+      await db.end();
+    }
+  }
+});
 
 test("@cms compares a stale draft with the original and unsaved text without writing", async ({
   page,

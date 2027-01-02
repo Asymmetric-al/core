@@ -14,7 +14,7 @@ import { useCreateProblem } from "../../../shell/web-studio-document-create";
 import { useWebStudioRefusalNotice } from "../../../shell/web-studio-refusal-notice";
 import { NativeCollectionEditView } from "./NativeCollectionEditView";
 
-import type { DocumentViewClientProps } from "payload";
+import type { StudioEditViewProps } from "./NativeCollectionEditView";
 
 function RetrySave() {
   const { formRef } = useForm();
@@ -41,7 +41,7 @@ function RetrySave() {
 export function CreateRetryEditView({
   collection,
   ...props
-}: DocumentViewClientProps & { collection: "forms" | "navigation" }) {
+}: StudioEditViewProps & { collection: "forms" | "navigation" }) {
   const { id } = useDocumentInfo();
   const problem = useCreateProblem(`/${collection}`, id);
   const isCorrecting = problem?.reason === "correcting";

@@ -36,6 +36,7 @@ const TARGET_TABLES = [
   "library_placements",
   "media",
   "media_rels",
+  "menu_checkpoints",
   "navigation",
   "navigation_items",
   "navigation_items_links",
@@ -491,6 +492,7 @@ INSERT INTO cms._pages_v (parent_id,version_tenant,version_site_id,version_famil
 
     it.each([
       ["forms", "20261229_025838_page_forms"],
+      ["menu_checkpoints", "20270101_093732_menu_history"],
       ["page_checkpoints", "20261229_034108_page_history"],
     ] as const)(
       "rolls the empty %s migration back without changing earlier tables and reapplies it",

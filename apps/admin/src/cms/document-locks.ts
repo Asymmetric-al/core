@@ -1,19 +1,33 @@
-import { getTenantContext } from "./access/tenant-context";
+import { getTenantContext, readEditingActor } from "./access/tenant-context";
 import {
   EDITOR_CALL_HEADER,
   EDITOR_LEFT_HEADER,
   readEditorCall,
 } from "./editor-calls";
-import { hasEditorLeftSince, lockEditorDeparture } from "./ports/service-port";
+import { takeSavePlace } from "./payload-save-queue";
+import {
+  hasEditorLeftSince,
+  lockEditorDeparture,
+  readEditing,
+} from "./ports/service-port";
+import {
+  DOCUMENT_NAMES,
+  heldByAnother,
+  isSaveCheckedCollection,
+  noLongerHere,
+} from "./stale-document";
 import { idOf } from "./tenancy/reference-id";
+
+import { handleFormStateLocking } from "@payloadcms/ui/utilities/handleFormStateLocking";
+import { Forbidden, Locked, NotFound } from "payload";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
 import type { JsonBodyValue } from "../../lib/value-guards";
 import type { EditedDocument } from "./ports/service-port";
 import type {
   Access,
+  AfterErrorHook,
   Collection,
-  CollectionBeforeChangeHook,
   CollectionBeforeOperationHook,
   CollectionSlug,
   PayloadRequest,
@@ -21,63 +35,9 @@ import type {
   Where,
 } from "payload";
 
-/**
- * Document locks inside one organization (AL-2675, WP2b slice C; council C3
- * and round 2 CR2).
- *
- * Payload's lock is the only thing that stops two editors overwriting each
- * other: a REST save passes `overrideLock: false`, and a live lock held by
- * someone else refuses it (`payload/dist/utilities/checkDocumentLockStatus.js`,
- * which reads the lock table directly). Collections that autosave never run
- * the stale-data check, and navigation and missionary profiles keep no
- * versions, so without locks the last writer would win silently.
- *
- * In Payload 4.0.0-beta.9 two paths let a staff member of one organization
- * lock another organization's document, and C3 closed both:
- *
- * - the `form-state` server function checks only admin access, then, asked
- *   for a document's lock status, reads the live lock as the person and
- *   writes one with `req.payload.db.create` for any document id
- *   (`@payloadcms/ui/dist/utilities/handleFormStateLocking.js`);
- * - the lock collection grants create, read, update and delete to every
- *   signed-in user (`payload/dist/locked-documents/config.js`), over REST and
- *   GraphQL alike.
- *
- * Round 2 keeps them closed and gives locks back inside the organization:
- *
- * - Web Studio's `form-state` asks for lock status only for a document the
- *   person can read, under their own access, in the organization they
- *   selected (`withOrganizationLocks`);
- * - the lock collection admits no create (Payload writes its locks through
- *   `req.payload.db`), and reads, takes over or releases only lock rows whose
- *   document the person can read in that organization
- *   (`lockAccessInOrganization`). A take-over hands the lock to the person
- *   taking over and never moves it to another document (`lockHeldByCaller`).
- *
- * Every read of a lock goes through that access: Payload's edit view and
- * take-over (REST), `getIsLocked`, `form-state`'s own read and the lock
- * status of a list (`find` with `includeLockStatus`) all read with
- * `overrideAccess: false`. "The organization" is the selected tenant
- * itself, not only what read access admits, so even a super administrator,
- * whom read access lets see every tenant, locks only in the one selected.
- * A `principal-links` row carries no organization at all, so a lock is
- * placed by its document, never by its holder.
- */
 export const LOCKED_DOCUMENTS_SLUG = "payload-locked-documents";
 
 type Id = number | string;
-
-type Relation =
-  | { relationTo?: string; value?: JsonBodyValue }
-  | null
-  | undefined;
-
-type LockedDocumentData = {
-  id: Id;
-  document?: Relation;
-  globalSlug?: string;
-  user?: { relationTo: string; value: Id };
-};
 
 function documentKey({ id }: { readonly id: Id }): string {
   return String(id);
@@ -168,11 +128,7 @@ export async function canLockDocument(
  * row, because `form-state` reads the lock and then creates one with
  * `req.payload.db.create`.
  */
-export const lockAccessInOrganization: Access = async ({ req }) => {
-  if (!req.user) {
-    return false;
-  }
-
+async function readableLocks(req: PayloadRequest): Promise<Where> {
   const { docs } = await req.payload.db.find<unknown>({
     collection: LOCKED_DOCUMENTS_SLUG,
     limit: 0,
@@ -223,14 +179,26 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
   return allowed.length > 0
     ? { id: { in: allowed } }
     : { id: { exists: false } };
-};
+}
 
-function releasedDocument(where: Where | undefined): EditedDocument | null {
-  const asked = (path: string): JsonBodyValue => {
-    const condition: unknown = where?.[path];
+export const lockAccessInOrganization: Access = async ({ req }) =>
+  req.user ? await readableLocks(req) : false;
 
-    return isJsonBodyRecord(condition) ? condition.equals : undefined;
-  };
+export const ownLockInOrganization: Access = async ({ req }) =>
+  req.user
+    ? {
+        and: [
+          await readableLocks(req),
+          { "user.value": { equals: req.user.id } },
+        ],
+      }
+    : false;
+
+function namedDocument(where: Where | undefined): EditedDocument | null {
+  const conditions = [where, ...(where?.and ?? [])];
+
+  const asked = (path: string): JsonBodyValue =>
+    conditions.map((group) => group?.[path]).find(isJsonBodyRecord)?.equals;
 
   const collection = asked("document.relationTo");
   const id = asked("document.value");
@@ -249,13 +217,27 @@ function isLockDelete(hook: { operation: string }): hook is LockDelete {
   return hook.operation === "delete";
 }
 
+export const hideFromOpeningEditor: CollectionBeforeOperationHook = (hook) => {
+  const { args, req } = hook;
+
+  if (
+    !isLockDelete(hook) &&
+    "where" in args &&
+    req.payloadAPI === "local" &&
+    req.headers.has("cookie") &&
+    namedDocument(args.where)
+  ) {
+    args.where = { id: { exists: false } };
+  }
+};
+
 export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
   if (!isLockDelete(hook)) {
     return;
   }
 
   const { args, req } = hook;
-  const document = releasedDocument(args.where);
+  const document = namedDocument(args.where);
 
   if (!document || !req.user) {
     return;
@@ -306,41 +288,106 @@ async function releaseOwnLock(
     where: {
       "document.relationTo": { equals: collection },
       "document.value": { equals: id },
-      "user.value": { equals: req.user?.id },
     },
   });
 }
 
-/** No lock is created through the API: Payload writes its locks itself. */
-export const noLockCreate: Access = () => false;
+export const answerHeldDocument: AfterErrorHook = ({ collection, error }) =>
+  error instanceof Locked && isSaveCheckedCollection(collection?.slug)
+    ? {
+        response: {
+          errors: [{ message: heldByAnother(DOCUMENT_NAMES[collection.slug]) }],
+        },
+      }
+    : undefined;
 
-/**
- * A lock written through the API (Payload's take-over) is held by the person
- * writing it, and stays on its own document: the body can neither hand it to
- * someone else nor move it to another document.
- */
-export const lockHeldByCaller: CollectionBeforeChangeHook<
-  LockedDocumentData
-> = ({ data, operation, req }) => {
-  if (!req.user) {
-    return data;
-  }
+export const answerGoneDocument: AfterErrorHook = async ({
+  collection,
+  error,
+  req,
+}) => {
+  const slug = collection?.slug;
+  const id = req.routeParams?.id;
+  const isChange = req.method === "PATCH" || req.method === "DELETE";
 
-  const next: Partial<LockedDocumentData> = {
-    ...data,
-    user: { relationTo: req.user.collection, value: req.user.id },
-  };
-
-  if (operation === "update") {
-    // Payload keeps the stored value of a field the update leaves out.
-    delete next.document;
-    delete next.globalSlug;
-  }
-
-  return next;
+  return (error instanceof Forbidden || error instanceof NotFound) &&
+    isChange &&
+    isSaveCheckedCollection(slug) &&
+    isString(id) &&
+    readEditingActor(req) !== null &&
+    !(await canLockDocument(req, slug, id))
+    ? {
+        status: 404,
+        response: {
+          errors: [{ message: noLongerHere(DOCUMENT_NAMES[slug]) }],
+        },
+      }
+    : undefined;
 };
 
+const noLockWrite: Access = () => false;
+
+async function mayKeepLock(
+  req: PayloadRequest,
+  document: EditedDocument,
+): Promise<boolean> {
+  return (
+    (await canLockDocument(req, document.collection, document.id)) &&
+    !(await hasLeftSince(req, document, "start"))
+  );
+}
+
+async function isLockDue(
+  req: PayloadRequest,
+  { collection, id }: EditedDocument,
+  renews: boolean,
+): Promise<boolean> {
+  if (!isSaveCheckedCollection(collection)) {
+    return true;
+  }
+
+  const now = await readEditing(req, { collection, id: String(id) });
+
+  if (!now || now.state === "another") {
+    return false;
+  }
+
+  return renews || now.state === "nobody";
+}
+
+async function keepOwnLock(
+  req: PayloadRequest,
+  document: EditedDocument,
+  renews: boolean,
+): Promise<void> {
+  if (!(await isLockDue(req, document, renews))) {
+    return;
+  }
+
+  const leavePlace = await takeSavePlace(req.payload);
+  let hasLeft = false;
+
+  try {
+    if (await mayKeepLock(req, document)) {
+      await handleFormStateLocking({
+        collectionSlug: document.collection,
+        id: document.id,
+        req,
+        updateLastEdited: true,
+      });
+      hasLeft = await hasLeftSince(req, document, "finish");
+    }
+  } finally {
+    leavePlace();
+  }
+
+  if (hasLeft) {
+    await releaseOwnLock(req, document);
+  }
+}
+
 type FormStateLockArgs = {
+  checkForStaleData?: boolean;
   req?: PayloadRequest;
   collectionSlug?: string;
   globalSlug?: string;
@@ -357,8 +404,13 @@ type FormStateLockArgs = {
 export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
   handler: (args: Args) => Promise<Result>,
 ): (args: Args) => Promise<Result> {
-  return async (args) => {
-    if (!args.returnLockStatus && !args.updateLastEdited) {
+  return async (asked) => {
+    const args =
+      asked.checkForStaleData && isSaveCheckedCollection(asked.collectionSlug)
+        ? { ...asked, checkForStaleData: false }
+        : asked;
+
+    if (!args.returnLockStatus) {
       return await handler(args);
     }
 
@@ -369,23 +421,23 @@ export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
         ? { collection: collectionSlug, id }
         : null;
 
-    if (
-      !req ||
-      !document ||
-      !(await canLockDocument(req, document.collection, document.id)) ||
-      (await hasLeftSince(req, document, "start"))
-    ) {
-      return await handler({
-        ...args,
-        returnLockStatus: false,
-        updateLastEdited: false,
-      });
-    }
+    const keepsLock = req && document && (await mayKeepLock(req, document));
 
-    const result = await handler(args);
+    const result = await handler({
+      ...args,
+      returnLockStatus: false,
+      updateLastEdited: false,
+    });
 
-    if (await hasLeftSince(req, document, "finish")) {
-      await releaseOwnLock(req, document);
+    if (keepsLock) {
+      try {
+        await keepOwnLock(req, document, args.updateLastEdited === true);
+      } catch (error) {
+        req.payload.logger.error({
+          err: error,
+          msg: "A typing check could not place or renew an edit lock.",
+        });
+      }
     }
 
     return result;
@@ -411,15 +463,18 @@ export function keepDocumentLocksInOrganization(
 
   locks.access = {
     ...locks.access,
-    create: noLockCreate,
+    create: noLockWrite,
     read: lockAccessInOrganization,
-    update: lockAccessInOrganization,
-    delete: lockAccessInOrganization,
+    update: noLockWrite,
+    delete: ownLockInOrganization,
   };
   locks.hooks = {
     ...locks.hooks,
-    beforeChange: [...(locks.hooks?.beforeChange ?? []), lockHeldByCaller],
-    beforeOperation: [...(locks.hooks?.beforeOperation ?? []), noteLeftEditor],
+    beforeOperation: [
+      ...(locks.hooks?.beforeOperation ?? []),
+      hideFromOpeningEditor,
+      noteLeftEditor,
+    ],
   };
 
   return config;

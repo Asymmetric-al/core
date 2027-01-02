@@ -116,28 +116,10 @@ export const WEB_STUDIO_OPERATIONS = [
   operation("GET", "/media/:id", "media", "Reload a picture"),
   operation("PATCH", "/media/:id", "media", "Save picture details"),
   operation(
-    "GET",
-    "/payload-locked-documents",
-    "payload-locked-documents",
-    "Check an editing lock",
-  ),
-  operation(
     "DELETE",
     "/payload-locked-documents",
     "payload-locked-documents",
     "Release the editor's locks",
-  ),
-  operation(
-    "PATCH",
-    "/payload-locked-documents/:id",
-    "payload-locked-documents",
-    "Take over editing",
-  ),
-  operation(
-    "DELETE",
-    "/payload-locked-documents/:id",
-    "payload-locked-documents",
-    "Release a lock",
   ),
   operation(
     "DELETE",
@@ -240,9 +222,27 @@ export const WEB_STUDIO_OPERATIONS = [
   ),
   operation(
     "GET",
+    "/web-studio/menu-history",
+    "navigation",
+    "Show and compare saved menus",
+  ),
+  operation(
+    "GET",
     "/web-studio/menu-placements",
     "navigation",
     "Show menus that link to a page",
+  ),
+  operation(
+    "GET",
+    "/web-studio/editing",
+    "payload-locked-documents",
+    "Show who is editing",
+  ),
+  operation(
+    "POST",
+    "/web-studio/editing",
+    "payload-locked-documents",
+    "Take over editing",
   ),
   operation(
     "GET",

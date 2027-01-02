@@ -16,6 +16,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
+import { answerWhoEdits } from "./web-studio-who-edits";
 
 import type { WebStudioCollectionSlug } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 import type { ComponentProps, ReactNode } from "react";
@@ -42,7 +43,12 @@ const PAYLOAD_PUBLISH_FLAG = {
 const fixture = vi.hoisted(() => ({
   info: {},
   user: {},
-  form: { getData: () => ({}), setModified: () => undefined },
+  form: {
+    formRef: { current: null },
+    getData: () => ({}),
+    isValid: true,
+    setModified: () => undefined,
+  },
   formFields: [{}, () => undefined],
   router: { push: () => undefined },
   getPreference: vi.fn<() => Promise<{ inspectorOpen: boolean } | undefined>>(),
@@ -60,6 +66,8 @@ vi.mock(
         typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
       >()
     ).ServerFunctionsContext,
+    ConfigProvider: ({ children }: { children: ReactNode }) => children,
+    useRouteCache: () => ({}),
     DefaultEditView: ({
       BeforeDocumentControls,
     }: {
@@ -72,12 +80,14 @@ vi.mock(
     useAuth: () => ({ user: fixture.user }),
     useConfig: () => ({
       config: {
+        collections: [],
+        globals: [],
         admin: { routes: { account: "/account", logout: "/logout" } },
         routes: { admin: "/web-studio", api: "/web-studio/api" },
       },
     }),
     useDocumentDrawerContext: () => ({}),
-    useModal: () => ({}),
+    useModal: () => ({ isModalOpen: () => false }),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useForm: () => fixture.form,
@@ -122,6 +132,12 @@ beforeEach(() => {
     throw new Error(`Unexpected publication read ${address}`);
   });
   vi.stubGlobal("fetch", async (address: string, init?: RequestInit) => {
+    const whoEdits = answerWhoEdits(address);
+
+    if (whoEdits) {
+      return whoEdits;
+    }
+
     if (address === "/web-studio/api/payload-preferences/pinned-documents") {
       return Response.json({ value: [] });
     }

@@ -50,7 +50,7 @@ const stale = failed(409, {
   ],
 });
 
-const refusals = [401, 403, 404, 410, 413, 423];
+const refusals = [401, 403, 404, 410, 413];
 
 const draftAnswers = [
   ["no connection", disconnected, "Check your connection."],
@@ -138,7 +138,7 @@ describe("FR-88: only an accepted save or a reload starts autosave again", () =>
   );
 
   it("gives the newest reason when Save Draft is refused for another one", async () => {
-    await stopWith(failed(423));
+    await stopWith(failed(413));
     network.answers.push(failed(403));
     await saveDraft();
     expectStopped("You don't have access to save this.");

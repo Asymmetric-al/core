@@ -1,5 +1,9 @@
 "use client";
 
+import { videoNode, videoUrls } from "@asym/database/cms-video";
+import { MENU_NAMES, SITE_DESTINATIONS } from "@asym/lib/cms/public-menu";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
@@ -108,7 +112,61 @@ function setting(label: string, enabled: boolean) {
   return `${label} — ${enabled ? "Yes" : "No"}`;
 }
 
-function words(value: JsonBodyValue, identify: Identify): string {
+const textFormats = [
+  "Bold",
+  "Italic",
+  "Strikethrough",
+  "Underline",
+  "Code",
+  "Subscript",
+  "Superscript",
+  "Highlight",
+  "Lowercase",
+  "Uppercase",
+  "Capitalize",
+];
+
+function blockDescription(node: JsonBodyObject) {
+  if (!isString(node.type)) {
+    return null;
+  }
+
+  switch (node.type) {
+    case "quote": {
+      return "Quotation";
+    }
+
+    case "list": {
+      if (node.listType === "check") {
+        return "Checklist";
+      }
+
+      if (node.listType === "number" || node.tag === "ol") {
+        return `Numbered list starting at ${isNumber(node.start) ? node.start : 1}`;
+      }
+
+      return "Bulleted list";
+    }
+
+    case "listitem": {
+      if (isBoolean(node.checked)) {
+        return node.checked ? "Checked" : "Unchecked";
+      }
+
+      return isNumber(node.value) ? `Item ${node.value}` : "Item";
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
+
+function words(
+  value: JsonBodyValue,
+  identify: Identify,
+  plain = false,
+): string {
   if (value === null || value === undefined) {
     return "";
   }
@@ -125,13 +183,30 @@ function words(value: JsonBodyValue, identify: Identify): string {
 
   if (isJsonBodyArray(value)) {
     return value
-      .map((item) => words(item, identify))
+      .map((item) => words(item, identify, plain))
       .filter(Boolean)
       .join("\n");
   }
 
   if (value.type === "text" && isString(value.text)) {
-    return value.text;
+    if (plain) {
+      return value.text;
+    }
+
+    const mask = isNumber(value.format) ? value.format : 0;
+    const formats = textFormats.filter((_, bit) => (mask & (2 ** bit)) !== 0);
+
+    return formats.length
+      ? `[${formats.join(", ")}: ${value.text}]`
+      : value.text;
+  }
+
+  if (value.type === "horizontalrule") {
+    return plain ? "" : "Divider";
+  }
+
+  if (value.type === "tab") {
+    return plain ? "\t" : "Tab";
   }
 
   if (value.type === "linebreak") {
@@ -147,29 +222,55 @@ function words(value: JsonBodyValue, identify: Identify): string {
 
   if (isJsonBodyArray(value.children)) {
     const content = value.children
-      .map((item) => words(item, identify))
+      .map((item) => words(item, identify, plain))
       .join(value.type === "root" || value.type === "list" ? "\n" : "");
 
     if (value.type === "video") {
-      const source = JSON.stringify([
-        value.provider,
-        value.videoId,
-        value.hash,
-      ]);
+      const video = videoNode.safeParse(value).data;
+
+      if (!video) {
+        return ["Video without an address", content].filter(Boolean).join("\n");
+      }
+
+      const { name, watch } = videoUrls(video);
 
       return [
-        identify("Video", source),
+        `${name} video: ${watch}`,
         content,
-        isNumber(value.start) && `Start at ${value.start} seconds`,
-        value.disposition === "captions" ? "Captions" : "Equivalent text",
-      ]
-        .filter(Boolean)
-        .join("\n");
+        video.disposition === "captions" ? "Captions" : "Equivalent text",
+      ].join("\n");
     }
 
-    const link = words(value.fields ?? value.url ?? null, identify);
+    const link = words(value.fields ?? value.url ?? null, identify, plain);
+    const text = [content, link].filter(Boolean).join(" ");
 
-    return [content, link].filter(Boolean).join(" ");
+    if (plain) {
+      return text;
+    }
+
+    const heading =
+      value.type === "heading" &&
+      isString(value.tag) &&
+      /^h[1-6]$/.test(value.tag)
+        ? `Heading ${value.tag.slice(1)}`
+        : null;
+
+    const alignment =
+      isString(value.format) &&
+      ["center", "justify", "left", "right", "start", "end"].includes(
+        value.format,
+      )
+        ? `Align ${value.format}`
+        : null;
+
+    const indent =
+      isNumber(value.indent) && value.indent > 0
+        ? `Indent level ${value.indent}`
+        : null;
+
+    return [heading, blockDescription(value), indent, alignment, text]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   return Object.entries(value)
@@ -189,10 +290,41 @@ function words(value: JsonBodyValue, identify: Identify): string {
         return setting("Open in a new tab", field);
       }
 
-      return words(field, identify);
+      return words(field, identify, plain);
     })
     .filter(Boolean)
     .join("\n");
+}
+
+const written = new Set([
+  "alt",
+  "choices",
+  "confirmation",
+  "credit",
+  "definition",
+  "folder",
+  "help",
+  "introduction",
+  "label",
+  "questions",
+  "submitLabel",
+  "title",
+]);
+
+export function writtenText(value: JsonBodyValue): string {
+  if (isString(value)) {
+    return value;
+  }
+
+  const parts = isJsonBodyRecord(value)
+    ? Object.entries(value).flatMap(([key, part]) =>
+        written.has(key) ? [part] : [],
+      )
+    : value;
+
+  return isJsonBodyArray(parts)
+    ? parts.map(writtenText).filter(Boolean).join("\n")
+    : "";
 }
 
 type PageInput = Data | null | undefined;
@@ -252,6 +384,7 @@ function comparisonText(
   input: PageInput,
   identify: Identify,
   parent: ComparisonParent | undefined,
+  plain = false,
 ) {
   const parsed = pageText.safeParse(input);
 
@@ -269,9 +402,19 @@ function comparisonText(
       ? sections.get(section.blockType)
       : null;
 
-    const heading = `Section ${index + 1} · ${type ?? "Unrecognized section"}`;
+    const name = isString(section.blockName) ? section.blockName.trim() : "";
 
-    return [heading, words(section, identify)].filter(Boolean).join("\n");
+    const heading = [
+      `Section ${index + 1}`,
+      type ?? "Unrecognized section",
+      name,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    return [heading, words(section, identify, plain)]
+      .filter(Boolean)
+      .join("\n");
   });
 
   return [
@@ -289,7 +432,7 @@ function comparisonText(
         "Use body text when there are no sections",
         page.legacyContentFallback,
       ),
-    words(page.content, identify),
+    words(page.content, identify, plain),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -315,9 +458,130 @@ export function comparePages(
 
   return {
     original,
+    copy: {
+      original: () => comparisonText(base, identify, before, true),
+      current: () => comparisonText(current, identify, now, true),
+      local: () => comparisonText(unsaved, identify, pending, true),
+    },
     current: remote,
     local,
     hasReferences: references.size > 0,
+  };
+}
+
+function menuLink(item: JsonBodyObject, identify: Identify) {
+  const destination = SITE_DESTINATIONS.find(
+    (choice) => choice.value === item.sitePath,
+  );
+
+  return [
+    isString(item.label) && item.label,
+    item.kind === "group" && "Group",
+    idOf(item.page) !== null && identify("Page", item.page),
+    destination?.label ?? (isString(item.sitePath) && item.sitePath),
+    isString(item.href) && item.href,
+    item.openInNewTab === true && "Opens in a new tab",
+    item.prominent === true && "Button",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function menuItems(value: JsonBodyValue) {
+  return isJsonBodyArray(value) ? value.filter(isJsonBodyRecord) : [];
+}
+
+function hasPageDestination(input: PageInput) {
+  const menu = pageValue.safeParse(input).data;
+
+  return menuItems(menu?.items).some(
+    (item) =>
+      idOf(item.page) !== null ||
+      menuItems(item.links).some((link) => idOf(link.page) !== null),
+  );
+}
+
+function compareMenus(
+  base: PageInput,
+  current: PageInput,
+  unsaved: PageInput,
+  pages: readonly SitePageSummary[] | undefined,
+  loading: boolean,
+) {
+  const references = new Map<string, Map<string, number>>();
+  const fallback = identifyReferences(references);
+  let numbered = false;
+  const addresses = buildPageAddressMap(pages ?? []);
+  const byId = new Map(pages?.map((page) => [page.id.toLowerCase(), page]));
+
+  const identify: Identify = (kind, value) => {
+    const id = idOf(value)?.toLowerCase();
+    const page = byId.get(id ?? "");
+    const number = fallback(kind, id);
+
+    if (!id || !page) {
+      numbered = true;
+
+      return pages ? number : `${number}, details unavailable`;
+    }
+
+    const address = addresses.get(id);
+    const title = page.untitled ? "Untitled page" : page.title;
+    numbered ||= !address;
+
+    return `${title} (${address ?? `${number}, address unavailable`})`;
+  };
+
+  function describeMenu(input: PageInput) {
+    const menu = pageValue.safeParse(input).data;
+
+    if (!menu) {
+      return null;
+    }
+
+    const items = menuItems(menu.items);
+
+    if (loading && hasPageDestination(input)) {
+      return null;
+    }
+
+    const purpose =
+      menu.purpose === "primary" || menu.purpose === "footer"
+        ? MENU_NAMES[menu.purpose]
+        : null;
+
+    return [
+      isString(menu.label) && menu.label,
+      purpose,
+      ...items.map((item, index) => {
+        const links = menuItems(item.links);
+
+        return [
+          `${index + 1}. ${menuLink(item, identify)}`,
+          ...links.map(
+            (link, n) => `  ${index + 1}.${n + 1}. ${menuLink(link, identify)}`,
+          ),
+        ].join("\n");
+      }),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+
+  const original = describeMenu(base);
+  const local = describeMenu(unsaved);
+  const remote = describeMenu(current);
+
+  return {
+    original,
+    copy: {
+      original: () => original,
+      current: () => remote,
+      local: () => local,
+    },
+    local,
+    current: remote,
+    hasReferences: numbered,
   };
 }
 
@@ -325,23 +589,95 @@ export function usePageComparison(
   base: PageInput,
   current: PageInput,
   unsaved?: PageInput,
+  menu = false,
 ) {
   const needsTitle = comparisonParents([base, current, unsaved]).some(
     ({ id, title }) => id !== undefined && !title,
   );
 
-  const site = documentReferenceId.parse(current?.site ?? base?.site);
-  const pages = useSitePages(needsTitle ? site : null);
+  const site = documentReferenceId.parse(
+    current?.site ?? base?.site ?? unsaved?.site,
+  );
 
-  return comparePages(base, current, unsaved, pages.data);
+  const needsPages = menu
+    ? [base, current, unsaved].some(hasPageDestination)
+    : needsTitle;
+
+  const pages = useSitePages(needsPages ? site : null);
+
+  const comparison = menu
+    ? compareMenus(base, current, unsaved, pages.data, pages.isLoading)
+    : comparePages(base, current, unsaved, pages.data);
+
+  return {
+    ...comparison,
+    menu,
+    loading: menu && pages.isLoading ? "Loading page details…" : null,
+    pageError: pages.error,
+    loadingPages: pages.isFetching,
+    keptPages: Boolean(pages.data),
+    retryPages: pages.refetch,
+  };
 }
 
-export function ReferenceGuide() {
+export function ComparisonGuide({
+  text,
+}: {
+  text: ReturnType<typeof usePageComparison>;
+}) {
+  const announce = useStatusAnnouncer();
+
+  const { failureView, retry, retrying, error, failedRetries } = useLoadRetry({
+    error: text.pageError,
+    loading: text.loadingPages,
+    onRetry: async () => {
+      const result = await text.retryPages();
+
+      if (!result.isError) {
+        announce("Page details loaded.");
+      }
+
+      return result;
+    },
+    landing: (from) => from?.querySelector("h3"),
+  });
+
   return (
-    <p className="col-span-full text-sm text-muted-foreground">
-      Numbers identify items only in this comparison. For example, Picture 1
-      refers to the same picture in every column.
-    </p>
+    <>
+      {error ? (
+        <div
+          ref={failureView}
+          className="col-span-full flex flex-wrap items-center gap-2"
+        >
+          {retrying ? null : (
+            <p key={failedRetries} role="alert">
+              {text.keptPages
+                ? "The list of pages may be out of date."
+                : "We couldn’t load the list of pages."}
+            </p>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={retry}
+            disabled={retrying}
+            focusableWhenDisabled
+            aria-busy={retrying}
+          >
+            {retrying ? "Loading page details…" : "Try again"}
+          </Button>
+        </div>
+      ) : null}
+      {text.hasReferences ? (
+        <p className="col-span-full text-sm text-muted-foreground">
+          Numbers identify items only in this comparison.{" "}
+          {text.menu
+            ? "Page 1 refers to the same page in every column."
+            : "For example, Picture 1 refers to the same picture in every column."}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -353,20 +689,27 @@ function selectCopy(text: HTMLTextAreaElement | null) {
 export function PageColumn({
   heading,
   text,
-  loading = false,
+  copyText,
+  loading,
 }: {
   heading: string;
   text: string | null;
-  loading?: boolean;
+  copyText: () => string | null;
+  loading: string | null;
 }) {
-  const [feedback, setFeedback] = useState<"copied" | "manual" | null>(null);
+  const [copyResult, setCopyResult] = useState<{
+    text: string | null;
+    kind: "copied" | "manual";
+  } | null>(null);
+
+  const feedback = copyResult?.text === text ? copyResult.kind : null;
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text ?? "");
-      setFeedback("copied");
+      await navigator.clipboard.writeText(copyText() ?? "");
+      setCopyResult({ text, kind: "copied" });
     } catch {
-      setFeedback("manual");
+      setCopyResult({ text, kind: "manual" });
     }
   }
 
@@ -399,13 +742,11 @@ export function PageColumn({
               readOnly
               ref={selectCopy}
               aria-label={heading}
-              value={text}
+              value={copyText() ?? ""}
             />
           ) : (
             <p className="select-text text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
-              {loading
-                ? "Loading the draft…"
-                : (text ?? "This text is unavailable.")}
+              {text ?? loading ?? "This text is unavailable."}
             </p>
           )}
         </CardContent>

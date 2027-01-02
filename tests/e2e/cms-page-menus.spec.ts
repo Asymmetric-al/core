@@ -20,7 +20,15 @@ import {
   switchOrganization,
   writeHeaders,
 } from "./helpers/web-studio";
-import { storedMenuItems } from "./helpers/web-studio-records";
+import {
+  comeBackTo,
+  editingAnswer,
+  editingNotice,
+  isAboutEditing,
+  reloadWithoutMyWords,
+  takeOverEditing,
+} from "./helpers/web-studio-editing";
+import { documentLocks, storedMenuItems } from "./helpers/web-studio-records";
 
 import type { Locator, Page, Response, TestInfo } from "@playwright/test";
 
@@ -134,26 +142,6 @@ const isMenuSave = (menu: string) => (response: Response) => {
   );
 };
 
-async function firstChange(
-  page: Page,
-  menu: string,
-  change: () => Promise<void>,
-) {
-  const checked = page.waitForResponse((response) => {
-    const request = response.request();
-
-    return (
-      new URL(response.url()).pathname ===
-        `/web-studio/collections/navigation/${menu}` &&
-      request.headers()["next-action"] !== undefined &&
-      Boolean(request.postData()?.includes('"checkForStaleData":true'))
-    );
-  });
-
-  await change();
-  await checked;
-}
-
 async function save(page: Page, menu: string) {
   const answer = page.waitForResponse(isMenuSave(menu));
   await button(page, "Save").press("Enter");
@@ -245,7 +233,7 @@ async function showLive(page: Page, live: Record<string, Place[]>) {
   await page.route(
     (url) => asksForPlacements(url) && !url.searchParams.has("menuId"),
     async (route) => {
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRetries: 2 });
       const body = await placementsForUnpublishedPage(response);
 
       for (const menu of body.menus) {
@@ -259,7 +247,7 @@ async function showLive(page: Page, live: Record<string, Place[]>) {
   );
 }
 
-const home: Item = { kind: "link", label: "Home", sitePath: "/" };
+const privacy: Item = { kind: "link", label: "Privacy", sitePath: "/privacy" };
 
 async function saveTogether(tabs: readonly Page[], menu: string) {
   const together = Promise.withResolvers<null>();
@@ -297,9 +285,7 @@ test("@cms the Home link opens the current home page even when it is only in the
   await withFixtures(page, async ({ stamp, newPage, newMenu }) => {
     const pageId = await newPage(`Welcome ${stamp}`, `welcome-${stamp}`);
 
-    const menuId = await newMenu("primary", [
-      { kind: "link", label: "Privacy", sitePath: "/privacy" },
-    ]);
+    const menuId = await newMenu("primary", [privacy]);
 
     await showLive(page, {
       [menuId]: [{ group: null, label: "Welcome", home: true }],
@@ -327,7 +313,7 @@ for (const width of [390, 1440]) {
       await newPage(title, "team", brazil);
 
       const main = await newMenu("primary", [
-        home,
+        privacy,
         {
           kind: "group",
           label: "About us",
@@ -335,7 +321,7 @@ for (const width of [390, 1440]) {
         },
       ]);
 
-      const footer = await newMenu("footer", [home]);
+      const footer = await newMenu("footer", [privacy]);
 
       await page.goto(pageAddress(team));
       await expect(
@@ -406,7 +392,7 @@ for (const width of [390, 1440]) {
       await expect
         .poll(() => storedMenuItems(footer))
         .toEqual([
-          expect.objectContaining({ label: "Home" }),
+          expect.objectContaining({ label: "Privacy" }),
           expect.objectContaining({ label: title, page: team }),
         ]);
 
@@ -522,88 +508,162 @@ test("@cms a save from the page’s way into a menu and one from the menu itself
   await withFixtures(page, async ({ stamp, newPage, newMenu }) => {
     const title = `Letters ${stamp}`;
     const letters = await newPage(title, `letters-${stamp}`);
-    const footer = await newMenu("footer", [home]);
-    const main = await newMenu("primary", [home]);
+    const footer = await newMenu("footer", [privacy]);
+    const main = await newMenu("primary", [privacy]);
     const direct = await page.context().newPage();
 
-    const addFromPage = async (menu: string, name: string) => {
-      await page.goto(pageAddress(letters));
-      await firstChange(page, menu, () =>
-        action(page, `Add to a menu — ${name}`).press("Enter"),
-      );
-      await expect(label(row(page, title))).toBeFocused();
-    };
+    const isBeingEdited = (menu: string) =>
+      expect.poll(() => documentLocks("navigation", menu)).toBe(1);
 
-    const renameInMenu = async (menu: string, from: string, to: string) => {
+    const openInMenu = async (menu: string) => {
+      const opened = editingAnswer(direct, "GET");
       await direct.goto(menuAddress(menu));
-      await firstChange(direct, menu, () => label(row(direct, from)).fill(to));
-      await expect(label(row(direct, to))).toBeVisible();
+      expect((await opened).status()).toBe(200);
     };
 
-    for (const [menu, name, order] of [
-      [footer, "Footer menu", "page first"],
-      [main, "Main menu", "menu first"],
-    ] as const) {
-      await addFromPage(menu, name);
-      await renameInMenu(menu, "Home", "Start");
+    const addFromPage = async (menu: string, name: string) => {
+      await openInMenu(menu);
+      await page.goto(pageAddress(letters));
+      await action(page, `Add to a menu — ${name}`).press("Enter");
+      await expect(label(row(page, title))).toBeFocused();
+      await isBeingEdited(menu);
+    };
 
-      const [first, second] =
-        order === "page first" ? [page, direct] : [direct, page];
-
-      expect(await save(first, menu)).toBe(200);
-      const winner = await storedMenuItems(menu);
-      expect(winner.map((item) => item.label)).toEqual(
-        order === "page first" ? ["Home", title] : ["Start"],
+    const renameWhileHeld = async (from: string, to: string) => {
+      await label(row(direct, from)).fill(to);
+      await expect(editingNotice(direct, "menu")).toContainText(
+        "You’re editing this menu in another tab.",
       );
+      await expect(label(row(direct, to))).toHaveJSProperty("readOnly", true);
+    };
 
-      expect(await save(second, menu)).toBe(409);
-      await expect(
-        second.getByText("Your changes are not being saved"),
-      ).toBeVisible();
+    async function checkKeptWords(
+      menu: string,
+      tab: Page,
+      expected: string[],
+      unsaved: string,
+    ) {
+      const winner = await storedMenuItems(menu);
+      expect(winner.map((item) => item.label)).toEqual(expected);
+      await expect(editingNotice(tab, "menu")).toContainText(
+        "A newer version was saved. Compare or copy your changes, then reload.",
+      );
+      await expect(button(tab, "Take over editing")).toHaveCount(0);
+      await expect(button(tab, "Save")).toBeDisabled();
+      await button(tab, "Compare changes").press("Enter");
+
+      const comparison = tab.getByRole("dialog", { name: "Compare changes" });
+
+      for (const heading of [
+        "Started from",
+        "Current draft",
+        "Your unsaved work",
+      ]) {
+        await expect(
+          comparison.getByRole("heading", { name: heading }),
+        ).toBeVisible();
+      }
+
+      await tab
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"]);
+      await button(comparison, "Copy Your unsaved work").press("Enter");
+      await expect
+        .poll(() => tab.evaluate(() => navigator.clipboard.readText()))
+        .toContain(unsaved);
+      await tab.keyboard.press("Escape");
       expect(await storedMenuItems(menu)).toEqual(winner);
-      await expect(
-        label(row(second, order === "page first" ? "Start" : title)),
-      ).toBeVisible();
+      await expect(label(row(tab, unsaved))).toBeVisible();
     }
 
+    await addFromPage(footer, "Footer menu");
+    await renameWhileHeld("Privacy", "Policy");
+    expect(await save(page, footer)).toBe(200);
+    await button(direct, "Take over editing").press("Enter");
+    await checkKeptWords(footer, direct, ["Privacy", title], "Policy");
+
     await addFromPage(main, "Main menu");
-    await renameInMenu(main, "Start", "Welcome");
+    await renameWhileHeld("Privacy", "Policy");
+    const kept = direct.waitForResponse(isMenuSave(main));
+    await takeOverEditing(direct, "menu");
+    expect((await kept).status()).toBe(200);
+    await expect(label(row(direct, "Policy"))).toBeEditable();
+    await comeBackTo(page);
+    await checkKeptWords(main, page, ["Policy"], title);
+
+    await addFromPage(main, "Main menu");
+    await direct.route(isAboutEditing, (route) => route.abort());
+    await label(row(direct, "Policy")).fill("Our policy");
     await saveTogether([page, direct], main);
 
-    const answers = await Promise.all([save(page, main), save(direct, main)]);
-    expect(answers.toSorted((first, second) => first - second)).toEqual([
+    expect(await Promise.all([save(page, main), save(direct, main)])).toEqual([
       200, 409,
     ]);
-
-    const loser = answers[0] === 409 ? page : direct;
-    await expect(
-      loser.getByText("Your changes are not being saved"),
-    ).toBeVisible();
-    expect((await storedMenuItems(main)).map((item) => item.label)).toEqual(
-      loser === page ? ["Welcome"] : ["Start", title],
-    );
+    await direct.unroute(isAboutEditing);
+    await comeBackTo(direct);
+    await checkKeptWords(main, direct, ["Policy", title], "Our policy");
 
     await page.goto(pageAddress(letters));
     await action(page, "Show in the menu — Footer menu").press("Enter");
     await expect(label(row(page, title))).toBeFocused();
-    await direct.goto(menuAddress(footer));
+    await openInMenu(footer);
     await expect(label(row(direct, title))).toBeVisible();
-    await firstChange(page, footer, () =>
-      label(row(page, title)).fill("Our letters"),
-    );
+    await label(row(page, title)).fill("Our letters");
+    await isBeingEdited(footer);
     expect(await save(page, footer)).toBe(200);
     const saved = await storedMenuItems(footer);
 
-    await firstChange(direct, footer, () =>
-      label(row(direct, "Home")).fill("Begin"),
-    );
-    await expect(
-      direct.getByText("Document modified", { exact: true }),
-    ).toBeVisible();
-    await button(direct, "Reload document").press("Enter");
+    await renameWhileHeld("Privacy", "Legal");
+    await reloadWithoutMyWords(direct);
     await expect(label(row(direct, "Our letters"))).toBeVisible();
-    await expect(label(row(direct, "Begin"))).toHaveCount(0);
+    await takeOverEditing(direct, "menu");
+    await expect(label(row(direct, "Our letters"))).toBeEditable();
+    await expect(label(row(direct, "Legal"))).toHaveCount(0);
     expect(await storedMenuItems(footer)).toEqual(saved);
+    await expect(
+      row(direct, "Our letters").getByText(`${title} · /letters-${stamp}`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await button(direct, "Menu history").press("Enter");
+    const history = direct.getByRole("dialog", { name: "Menu history" });
+    await direct.route(
+      (url) =>
+        url.pathname.endsWith("/api/pages") &&
+        url.searchParams.has("where[site][equals]"),
+      (route) => route.fulfill({ status: 503 }),
+      { times: 1 },
+    );
+    await history
+      .getByRole("button", { name: /^Compare / })
+      .first()
+      .press("Enter");
+    const comparison = direct.getByRole("dialog", { name: "Compare versions" });
+    await expect(comparison.getByRole("alert")).toContainText("list of pages");
+    await button(comparison, "Try again").press("Enter");
+    await expect(
+      comparison.getByRole("heading", { name: "Selected version" }),
+    ).toBeFocused();
+    await expect(button(comparison, "Try again")).toHaveCount(0);
+    await expect(comparison).toContainText(title);
+    await expect(comparison).toContainText("Our letters");
+    await expect(comparison).toContainText(`${title} (/letters-${stamp})`);
+    const restoreDraft = button(comparison, "Restore as a new draft");
+    await expect(restoreDraft).toBeEnabled();
+    await button(comparison, "All versions").press("Enter");
+    const earlier = history.getByRole("button", { name: /^Compare / }).first();
+    await expect(earlier).toBeFocused();
+    await earlier.press("Enter");
+    await expect(restoreDraft).toBeEnabled();
+    await restoreDraft.press("Enter");
+    await expect(
+      direct.getByRole("dialog", { name: "Restore as a new draft?" }),
+    ).toBeVisible();
+    const restored = direct.waitForResponse(isMenuSave(footer));
+    await button(direct, "Confirm").press("Enter");
+    expect((await restored).status()).toBe(200);
+    await expect(label(row(direct, title))).toBeVisible();
+    await expect(label(row(direct, "Our letters"))).toHaveCount(0);
     await direct.close();
   });
 });
