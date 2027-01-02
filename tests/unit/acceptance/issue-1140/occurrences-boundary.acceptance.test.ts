@@ -68,6 +68,8 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
   ])(
     "keeps %s private to occurrence, settlement, publication, notices, the close, gifts at the start and earlier activity",
     (pattern) => {
+      const readsTables = pattern.startsWith("field_account_");
+
       expect(filesNaming(pattern, "supabase")).toStrictEqual([
         MIGRATION,
         SETTLEMENT,
@@ -76,26 +78,25 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
           : [
               PUBLICATION,
               UPDATES,
-              ...(pattern.startsWith("field_account_")
-                ? [LATE_REFUND, EARLIER_ACTIVITY]
-                : []),
+              ...(readsTables ? [LATE_REFUND] : []),
               CLOSE,
               START,
               "supabase/migrations/20270357366931_al1150_field_account_integrity.sql",
+              ...(readsTables ? [EARLIER_ACTIVITY] : []),
             ]),
         ROLLBACK,
-        ...(pattern.startsWith("field_account_")
+        ...(readsTables
           ? [
               "supabase/migrations/rollback_20270357366785_al1144_live_balance.sql",
               "supabase/migrations/rollback_20270357366807_al3702_late_refund_excess.sql",
               "supabase/migrations/rollback_20270357366928_al1148_support_cycle_close.sql",
-              RESTORE_ACTIVITY,
             ]
           : []),
         ...(pattern.startsWith("append_")
           ? []
           : [
               "supabase/migrations/rollback_20270357366929_al1144_gifts_at_the_start.sql",
+              ...(readsTables ? [RESTORE_ACTIVITY] : []),
             ]),
       ]);
       expect(filesNaming(pattern, "apps", "packages")).toStrictEqual([]);
