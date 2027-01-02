@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
           const tab = randomUUID();
           await types(editor, kind, id, tab);
           const command = await COMMANDS.save(kind, id, tab);
-          const answers = [(await seenBy(colleague, kind, id)).state];
+          const answers: string[] = [(await seenBy(colleague, kind, id)).state];
 
           await typesBeside(kind, id, tab, command, async (renewing) => {
             const first = await Promise.race([
