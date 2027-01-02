@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2687 (FR-124): the agent lists and Accounting's readers run as the guard and name a protected worker by the public alias. Both helpers are postgres-owned, run as their caller and write nothing. private.withheld_member_names(uuid) gives the logins of the restricted and high-risk people of one organization with the public alias, or \"Name withheld\"; row security holds the guard to its own organization. private.accounting_staff_name(uuid,uuid) names one login and answers only for the guard's own organization. Neither reads a legal name."
+  ],
+  "entries": [
+    "private.accounting_staff_name(uuid,uuid) EXECUTE",
+    "private.withheld_member_names(uuid) EXECUTE"
+  ]
+}

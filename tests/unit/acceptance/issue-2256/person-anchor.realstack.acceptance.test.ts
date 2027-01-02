@@ -607,8 +607,18 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT prosrc FROM pg_proc WHERE oid='private.crm_note_author_names(uuid,uuid[])'::regprocedure",
       );
 
-      expect(String(noteAuthorNamesSrc)).toMatch(/\ba\.tenant_id\b/);
+      expect(String(noteAuthorNamesSrc)).toContain(
+        "private.withheld_login(p_tenant_id, ",
+      );
       expect(profilesTenantIdReads(String(noteAuthorNamesSrc))).toEqual([]);
+
+      const withheldLoginSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='private.withheld_login(uuid,uuid)'::regprocedure",
+      );
+
+      expect(String(withheldLoginSrc)).toContain("l.tenant_id = p_tenant_id");
+      expect(String(withheldLoginSrc)).toContain("w.tenant_id = p_tenant_id");
+      expect(String(withheldLoginSrc)).not.toMatch(/\bprofiles\b/);
 
       const deriveRunSummaryTenantSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.derive_eve_run_summary_tenant()'::regprocedure",

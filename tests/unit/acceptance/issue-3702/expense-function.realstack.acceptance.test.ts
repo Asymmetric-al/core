@@ -65,6 +65,7 @@ import {
   newestFirst,
 } from "../issue-1133/field-files";
 import { filesFrom } from "./books-files";
+import { MIGRATION as STATEMENT_MIGRATION } from "../issue-2681/al695-missionary-words-harness";
 import { STEPS_MIGRATION } from "./dispute-steps-harness";
 import {
   OPENINGS_MIGRATION,
@@ -1016,6 +1017,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
       ...newestFirst(
         filesFrom(STEPS_MIGRATION),
         fieldFilesFrom(LIVE_BALANCE_MIGRATION),
+        [STATEMENT_MIGRATION],
       ).toReversed(),
     ];
 

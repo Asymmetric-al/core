@@ -8,9 +8,11 @@ const migration = "20270357366758_al2671_gift_payment_and_anonymity.sql";
 const later = filesFrom("20270357366807_al3702_late_refund_excess.sql");
 
 function insideTransaction(file: string) {
-  return readFileSync(`supabase/migrations/${file}`, "utf-8")
+  const body = readFileSync(`supabase/migrations/${file}`, "utf-8")
     .replace(/^BEGIN;$/m, "")
     .replace(/^COMMIT;$/m, "");
+
+  return `${body}\nSET LOCAL search_path TO DEFAULT;`;
 }
 
 export async function beforeOnlinePaymentLimit<T>(
