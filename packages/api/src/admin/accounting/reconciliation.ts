@@ -1,14 +1,13 @@
-import { NextResponse } from "next/server";
-
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import {
+  EVIDENCE_CHANGED_AGAIN,
   RECONCILIATION_BLOCKED,
   RECONCILIATION_CHANGED,
   RECONCILIATION_REFUSED,
 } from "./reconciliation-answer";
 import { createReconciliationService } from "./reconciliation-service";
-import { NO_STORE, answerChange, failed, notFound, scopeOf } from "./responses";
+import { answerChange, answerFound, scopeOf } from "./responses";
 
 import type { ReadResult } from "./reconciliation-service";
 
@@ -28,39 +27,12 @@ const WORK = {
   roleClasses: ["staff"],
 } as const;
 
-function answerRead<Found>(operation: string, result: ReadResult<Found>) {
-  switch (result.outcome) {
-    case "not_permitted_or_not_found": {
-      return notFound();
-    }
-
-    case "unavailable": {
-      return failed(
-        operation,
-        result.cause,
-        "This reconciliation couldn’t be read. Try again.",
-      );
-    }
-
-    case "blocked": {
-      return NextResponse.json(
-        { state: "blocked", reason: result.reason },
-        { headers: NO_STORE },
-      );
-    }
-
-    case "found": {
-      return NextResponse.json(
-        { state: "found", found: result.found },
-        { headers: NO_STORE },
-      );
-    }
-
-    default: {
-      return result satisfies never;
-    }
-  }
-}
+const answerRead = <Found>(operation: string, result: ReadResult<Found>) =>
+  answerFound(
+    operation,
+    result,
+    "This reconciliation couldn’t be read. Try again.",
+  );
 
 export const GET = withOperation(
   async ({ auth, request, requestId, sessionClient }) =>
@@ -158,6 +130,31 @@ export const SETTLEMENT = withOperation(
         sessionClient,
       ).settle(await ensureJsonBody(request)),
       WORDS,
+    ),
+  WORK,
+);
+
+export const EVIDENCE = withOperation(
+  async ({ auth, request, requestId, sessionClient }) =>
+    answerRead(
+      "admin.accounting.read_changed_evidence",
+      await createReconciliationService(
+        { tenantId: auth.tenantId, correlationId: requestId },
+        sessionClient,
+      ).getEvidence(scopeOf(request.nextUrl.searchParams)),
+    ),
+  READ,
+);
+
+export const ACCEPTANCE = withOperation(
+  async ({ auth, request, requestId, sessionClient }) =>
+    answerChange(
+      "admin.accounting.accept_changed_evidence",
+      await createReconciliationService(
+        { tenantId: auth.tenantId, correlationId: requestId },
+        sessionClient,
+      ).acceptEvidence(await ensureJsonBody(request)),
+      { ...WORDS, stale: EVIDENCE_CHANGED_AGAIN },
     ),
   WORK,
 );

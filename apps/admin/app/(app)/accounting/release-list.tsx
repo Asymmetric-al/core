@@ -15,6 +15,12 @@ import {
 } from "./cost-words";
 import { ReadingFailed } from "./reading-failed";
 import { Moment, useMonthName } from "./moment";
+import {
+  listedPayout,
+  payoutLineInWords,
+  payoutTotalsInWords,
+  stepsCounted,
+} from "./payout-release-words";
 import { Shortfalls } from "./refund-review";
 import {
   listedRefund,
@@ -23,6 +29,7 @@ import {
 } from "./refund-words";
 import {
   CostEntries,
+  PayoutEntries,
   RecordedLines,
   RefundEntries,
   ReleaseEntries,
@@ -110,17 +117,49 @@ function CostContents({ release }: { release: ReleaseDetail }) {
   );
 }
 
+function PayoutContents({ release }: { release: ReleaseDetail }) {
+  const { payouts, legalEntityId, sequence } = release;
+
+  return (
+    <>
+      <RecordedLines
+        lines={release.recorded}
+        gifts={payouts.map((payout) =>
+          listedPayout({ ...payout, happenedOn: payout.dates.happenedOn }),
+        )}
+        currency={release.currency}
+        counted={stepsCounted}
+        wordsOf={payoutLineInWords}
+      />
+      <PayoutEntries
+        legalEntityId={legalEntityId}
+        sequence={sequence}
+        payouts={payouts}
+      />
+    </>
+  );
+}
+
 const CONTENTS = {
   gifts: GiftContents,
   refunds: RefundContents,
   costs: CostContents,
+  payouts: PayoutContents,
 };
 
 function totalsInWords({
   refundTotals,
   costTotals,
+  payoutTotals,
   currency,
-}: Pick<ReleaseSummary, "refundTotals" | "costTotals" | "currency">) {
+}: Pick<
+  ReleaseSummary,
+  "refundTotals" | "costTotals" | "payoutTotals" | "currency"
+>) {
+  if (payoutTotals) {
+    return payoutTotalsInWords(payoutTotals);
+  }
+
   if (costTotals) {
     return costTotalsInWords(costTotals);
   }

@@ -21,6 +21,7 @@ import {
 
 import { MediaNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView";
 import { MediaNativeListView } from "../../../../apps/admin/src/cms-ui/web-studio/media/list/MediaNativeListView";
+import { setLimitForTest } from "../../../fixtures/cms-capacity";
 import { PicturePanel } from "../../../../apps/admin/src/cms-ui/web-studio/media/PicturePanel";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -486,6 +487,7 @@ describe("a picture answer that Core does not confirm", () => {
   });
 
   it("stops waiting for a save that never ends, so the publisher can try again or cancel", async () => {
+    setLimitForTest("picture.answerRequestTime", 3789);
     const limit = new AbortController();
 
     const timeout = vi
@@ -506,6 +508,7 @@ describe("a picture answer that Core does not confirm", () => {
       "disabled",
       true,
     );
+    expect(timeout).toHaveBeenCalledWith(3789);
     limit.abort();
     await screen.findByText(
       "We couldn’t confirm the withdrawal. This picture may still be public. Try again.",

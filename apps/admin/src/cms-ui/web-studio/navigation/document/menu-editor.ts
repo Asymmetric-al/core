@@ -23,27 +23,6 @@ const flag = z
   .nullish()
   .transform((value) => value === true);
 
-const pageList = z.object({
-  docs: z.array(
-    z.object({
-      id: z.guid().nullable(),
-      title: label,
-      site: z.guid(),
-      slug: z.string().nullish(),
-    }),
-  ),
-  hasNextPage: z.boolean(),
-});
-
-export function sitePageChoices(site: string | null) {
-  return pageList.transform((result) => ({
-    hasNextPage: result.hasNextPage,
-    docs: result.docs.flatMap((page) =>
-      page.id && page.site === site ? [{ ...page, id: page.id }] : [],
-    ),
-  }));
-}
-
 const linkSchema = z.object({
   id,
   label,
@@ -349,6 +328,22 @@ export function restoreRemoval(
   return insert(rows, index, row);
 }
 
+export function isHiddenFromVisitors(
+  publication: PagePublication,
+  pageId: string,
+) {
+  const state = publication.states[pageId];
+
+  return Boolean(
+    state &&
+    (state.startsWith("withdrawn") ||
+      state === "shared_by_link" ||
+      state === "older_version_shared_by_link" ||
+      (state !== "editors_only" &&
+        publication.visibility[pageId] === "not_shown")),
+  );
+}
+
 export function pageWarning(publication: PagePublication, pageId: string) {
   const state = publication.states[pageId];
   const visibility = publication.visibility[pageId];
@@ -366,15 +361,23 @@ export function pageWarning(publication: PagePublication, pageId: string) {
   }
 
   if (state === "shared_by_link" || state === "older_version_shared_by_link") {
-    return "This page is shared by link. Publish it as listed before publishing this menu.";
+    return "Visitors don’t see this page in the menu because it is shared by link. Publish it as listed before publishing this menu.";
   }
 
-  if (state === "editors_only" || state.startsWith("withdrawn")) {
-    return "This page isn’t live. Publish the page first or publish it with this menu.";
+  if (state === "editors_only") {
+    return "This page isn’t live, so visitors don’t see it in the menu. Publish the page first or publish it with this menu.";
+  }
+
+  if (state === "withdrawn") {
+    return "This page isn’t live because it was taken offline, so visitors don’t see it in the menu. Publish the page again first or publish it with this menu.";
+  }
+
+  if (state === "withdrawn_automatically") {
+    return "This page isn’t live because a person it names may no longer be published, so visitors don’t see it in the menu. Open the page to check that person before you publish it again.";
   }
 
   if (visibility === "not_shown") {
-    return "Visitors can’t see this page right now. This link won’t appear.";
+    return "Visitors can’t see this page right now, so it won’t appear in the menu. Check that its website has an active web address and that everyone the page names may be published.";
   }
 
   return visibility

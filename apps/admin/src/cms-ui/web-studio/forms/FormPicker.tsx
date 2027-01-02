@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { MISSING_FORM } from "@asym/lib/cms/public-form";
 import { Label } from "@asym/ui/components/shadcn/label";
 import {
@@ -19,9 +20,13 @@ import type { RelationshipFieldClientProps } from "payload";
 
 const CHOOSE_ANOTHER_PAGE = "Choose another page or stay on this page.";
 
+const LIST_ROWS = budgetLimit("studio.listRows");
+
 const list = z.array(z.object({ id: z.string(), title: z.string() }));
 
-function useDocuments(path: string | null) {
+const answer = z.object({ docs: list, hasNextPage: z.boolean().optional() });
+
+function useDocuments(path: string | null, paged = false) {
   const {
     config: { serverURL, routes },
   } = useConfig();
@@ -29,22 +34,30 @@ function useDocuments(path: string | null) {
   const url = `${serverURL}${routes.api}/${path}`;
 
   return useQuery({
-    queryKey: ["web-studio", "form-choices", url],
+    queryKey: ["web-studio", "form-choices", url, paged],
     enabled: Boolean(path),
     queryFn: async ({ signal }) => {
-      const response = await fetch(url, {
-        signal,
-        credentials: "include",
-        cache: "no-store",
-      });
+      const documents: z.infer<typeof list> = [];
 
-      if (!response.ok) {
-        throw new Error("Couldn’t load the list.");
+      for (let page = 1; ; page += 1) {
+        const response = await fetch(
+          paged ? `${url}&limit=${LIST_ROWS}&page=${page}` : url,
+          { signal, credentials: "include", cache: "no-store" },
+        );
+
+        if (!response.ok) {
+          throw new Error("Couldn’t load the list.");
+        }
+
+        const data: unknown = await response.json();
+        const { docs, hasNextPage } = answer.parse(data);
+
+        documents.push(...docs);
+
+        if (!paged || !hasNextPage) {
+          return documents;
+        }
       }
-
-      const data: unknown = await response.json();
-
-      return z.object({ docs: list }).parse(data).docs;
     },
   });
 }
@@ -77,8 +90,9 @@ function useSiteDocuments(collection: "forms" | "pages") {
 
   const documents = useDocuments(
     site
-      ? `${collection}?where[site][equals]=${encodeURIComponent(site)}&depth=0&pagination=false&select[title]=true&draft=true`
+      ? `${collection}?where[site][equals]=${encodeURIComponent(site)}&depth=0&sort=-createdAt,id&select[title]=true&draft=true`
       : null,
+    true,
   );
 
   return { site, documents };

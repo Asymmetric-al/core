@@ -2,13 +2,13 @@ import { isDeepStrictEqual } from "node:util";
 
 import { assertPlanCurrent } from "@asym/lib/import/text";
 
-import { chosenModes, columnsToRead } from "./column-modes";
+import { chosenModes, clearedFields, columnsToRead } from "./column-modes";
 import { reviewOf } from "./import-files";
 import type { CleanFile } from "./import-files";
 import type { PeopleFieldCatalog } from "./import-owners";
 import type { ImportMapping } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
-import { currentStoredPlan, modesInPlan } from "./stored-plan";
+import { clearsInPlan, currentStoredPlan, modesInPlan } from "./stored-plan";
 
 export function planRefusal(
   content: string,
@@ -37,8 +37,11 @@ export function planRefusal(
   if (
     mapping.columns !== undefined &&
     !isDeepStrictEqual(
-      chosenModes(mapping.columns, catalog.fields),
-      modesInPlan(content),
+      [
+        chosenModes(mapping.columns, catalog.fields),
+        clearedFields(mapping.columns, catalog.fields),
+      ],
+      [modesInPlan(content), clearsInPlan(content)],
     )
   ) {
     return "check_out_of_date";

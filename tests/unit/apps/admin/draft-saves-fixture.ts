@@ -9,6 +9,8 @@ import type {
 import { separatorSchema } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 
+const NEW_SOURCE = "0a3c6f5e-4d61-4a0b-8b1c-5e2f7d9c1a09";
+
 const pickSchema = z.object({
   headerRow: z.number().optional(),
   separator: separatorSchema.optional(),
@@ -92,10 +94,10 @@ function withChoices(
   const known =
     source === undefined || "id" in source || sources === undefined
       ? sources?.known
-      : [...sources.known, { id: "new-source", label: source.name }];
+      : [...sources.known, { id: NEW_SOURCE, label: source.name }];
 
   const chosen =
-    source !== undefined && "id" in source ? source.id : "new-source";
+    source !== undefined && "id" in source ? source.id : NEW_SOURCE;
 
   return {
     ...view,

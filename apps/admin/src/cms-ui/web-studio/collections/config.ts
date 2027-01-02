@@ -37,7 +37,7 @@ export type WebStudioCollectionConfig = {
   hasDrafts: boolean;
   hasVersions: boolean;
   listPath: string;
-  previewMode: "none" | "public-link";
+  previewMode: "none" | "private" | "public-link";
   previewPathForData?: (data: JsonBodyObject | undefined) => string | null;
   preferences: (typeof WEB_STUDIO_COLLECTION_PREFERENCE_MAP)[WebStudioCollectionSlug];
   sectionLabel: string;
@@ -87,7 +87,7 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
     hasVersions: false,
     icon: LayoutList,
     listPath: "/web-studio/collections/navigation",
-    previewMode: "none",
+    previewMode: "private",
     preferences: WEB_STUDIO_COLLECTION_PREFERENCE_MAP.navigation,
     sectionLabel: "Navigation",
     slug: "navigation",

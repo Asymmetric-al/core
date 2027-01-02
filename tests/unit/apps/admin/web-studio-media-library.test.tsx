@@ -18,6 +18,8 @@ import {
   mediaThumbnail,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
 
+import { loadWithLimits } from "../../../fixtures/cms-capacity";
+
 import type {
   uploadMediaFile,
   registerUploadedMedia,
@@ -1045,6 +1047,43 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     expect(screen.getByLabelText("Alt text")).toBeTruthy();
     expect(screen.getByLabelText("Credit")).toBeTruthy();
     expect(screen.getByLabelText("Folder")).toBeTruthy();
+  });
+
+  it("shows the profile limits for new, expired and oversized uploads", async () => {
+    const { MediaUploadButton: Upload } = await loadWithLimits(
+      [
+        ["picture.uploadBytes", 2 * 1024 * 1024],
+        ["picture.pixels", 9_000_000],
+        ["picture.resumeHours", 6],
+      ],
+      () =>
+        import("../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls"),
+    );
+
+    adapter.read.mockResolvedValue([
+      { ...receipt, status: "expired", next: "choose" },
+      {
+        ...receipt,
+        assetId: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+        status: "failed",
+        reason: "pixels",
+        next: "choose",
+      },
+    ]);
+    render(<Upload read={adapter.read} onUploaded={vi.fn<() => void>()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Upload image" }));
+    await screen.findByText(/hours for sending/);
+
+    const dialog = screen.getByRole("dialog", { name: "Upload image" });
+
+    expect.soft(dialog.textContent).toContain("up to 2 MB and 9 megapixels.");
+    expect
+      .soft(dialog.textContent)
+      .toContain("The 6 hours for sending this image have passed");
+    expect(dialog.textContent).toContain(
+      "This picture has more than 9 million pixels.",
+    );
   });
 
   it("says when visitors can see the image", async () => {

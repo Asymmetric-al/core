@@ -82,7 +82,9 @@ nobody else. For such a login:
   one. The database refuses either deletion while the login still has an account
   link or an active membership, so both commands end those first.
 
-Only the last point is built. The two commands are still to come (WP10).
+The database commands and their follow-up work are described in the
+[identity operations guide](../ops/identity-lifecycle.md). See that guide for
+the remaining activation checks.
 
 ## Consequences
 

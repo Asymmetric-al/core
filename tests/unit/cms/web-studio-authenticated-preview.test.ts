@@ -6,16 +6,17 @@ import {
   isWebStudioPreviewCollection,
 } from "../../../apps/admin/src/cms/preview/authenticated-preview";
 
-describe("authenticated Web Studio preview helpers (D-18: WP6 part 2b leaves pages the one previewed collection, its family naming the page type)", () => {
-  it("accepts only the pages collection", () => {
+describe("authenticated Web Studio preview helpers", () => {
+  it("accepts only pages and menus, keeping page families in the pages collection", () => {
     expect(isWebStudioPreviewCollection("pages")).toBe(true);
+    expect(isWebStudioPreviewCollection("navigation")).toBe(true);
+    expect(getWebStudioPreviewCollectionLabel("navigation")).toBe("Menu");
 
     for (const slug of [
       "project-pages",
       "missionary-giving-pages",
       "ministry-updates",
       "media",
-      "navigation",
       "site-presentations",
       "principal-links",
       "cms-users",

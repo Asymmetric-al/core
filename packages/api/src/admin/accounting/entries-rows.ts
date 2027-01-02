@@ -59,6 +59,18 @@ const costOfEntryRow = z
     whole: row.whole,
   }));
 
+const payoutOfEntryRow = z
+  .object({
+    payout_id: z.string(),
+    amount: z.number(),
+    left_entry_id: z.string().nullable(),
+  })
+  .transform((row) => ({
+    payoutId: row.payout_id,
+    amount: row.amount,
+    leftEntryId: row.left_entry_id,
+  }));
+
 const releasedGiftRow = z.strictObject({
   contribution_id: z.string().nullable(),
   release_id: z.string(),
@@ -78,6 +90,7 @@ const entrySourceRow = z
     gift_entry_id: z.string().nullish(),
     returns_entry_id: z.string().nullish(),
     cost: costOfEntryRow.nullish(),
+    payout: payoutOfEntryRow.nullish(),
     dates: refundDatesRow.nullish(),
     dispute: z
       .object({
@@ -98,6 +111,7 @@ const entrySourceRow = z
     giftEntryId: row.gift_entry_id ?? null,
     returnsEntryId: row.returns_entry_id ?? null,
     cost: row.cost ?? null,
+    payout: row.payout ?? null,
     dates: row.dates ?? null,
     dispute: row.dispute ?? null,
   }))

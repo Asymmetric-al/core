@@ -95,7 +95,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(named(gate("select 1;"))).toEqual([]);
     });
 
-    it("fails the role name tested in a policy outside public, and a policy that calls a function testing it", () => {
+    it("fails the role name tested in a policy outside public", () => {
       expect(
         named(
           gate(
@@ -103,6 +103,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       ).toEqual(["POLICY_SUPER_ADMIN_BRANCH authz.memberships"]);
+    });
+
+    it("fails a policy calling a function that tests the role", () => {
       expect(
         named(
           gate(`create function public.acc2675b_platform_admin() returns boolean language sql stable set search_path = '' as $f$ select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin') $f$;
@@ -112,6 +115,9 @@ describe.skipIf(!ADMIN_URL)(
         "DIRECT_READ_WIDENED donors",
         "POLICY_SUPER_ADMIN_BRANCH donors",
       ]);
+    });
+
+    it("fails a policy reaching the role test through another function", () => {
       expect(
         named(
           gate(`create function private.acc2675b_role_test() returns boolean language sql stable set search_path = '' as $f$ select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin') $f$;
@@ -145,7 +151,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("fails a write policy that calls the staff-read helper, and a staff-wide read on the bare staff check", () => {
+    it("fails a write policy that calls the staff-read helper", () => {
       expect(
         named(
           gate(
@@ -154,6 +160,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       ).toEqual(["STAFF_READ_HELPER_IN_WRITE crm_notes"]);
+    });
+
+    it("fails a staff-wide read on the bare staff check", () => {
       expect(
         named(
           gate(
@@ -161,6 +170,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       ).toEqual(["STAFF_READ_ON_BARE_STAFF_CHECK funds"]);
+    });
+
+    it("fails a write policy calling the staff-read helper indirectly", () => {
       expect(
         named(
           gate(`grant insert on public.crm_notes to authenticated;
@@ -168,6 +180,9 @@ describe.skipIf(!ADMIN_URL)(
             create policy acc2675b on public.crm_notes for insert to authenticated with check (${TENANT} and (select public.acc2675b_can_write()));`),
         ),
       ).toEqual(["STAFF_READ_HELPER_IN_WRITE crm_notes"]);
+    });
+
+    it("reports a renamed own-row read", () => {
       expect(
         named(
           gate(
@@ -177,13 +192,16 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(["KEPT_READ_STALE missionaries"]);
     });
 
-    it("(d) does not count a restrictive policy as admitting a grant", () => {
-      const planted = `create table public.acc2675b_r (id int, tenant_id uuid references public.tenants on delete restrict);
+    const planted = `create table public.acc2675b_r (id int, tenant_id uuid references public.tenants on delete restrict);
         alter table public.acc2675b_r enable row level security, force row level security;
         grant select on public.acc2675b_r to authenticated;
         create policy acc2675b on public.acc2675b_r as restrictive for select to authenticated using (${TENANT});`;
 
+    it("(d) does not count a restrictive policy as admitting a grant", () => {
       expect(named(gate(planted))).toEqual(["GRANT_WITHOUT_POLICY acc2675b_r"]);
+    });
+
+    it("(d) counts a permissive policy alongside a restrictive one", () => {
       expect(
         named(
           gate(
@@ -202,6 +220,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(named(gate(child))).toEqual([
         "PARENT_SCOPED_POLICY_NOT_PINNED acc2675b_child",
       ]);
+    });
+
+    it("(e) follows a donor foreign key through an intermediate table", () => {
       expect(
         named(
           gate(`create table public.acc2675b_mid (id uuid primary key, donor_id uuid references public.donors (id));
@@ -211,6 +232,9 @@ describe.skipIf(!ADMIN_URL)(
             create policy acc2675b on public.acc2675b_leaf for select to authenticated using (true);`),
         ),
       ).toEqual(["PARENT_SCOPED_POLICY_NOT_PINNED acc2675b_leaf"]);
+    });
+
+    it("(e) recognizes an organization key referencing tenants", () => {
       expect(
         named(
           gate(`create table public.acc2675b_org (id uuid primary key, org_id uuid references public.tenants (id) on delete restrict);
@@ -219,6 +243,9 @@ describe.skipIf(!ADMIN_URL)(
             create policy acc2675b on public.acc2675b_org for select to authenticated using (true);`),
         ),
       ).toEqual(["PARENT_SCOPED_POLICY_NOT_PINNED acc2675b_org"]);
+    });
+
+    it("(e) follows a foreign key to an organization scoped by its tenant", () => {
       expect(
         named(
           gate(`create table public.acc2675b_org (id uuid primary key, org_id uuid references public.tenants (id) on delete restrict);
@@ -230,20 +257,16 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(["PARENT_SCOPED_POLICY_NOT_PINNED acc2675b_org_leaf"]);
     });
 
-    it("(f) follows a helper's call however a comment sits between the schema, its dot and the name", () => {
-      for (const call of [
-        "private/* hidden */.acc2675b_token_tenant()",
-        "private /* a /* nested */ comment */ . acc2675b_token_tenant ()",
-        "private -- hidden\n.acc2675b_token_tenant()",
-        "private.acc2675b_token_tenant/* hidden */()",
-      ]) {
-        expect(
-          named(gate(`${READS_TENANT_CLAIM} ${ROOT(`select ${call}`)}`)),
-          call,
-        ).toEqual([
-          "TENANT_HELPER_READS_CLAIM private.acc2675b_token_tenant()",
-        ]);
-      }
+    it.each([
+      "private/* hidden */.acc2675b_token_tenant()",
+      "private /* a /* nested */ comment */ . acc2675b_token_tenant ()",
+      "private -- hidden\n.acc2675b_token_tenant()",
+      "private.acc2675b_token_tenant/* hidden */()",
+    ])("(f) follows a helper call with an intervening comment: %s", (call) => {
+      expect(
+        named(gate(`${READS_TENANT_CLAIM} ${ROOT(`select ${call}`)}`)),
+        call,
+      ).toEqual(["TENANT_HELPER_READS_CLAIM private.acc2675b_token_tenant()"]);
     });
 
     it("(h) by call class: follows a helper's call written in upper case to a plain name", () => {
@@ -334,17 +357,20 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("(b) fails a function a helper reaches that sets a search path that is not empty; auth.uid(), which sets none, passes", () => {
+    it("(b) fails a function a helper reaches that sets a search path that is not empty", () => {
       expect(
         named(
           gate(`create function private.acc2675b_reach() returns uuid language sql stable set search_path = public as $f$ select null::uuid $f$;
             ${ROOT("select private.acc2675b_reach()")}`),
         ),
       ).toEqual(["TENANT_HELPER_SEARCH_PATH private.acc2675b_reach()"]);
+    });
+
+    it("(b) accepts auth.uid() without a search path", () => {
       expect(named(gate(ROOT("select auth.uid()")))).toEqual([]);
     });
 
-    it("(g) reads a policy's roles as Postgres applies them (USAGE): a role held WITH INHERIT FALSE does not reach it, an inherited one does", () => {
+    it("(g) reads a policy's roles as Postgres applies them (USAGE): a role held WITH INHERIT FALSE does not reach it", () => {
       expect(
         named(
           gate(`create role acc2675b_noinherit nologin;
@@ -352,6 +378,9 @@ describe.skipIf(!ADMIN_URL)(
             create policy acc2675b on public.donors for select to acc2675b_noinherit using (true);`),
         ),
       ).toEqual([]);
+    });
+
+    it("(g) includes inherited policy roles", () => {
       expect(
         named(
           gate(`create role acc2675b_inherit nologin;

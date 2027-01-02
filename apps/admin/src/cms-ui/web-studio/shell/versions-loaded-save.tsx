@@ -39,8 +39,8 @@ export function VersionsLoadedSave() {
         <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
           <Alert variant="warning">
             <AlertDescription>
-              We couldn’t confirm the restore. Choose Restore as draft again to
-              check it.
+              We couldn’t confirm the restore. Choose Restore as a new draft
+              again to check it.
             </AlertDescription>
           </Alert>
         </div>

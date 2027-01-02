@@ -1394,4 +1394,22 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         "Keep it to tenant administrators. It names the provider's events only to check that the signed address reports them. Phase 26 owns received mail.",
     },
   },
+  {
+    id: "RUN-051",
+    place:
+      "Person erasure removes queued notifications and clears the recipient address from contribution notifications in the same organization.",
+    anchors: [
+      {
+        file: "supabase/migrations/20270357366911_al2683_erase_person.sql",
+        symbol: "private.empty_records_about",
+      },
+    ],
+    owner: "Mission Control",
+    disposition: "not_a_message",
+    closure: {
+      state: "open",
+      action:
+        "Keep this in the erasure transaction. It removes recipients and sends no mail.",
+    },
+  },
 ];

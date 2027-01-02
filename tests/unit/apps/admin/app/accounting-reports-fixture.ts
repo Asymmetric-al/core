@@ -75,6 +75,7 @@ export const REPORT: AccountingReport = {
   months: MONTHS,
   firstMonth: "2026-01-01",
   lastMonth: "2026-03-01",
+  periodRevision: 4,
   mark: { entryId: ENTRY, entries: 9 },
   cashDefinition: "accepted",
   roles: [
@@ -180,6 +181,7 @@ export const GAPS: ReportGaps = {
   giftsWithoutTerms: 1,
   sharedCostMonths: 1,
   feesNotReleased: 2,
+  payoutsNotReleased: 3,
   activityLocation: "not_decided",
 };
 
@@ -203,6 +205,7 @@ const LINE: ReportLine = {
 
 export const REFUND_LINES: ReportLines = {
   legalEntityId: ENTITY,
+  periodRevision: 4,
   newer: 0,
   count: 2,
   debitCents: 5000,

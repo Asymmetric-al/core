@@ -30,6 +30,12 @@ const TRANSACTIONAL_FILES = [
   "20270357366856_al1141_people_receipts_in_the_command_log.sql",
   "20270357366857_al1195_expense_card_findings.sql",
   "20270357366858_al1806_mail_ends.sql",
+  "20270357366890_al3702_payouts.sql",
+  "20270357366891_al3702_payouts_month_end.sql",
+  "20270357366892_al3702_payouts_by_balance.sql",
+  "20270357366893_al3702_payout_own_costs.sql",
+  "20270357366908_al3702_hard_close.sql",
+  "20270357366909_al3702_year_end_close.sql",
 ] as const;
 
 export const UNCLAIMED_MAIL_INDEX =
@@ -40,11 +46,17 @@ export type FieldFile = (typeof TRANSACTIONAL_FILES)[number];
 export const filesFrom = (first: FieldFile): readonly string[] =>
   TRANSACTIONAL_FILES.slice(TRANSACTIONAL_FILES.indexOf(first));
 
+export const PROTECTED_NAME_JOINERS = [
+  "20270357366915_al2671_protected_name_joiners.sql",
+  "20270357366916_al2671_legal_name_joiners.sql",
+] as const;
+
 export const DONOR_MOVE_DEPENDENTS = [
   ...TRANSACTIONAL_FILES.filter((file) =>
     file.includes("_al1806_support_address_"),
   ),
   ...filesFrom("20270357366850_al1184_expense_claims.sql"),
+  ...PROTECTED_NAME_JOINERS,
 ];
 
 export const undoing = (files: readonly string[]) =>

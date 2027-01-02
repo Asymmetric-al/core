@@ -13,6 +13,7 @@ import { REFUND_EVENTS, refundDatesSchema } from "./corrections-answer";
 import { activityRegionSchema, expenseFunctionSchema } from "./expense-answers";
 import { ACCOUNT_ROLES, nativeChoicesSchema } from "./native-choices";
 import { COST_EVENTS, costOfEntrySchema } from "./processor-costs";
+import { PAYOUT_EVENTS, payoutOfEntrySchema } from "./processor-payouts";
 import { restrictionKeySchema } from "./terms-answer";
 
 export const ENTRY_KINDS = ["ordinary", "adjusting", "reconciling"] as const;
@@ -126,11 +127,17 @@ const releasedGift = z.strictObject({
 
 const entrySource = z
   .object({
-    event: z.enum(["gift_posted", ...REFUND_EVENTS, ...COST_EVENTS]),
+    event: z.enum([
+      "gift_posted",
+      ...REFUND_EVENTS,
+      ...COST_EVENTS,
+      ...PAYOUT_EVENTS,
+    ]),
     ...releasedGift.shape,
     giftEntryId: z.string().nullable(),
     returnsEntryId: z.string().nullable(),
     cost: costOfEntrySchema.nullable().default(null),
+    payout: payoutOfEntrySchema.nullable().default(null),
     dates: refundDatesSchema.nullable(),
     dispute: z
       .object({ disputed: cents, ofTheGift: cents, aboveTheGift: cents })
@@ -144,6 +151,7 @@ const entrySource = z
       giftEntryId: null,
       returnsEntryId: null,
       cost: null,
+      payout: null,
       dates: null,
       dispute: null,
     })),
@@ -389,7 +397,7 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   entry_already_corrected:
     "This entry was already corrected. Correct the newest entry instead.",
   entry_from_source:
-    "This entry comes from a record elsewhere in Asym, such as a gift in Contributions, so you can’t correct it here. A refund and a dispute get entries of their own, under “Refunds and disputes”, and so does a fee of the payment processor, under “Processing fees”. These books don’t record corrections of a gift yet.",
+    "This entry comes from a record elsewhere in Asym, such as a gift in Contributions, so you can’t correct it here. A refund and a dispute get entries of their own, under “Refunds and disputes”, and so does a fee of the payment processor, under “Processing fees”, and each step of a payout, under “Payouts to your bank”. These books don’t record corrections of a gift yet.",
   entry_is_opening:
     "This entry opened the books. Asym can’t correct an opening yet.",
   reversal_before_original:

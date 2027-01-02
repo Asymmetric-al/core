@@ -62,6 +62,7 @@ import {
 } from "./lib/login-password.mjs";
 import { queryJson, runPsql } from "./lib/postgres.mjs";
 import {
+  PRODUCTION_CANDIDATE_PROJECT_REF,
   RELEASE_ENVIRONMENTS,
   ReleaseStopError,
   readDatabaseCa,
@@ -1333,6 +1334,10 @@ function supabaseCli(runCommand, label, args, settings) {
   );
 }
 
+export function pushSupabaseMigrations({ settings, runCommand = spawnSync }) {
+  supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
+}
+
 /** The Supabase CLI version scripts/supabase-cli.mjs pins: one pin for the repository. */
 export function pinnedSupabaseCliVersion(root = repoRoot) {
   const wrapper = readFileSync(
@@ -1809,7 +1814,7 @@ export function migrate({
   requireSweepInputs(settings, env);
 
   try {
-    supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
+    pushSupabaseMigrations({ settings, runCommand });
   } catch (error) {
     if (!(error instanceof ReleaseStopError)) {
       throw error;
@@ -1912,6 +1917,7 @@ export function gates({
  */
 export function recordHeads({
   settings,
+  together = false,
   query = queryJson,
   run = runPsql,
   log = console.log,
@@ -1928,20 +1934,38 @@ export function recordHeads({
     payload: [...applied.payload].sort().at(-1) ?? null,
   };
 
-  for (const [ledger, head] of Object.entries(heads)) {
-    // An empty ledger has no head to record.
-    if (head === null) {
-      continue;
+  if (together) {
+    if (!heads.supabase || !heads.payload) {
+      stop("Both migration heads are required before closing the bootstrap.");
     }
 
     run({
       databaseUrl: settings.databaseUrl,
-      label: `record the ${ledger} migration head`,
-      variables: { RELEASE_LEDGER: ledger, RELEASE_HEAD: head },
-      sql: `\\getenv ledger RELEASE_LEDGER
-\\getenv head RELEASE_HEAD
-SELECT ${RELEASE_DATABASE_CONTRACT.recordHeadFunction}(:'ledger', :'head');`,
+      label: "record both candidate migration heads",
+      variables: { SUPABASE_HEAD: heads.supabase, PAYLOAD_HEAD: heads.payload },
+      sql: `BEGIN;
+\\getenv supabase_head SUPABASE_HEAD
+\\getenv payload_head PAYLOAD_HEAD
+SELECT ${RELEASE_DATABASE_CONTRACT.recordHeadFunction}('supabase', :'supabase_head');
+SELECT ${RELEASE_DATABASE_CONTRACT.recordHeadFunction}('payload', :'payload_head');
+COMMIT;`,
     });
+  } else {
+    for (const [ledger, head] of Object.entries(heads)) {
+      // An empty ledger has no head to record.
+      if (head === null) {
+        continue;
+      }
+
+      run({
+        databaseUrl: settings.databaseUrl,
+        label: `record the ${ledger} migration head`,
+        variables: { RELEASE_LEDGER: ledger, RELEASE_HEAD: head },
+        sql: `\\getenv ledger RELEASE_LEDGER
+  \\getenv head RELEASE_HEAD
+  SELECT ${RELEASE_DATABASE_CONTRACT.recordHeadFunction}(:'ledger', :'head');`,
+      });
+    }
   }
 
   const health = readReleaseHealth({
@@ -2281,11 +2305,21 @@ export async function rebuild({
   run = runPsql,
   runCommand = spawnSync,
   requireDisposable = requireDisposableDatabaseShared,
+  productionCandidateRef = PRODUCTION_CANDIDATE_PROJECT_REF,
   log = console.log,
   sleep,
   now,
 }) {
   assertTarget(settings);
+
+  if (
+    productionCandidateRef !== null &&
+    settings.projectRef === productionCandidateRef
+  ) {
+    stop(
+      "This project is the production candidate. It is never reset or seeded.",
+    );
+  }
 
   if (confirmation !== `rebuild ${settings.projectRef}`) {
     stop(`Type "rebuild ${settings.projectRef}" to confirm the rebuild.`);

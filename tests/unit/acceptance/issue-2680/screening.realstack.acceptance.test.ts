@@ -276,6 +276,28 @@ describe.skipIf(!ADMIN_URL)(
 
     const resOf = (outcome: Outcome) => outcome.row?.res ?? {};
 
+    const menusWithPage = async (
+      person: Who,
+      tenant: string,
+      site: string,
+      page: string,
+    ) => {
+      const result = await runAs(
+        person,
+        `select jsonb_build_object(
+                  'menus', menus,
+                  'same', public.web_studio_menu_placements($1,$2,$3)
+                    is not distinct from jsonb_path_query_array(menus, '$[*].menuId')) as res
+           from public.web_studio_menu_placements_v2($1,$2,$3) as menus`,
+        [tenant, site, page],
+      );
+
+      expect(result.ok, result.message).toBe(true);
+      expect(resOf(result).same).toBe(true);
+
+      return resOf(result).menus;
+    };
+
     const request = async (input: PublishInput): Promise<Requested> => {
       const { reach = "listed" } = input;
       const page = input.page;
@@ -1505,6 +1527,15 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await published({ site, page: kellPage(newPath) });
+      await published({
+        site,
+        page: { slug: oldPath, body: pageBody(oldPath) },
+      });
+
+      const fresh = await published({
+        site,
+        page: linkPage("i5b-fresh", oldPath),
+      });
 
       const before = await published({
         site,
@@ -1536,6 +1567,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(statusOf(kellDoc)).resolves.toBe("withdrawn");
       await expect(statusOf(otherDoc)).resolves.toBe("withdrawn");
       await expect(statusOf(stale.pageDoc)).resolves.toBe("live");
+      await expect(statusOf(fresh.pageDoc)).resolves.toBe("live");
       await expect(statusOf(before.pageDoc)).resolves.toBe("withdrawn");
       await expect(statusOf(later.pageDoc)).resolves.toBe("withdrawn");
     });
@@ -1959,22 +1991,13 @@ describe.skipIf(!ADMIN_URL)(
         website = site,
         doc = page.doc,
         person = dev,
-      ) => {
-        const result = await runAs(
-          person,
-          "select public.web_studio_menu_placements($1,$2,$3) as res",
-          [tenant, website, doc],
-        );
+      ) => await menusWithPage(person, tenant, website, doc);
 
-        expect(result.ok, result.message).toBe(true);
-
-        return result.row?.res;
-      };
-
-      await expect(read()).resolves.toEqual([footer.doc]);
+      const footerMenu = [{ menuId: footer.doc, purpose: "footer" }];
+      await expect(read()).resolves.toMatchObject(footerMenu);
       await expect(
         read(id.TA, site, page.doc, who(id, "U_finance", "m_finance", "TA")),
-      ).resolves.toEqual([footer.doc]);
+      ).resolves.toMatchObject(footerMenu);
       await expect(
         read(id.TA, site, page.doc, who(id, "UMR", "mMRD", "TA")),
       ).resolves.toBeNull();
@@ -2015,13 +2038,7 @@ describe.skipIf(!ADMIN_URL)(
         await published({ site, nav });
 
         const seen = async () => {
-          const places = await runAs(
-            dev,
-            "select public.web_studio_menu_placements($1,$2,$3) as res",
-            [id.TA, site, page.doc],
-          );
-
-          expect(places.ok, places.message).toBe(true);
+          const menus = await menusWithPage(dev, id.TA, site, page.doc);
 
           const { rows } = await db.query<{ navigation: unknown }>(
             "select navigation from public.read_public_site($1)",
@@ -2029,26 +2046,26 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           return {
-            menus: places.row?.res,
+            menus,
             shown: rows.map(({ navigation }) => navigation),
           };
         };
 
         await expect(seen()).resolves.toEqual({
-          menus: [nav.doc],
+          menus: [expect.objectContaining({ menuId: nav.doc })],
           shown: [menuTo("/letters")],
         });
 
         await published({ site, page: { ...page, slug: "news" } });
         await expect(seen()).resolves.toEqual({
-          menus: [nav.doc],
+          menus: [expect.objectContaining({ menuId: nav.doc })],
           shown: [menuTo("/news")],
         });
 
         await published({ site, page: { ...home, slug: "welcome" } });
         await published({ site, page: { ...page, slug: "home" } });
         await expect(seen()).resolves.toEqual({
-          menus: [nav.doc],
+          menus: [expect.objectContaining({ menuId: nav.doc })],
           shown: [menuTo("/")],
         });
       },
@@ -2091,19 +2108,11 @@ describe.skipIf(!ADMIN_URL)(
         nav: { body: menu.body, paths: menu.referencedPagePaths },
       });
 
-      const placements = async (person: Who) => {
-        const result = await runAs(
-          person,
-          "select public.web_studio_menu_placements($1,$2,$3) as res",
-          [id.TA, site, doc],
-        );
+      const placements = async (person: Who) =>
+        await menusWithPage(person, id.TA, site, doc);
 
-        expect(result.ok, result.message).toBe(true);
-
-        return result.row?.res;
-      };
-
-      await expect(placements(dev)).resolves.toEqual([navDoc]);
+      const mainMenu = [{ menuId: navDoc, purpose: "primary" }];
+      await expect(placements(dev)).resolves.toMatchObject(mainMenu);
       await db.query(
         "update public.funds set is_active = false where id = $1",
         [fund],
@@ -2121,7 +2130,7 @@ describe.skipIf(!ADMIN_URL)(
           ...dev,
           headers: { ...dev.headers, "x-asym-live-fund-links": "1" },
         }),
-      ).resolves.toEqual([navDoc]);
+      ).resolves.toMatchObject(mainMenu);
     });
 
     it("leaves out a menu while its only link to the page names a closed fund", async () => {
@@ -2164,21 +2173,15 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const state = async () => {
-        const placements = await runAs(
-          dev,
-          "select public.web_studio_menu_placements($1,$2,$3) as res",
-          [id.TA, site, page.doc],
-        );
+        const menus = await menusWithPage(dev, id.TA, site, page.doc);
 
         const shown = await db.query<{ links: string[] }>(
           "select jsonb_path_query_array(navigation, '$.items[*].href') as links from public.read_public_site($1)",
           [host],
         );
 
-        expect(placements.ok, placements.message).toBe(true);
-
         return {
-          menus: placements.row?.res,
+          menus,
           shown: shown.rows[0]?.links.includes(href),
         };
       };
@@ -2189,11 +2192,26 @@ describe.skipIf(!ADMIN_URL)(
           active,
         ]);
 
-      await expect(state()).resolves.toEqual({ menus: [navDoc], shown: true });
+      const open = {
+        menus: [{ menuId: navDoc, purpose: "primary" }],
+        shown: true,
+      };
+
+      await expect(state()).resolves.toMatchObject(open);
       await setActive(false);
       await expect(state()).resolves.toEqual({ menus: [], shown: false });
+      await expect(statusOf(navDoc)).resolves.toBe("live");
+
+      const draft = await runAs(
+        dev,
+        "select public.web_studio_links_to_page($1,$2,$3,array[$4]) as res",
+        [id.TA, site, page.doc, href],
+      );
+
+      expect(draft.ok, draft.message).toBe(true);
+      expect(draft.row?.res).toEqual([href]);
       await setActive(true);
-      await expect(state()).resolves.toEqual({ menus: [navDoc], shown: true });
+      await expect(state()).resolves.toMatchObject(open);
     });
 
     it("keeps Home at / while a link to the original page follows its move", async () => {
@@ -2441,6 +2459,135 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(menu.rows).toEqual([{ body }]);
     });
+
+    it.each(["another website", "a longer path"])(
+      "a restriction leaves links to %s live when the worker moves",
+      async (target) => {
+        const site = await newSite("worker");
+        const host = `source-${randomUUID()}.example.test`;
+        await db.query(claimSql({ host, tenant: id.TA, site }));
+        await published({ site, page: { slug: "home" } });
+        const { party, worker } = await newWorker({ name: "River Meadow" });
+        const doc = randomUUID();
+
+        const publishWorker = (slug: string) =>
+          published({
+            site,
+            page: {
+              doc,
+              slug,
+              kind: "missionary",
+              missionary: worker,
+              body: pageBody(slug, {
+                family: "missionary",
+                missionaryId: worker,
+              }),
+            },
+          });
+
+        await publishWorker("letters");
+        const other = target === "another website";
+        const destination = other ? await newSite("letters") : site;
+        const domain = other ? `other-${randomUUID()}.test` : host;
+        const slug = other ? "letters" : "in-asia/letters";
+        const href = other ? `https://${domain}/letters` : "/in-asia/letters";
+
+        if (other) {
+          await db.query(
+            claimSql({ host: domain, tenant: id.TA, site: destination }),
+          );
+          await published({ site: destination, page: { slug: "home" } });
+        } else {
+          await published({ site, page: { slug: "in-asia" } });
+        }
+
+        const letters = await published({ site: destination, page: { slug } });
+
+        const visit = await published({
+          site,
+          reach: "link_only",
+          page: {
+            slug: "visit",
+            body: pageBody("visit", { blocks: [cta(href)] }),
+          },
+        });
+
+        const body = navBody([{ label: "Letters", href }]);
+        const menu = await published({ site, nav: { body } });
+
+        const footer = await published({
+          site,
+          nav: { body: grouped("/letters") },
+        });
+
+        await publishWorker("letters-moved");
+
+        const navigation = async () =>
+          (
+            await db.query<{ navigation: unknown }>(
+              "select navigation from public.read_public_site($1)",
+              [host],
+            )
+          ).rows;
+
+        await expect(navigation()).resolves.toEqual([
+          { navigation: { ...body, footer: grouped("/letters-moved") } },
+        ]);
+
+        const preview = await runAs(
+          admin,
+          "select jsonb_object_agg(doc_id, basis) as res from public.preview_worker_restriction($1, 'restricted', $2, false)",
+          [party, FIELD_ALIAS],
+        );
+
+        await restrict(party);
+
+        const withdrawn = await runAs(
+          admin,
+          "select jsonb_object_agg(doc_id, basis) as res from public.worker_withdrawn_pages($1)",
+          [party],
+        );
+
+        for (const result of [preview, withdrawn]) {
+          expect(result.ok, result.message).toBe(true);
+          expect(resOf(result)).toEqual({
+            [doc]: "worker",
+            [readText(footer.navDoc)]: "worker",
+          });
+        }
+
+        const checkLive = async () => {
+          await expect(statusOf(doc)).resolves.toBe("withdrawn");
+          await expect(statusOf(footer.navDoc)).resolves.toBe("withdrawn");
+          await expect(statusOf(menu.navDoc)).resolves.toBe("live");
+          await expect(statusOf(visit.pageDoc)).resolves.toBe("live");
+          await expect(statusOf(letters.pageDoc)).resolves.toBe("live");
+
+          const pages = await db.query(
+            `select v.release_id as visit, d.release_id as letters
+               from public.admit_public_request_v2($1, '/visit') v
+              cross join public.admit_public_request_v2($2, $3) d`,
+            [host, domain, `/${slug}`],
+          );
+
+          expect(pages.rows).toEqual([
+            { visit: visit.pageReleaseId, letters: letters.pageReleaseId },
+          ]);
+        };
+
+        await checkLive();
+
+        const lifted = await runAs(
+          admin,
+          "select public.lift_worker_restriction($1, $2, 'standard', true, 'Returned home')",
+          [id.TA, party],
+        );
+
+        expect(lifted.ok, lifted.message).toBe(true);
+        await checkLive();
+        await expect(navigation()).resolves.toEqual([{ navigation: body }]);
+      },
+    );
 
     it("rechecks menu destinations after the Site lock, leaving a separately published menu in place", async () => {
       const site = await newSite("menu reach race");

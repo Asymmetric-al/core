@@ -87,6 +87,14 @@ const PAGES: readonly SitePageSummary[] = [
   },
 ];
 
+function waitForFocusFrames() {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => resolve());
+    });
+  });
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -531,6 +539,7 @@ describe("PageStructureWorkspace", () => {
             .getAttribute("aria-disabled"),
         ).not.toBe("true"),
       );
+      await waitForFocusFrames();
 
       const pagesBeforeMismatch = pageFetches;
 
@@ -634,11 +643,7 @@ describe("PageStructureWorkspace", () => {
       async finish() {
         reload.resolve(Response.json({ docs: pages, hasNextPage: false }));
         await waitFor(() => expect(client.isFetching()).toBe(0));
-        await new Promise<void>((resolve) => {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => resolve());
-          });
-        });
+        await waitForFocusFrames();
       },
     };
   }

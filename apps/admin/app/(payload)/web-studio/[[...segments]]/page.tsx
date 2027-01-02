@@ -21,6 +21,7 @@ import { findLinkedWebsite } from "@/src/cms/website-directory";
 import { groupedListQuery } from "@/src/cms/web-studio-list-query";
 import { webStudioPage } from "@/src/cms/web-studio-operations";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
+import { boundedSearchParams } from "@/src/cms/web-studio-native-list";
 import { WebStudioUnavailable } from "@/src/cms-ui/web-studio/shell/web-studio-unavailable";
 import { WebStudioPageScope } from "@/src/cms-ui/web-studio/shell/web-studio-document";
 
@@ -144,6 +145,13 @@ const Page = async ({ params, searchParams }: Args) => {
     }
   }
 
+  const boundedSearch = await boundedSearchParams({
+    path,
+    payload: async () => await getPayload({ config, importMap }),
+    search: query,
+    userId: access.scope.userId,
+  });
+
   const showStarters = [
     "",
     "templates",
@@ -155,7 +163,7 @@ const Page = async ({ params, searchParams }: Args) => {
     config,
     importMap,
     params,
-    searchParams,
+    searchParams: Promise.resolve(boundedSearch),
   });
 
   return (

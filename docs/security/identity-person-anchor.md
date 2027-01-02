@@ -46,6 +46,23 @@ donor login separates the accounts, not the mailbox. Donor accounts opened befor
 the zone keep the login that several organizations may share until they are
 moved.
 
+## Erasure and account closure (AL-2683)
+
+`public.close_account` locks the signed-in profile by user ID and ends only
+that login's links and memberships. It takes the organization IDs from those
+links, active memberships and monthly checkouts attributed to that login.
+`public.retry_identity_stops` reads the closed profile by user ID and gets the
+organization from the intake contact joined to its recurring group. It never
+uses an email or the profile's tenant to choose a pending subscription.
+`private.is_logins_gift` checks all of the
+person's logins before treating a gift as shared with somebody else.
+
+`private.erase_person` starts from one organization's Party. It reads the
+linked profiles by user ID. `private.refuse_erased_person` prevents new links
+to erased records. `private.owe_images` uses the bucket named `profiles` and
+the organization ID in each object name. None of these operations uses
+`profiles.tenant_id` as authority.
+
 ## History: the person anchor
 
 Owner: #2256 (#506 slice c). Migration:

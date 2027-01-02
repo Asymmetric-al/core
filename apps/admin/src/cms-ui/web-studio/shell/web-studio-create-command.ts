@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
 import { z } from "zod";
 
@@ -124,7 +125,7 @@ export async function confirm(
   command: Command,
   submission: Submission,
   closed: AbortSignal,
-  budget = 20_000,
+  budget = budgetLimit("save.createRetryTime"),
 ) {
   const deadline = Date.now() + budget;
 
@@ -149,8 +150,11 @@ export async function confirm(
       break;
     }
 
-    const answer = await sendWithin(command.request, closed, 10_000, (copy) =>
-      attempt(copy, submission),
+    const answer = await sendWithin(
+      command.request,
+      closed,
+      budgetLimit("save.createRequestTime"),
+      (copy) => attempt(copy, submission),
     );
 
     if (answer && !("retryAfterMs" in answer)) {

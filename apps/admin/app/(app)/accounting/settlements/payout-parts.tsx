@@ -92,7 +92,7 @@ function BalanceRow({
     <TableRow>
       <RowHead strong={strong}>{label}</RowHead>
       <TableCell>
-        <div className="text-right tabular-nums">
+        <div className="px-2 text-right tabular-nums">
           {movements.toLocaleString("en-US")}
         </div>
       </TableCell>

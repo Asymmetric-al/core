@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import {
   readLivePageVisibility,
   readSafetyWithdrawals,
@@ -85,9 +86,7 @@ export type WebStudioDashboardData = {
   recentFailedCollections: number;
 };
 
-const RECENT_LIMIT = 6;
-const PAGES_TO_CHECK_LIMIT = 6;
-const TAKEN_DOWN_LIMIT = 6;
+const DASHBOARD_ROWS = budgetLimit("studio.dashboardRows");
 
 type LoadArgs = {
   payload: Pick<Payload, "collections" | "count" | "find" | "logger">;
@@ -260,7 +259,7 @@ async function loadPagesToCheck(
       collection: "pages",
       depth: 0,
       draft: true,
-      limit: PAGES_TO_CHECK_LIMIT,
+      limit: DASHBOARD_ROWS,
       pagination: true,
       sort: "-updatedAt",
       where: { id: { in: [...toCheck.keys()] } },
@@ -373,7 +372,7 @@ async function loadTakenDown(
       })
       .sort((a, b) => Number(b.safetyHoldLifted) - Number(a.safetyHoldLifted));
 
-    const listed = items.slice(0, TAKEN_DOWN_LIMIT);
+    const listed = items.slice(0, DASHBOARD_ROWS);
 
     return {
       items: listed,
@@ -406,7 +405,7 @@ async function loadRecent({
           collection: collection.slug,
           depth: 0,
           draft: hasDrafts(payload, collection.slug),
-          limit: RECENT_LIMIT,
+          limit: DASHBOARD_ROWS,
           pagination: false,
           sort: "-updatedAt",
         });
@@ -443,7 +442,7 @@ async function loadRecent({
     items: perCollection
       .flatMap((items) => items ?? [])
       .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt))
-      .slice(0, RECENT_LIMIT),
+      .slice(0, DASHBOARD_ROWS),
     failedCollections: perCollection.filter((items) => items === null).length,
   };
 }

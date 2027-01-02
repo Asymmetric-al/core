@@ -18,6 +18,7 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { Member } from "../issue-2557/real-world";
+import { PROTECTED_NAME_JOINERS, undoing } from "../issue-1133/field-files";
 import { donorMoves, afterDonorMoves } from "../issue-2674/harness";
 import { readStagedGift } from "../issue-2681/postgres-result";
 import {
@@ -549,6 +550,7 @@ describe.skipIf(!ADMIN_URL)(
       const beforeLongPlainKey = randomUUID();
       const afterKey = randomUUID();
 
+      await db.query(undoing(PROTECTED_NAME_JOINERS).map(sqlBody).join("\n"));
       await db.query(sqlBody(ROLLBACK));
 
       const beforeRelease = partnerData.parse(

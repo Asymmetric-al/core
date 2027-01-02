@@ -15,6 +15,7 @@ import {
   accountingChartAnswerSchema,
   designationRecordedSchema,
 } from "@asym/api/admin/accounting/chart-answer";
+import { accountingCloseAnswerSchema } from "@asym/api/admin/accounting/close-answer";
 import { correctionSetupAnswerSchema } from "@asym/api/admin/accounting/corrections-answer";
 import type { CorrectionChoices } from "@asym/api/admin/accounting/corrections-answer";
 import {
@@ -401,6 +402,52 @@ export async function changePeriod(body: PeriodAsked, commandId: string) {
     {
       refused: "Your change to the month wasn’t saved.",
       unknown: `We couldn’t tell whether the month was changed. ${RETRY}`,
+    },
+  );
+}
+
+const CLOSE_ROUTE = `${ROUTE}/close`;
+
+export const closeQueryKey = (legalEntityId: string, periodStart: string) =>
+  [...ACCOUNTING_QUERY_KEY, "close", legalEntityId, periodStart] as const;
+
+export function loadClose(
+  asked: { legalEntityId: string; periodStart: string },
+  signal?: AbortSignal,
+) {
+  return readRoute(
+    () =>
+      ownApiFetch(`${CLOSE_ROUTE}?${new URLSearchParams(asked)}`, { signal }),
+    accountingCloseAnswerSchema,
+    {
+      refused: "What this month still needs couldn’t be read.",
+      unread: "What this month still needs couldn’t be read.",
+    },
+  );
+}
+
+export interface CloseAsked extends Reasoned {
+  periodStart: string;
+  expectedRevision: number;
+  viewSha256: string;
+  confirmed: string[];
+  cards: string[];
+  cardsText: string;
+  exceptions: { accountId: string; reason: string }[];
+}
+
+export async function closeForGood(body: CloseAsked, commandId: string) {
+  await writeRoute(
+    () =>
+      ownApiFetch(CLOSE_ROUTE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, commandId }),
+      }),
+    periodChangedSchema,
+    {
+      refused: "The month wasn’t closed.",
+      unknown: `We couldn’t tell whether the month was closed. ${RETRY}`,
     },
   );
 }

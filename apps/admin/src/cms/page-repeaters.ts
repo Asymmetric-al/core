@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { hasVisibleText } from "@asym/database/cms-text";
 import { codePointCount } from "@asym/lib/cms/public-menu";
 import { resolvePublicCmsCtaHref } from "@asym/lib/cms/public-page";
@@ -91,14 +92,30 @@ const repeaters = z.discriminatedUnion("blockType", [
 const limits = {
   cards: {
     name: "Cards",
-    rows: 12,
-    fields: { title: 120, text: 600, buttonLabel: 120, buttonHref: 2048 },
+    rows: budgetLimit("cards.items"),
+    fields: {
+      title: budgetLimit("cards.titleCharacters"),
+      text: budgetLimit("cards.textCharacters"),
+      buttonLabel: budgetLimit("cards.linkLabelCharacters"),
+      buttonHref: budgetLimit("cards.linkAddressCharacters"),
+    },
   },
-  faq: { name: "FAQ", rows: 30, fields: { question: 300, answer: 2000 } },
+  faq: {
+    name: "FAQ",
+    rows: budgetLimit("faq.items"),
+    fields: {
+      question: budgetLimit("faq.questionCharacters"),
+      answer: budgetLimit("faq.answerCharacters"),
+    },
+  },
   "impact-stats": {
     name: "Impact statistics",
-    rows: 8,
-    fields: { label: 120, value: 40, description: 300 },
+    rows: budgetLimit("impactStats.items"),
+    fields: {
+      label: budgetLimit("impactStats.labelCharacters"),
+      value: budgetLimit("impactStats.valueCharacters"),
+      description: budgetLimit("impactStats.descriptionCharacters"),
+    },
   },
 };
 
@@ -181,8 +198,8 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
   }
 
   for (const [field, max] of [
-    ["heading", 120],
-    ["introduction", 300],
+    ["heading", budgetLimit("section.headingCharacters")],
+    ["introduction", budgetLimit("section.introductionCharacters")],
   ] as const) {
     if (size(block[field]) > Math.max(max, size(previous?.[field]))) {
       return {

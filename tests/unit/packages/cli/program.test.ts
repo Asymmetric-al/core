@@ -109,6 +109,7 @@ describe("AL-2898: what the asym command line says about itself", () => {
       giftsWithoutTerms: /gifts.*included in giftsNotReleased/i,
       sharedCostMonths: /months/i,
       feesNotReleased: /processing fees.*waiting for release.*absent/i,
+      payoutsNotReleased: /payout steps.*waiting for release/i,
       activityLocation: /abroad/i,
     };
 
