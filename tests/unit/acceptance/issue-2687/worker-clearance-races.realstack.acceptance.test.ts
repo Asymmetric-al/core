@@ -172,52 +172,88 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses a reveal whose emergency grant runs out between the access check and the identity read", async () => {
       const one = clearanceCalls(first, id);
       const two = clearanceCalls(second, id);
+      const holder = await backendPid(observer);
       await first.query("begin");
 
       const grant = grantId(
         await one.must(one.people.finance, one.emergency(id.pV)),
       );
 
-      await first.query(
-        `update authz.identity_access_grants
-            set requested_at = requested_at - left_out, decided_at = decided_at - left_out,
-                granted_at = granted_at - left_out, expires_at = expires_at - left_out
-           from (select interval '24 hours' - interval '3 seconds' as left_out) as shift
-          where id = $1`,
-        [grant],
-      );
       await first.query("commit");
 
-      await observer.query("begin");
-      await observer.query(
-        "lock table private.party_restricted in access exclusive mode",
-      );
-      await second.query("begin");
-      const opening = two.reveal(two.people.finance, id.pV);
+      const attempt = async (seconds: number) => {
+        await observer.query("begin");
 
-      const expireWhilePaused = async () => {
         try {
-          await waitsOn(observer, waiter, await backendPid(observer));
           await observer.query(
-            `select pg_catalog.pg_sleep_until(expires_at + interval '50 milliseconds')
-               from authz.identity_access_grants where id = $1`,
-            [grant],
+            "lock table private.party_restricted in access exclusive mode",
           );
-        } finally {
-          await observer.query("commit");
+          await second.query("begin");
+          await first.query("begin");
+          await first.query(
+            `update authz.identity_access_grants
+                set requested_at = requested_at - delta.shift,
+                    decided_at = decided_at - delta.shift,
+                    granted_at = granted_at - delta.shift,
+                    expires_at = expires_at - delta.shift
+               from (
+                 select expires_at - (pg_catalog.clock_timestamp() + pg_catalog.make_interval(secs => $2)) as shift
+                   from authz.identity_access_grants
+                  where id = $1
+               ) as delta
+              where id = $1`,
+            [grant, seconds],
+          );
+          await first.query("commit");
+
+          const opening = two.reveal(two.people.finance, id.pV);
+          let outcome: "waiting" | "settled" = "settled";
+
+          try {
+            outcome = await waitsOrSettles(observer, opening, waiter, holder);
+
+            if (outcome === "waiting") {
+              await observer.query(
+                `select pg_catalog.pg_sleep_until(expires_at + interval '50 milliseconds')
+                   from authz.identity_access_grants where id = $1`,
+                [grant],
+              );
+            }
+          } finally {
+            await observer.query("commit");
+          }
+
+          const late = await opening;
+          await second.query("commit");
+
+          return { outcome, late };
+        } catch (error) {
+          await first.query("rollback").catch(() => undefined);
+          await observer.query("rollback").catch(() => undefined);
+          await second.query("rollback").catch(() => undefined);
+          throw error;
         }
       };
 
-      await expireWhilePaused();
-      const late = await opening;
-      await second.query("commit");
+      let result: Awaited<ReturnType<typeof attempt>> | null = null;
+
+      for (const seconds of [3, 6, 12]) {
+        const tried = await attempt(seconds);
+
+        if (tried.outcome === "waiting") {
+          result = tried;
+          break;
+        }
+      }
+
+      expect(result?.outcome).toBe("waiting");
+      expect(result?.late.code).toBe("42501");
 
       const reads = await observer.query(
         "select 1 from private.sensitive_read_audit where grant_id=$1",
         [grant],
       );
 
-      expect(late.code).toBe("42501");
       expect(reads.rowCount).toBe(0);
     });
 
