@@ -471,7 +471,15 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           onboarding_enabled: true,
           tenant_status: "active",
           home_primary_domain: null,
-          sites: [],
+          sites: [
+            {
+              id: "00000000-0000-4000-8000-00000000c0c2",
+              name: "Org B Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ],
           attempts: [],
           domains: [],
           omitted_rows: { domains: 0, attempts: 0 },
@@ -568,6 +576,265 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     await view.findByText("Enter the complete organization ID.");
     expect(view.queryByText("Organization not found.")).toBeNull();
     expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("N7: says that a fenced name is no longer served and offers no check of it", async () => {
+    send.mockImplementation(async () =>
+      jsonResponse({
+        onboarding_enabled: true,
+        tenant_status: "active",
+        home_primary_domain: null,
+        sites: [],
+        attempts: [],
+        domains: [
+          {
+            host: "lost.hope-missions.org",
+            generation: 80,
+            site_id: null,
+            surfaces: ["website"],
+            expected_project: "donor",
+            state: "fenced",
+            is_home: false,
+            control_proved_at: "2026-12-01T00:00:00Z",
+            attached_at: "2026-12-01T00:01:00Z",
+            routing_proved_at: "2026-12-01T00:02:00Z",
+            https_proved_at: "2026-12-01T00:03:00Z",
+            sign_in_ready_at: "2026-12-01T00:04:00Z",
+            activation_proved_at: "2026-12-01T00:05:00Z",
+            claim_attempt_id: null,
+            pointing: { visible: false, records: [] },
+            reviewUrl: null,
+          },
+        ],
+        omitted_rows: { domains: 0, attempts: 0 },
+      }),
+    );
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    await view.findByText(/core no longer serves this name/i);
+    expect(view.getByText("fenced")).toBeTruthy();
+    expect(view.queryByRole("button", { name: /check proofs/i })).toBeNull();
+  });
+
+  const SITE_B = "00000000-0000-4000-8000-00000000c0c2";
+
+  const site = (id: string, name: string, isDefault: boolean) => ({
+    id,
+    name,
+    is_default: isDefault,
+    status: "active",
+    primary_domain: null,
+  });
+
+  const named = (host: string, siteId: string, state: string) => ({
+    host,
+    generation: 80,
+    site_id: siteId,
+    surfaces: ["website"],
+    expected_project: "donor",
+    state,
+    is_home: false,
+    control_proved_at: "2026-12-01T00:00:00Z",
+    attached_at: "2026-12-01T00:01:00Z",
+    routing_proved_at: null,
+    https_proved_at: null,
+    sign_in_ready_at: null,
+    activation_proved_at: null,
+    claim_attempt_id: null,
+    pointing: { visible: false, records: [] },
+    reviewUrl: null,
+  });
+
+  const pendingFor = (host: string, siteId: string) => ({
+    id: ATTEMPT_A,
+    environment: "production",
+    host,
+    site_id: siteId,
+    surfaces: ["website"],
+    expected_project: "donor",
+    challenge_record_name: `_asym-verify.${host}`,
+    challenge_token: `asym-verify=${"a".repeat(64)}`,
+    attempt_status: "pending",
+    last_checked_at: null,
+    expires_at: "2099-01-01T00:00:00Z",
+    created_at: "2026-12-01T00:00:00Z",
+  });
+
+  async function loadDomains(
+    domains: ReturnType<typeof named>[],
+    options: {
+      sites?: ReturnType<typeof site>[];
+      attempts?: ReturnType<typeof pendingFor>[];
+      omittedDomains?: number;
+    } = {},
+  ) {
+    send.mockImplementation(async (_url, init) =>
+      init.method === "POST"
+        ? jsonResponse({}, 500)
+        : jsonResponse({
+            onboarding_enabled: true,
+            tenant_status: "active",
+            home_primary_domain: null,
+            sites: options.sites ?? [
+              site(SITE_A, "Main Site", true),
+              site(SITE_B, "Second Site", false),
+            ],
+            attempts: options.attempts ?? [],
+            domains,
+            omitted_rows: {
+              domains: options.omittedDomains ?? 0,
+              attempts: 0,
+            },
+          }),
+    );
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByText(domains[0]?.host ?? "");
+
+    return view;
+  }
+
+  it.each([
+    ["the only Site", [named("lost.hope-missions.org", SITE_A, "fenced")]],
+    [
+      "one Site while another still serves",
+      [
+        named("lost.hope-missions.org", SITE_B, "fenced"),
+        named("live.hope-missions.org", SITE_A, "active"),
+      ],
+    ],
+  ])(
+    "N7: starts a successor for the Site that lost its name: %s",
+    async (_, domains) => {
+      const view = await loadDomains(domains);
+
+      view.getByText(/start successor domain verification/i);
+      fireEvent.change(view.getByLabelText(/successor host/i), {
+        target: { value: "next.hope-missions.org" },
+      });
+      fireEvent.change(view.getByLabelText(/^reason$/i), {
+        target: { value: "The old name lapsed" },
+      });
+      fireEvent.click(
+        view.getByRole("button", { name: /start successor challenge/i }),
+      );
+
+      await waitFor(() => {
+        const post = send.mock.calls.find(([, init]) => init.method === "POST");
+        assert(post);
+        expect(post[0]).toBe("/api/operator/domains");
+        expect(JSON.parse(z.string().parse(post[1].body))).toMatchObject({
+          host: "next.hope-missions.org",
+          siteId: domains[0]?.site_id,
+        });
+      });
+    },
+  );
+
+  it.each(["claimed", "ready", "active"])(
+    "N7: offers no successor while the Site also has a %s name",
+    async (state) => {
+      const view = await loadDomains([
+        named("lost.hope-missions.org", SITE_A, "fenced"),
+        named("next.hope-missions.org", SITE_A, state),
+      ]);
+
+      expect(
+        view.queryByRole("button", { name: /start .* challenge/i }),
+      ).toBeNull();
+    },
+  );
+
+  it("N7: lets the operator recover a second lost Site while the first has a pending successor", async () => {
+    const SITE_C = "00000000-0000-4000-8000-00000000c0c3";
+
+    const view = await loadDomains(
+      [
+        named("lost-a.hope-missions.org", SITE_A, "fenced"),
+        named("lost-b.hope-missions.org", SITE_B, "fenced"),
+        named("lost-c.hope-missions.org", SITE_C, "fenced"),
+      ],
+      {
+        sites: [
+          site(SITE_A, "Main Site", true),
+          site(SITE_B, "Second Site", false),
+          { ...site(SITE_C, "Closed Site", false), status: "inactive" },
+        ],
+        attempts: [pendingFor("next-a.hope-missions.org", SITE_A)],
+      },
+    );
+
+    view.getByText("Start successor domain verification for Main Site");
+    fireEvent.click(view.getByRole("combobox", { name: "Site" }));
+    expect(
+      view.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["Main Site", "Second Site"]);
+
+    const second = view.getByRole("option", { name: "Second Site" });
+    fireEvent.pointerDown(second, { pointerType: "mouse" });
+    fireEvent.click(second);
+
+    await view.findByText(
+      "Start successor domain verification for Second Site",
+    );
+    fireEvent.change(view.getByLabelText(/successor host/i), {
+      target: { value: "next-b.hope-missions.org" },
+    });
+    fireEvent.change(view.getByLabelText(/^reason$/i), {
+      target: { value: "The old name lapsed" },
+    });
+    send.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.click(
+      view.getByRole("button", { name: /start successor challenge/i }),
+    );
+
+    await view.findByText("The challenge may have been started");
+    const post = send.mock.calls.find(([, init]) => init.method === "POST");
+    assert(post);
+    expect(JSON.parse(z.string().parse(post[1].body))).toMatchObject({
+      host: "next-b.hope-missions.org",
+      siteId: SITE_B,
+    });
+  });
+
+  it("N7: offers no Site whose lost name belongs to an inactive Site", async () => {
+    const view = await loadDomains(
+      [
+        named("live.hope-missions.org", SITE_A, "active"),
+        named("lost.hope-missions.org", SITE_B, "fenced"),
+      ],
+      {
+        sites: [
+          site(SITE_A, "Main Site", true),
+          { ...site(SITE_B, "Closed Site", false), status: "inactive" },
+        ],
+      },
+    );
+
+    expect(
+      view.queryByRole("button", { name: /start .* challenge/i }),
+    ).toBeNull();
+  });
+
+  it("N7: offers no Site as lost while an omitted record could be its live name", async () => {
+    const view = await loadDomains(
+      [named("lost.hope-missions.org", SITE_A, "fenced")],
+      { omittedDomains: 1 },
+    );
+
+    view.getByText(/can.t tell which Sites need a new name/i);
+    expect(
+      view.queryByRole("button", { name: /start .* challenge/i }),
+    ).toBeNull();
   });
 
   it("G4: renders valid admin and missionary project domains read-only without operator action buttons", async () => {

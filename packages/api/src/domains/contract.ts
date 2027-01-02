@@ -2,12 +2,14 @@ import type { Json, JsonObject, RpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { expectedPointingRecords } from "./host-validator";
+import { expectedPointingRecords, isBlankDomainReason } from "./host-validator";
 import {
   domainAttemptRecordSchema,
   domainEnvironmentSchema,
+  domainFenceKindSchema,
   domainRecordSchema,
   operatorSiteSummarySchema,
+  ownFenceKindSchema,
   uuidSchema,
 } from "./records";
 import type {
@@ -231,6 +233,50 @@ export const adminActivateDomainBodySchema = z.object({
   host: z.string().min(1).max(300),
 });
 
+const claimedNameSchema = z.object({
+  host: z.string().trim().min(1).max(300),
+  generation: z.coerce.number().int().positive(),
+});
+
+const reasonSchema = z
+  .string()
+  .max(500)
+  .refine((reason) => !isBlankDomainReason(reason));
+
+export const adminFenceBodySchema = claimedNameSchema.extend({
+  kind: ownFenceKindSchema,
+  reason: reasonSchema,
+});
+
+export const operatorFenceBodySchema = claimedNameSchema.extend({
+  tenantId: uuidSchema,
+  kind: domainFenceKindSchema,
+  reason: reasonSchema,
+});
+
+export const operatorReleaseBodySchema = claimedNameSchema.extend({
+  tenantId: uuidSchema,
+  reason: reasonSchema,
+});
+
+const replacePrimarySchema = claimedNameSchema.extend({
+  siteId: uuidSchema,
+  oldHost: z.string().trim().min(1).max(300).nullable(),
+  fenceOldAs: ownFenceKindSchema.nullable(),
+});
+
+export const adminReplacePrimaryBodySchema = replacePrimarySchema
+  .extend({ reason: reasonSchema.nullable().optional().default(null) })
+  .refine(
+    (body) =>
+      body.fenceOldAs === null ||
+      (body.oldHost !== null && body.reason !== null),
+  );
+
+export const operatorReplacePrimaryBodySchema = replacePrimarySchema
+  .extend({ tenantId: uuidSchema, reason: reasonSchema })
+  .refine((body) => body.fenceOldAs === null || body.oldHost !== null);
+
 export const operatorStartFirstBodySchema = z.object({
   tenantId: uuidSchema,
   host: z.string().min(1).max(300),
@@ -262,9 +308,10 @@ export function decorateDomainView(domain: DomainRecord): DecoratedDomainView {
 
   const isDonorFront = publicDomain.expected_project === "donor";
   const attached = publicDomain.attached_at !== null;
+  const fenced = publicDomain.state === "fenced";
 
   const pointing =
-    isDonorFront && attached
+    isDonorFront && attached && !fenced
       ? { visible: true, records: expectedPointingRecords(publicDomain.host) }
       : { visible: false, records: [] };
 

@@ -20,6 +20,14 @@ export const domainEnvironmentSchema = z.enum(DOMAIN_ENVIRONMENTS);
 export const domainExpectedProjectSchema = z.enum(DOMAIN_EXPECTED_PROJECTS);
 export const uuidSchema = z.guid();
 
+export const ownFenceKindSchema = z.enum(["replacement", "loss"]);
+
+export const domainFenceKindSchema = z.enum([
+  ...ownFenceKindSchema.options,
+  "stranger_control",
+  "operator",
+]);
+
 export const omittedRowsSchema = z.object({
   domains: z.number().int().nonnegative(),
   attempts: z.number().int().nonnegative(),
@@ -44,7 +52,7 @@ export const domainRecordSchema = z.object({
   site_id: uuidSchema.nullable(),
   surfaces: z.array(domainSurfaceSchema),
   expected_project: domainExpectedProjectSchema,
-  state: z.enum(["claimed", "ready", "active"]),
+  state: z.enum(["claimed", "ready", "active", "fenced"]),
   is_home: z.boolean(),
   control_proved_at: z.string(),
   attached_at: z.string().nullable(),
@@ -54,6 +62,10 @@ export const domainRecordSchema = z.object({
   sign_in_ready_at: z.string().nullable(),
   refusals_check: refusalsCheckSchema,
   activation_proved_at: z.string().nullable(),
+  fenced_at: z.string().nullable().optional().default(null),
+  fenced_by: uuidSchema.nullable().optional().default(null),
+  fenced_kind: domainFenceKindSchema.nullable().optional().default(null),
+  fenced_reason: z.string().nullable().optional().default(null),
   claim_attempt_id: uuidSchema.nullable().optional(),
   claim_challenge_record_name: z.string().nullable().optional().default(null),
   claim_challenge_sha256: z

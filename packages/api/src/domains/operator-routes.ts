@@ -9,6 +9,9 @@ import {
   homeDesignationClosed,
   operatorAttachBodySchema,
   operatorCheckBodySchema,
+  operatorFenceBodySchema,
+  operatorReleaseBodySchema,
+  operatorReplacePrimaryBodySchema,
   operatorStartFirstBodySchema,
   parseJsonBody,
   parseOperatorOnboardingPayload,
@@ -19,6 +22,7 @@ import {
   normalizeDomainHost,
   validateDomainHostForOnboarding,
 } from "./host-validator";
+import { releaseFencedDomain } from "./lifecycle-service";
 import {
   verifyAndClaimAttempt,
   verifyAndRecordLiveProofs,
@@ -29,6 +33,7 @@ import {
 } from "./operator-answers";
 import { createDefaultDomainOnboardingPorts } from "./ports";
 import type { DomainOnboardingPorts } from "./ports";
+import { replaceSitePrimary } from "./primary-replacement";
 import { withOperatorOperation } from "../shared/with-operator-operation";
 
 import type {
@@ -47,6 +52,9 @@ export interface OperatorDomainRouteHandlers {
   attachPOST: OperatorRouteHandler;
   checkPOST: OperatorRouteHandler;
   designateFirstHomePOST: OperatorRouteHandler;
+  fencePOST: OperatorRouteHandler;
+  replacePOST: OperatorRouteHandler;
+  releasePOST: OperatorRouteHandler;
 }
 
 function mapOperatorCommandError(
@@ -518,12 +526,160 @@ export function createOperatorDomainRouteHandlers(options?: {
     { getEnv },
   );
 
+  const fencePOST = withOperatorOperation(
+    async ({ request, sessionClient, requestId }) => {
+      const body = await parseJsonBody(
+        request,
+        operatorFenceBodySchema,
+        requestId,
+      );
+
+      if (!body.ok) {
+        return body.response;
+      }
+
+      const host = normalizeDomainHost(body.data.host);
+
+      if (!host.ok) {
+        return NextResponse.json(
+          { error: host.message, code: host.code, requestId },
+          { status: 400 },
+        );
+      }
+
+      const { data, error } = await sessionClient.rpc(
+        "operator_fence_site_domain",
+        {
+          p_tenant_id: body.data.tenantId,
+          p_host: host.host,
+          p_generation: body.data.generation,
+          p_kind: body.data.kind,
+          p_reason: body.data.reason,
+        },
+      );
+
+      return error
+        ? mapOperatorCommandError(error, requestId)
+        : NextResponse.json(data, { status: 200 });
+    },
+    { getEnv },
+  );
+
+  const replacePOST = withOperatorOperation(
+    async ({ operatorId, request, sessionClient, requestId }) => {
+      const body = await parseJsonBody(
+        request,
+        operatorReplacePrimaryBodySchema,
+        requestId,
+      );
+
+      if (!body.ok) {
+        return body.response;
+      }
+
+      const read = await readOperatorOnboarding(
+        sessionClient,
+        body.data.tenantId,
+        requestId,
+      );
+
+      if (!read.ok) {
+        return read.response;
+      }
+
+      return await replaceSitePrimary({
+        tenantId: body.data.tenantId,
+        onboarding: read.data,
+        body: body.data,
+        actor: { kind: "operator", userId: operatorId, assignmentId: null },
+        ports,
+        env: getEnv(),
+        requestId,
+        command: (args) =>
+          sessionClient.rpc("operator_replace_site_primary_domain", args),
+        mapError: mapOperatorCommandError,
+      });
+    },
+    { getEnv },
+  );
+
+  const releasePOST = withOperatorOperation(
+    async ({ request, sessionClient, requestId }) => {
+      const body = await parseJsonBody(
+        request,
+        operatorReleaseBodySchema,
+        requestId,
+      );
+
+      if (!body.ok) {
+        return body.response;
+      }
+
+      const host = normalizeDomainHost(body.data.host);
+
+      if (!host.ok) {
+        return NextResponse.json(
+          { error: host.message, code: host.code, requestId },
+          { status: 400 },
+        );
+      }
+
+      const read = await readOperatorOnboarding(
+        sessionClient,
+        body.data.tenantId,
+        requestId,
+      );
+
+      if (!read.ok) {
+        return read.response;
+      }
+
+      const domain = read.data.domains.find(
+        (item) =>
+          item.host === host.host && item.generation === body.data.generation,
+      );
+
+      if (!domain) {
+        return mapOperatorCommandError({ code: "P0002" }, requestId);
+      }
+
+      const outcome = await releaseFencedDomain({
+        client: sessionClient,
+        tenantId: body.data.tenantId,
+        domain,
+        reason: body.data.reason,
+        ports,
+        env: getEnv(),
+      });
+
+      if (outcome.ok) {
+        return NextResponse.json(
+          { released: outcome.released },
+          { status: 200 },
+        );
+      }
+
+      if ("commandError" in outcome) {
+        return mapOperatorCommandError(outcome.commandError, requestId);
+      }
+
+      return NextResponse.json(
+        { error: outcome.message, code: outcome.code, requestId },
+        { status: outcome.status },
+      );
+    },
+    { getEnv },
+  );
+
   return {
     readGET,
     startFirstPOST,
     attachPOST,
     checkPOST,
     designateFirstHomePOST,
+    fencePOST,
+    replacePOST,
+    releasePOST,
   };
 }
 
@@ -534,3 +690,6 @@ export const startFirstPOST = defaultHandlers.startFirstPOST;
 export const attachPOST = defaultHandlers.attachPOST;
 export const checkPOST = defaultHandlers.checkPOST;
 export const designateFirstHomePOST = defaultHandlers.designateFirstHomePOST;
+export const fencePOST = defaultHandlers.fencePOST;
+export const replacePOST = defaultHandlers.replacePOST;
+export const releasePOST = defaultHandlers.releasePOST;

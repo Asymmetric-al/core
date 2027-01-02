@@ -108,6 +108,12 @@ describe.skipIf(!ADMIN_URL)(
       ],
       ["the site loses its primary domain", [UNBIND]],
       [
+        "the active domain is fenced",
+        [
+          "UPDATE public.site_domains SET fenced_at = now(), fenced_kind = 'loss', fenced_reason = 'Lapsed' WHERE tenant_id = $1 AND host = $2",
+        ],
+      ],
+      [
         "the active domain is deleted before the site changes",
         [
           "DELETE FROM public.site_domain_proof_evidence WHERE tenant_id = $1 AND host = $2",

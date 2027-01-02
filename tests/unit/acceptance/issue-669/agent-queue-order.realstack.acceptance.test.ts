@@ -50,6 +50,8 @@ const CHANGES_ADDRESS =
   /\b(?:update|delete\s+from|merge\s+into)\s+(?:only\s+)?public\.(?:site_domains|sites)\b|\binsert\s+into\s+public\.(?:site_domains|sites)\b[^;]*?\bdo\s+update\b/i;
 
 const CHANGES_NO_LIVE_ADDRESS = {
+  "platform.release_fenced_site_domain(uuid,text,bigint,text,timestamp with time zone,jsonb)":
+    "deletes only a fenced claim, whose address the fence already took away",
   "platform.record_domain_attachment(uuid,text,text)":
     "records who attached a name; an active name stays active",
   "private.activate_site_domain(uuid,text,uuid,uuid)":
@@ -142,6 +144,31 @@ const AGENT_COMMANDS = {
   "tenant_guard.stop_agent(uuid,uuid,text)": "agent",
   "tenant_guard.stop_all_agents(uuid,text)": "agent",
 } as const satisfies Record<string, keyof typeof QUEUES>;
+
+const ADDRESS_COMMANDS = {
+  "platform.fence_site_domain(uuid,text,bigint,text,text)": "agent",
+  "platform.replace_site_primary_domain(uuid,uuid,text,bigint,text,text,text)":
+    "agent",
+  "tenant_guard.fence_site_domain(uuid,text,bigint,text,text)": "agent",
+  "tenant_guard.replace_site_primary_domain(uuid,uuid,text,bigint,text,text,text)":
+    "agent",
+} as const satisfies Record<string, keyof typeof QUEUES>;
+
+const FENCE_ADDRESS =
+  "private.fence_site_domain(uuid,text,bigint,text,text,uuid,uuid)";
+
+const REPLACE_ADDRESS =
+  "private.replace_site_primary_domain(uuid,uuid,text,bigint,text,text,text,uuid,uuid)";
+
+const TAKES_LIVE_ADDRESS = {
+  [FENCE_ADDRESS]:
+    "fences a live name; takes no queue itself, its callers hold the agent queue",
+  [REPLACE_ADDRESS]:
+    "may fence the old main address; takes no queue itself, its callers hold the agent queue",
+};
+
+const CALLS_TAKES_LIVE_ADDRESS =
+  /\bprivate\.(?:fence_site_domain|replace_site_primary_domain)\s*\(/i;
 
 const LOST_ADDRESS = "private.end_connections_of_lost_address()";
 
@@ -241,6 +268,7 @@ describe.skipIf(!ADMIN_URL)(
         ...QUEUED,
         [CLOSE]: "members",
         ...AGENT_COMMANDS,
+        ...ADDRESS_COMMANDS,
         [END_LIVE]: "agent",
         ...Object.fromEntries(
           CALLERS_OF_LOCK_TENANT.map((name) => [name, "organization"]),
@@ -253,6 +281,7 @@ describe.skipIf(!ADMIN_URL)(
       ...new Set([
         ...Object.keys(QUEUED),
         ...Object.keys(AGENT_COMMANDS),
+        ...Object.keys(ADDRESS_COMMANDS),
         END_LIVE,
         ...CALLERS_OF_LOCK_TENANT,
         "private.lock_tenant(uuid)",
@@ -456,10 +485,42 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("knows every function that changes a Site or its names, and why none of them takes an address away", () => {
+    it("knows every function that changes a Site or its names, and which of them take a live address away", () => {
       expect(named((body) => CHANGES_ADDRESS.test(body))).toEqual(
-        Object.keys(CHANGES_NO_LIVE_ADDRESS).toSorted(),
+        [
+          ...Object.keys(CHANGES_NO_LIVE_ADDRESS),
+          ...Object.keys(TAKES_LIVE_ADDRESS),
+        ].toSorted(),
       );
     });
+
+    it("only the queued commands, and the replacement they run, call a function that takes a live address away", () => {
+      expect(named((body) => CALLS_TAKES_LIVE_ADDRESS.test(body))).toEqual(
+        [...Object.keys(ADDRESS_COMMANDS), REPLACE_ADDRESS].toSorted(),
+      );
+    });
+
+    it.each(Object.keys(ADDRESS_COMMANDS))(
+      "%s holds the agent queue before it takes the address away",
+      (name) => {
+        const body = bodyOf(name);
+        const queue = body.search(QUEUES.agent);
+        expect(queue).toBeGreaterThan(-1);
+        expect(queue).toBeLessThan(body.search(CALLS_TAKES_LIVE_ADDRESS));
+      },
+    );
+
+    it.each(Object.keys(TAKES_LIVE_ADDRESS))(
+      "no request may run %s itself",
+      async (name) => {
+        const { rows } = await db.query(
+          `SELECT role FROM unnest(ARRAY['public', 'anon', 'authenticated', 'service_role']) AS role
+          WHERE has_function_privilege(role, $1::regprocedure, 'EXECUTE')`,
+          [name],
+        );
+
+        expect(rows).toEqual([]);
+      },
+    );
   },
 );

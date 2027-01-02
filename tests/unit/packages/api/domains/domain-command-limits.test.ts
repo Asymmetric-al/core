@@ -86,6 +86,10 @@ function legacyRecord(
     claim_attempt_id: null,
     claim_challenge_record_name: null,
     claim_challenge_sha256: null,
+    fenced_at: null,
+    fenced_by: null,
+    fenced_kind: null,
+    fenced_reason: null,
   };
 }
 

@@ -179,6 +179,7 @@ BEGIN
     WHEN 'public.parties.merged_into_party_id' THEN 'party_kind = coalesce(party_kind, ''person''), party_kind_source = coalesce(party_kind_source, ''staff'')'
     WHEN 'public.posted_gift_lines.missionary_id' THEN 'fund_id = NULL'
     WHEN 'public.publish_intents.ministry_assignment_id' THEN 'subject_kind = ''missionary'', fund_id = NULL'
+    WHEN 'public.site_domains.fenced_by' THEN 'fenced_at = now(), fenced_kind = ''loss'', fenced_reason = ''reviewed'''
     WHEN 'public.site_domain_verification_attempts.started_assignment_id' THEN 'started_by_kind = ''human'''
     WHEN 'public.site_domain_verification_attempts.last_checked_assignment_id' THEN 'last_checked_by_kind = ''human'''
     WHEN 'public.staged_gift_allocations.missionary_id' THEN 'fund_id = NULL'

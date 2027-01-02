@@ -196,11 +196,39 @@ package and returns to the owner.
       provider confirms removal. (Under item 61, organization-owned names carry
       no sign-in or session cookie, so per-host session tracking, session
       revocation and password reset under ruling 10 no longer apply.)
-- [ ] 9.2 Public website recovery after domain loss: operator-started successor
+      Shipped by migration `20270357366970`. A fence marks one generation
+      `fenced` for good, clears the Site's primary name and stops public
+      serving at once, because `state` itself says `fenced` and every reader of
+      `ready` or `active` therefore refuses it. The claim stays. Staff fence
+      for `loss` or `replacement` with fresh proof; an operator also for
+      `stranger_control` or `operator`. Only an operator releases, after DNS no
+      longer points to Core or its hosting and the hosting read-back answers
+      `not_attached`. The DNS check follows every CNAME hop and compares each
+      name with Core's and Vercel's names and each address with every network
+      registered to Vercel. A failed lookup, a CNAME loop, a chain of more than
+      ten hops, an attached name, an unavailable provider and an operator's own
+      record (`manual_operator_record`) all refuse and leave the name fenced.
+      Generations never repeat and the evidence stays.
+      Implemented and verified locally only: two organizations on disposable
+      Postgres, and fakes for DNS and the provider. This item stays unchecked
+      until a real Vercel read-back port that checks every Core project replaces
+      `manual_operator_record`, and a release is verified against live DNS and
+      Vercel. Until then no name can be released in production.
+- [x] 9.2 Public website recovery after domain loss: operator-started successor
       website name and an optional spare website name. (Under item 61, donor,
       staff and missionary accounts stay on Core's own names and are not locked
       out by losing a tenant-owned domain, superseding ruling 11's home-loss
       account recovery.)
+      Shipped by the same migration. A Site can hold a proved spare name while
+      its primary keeps serving. `replace_site_primary_domain` moves the primary
+      to a `ready` or `active` name of the same Site in one transaction,
+      activates it when it is `ready`, and fences the old name there when asked.
+      An operator starts the successor of a Site that had a primary with
+      `start_first_domain_verification`, which needed no change, and cuts over
+      with the operator form of the same command. The operator panel offers that
+      start for a Site whose only names are fenced. Verified locally, as 9.1 is.
+      Fence, replace and release stay API-only; no screen has buttons for them
+      yet.
 
 ## 10. N8: release
 

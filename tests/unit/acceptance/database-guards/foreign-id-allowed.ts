@@ -311,6 +311,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.eve_retention_list_expired_notifications(integer)",
       "platform.eve_retention_list_expired_records(integer)",
       "platform.eve_retention_release_artifact(uuid, timestamp with time zone)",
+      "platform.fence_site_domain(uuid, text, bigint, text, text)",
       "platform.grant_eve_launch_permission(uuid, uuid, text, boolean, text)",
       "platform.imports_sweep_settings()",
       "platform.imports_switches(uuid)",
@@ -327,6 +328,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.record_domain_attachment(uuid, text, text)",
       "platform.record_global_imports_gate_evidence(text, text, text)",
       "platform.record_imports_gate_evidence(uuid, text, text, text)",
+      "platform.release_fenced_site_domain(uuid, text, bigint, text, timestamp with time zone, jsonb)",
+      "platform.replace_site_primary_domain(uuid, uuid, text, bigint, text, text, text)",
       "platform.review_eve_launch_manifest(uuid, uuid, text, text, text)",
       "platform.rollback_eve_model_policy(uuid, uuid, uuid)",
       "platform.set_eve_kill_switch(uuid, text, boolean, bigint, uuid, text)",
@@ -346,7 +349,10 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.imports_switches(uuid)",
       "public.issue_admin_invitation(uuid, text, text, text)",
       "public.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
+      "public.operator_fence_site_domain(uuid, text, bigint, text, text)",
       "public.operator_handoff_target(uuid, uuid, text, text)",
+      "public.operator_replace_site_primary_domain(uuid, uuid, text, bigint, text, text, text)",
+      "public.release_fenced_site_domain(uuid, text, bigint, text, timestamp with time zone, jsonb)",
       "public.platform_activate_eve_model_policy(uuid, uuid, uuid, uuid)",
       "public.platform_apply_eve_model_budget_override(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
       "public.platform_create_eve_model_policy_draft(uuid, jsonb, text, uuid)",
@@ -413,6 +419,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     [
       "public.activate_domain(uuid, text)",
       "tenant_guard.activate_domain(uuid, text)",
+    ],
+  ],
+  [
+    "Refused after finding the caller's Site and domain: the domain is already its primary",
+    [
+      "public.replace_site_primary_domain(uuid, uuid, text, bigint, text, text, text)",
+      "tenant_guard.replace_site_primary_domain(uuid, uuid, text, bigint, text, text, text)",
     ],
   ],
   [

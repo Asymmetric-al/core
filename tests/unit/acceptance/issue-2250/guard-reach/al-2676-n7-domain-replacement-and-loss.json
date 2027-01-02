@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2676 N7: staff with sites.manage and a fresh proof fence their own website name and move a Site's primary name through two postgres-owned definers, private.fence_site_domain and private.replace_site_primary_domain, so public.site_domains and its evidence stay owner-only. Each takes the entered organization and acts on that organization's rows alone"
+  ],
+  "entries": [
+    "private.fence_site_domain(uuid,text,bigint,text,text,uuid,uuid) EXECUTE",
+    "private.replace_site_primary_domain(uuid,uuid,text,bigint,text,text,text,uuid,uuid) EXECUTE"
+  ]
+}
