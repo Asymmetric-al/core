@@ -40,6 +40,7 @@ import { commitOf, graphFrom } from "./missionary-gifts-harness";
 import { givingKit } from "./openings-harness";
 import { faultsIn } from "./restore-check-harness";
 import { reference } from "./settle-message-harness";
+import { waitingMoney } from "./settle-money-harness";
 
 const GIVEN = dayIn(-3, 10);
 
@@ -113,6 +114,23 @@ describe.skipIf(!ADMIN_URL)(
       await expect(balancesOf(db, org)).resolves.toStrictEqual([]);
       await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
     };
+
+    it("clears the excess once when more of the same loss falls on the gift and the donor wins later", () =>
+      inTx(db, async () => {
+        const { org, gift, refund, dispute } = await lostAfterARefund();
+        await releaseRefunds(db, org);
+        await expect(waitingMoney(db, org)).resolves.toStrictEqual([
+          ["excess", -REFUND, null],
+        ]);
+        await refundFailed(db, org, gift, REFUND, FAILED, refund);
+        await releaseRefunds(db, org);
+        await expect(waitingMoney(db, org)).resolves.toStrictEqual([]);
+        await nothingLeft(org, gift);
+        await win(org, gift, dispute);
+        await releaseRefunds(db, org);
+        await expect(waitingMoney(db, org)).resolves.toStrictEqual([]);
+        await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
+      }));
 
     it("books the failed refund and then the later part, in one release", () =>
       inTx(db, async () => {

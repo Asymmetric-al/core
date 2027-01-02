@@ -20,6 +20,7 @@ import { Day, useDayName } from "./moment";
 import { payoutName } from "./payout-release-words";
 import { HAPPENED_BRIEFLY, REFUND_NAMES } from "./refund-words";
 import { fundsOf, giftsInWords, inMoney, lineInWords } from "./release-words";
+import { moneySize, settledName } from "./settle-money-words";
 import { ReadingStatus, useEntry } from "./use-entries";
 
 import type { ReleasedCost } from "@asym/api/admin/accounting/processor-costs";
@@ -28,6 +29,7 @@ import type {
   RecordedLine,
   ReleasedRefund,
 } from "@asym/api/admin/accounting/releases-answer";
+import type { ReleasedMoney } from "@asym/api/admin/accounting/settle-money-facts";
 
 export interface ListedGift {
   postedGiftId: string;
@@ -340,6 +342,43 @@ export function PayoutEntries({
               </>
             )}
             {payout.byHand ? ", with the funds a person gave" : null}
+          </ReleaseEntry>
+        );
+      })}
+    </Entries>
+  );
+}
+
+export function MoneyEntries({
+  legalEntityId,
+  sequence,
+  money,
+}: {
+  legalEntityId: string;
+  sequence: number;
+  money: readonly ReleasedMoney[];
+}) {
+  const dayName = useDayName();
+
+  return (
+    <Entries count={money.length} sequence={sequence} oneForEach="decision">
+      {money.map((one) => {
+        const { dates, entryId } = one;
+        const says = `${settledName(one)}: ${moneySize(one)}`;
+
+        return (
+          <ReleaseEntry
+            key={entryId}
+            legalEntityId={legalEntityId}
+            entryId={entryId}
+            label={`${dayName(dates.happenedOn)}, ${says}`}
+          >
+            {says}, <Day on={dates.happenedOn} />
+            {dates.accountingDate === dates.happenedOn ? null : (
+              <>
+                , in the books <Day on={dates.accountingDate} />
+              </>
+            )}
           </ReleaseEntry>
         );
       })}

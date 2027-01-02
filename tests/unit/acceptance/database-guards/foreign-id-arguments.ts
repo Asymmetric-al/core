@@ -430,6 +430,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
       "public.posted_gifts",
+    "settle_processor_money.review_sha256":
+      "private.accounting_releases:review_sha256",
     "settle_payout.review_sha256": "private.accounting_releases:review_sha256",
     "read_accounting_entries.after_entry_id": "private.accounting_entries",
     "read_accounting_entries.chart_entry_id":
@@ -553,6 +555,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
     "create_accounting_release.command_id":
+      "private.accounting_releases:command_id",
+    "settle_processor_money.command_id":
       "private.accounting_releases:command_id",
     "settle_payout.command_id": "private.accounting_releases:command_id",
     "create_field_support_assignment.command_id":

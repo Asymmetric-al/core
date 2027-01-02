@@ -1202,6 +1202,12 @@ const SERVES_NO_WORKER_NAME = {
     "entry IDs or refusal reasons, without names (AL-3702)",
   "tenant_guard.read_fund_loans(uuid,uuid)":
     "loan amounts, dates and fund names. Lenders and borrowers exclude missionary funds (funds_missionary_kind_check)",
+  "tenant_guard.read_money_to_settle(uuid,uuid)":
+    "processor movements, settlement decisions and accounting totals by fund, without a worker name (AL-3702)",
+  "tenant_guard.preview_settled_money(uuid,uuid,jsonb)":
+    "the amount, chosen account and proposed posting for a processor movement, without a worker name (AL-3702)",
+  "tenant_guard.settle_processor_money(uuid,uuid,jsonb,text,text,uuid,uuid)":
+    "release ID and sequence or the reason the movement could not be booked (AL-3702)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":

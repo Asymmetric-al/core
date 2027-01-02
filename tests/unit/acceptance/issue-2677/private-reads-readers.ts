@@ -666,8 +666,12 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the payment processor's costs that can go into a legal entity's books and why the others can't, by date, amount and the processor's IDs, never a donor's name",
   read_accounting_payout_review:
     "the payment processor's payouts that can go into a legal entity's books and why the others can't, by date, amount and the processor's IDs, what each fund has in them, and the label and last digits of the bank account, never a donor's or a missionary's name",
+  preview_settled_money:
+    "where a person says that money at the payment processor belongs, with what its entry would hold and why it would be refused, never a gift; it stores nothing",
   preview_settled_payout:
     "whose money a person says a payout of the payment processor is, with what its entry would hold and why it would be refused, never a gift; it stores nothing",
+  read_money_to_settle:
+    "the money at the payment processor that a person has to decide about, what somebody already decided and what is still open with the processor, by date, amount and contribution ID, never a donor's or a worker's name",
   read_accounting_refund_review:
     "the refunds, failed refunds and steps of disputes that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, and which funds have a donor restriction left short, never a donor's or a worker's name",
   read_accounting_release:
@@ -838,6 +842,8 @@ export const CHANGES_SOMETHING = {
   import_bank_statement: "adds the rows of a bank statement",
   link_payout_destination:
     "says which bank account the payment processor's payouts to one destination go to",
+  settle_processor_money:
+    "books money at the payment processor that no gift explains where a person says it belongs, or takes such an entry back, once",
   settle_payout:
     "books a payout of the payment processor with each fund's share that a person says, or takes such an entry back, once",
   link_bank_ledger:

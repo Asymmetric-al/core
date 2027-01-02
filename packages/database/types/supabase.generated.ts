@@ -26255,6 +26255,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_settled_money: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_money: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       preview_settled_payout: {
         Args: {
           p_legal_entity_id: string | null;
@@ -26943,6 +26951,10 @@ export type Database = {
           p_expected_tenant_id: string;
           p_invitation_id: string | null;
         };
+        Returns: Json;
+      };
+      read_money_to_settle: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_named_entry_choices: {
@@ -29295,6 +29307,18 @@ export type Database = {
           p_correlation_id: string | null;
           p_legal_entity_id: string | null;
           p_payout: Json | null;
+          p_reason: string | null;
+          p_review_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      settle_processor_money: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_money: Json | null;
           p_reason: string | null;
           p_review_sha256: string | null;
           p_tenant_id: string;

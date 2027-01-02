@@ -15,6 +15,7 @@ import { NAMED_WORDS_LIMIT, namedFactSchema } from "./named-facts";
 import { ACCOUNT_ROLES, nativeChoicesSchema } from "./native-choices";
 import { COST_EVENTS, costOfEntrySchema } from "./processor-costs";
 import { BOOKED_PAYOUT_EVENTS, payoutOfEntrySchema } from "./processor-payouts";
+import { MONEY_EVENTS, moneyOfEntrySchema } from "./settle-money-facts";
 import { restrictionKeySchema } from "./terms-answer";
 
 export const ENTRY_KINDS = ["ordinary", "adjusting", "reconciling"] as const;
@@ -134,18 +135,24 @@ const entrySource = z
       ...REFUND_EVENTS,
       ...COST_EVENTS,
       ...BOOKED_PAYOUT_EVENTS,
+      ...MONEY_EVENTS,
     ]),
     ...releasedGift.shape,
     giftEntryId: z.string().nullable(),
     returnsEntryId: z.string().nullable(),
     cost: costOfEntrySchema.nullable().default(null),
     payout: payoutOfEntrySchema.nullable().default(null),
+    money: moneyOfEntrySchema.nullable().default(null),
     dates: refundDatesSchema.nullable(),
     dispute: z
       .object({ disputed: cents, ofTheGift: cents, aboveTheGift: cents })
       .nullable()
       .default(null),
   })
+  .refine(
+    ({ event, money }) =>
+      MONEY_EVENTS.some((kind) => kind === event) === (money !== null),
+  )
   .or(
     releasedGift.transform((gift) => ({
       ...gift,
@@ -154,6 +161,7 @@ const entrySource = z
       returnsEntryId: null,
       cost: null,
       payout: null,
+      money: null,
       dates: null,
       dispute: null,
     })),

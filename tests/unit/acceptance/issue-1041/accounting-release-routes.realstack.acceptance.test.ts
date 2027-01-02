@@ -173,6 +173,7 @@ describe.skipIf(!ADMIN_URL)(
             "contributionId",
             "state",
             "reason",
+            "inTheWay",
             "date",
             "amount",
             "currency",

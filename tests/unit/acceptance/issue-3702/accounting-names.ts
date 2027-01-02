@@ -18,6 +18,7 @@ const ACCOUNTING_NAME = new RegExp(
     "processor_(?:money|payout)",
     "(?:close|keep|read|settled?)_payout",
     "payout_destination",
+    "(?:settled|processor)_money|money_to_settle",
     "reconciled_(?:balance|through)",
     "restriction_(?:release|evidence)",
     "(?:^|_)settlement_(?!(?:at|currency|required)(?:_|$))",

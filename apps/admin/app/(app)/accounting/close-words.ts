@@ -40,6 +40,8 @@ const RESTRICTIONS: Place = {
   section: "restrictions",
 };
 
+const REFUNDS: Place = { label: "Go to Refunds", section: "refunds" };
+
 const RECONCILIATION: Place = {
   label: "Go to Reconciliation",
   href: "/accounting/reconciliation",
@@ -94,7 +96,7 @@ export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
       `${giftsInWords(found)} changed later, and these books don’t show it yet.${items.some(isCorrection) ? " Asym can’t record corrections yet." : ""}`,
     waits: "Refunds and other changes to gifts",
     done: "Every refund and other change to a gift is in these books.",
-    place: { label: "Go to Refunds", section: "refunds" },
+    place: REFUNDS,
   },
   provider_messages: {
     open: (found) =>
@@ -156,7 +158,7 @@ export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
       `${counted(found, "dispute isn’t", "disputes aren’t")} finished in these books yet.`,
     waits: "Disputes",
     done: "Everything that happened in a dispute up to the end of this month is in these books, and no dispute that ended still has an amount in them.",
-    place: { label: "Go to Refunds", section: "refunds" },
+    place: REFUNDS,
   },
   bank_accounts: {
     open: (found) =>
@@ -242,15 +244,29 @@ const BY_HAND = new Set([
   "history_entry_differs",
 ]);
 
+const ELSEWHERE: readonly [ReadonlySet<string>, Place][] = [
+  [new Set(["by_hand_differs"]), ENTRIES],
+  [
+    new Set([
+      "before_the_opening",
+      "dispute_above_gift",
+      "movement_not_ready",
+      "not_in_giving",
+    ]),
+    REFUNDS,
+  ],
+];
+
 export function placesOf(finding: CloseFinding): readonly Place[] {
   const { code, items } = finding;
   const place = placeFor(finding);
 
-  if (
-    code === "payouts" &&
-    items.some(({ state }) => state === "by_hand_differs")
-  ) {
-    return place ? [ENTRIES, place] : [ENTRIES];
+  if (code === "payouts") {
+    const first = ELSEWHERE.flatMap(([states, elsewhere]) =>
+      items.some(({ state }) => states.has(state ?? "")) ? [elsewhere] : [],
+    );
+
+    return place ? [...first, place] : first;
   }
 
   const byHand = items.filter(({ state }) => BY_HAND.has(state ?? ""));

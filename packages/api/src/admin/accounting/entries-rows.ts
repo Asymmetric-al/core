@@ -119,6 +119,24 @@ const namedFactRow = z
   })
   .pipe(namedFactSchema);
 
+const moneyOfEntryRow = z
+  .object({
+    money_id: z.string(),
+    kind: z.string(),
+    amount: z.number(),
+    class: z.string().nullable(),
+    settled_entry_id: z.string().nullable(),
+    undone_entry_id: z.string().nullable(),
+  })
+  .transform((row) => ({
+    moneyId: row.money_id,
+    kind: row.kind,
+    amount: row.amount,
+    class: row.class,
+    settledEntryId: row.settled_entry_id,
+    undoneEntryId: row.undone_entry_id,
+  }));
+
 const releasedGiftRow = z.strictObject({
   contribution_id: z.string().nullable(),
   release_id: z.string(),
@@ -139,6 +157,7 @@ const entrySourceRow = z
     returns_entry_id: z.string().nullish(),
     cost: costOfEntryRow.nullish(),
     payout: payoutOfEntryRow.nullish(),
+    money: moneyOfEntryRow.nullish(),
     dates: refundDatesRow.nullish(),
     dispute: z
       .object({
@@ -160,6 +179,7 @@ const entrySourceRow = z
     returnsEntryId: row.returns_entry_id ?? null,
     cost: row.cost ?? null,
     payout: row.payout ?? null,
+    money: row.money ?? null,
     dates: row.dates ?? null,
     dispute: row.dispute ?? null,
   }))

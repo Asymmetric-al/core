@@ -9,6 +9,18 @@ import {
   releaseReviewSchema,
 } from "./releases-answer";
 
+export const bookedEntryRow = z
+  .object({
+    entry_id: z.string().nullish(),
+    entry_date: z.string().nullish(),
+  })
+  .nullish()
+  .transform((row) =>
+    row?.entry_id && row.entry_date
+      ? { entryId: row.entry_id, entryDate: row.entry_date }
+      : null,
+  );
+
 const tallyRow = z.object({ gifts: z.number(), amount: z.number() });
 
 const lineRow = z.object({
@@ -104,6 +116,7 @@ export const releaseReviewRow = z
         contribution_id: z.string().nullable(),
         state: z.string(),
         reason: z.string().nullable(),
+        by_hand: bookedEntryRow.optional(),
         date: z.string().nullable(),
         amount: z.number(),
         currency: z.string(),
@@ -146,6 +159,7 @@ export const releaseReviewRow = z
       contributionId: gift.contribution_id,
       state: gift.state,
       reason: gift.reason,
+      ...(gift.by_hand !== undefined && { inTheWay: gift.by_hand }),
       date: gift.date,
       amount: gift.amount,
       currency: gift.currency,
@@ -201,23 +215,38 @@ export const disputeStepRow = z
         }),
       )
       .optional(),
+    comes_back: z
+      .object({ money_id: z.string(), amount: z.number() })
+      .transform((row) => ({ moneyId: row.money_id, amount: row.amount }))
+      .optional(),
   })
-  .transform(({ above_the_gift: aboveTheGift, moves, ...step }) => {
-    const shown = { ...step, aboveTheGift };
+  .transform(
+    ({
+      above_the_gift: aboveTheGift,
+      comes_back: comesBack,
+      moves,
+      ...step
+    }) => {
+      const shown = {
+        ...step,
+        aboveTheGift,
+        ...(comesBack && { comesBack }),
+      };
 
-    return moves === undefined
-      ? shown
-      : {
-          ...shown,
-          moves: moves.map((move) => ({
-            fromFundId: move.from_fund_id,
-            fromFundName: move.from_fund_name,
-            fundId: move.fund_id,
-            fundName: move.fund_name,
-            amount: move.amount,
-          })),
-        };
-  });
+      return moves === undefined
+        ? shown
+        : {
+            ...shown,
+            moves: moves.map((move) => ({
+              fromFundId: move.from_fund_id,
+              fromFundName: move.from_fund_name,
+              fundId: move.fund_id,
+              fundName: move.fund_name,
+              amount: move.amount,
+            })),
+          };
+    },
+  );
 
 export const shortfallRow = z
   .object({
@@ -373,6 +402,28 @@ const releasedPayoutRow = z
     dates: row.dates,
   }));
 
+const releasedMoneyRow = z
+  .object({
+    money_id: z.string(),
+    event: z.string(),
+    kind: z.string(),
+    class: z.string().nullable(),
+    amount: z.number(),
+    entry_id: z.string(),
+    settled_entry_id: z.string().nullable(),
+    dates: refundDatesRow,
+  })
+  .transform((row) => ({
+    moneyId: row.money_id,
+    event: row.event,
+    kind: row.kind,
+    class: row.class,
+    amount: row.amount,
+    entryId: row.entry_id,
+    settledEntryId: row.settled_entry_id,
+    dates: row.dates,
+  }));
+
 const detailRow = summaryRow.extend({
   outcome: z.literal("found"),
   legal_entity_id: z.string(),
@@ -418,6 +469,7 @@ const detailRow = summaryRow.extend({
   ),
   costs: z.array(releasedCostRow).default([]),
   payouts: z.array(releasedPayoutRow).default([]),
+  money: z.array(releasedMoneyRow).optional(),
   shortfalls: z.array(shortfallRow),
   recorded: z.array(recordedRow),
 });
@@ -429,8 +481,10 @@ const earlierDetail = z
       refunds: true,
       costs: true,
       payouts: true,
+      money: true,
       shortfalls: true,
     }).shape,
+    mapping_version: z.number().int().positive(),
   })
   .transform((row) => ({
     ...row,
@@ -441,6 +495,7 @@ const earlierDetail = z
     cost_totals: null,
     payout_totals: null,
     refunds: [],
+    money: [],
     shortfalls: [],
   }));
 
@@ -463,6 +518,7 @@ export const releaseDetailRow = detailRow
     refunds: row.refunds,
     costs: row.costs,
     payouts: row.payouts,
+    ...(row.money !== undefined && { money: row.money }),
     shortfalls: row.shortfalls,
     recorded: row.recorded,
   }))

@@ -14,7 +14,7 @@ import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { ChoiceField } from "./choice-field";
-import { Day, useMonthName } from "./moment";
+import { Day, useDayName, useMonthName } from "./moment";
 import {
   HAPPENED,
   REFUND_NAMES,
@@ -131,9 +131,10 @@ function RefundItem({
   disabled: boolean;
   onChoose: (treatment: RefundTreatment | null) => void;
 }) {
+  const dayName = useDayName();
   const { event, amount, currency, state, accountingDate } = refund;
   const { happenedOn, recordedOn } = refund;
-  const why = state === "in" ? null : whyLeftOut(refund, openingDate);
+  const why = state === "in" ? null : whyLeftOut(refund, openingDate, dayName);
   const above = aboveInWords(refund);
   const moves = movesInWords(refund);
   const asks = state === "choose" || chosen !== undefined;

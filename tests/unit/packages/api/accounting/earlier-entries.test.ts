@@ -75,10 +75,41 @@ describe("reads from the books before reconciliation and refunds", () => {
     ).toBe(false);
   });
 
+  it("accepts a gift event from before fees, payouts or processor settlements", () => {
+    const shown = entryDetailRow.parse(entry);
+
+    const previous = {
+      contributionId: null,
+      releaseId: "release",
+      releaseSequence: 3,
+      event: "gift_posted",
+      giftEntryId: null,
+      returnsEntryId: null,
+      dates: null,
+    };
+
+    expect(entryDetailSchema.parse({ ...shown, source: previous })).toEqual(
+      shown,
+    );
+    expect(shown.source).toMatchObject({
+      cost: null,
+      payout: null,
+      dispute: null,
+      money: null,
+    });
+    expect(
+      entryDetailSchema.safeParse({
+        ...shown,
+        source: { ...previous, event: "money_settled" },
+      }).success,
+    ).toBe(false);
+  });
+
   it("never reads a different source with missing or unknown event as an old gift", () => {
     for (const extra of [
       { event: "unsupported" },
       { returns_entry_id: "entry" },
+      { money: null },
     ]) {
       expect(
         entryDetailRow.safeParse({ ...entry, source: { ...source, ...extra } })

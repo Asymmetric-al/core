@@ -284,6 +284,18 @@ const noRestrictions = json({
   },
 });
 
+const noMoneyToSettle = json({
+  state: "found",
+  found: {
+    legalEntityId: ENTITY,
+    canSettle: true,
+    decide: { count: 0, waiting: 0, rows: [] },
+    open: { count: 0, rows: [] },
+    settled: { count: 0, toTakeBack: 0, rows: [] },
+    heldBack: [],
+  },
+});
+
 const noTerms = json({
   state: "found",
   terms: {
@@ -297,6 +309,10 @@ const noTerms = json({
 const besideTheChart = (url: string) => {
   if (url.includes("/accounting/restrictions")) {
     return noRestrictions;
+  }
+
+  if (url.includes("/accounting/settle-money")) {
+    return noMoneyToSettle;
   }
 
   if (url.endsWith("/accounting/terms")) {

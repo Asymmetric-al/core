@@ -121,6 +121,7 @@ const listed: ListedEntry = {
     returnsEntryId: null,
     cost: null,
     payout: null,
+    money: null,
     dates: null,
     dispute: null,
   },

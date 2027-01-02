@@ -15,7 +15,7 @@ import { focusSoon } from "./books-form";
 import { ChangeForm } from "./change-form";
 import { ChangedNotice } from "./changed-notice";
 import { oneLine } from "./entries-words";
-import { Day, Moment, useMonthName } from "./moment";
+import { Day, Moment, useDayName, useMonthName } from "./moment";
 import { GiftList, RecordedLines } from "./release-lines";
 import {
   differences,
@@ -140,7 +140,7 @@ function Totals({ totals }: Pick<ReleaseReview, "totals">) {
 
 function LeftOut({ gifts }: Pick<ReleaseReview, "gifts">) {
   const headingId = useId();
-  const groups = leftOutGroups(gifts);
+  const groups = leftOutGroups(gifts, useDayName());
 
   return groups.length === 0 ? null : (
     <div className="flex flex-col gap-1">

@@ -9,12 +9,12 @@ import {
 import { ChoiceField } from "./choice-field";
 import { PURPOSE_HELP, PURPOSE_WORDS, REGION_WORDS } from "./entries-words";
 
-const PURPOSES = EXPENSE_FUNCTIONS.map((value) => ({
+export const PURPOSES = EXPENSE_FUNCTIONS.map((value) => ({
   value,
   label: PURPOSE_WORDS[value].question,
 }));
 
-const PLACES = ACTIVITY_REGIONS.map((value) => ({
+export const PLACES = ACTIVITY_REGIONS.map((value) => ({
   value,
   label: REGION_WORDS[value].title,
   note: REGION_WORDS[value].note,
