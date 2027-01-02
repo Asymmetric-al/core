@@ -1,3 +1,4 @@
+import { requireLimit } from "@asym/lib/cms/capacity-profile";
 import { commitTransaction, initTransaction, killTransaction } from "payload";
 import { z } from "zod";
 
@@ -81,6 +82,7 @@ export const webStudioEditingReadEndpoint: Endpoint = {
       return answer({ error: "Choose a document." }, 400);
     }
 
+    requireLimit("save.editLockSeconds");
     const editing = await editingFor(req, asked.data);
 
     return editing ? answer(editing) : unavailable();

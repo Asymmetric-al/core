@@ -211,6 +211,21 @@ test.each(["pages", "navigation", "forms"] as const)(
   },
 );
 
+test("nobody learns who edits a picture while the time an editing turn lasts is broken, so its file stays", async () => {
+  const { webStudioEditingReadEndpoint } = await loadWithLimits(
+    [["save.editLockSeconds", 0]],
+    () => import("../../../../apps/admin/src/cms/editing-endpoint"),
+  );
+
+  const { req } = await fakePayload();
+  const asked = new URLSearchParams({ collection: "media", id: LATEST_PAGE });
+  Reflect.set(req, "url", `https://admin.local/web-studio/editing?${asked}`);
+
+  await expect(webStudioEditingReadEndpoint.handler(req)).rejects.toThrow(
+    "save.editLockSeconds",
+  );
+});
+
 test("leaving a page still works and deletes no note while the clean-up time is broken", async () => {
   const { lockEditorDeparture } = await loadWithLimits(
     [["save.departureMinutes", 0]],
