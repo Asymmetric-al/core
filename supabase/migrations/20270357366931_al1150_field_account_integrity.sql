@@ -335,20 +335,24 @@ BEGIN
   changes := '[]';
   more := '{}';
 
-  SELECT COALESCE(pg_catalog.jsonb_object_agg(k.account, k.minor::TEXT) FILTER (WHERE k.minor IS NOT NULL),
+  -- Each entry counts with a weight of its own. Two gifts that changed places between
+  -- accounts leave every balance right, but not these sums.
+  SELECT COALESCE(pg_catalog.jsonb_object_agg(k.account, k.now::TEXT) FILTER (WHERE k.now IS NOT NULL),
            '{}'::JSONB),
          COALESCE(pg_catalog.array_agg(k.account ORDER BY k.account) FILTER (
            WHERE p_through IS NOT NULL AND COALESCE(k.earlier, 0) <> COALESCE(k.proved, 0)), '{}')
     INTO sums, v_changed
     FROM (
-      SELECT COALESCE(n.account, s.key::UUID) AS account, n.minor, n.earlier, s.value::NUMERIC AS proved
+      SELECT COALESCE(n.account, s.key::UUID) AS account, n.now, n.earlier, s.value::NUMERIC AS proved
         FROM (
           SELECT COALESCE(e.field_account_id, v_control) AS account,
-                 pg_catalog.sum(e.amount_minor) FILTER (WHERE o.written_in < through) AS minor,
-                 pg_catalog.sum(e.amount_minor) FILTER (WHERE o.written_in < p_through) AS earlier
+                 pg_catalog.sum(e.weighed) FILTER (WHERE o.written_in < through) AS now,
+                 pg_catalog.sum(e.weighed) FILTER (WHERE o.written_in < p_through) AS earlier
             FROM private.field_account_occurrences AS o
            CROSS JOIN LATERAL (
-             SELECT e.field_account_id, e.amount_minor FROM private.field_account_entries AS e
+             SELECT e.field_account_id, e.amount_minor::NUMERIC * pg_catalog.uuid_hash_extended(
+                      e.posted_gift_line_id, pg_catalog.uuid_hash_extended(o.id, 0)) AS weighed
+               FROM private.field_account_entries AS e
               WHERE e.tenant_id = o.tenant_id AND e.occurrence_id = o.id OFFSET 0) AS e
            WHERE o.tenant_id = p_tenant_id AND o.legal_entity_id = p_legal_entity_id
              AND o.currency = p_currency

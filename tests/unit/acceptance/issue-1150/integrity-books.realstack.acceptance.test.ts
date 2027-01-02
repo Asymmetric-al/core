@@ -959,6 +959,72 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it.each([
+      { equal: "gifts", mode: "light" },
+      { equal: "gifts", mode: "daily" },
+      { equal: "shares of one gift", mode: "light" },
+      { equal: "shares of one gift", mode: "daily" },
+    ])(
+      "finds two equal $equal of a closed cycle that changed places at the $mode check, though every total is the same",
+      ({ equal, mode }) =>
+        inTx(db, async () => {
+          const { org, ana, water, cycles } = await startedOrg(
+            db,
+            "2026-10-01",
+          );
+
+          if (equal === "gifts") {
+            await give(db, org, ana.fund, 7000, "2026-10-05");
+            await give(db, org, water.fund, 7000, "2026-10-06");
+          } else {
+            await giveLines(db, org, "2026-10-05", [
+              { amount: 7000, fund: ana.fund },
+              { amount: 7000, fund: water.fund },
+            ]);
+          }
+
+          await writtenBefore(db, org.tenant);
+          await cycles.closeNext();
+          await expect(check(db, org)).resolves.toEqual({
+            ...right,
+            complete: true,
+          });
+          const proved = await checkpointOf(db, org.tenant);
+
+          const changePlaces = async () =>
+            await damage(
+              db,
+              `UPDATE ${ENTRIES} SET field_account_id = CASE field_account_id WHEN $2 THEN $3::uuid ELSE $2 END
+                WHERE tenant_id = $1 AND side = 'account'`,
+              [org.tenant, ana.account, water.account],
+            );
+
+          const totals = await balances(db, org.tenant);
+          await changePlaces();
+          await expect(balances(db, org.tenant)).resolves.toEqual(totals);
+
+          if (mode === "daily") {
+            await dayLater(db, org.tenant);
+          }
+
+          await expect(check(db, org)).resolves.toMatchObject({
+            complete: true,
+            opened: ["entries_changed"],
+          });
+          await expect(casesOf(db, org.tenant)).resolves.toMatchObject([
+            {
+              cause: "entries_changed",
+              accounts: [ana.account, water.account].toSorted(),
+            },
+          ]);
+          await expect(check(db, org)).resolves.toMatchObject({ cleared: 0 });
+
+          await changePlaces();
+          await expect(check(db, org)).resolves.toMatchObject({ cleared: 1 });
+          await expect(checkpointOf(db, org.tenant)).resolves.toEqual(proved);
+        }),
+    );
+
     it("keeps the case of two wrong entries that cancel while the review stops before its gifts", () =>
       inTx(db, async () => {
         const { org, ana, water } = await startedOrg(db, "2026-10-01");
