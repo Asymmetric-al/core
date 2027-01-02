@@ -1198,6 +1198,18 @@ const SERVES_NO_WORKER_NAME = {
     "whether the books of a legal entity started, or the one reason why not; it returns no name (AL-3702)",
   "tenant_guard.read_opening_package(uuid,uuid,bigint)":
     "the balances of an opening and what staff wrote about each, the login names of the staff members who saved a version or kept a file, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_year_export(uuid,uuid,date,bigint,text,uuid,integer)":
+    "the closed year for an auditor, with names and codes withheld for funds that represented one worker during that year (AL-3702)",
+  "tenant_guard.import_accounting_journals(uuid,uuid,jsonb,uuid,uuid)":
+    "journal mappings, staff and entry IDs, references and row problems, without a worker name or gift allocation (AL-3702)",
+  "tenant_guard.read_named_entry_choices(uuid,uuid,uuid,uuid)":
+    "gift liabilities and historical gifts grouped by accounting fund. Worker designations use the program fund and a flag for gifts toward a missionary (AL-3702)",
+  "tenant_guard.preview_named_entry(uuid,uuid,jsonb)":
+    "entry lines and balances by accounting fund. Gifts toward a worker use the program fund (AL-3702)",
+  "tenant_guard.post_named_entry(uuid,uuid,jsonb,text,uuid,uuid)":
+    "entry IDs or refusal reasons, without names (AL-3702)",
+  "tenant_guard.read_fund_loans(uuid,uuid)":
+    "loan amounts, dates and fund names. Lenders and borrowers exclude missionary funds (funds_missionary_kind_check)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":

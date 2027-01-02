@@ -100,6 +100,11 @@ asks the person to confirm their identity (403 with `x-asym-fresh-proof`),
 through `waitForStaffProofWith`, and asks for the file again once the person
 has confirmed. A page does not ask for a second press.
 
+When a download needs a completeness check, pass `check` to `ownApiDownload`.
+It receives the file and the successful response headers after any identity
+confirmation. If the check rejects, the caller receives the error before
+the browser creates a download URL.
+
 The server treats both headers as proposals: `getAuthContext` passes them to
 the resolver, which checks them against the caller's own live rows. The human
 command lane (`tenant_guard.begin_human_command`,

@@ -270,7 +270,7 @@ const directlyCallable = async (db: Client) => {
             and g.prosrc ~ 'imports_migration_|private\\.import_'))
        and has_function_privilege('authenticated',p.oid,'execute')
        and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
-           'read_import_batch','resume_import','reverse_import','start_import_dry_run','import_bank_statement')`);
+           'read_import_batch','resume_import','reverse_import','start_import_dry_run','import_bank_statement','import_accounting_journals')`);
 
   return z
     .array(z.object({ name: z.string(), args: z.array(z.string()) }))
@@ -290,7 +290,7 @@ const catalog = async (db: Client) => {
        and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
        and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
            'read_import_batch','resume_import','reverse_import','start_import_dry_run','create_imported_person',
-           'write_imported_person','import_bank_statement')
+           'write_imported_person','import_bank_statement','import_accounting_journals')
   `);
 
   return z
@@ -401,6 +401,31 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         worker: delegated,
       });
     }
+  });
+
+  it("does not give a Data Tools preparer access to accounting journals", async () => {
+    const world = await realWorld(db);
+    const member = await addMember(db, world.A);
+    await giveImportRights(db, member.user, member.tenant, [
+      "imports.prepare",
+      "imports.run",
+    ]);
+
+    await expect(
+      callAs(
+        db,
+        member,
+        "import_accounting_journals",
+        {
+          p_tenant_id: world.A,
+          p_legal_entity_id: randomUUID(),
+          p_request: { action: "sources" },
+          p_command_id: randomUUID(),
+          p_correlation_id: randomUUID(),
+        },
+        "public",
+      ),
+    ).resolves.toMatchObject({ code: "42501" });
   });
 
   it.each(holders)("checks every command for $name", async ({ rights }) => {

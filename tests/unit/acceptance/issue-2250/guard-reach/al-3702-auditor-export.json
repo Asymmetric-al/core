@@ -1,0 +1,15 @@
+{
+  "reasons": [
+    "AL-3702: the auditor's export of a closed year reads its parts through six postgres-owned private invokers, because a guard function holds no named query of its own. They read as the guard, so its row policies and grants apply, and they write nothing.",
+    "AL-3702: the hard close asks a seventh one for the names and versions that the record of a year's last close keeps. It reads as the guard and writes nothing; the close stores what it returns."
+  ],
+  "entries": [
+    "private.accounting_entry_people(uuid,uuid[]) EXECUTE",
+    "private.accounting_entry_returns(uuid,uuid,bigint,uuid[]) EXECUTE",
+    "private.accounting_year_entries(uuid,uuid,bigint,jsonb,uuid) EXECUTE",
+    "private.accounting_year_lines(uuid,uuid,bigint,jsonb,uuid,integer) EXECUTE",
+    "private.accounting_year_open_items(uuid,jsonb,uuid,integer) EXECUTE",
+    "private.accounting_year_record(uuid,uuid,bigint,jsonb) EXECUTE",
+    "private.accounting_year_rows(uuid,uuid,bigint,bigint,jsonb,text) EXECUTE"
+  ]
+}

@@ -54,7 +54,15 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
-import { useCallback, useId, useRef, useState } from "react";
+import {
+  Component,
+  Suspense,
+  lazy,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode, RefObject, SubmitEvent } from "react";
 import { toast } from "sonner";
 
@@ -690,6 +698,27 @@ function VisibilityDialog({
   );
 }
 
+const FundLoanNotice = lazy(() => import("../../accounting/fund-loan-notice"));
+
+interface NoticeProps {
+  children: ReactNode;
+}
+
+class OptionalNotice extends Component<NoticeProps, { failed: boolean }> {
+  constructor(props: NoticeProps) {
+    super(props);
+    this.state = { failed: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 function CloseFundDialog({
   fund,
   onClose,
@@ -760,6 +789,16 @@ function CloseFundDialog({
           ) : null}
           {fund.fund_kind === "organization" ? (
             <li>Closing removes any shortcut from Home, Reports and search.</li>
+          ) : null}
+          {fund.legal_entity_id ? (
+            <OptionalNotice key={fund.id}>
+              <Suspense fallback={null}>
+                <FundLoanNotice
+                  fundId={fund.id}
+                  entity={fund.legal_entity_id}
+                />
+              </Suspense>
+            </OptionalNotice>
           ) : null}
           <li>
             You can’t close a fund yet while it has an active monthly gift,

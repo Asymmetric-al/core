@@ -16,6 +16,7 @@ import {
   line,
   listEntries,
   plant,
+  posted,
   posting,
   send,
 } from "./accounting-entries-harness";
@@ -56,6 +57,7 @@ import {
   heldIn,
   linesOf,
   received,
+  receiving,
   refusalsOf,
   releaseOf,
   releasedFrom,
@@ -368,8 +370,17 @@ describe.skipIf(!ADMIN_URL)("AL-3702: money moves between Funds", () => {
           "2030-06-30",
         );
 
-        await received(db, books, dated, 5000);
-        await received(db, books, later, 5000);
+        const may = await received(db, books, dated, 5000);
+        await posted(
+          db,
+          org,
+          entryWith(books, {
+            entry_date: month(-3),
+            reason: "Second gift, restricted until June.",
+            lines: receiving(books, later, 5000),
+            separate: [may],
+          }),
+        );
         await expect(asking(dated)).resolves.toStrictEqual([]);
         await expect(asking(later)).resolves.toStrictEqual(differ);
         await decideTerms(db, org, target, "Wells of the south", "purpose");
@@ -382,13 +393,22 @@ describe.skipIf(!ADMIN_URL)("AL-3702: money moves between Funds", () => {
         const { org, relief } = books;
         const from = await addFund(db, org);
         const meals = await decideTerms(db, org, from, "Meals", "purpose");
-        await received(db, books, meals, 5000);
+        const mealGift = await received(db, books, meals, 5000);
         await expect(
           refusals(books, transferOf(books, meals, relief, 5000)),
         ).resolves.toStrictEqual([]);
 
         const kept = await decideTerms(db, org, from, "Kept", "never");
-        await received(db, books, kept, 5000);
+        await posted(
+          db,
+          org,
+          entryWith(books, {
+            entry_date: month(-3),
+            reason: "A second donor gave for the endowment.",
+            lines: receiving(books, kept, 5000),
+            separate: [mealGift],
+          }),
+        );
         await expect(
           refusals(books, transferOf(books, kept, relief, 5000)),
         ).resolves.toStrictEqual([{ reason: "fund_terms_differ" }]);

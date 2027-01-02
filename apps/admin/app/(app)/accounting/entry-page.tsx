@@ -10,14 +10,17 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { CircleCheck } from "lucide-react";
 import { useId } from "react";
-import type { ReactNode } from "react";
 
 import { inDollars } from "./amounts";
 import { WaitsForCheck } from "./book-check";
 import { costName, revisedInWords } from "./cost-words";
 import { CORRECTION_WORDS, KIND_WORDS, SOURCE_WORDS } from "./entries-words";
 import { EntryLines } from "./entry-lines";
+import { Fact } from "./fact";
+import { GiftActions } from "./gift-actions";
 import { Day, Moment } from "./moment";
+import { UNDONE } from "./named-entries-words";
+import { NamedFacts } from "./named-facts";
 import { payoutName } from "./payout-release-words";
 import { TAKE_BACK_WORDS, settledBecause } from "./payouts-by-hand-words";
 import { useBookHold } from "./use-book-check";
@@ -25,6 +28,7 @@ import { payoutsHref } from "./settlements/payout-address";
 import { ReadingStatus, useEntry } from "./use-entries";
 
 import type { Writing } from "./entry-form";
+import type { NamedWriting } from "./named-writer";
 import type { BookedStep } from "./payouts-by-hand";
 
 const TITLES = {
@@ -32,15 +36,6 @@ const TITLES = {
   failed: "This entry couldn’t load",
   old: "This may be out of date",
 };
-
-function Fact({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-muted-foreground">{term}</dt>
-      <dd className="wrap-anywhere">{children}</dd>
-    </div>
-  );
-}
 
 const payoutEventOf = (event: NonNullable<EntryDetail["source"]>["event"]) =>
   BOOKED_PAYOUT_EVENTS.find((one) => one === event);
@@ -142,9 +137,11 @@ function dayLabelOf(source: EntryDetail["source"]) {
 function EntryFacts({
   entry,
   legalEntityId,
+  canManage,
 }: {
   entry: EntryDetail;
   legalEntityId: string;
+  canManage: boolean;
 }) {
   const dates = entry.source?.dates;
   const cost = entry.source?.cost;
@@ -177,9 +174,28 @@ function EntryFacts({
           </Fact>
         </>
       ) : null}
+      {entry.named ? (
+        <NamedFacts
+          named={entry.named}
+          takesBack={entry.correction === "reversal"}
+          mayOpenFile={canManage}
+        />
+      ) : null}
       {revised ? <Fact term="What changed">{revised}</Fact> : null}
       {entry.reason ? <Fact term="Why">{entry.reason}</Fact> : null}
       {entry.reference ? <Fact term="Reference">{entry.reference}</Fact> : null}
+      {entry.journalImport ? (
+        <Fact term="Imported">
+          <span>
+            {entry.journalImport.source} · mapping version{" "}
+            {entry.journalImport.version}
+          </span>{" "}
+          <Moment at={entry.journalImport.importedAt} />
+          {entry.journalImport.importedByName
+            ? ` by ${entry.journalImport.importedByName}`
+            : null}
+        </Fact>
+      ) : null}
       <Fact term="Posted">
         <Moment at={entry.postedAt} />
         {entry.postedByName ? ` by ${entry.postedByName}` : null}
@@ -405,8 +421,19 @@ function Corrections({
   const waitsId = useId();
   const held = useBookHold() !== null;
   const { correctsEntryId, correctedBy } = entry;
-  const undone = ONLY_REVERSED[entry.origin];
-  const correctable = canManage && onCorrect && !correctedBy;
+  const undone = entry.named ? UNDONE : ONLY_REVERSED[entry.origin];
+
+  const reversedLoan =
+    entry.loanId !== undefined && entry.correction === "reversal";
+
+  const isUndo =
+    reversedLoan || (entry.named !== undefined && correctsEntryId !== null);
+
+  const after = reversedLoan
+    ? ENTRY_REFUSED.loan_already_undone
+    : undone?.after;
+
+  const correctable = canManage && onCorrect && !correctedBy && !isUndo;
 
   const waiting = {
     disabled: held,
@@ -438,7 +465,7 @@ function Corrections({
       {undone && !correctedBy ? (
         <p className="text-muted-foreground">
           {correctsEntryId
-            ? undone.after
+            ? after
             : `${undone.before} To undo it, reverse it${onCorrect ? "" : " under Entries"}. ${undone.once}`}
         </p>
       ) : null}
@@ -510,6 +537,7 @@ export function EntryPage({
   onOpen,
   onCorrect,
   onTakeBack,
+  onWrite,
   onBack,
   backLabel = "Back to all entries",
 }: {
@@ -520,6 +548,7 @@ export function EntryPage({
   onOpen: (entryId: string) => void;
   onCorrect?: (writing: Writing) => void;
   onTakeBack?: (step: BookedStep) => void;
+  onWrite?: (writing: NamedWriting) => void;
   onBack: () => void;
   backLabel?: string;
 }) {
@@ -560,8 +589,19 @@ export function EntryPage({
               </Badge>
             ) : null}
           </div>
-          <EntryFacts entry={entry} legalEntityId={legalEntityId} />
+          <EntryFacts
+            entry={entry}
+            legalEntityId={legalEntityId}
+            canManage={canManage}
+          />
           <EntryLines lines={entry.lines} funds={entry.funds} />
+          {canManage && onWrite ? (
+            <GiftActions
+              legalEntityId={legalEntityId}
+              entry={entry}
+              onWrite={onWrite}
+            />
+          ) : null}
           <Corrections
             entry={entry}
             canManage={canManage}

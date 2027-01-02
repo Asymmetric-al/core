@@ -33,7 +33,10 @@ export const FUND_RESTRICTION_CLASSES = [
 export interface OrganizationFundRpcError {
   code?: string;
   message: string;
+  hint?: string | null;
 }
+
+export const FUND_PAYS_PROCESSING_FEES = "fund_pays_processing_fees";
 
 function codePointLength(value: string): number {
   let count = 0;
@@ -180,6 +183,9 @@ export async function extractFundId(routeContext?: {
 const RAW_PG_DIAGNOSTIC_PATTERN =
   /\b(?:violates|relation|constraint|column|schema|row-level security|syntax error|duplicate key)\b|Key \(/i;
 
+const paysProcessingFees = ({ code, hint }: OrganizationFundRpcError) =>
+  code === "23514" && hint === FUND_PAYS_PROCESSING_FEES;
+
 function safeFundRpcMessage(
   error: OrganizationFundRpcError,
   status: number,
@@ -189,6 +195,10 @@ function safeFundRpcMessage(
     logApiError("admin.funds.rpc", error);
 
     return fallbackMessage;
+  }
+
+  if (paysProcessingFees(error)) {
+    return error.message;
   }
 
   if (error.code === "42501") {
@@ -237,11 +247,15 @@ export function rpcErrorResponse(
 ): NextResponse {
   const status = mapFundAndTaxErrorStatus(error.code);
 
+  const refusal = {
+    error: safeFundRpcMessage(error, status, fallbackMessage),
+    requestId,
+  };
+
   const response = NextResponse.json(
-    {
-      error: safeFundRpcMessage(error, status, fallbackMessage),
-      requestId,
-    },
+    paysProcessingFees(error)
+      ? { ...refusal, reason: FUND_PAYS_PROCESSING_FEES }
+      : refusal,
     { status },
   );
 

@@ -631,6 +631,14 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the gifts whose split staff placed, by Fund: the date and amounts of each, what the donor gave with the words shown, and who changed it when and why, never a donor or a worker, and neither names, words nor reasons for a gift toward a worker",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
+  preview_named_entry:
+    "checks an entry against a gift or an opening balance and shows the proposed lines, gift IDs, balances and reasons for refusal",
+  read_accounting_year_export:
+    "a closed year's accounts, Funds, entry lines, staff actions, contribution IDs, restrictions, bank statements and policy for the auditor",
+  read_fund_loans:
+    "the lending and borrowing Funds, dates and balances from entries and the opening of one legal entity",
+  read_named_entry_choices:
+    "gift IDs, dates and amounts still held as liabilities and gifts from another system that wait for an entry, without donor or worker names",
   preview_accounting_entry:
     "an entry a person wrote for a legal entity's books, with its totals for each fund and why it would be refused, never a gift; it stores nothing",
   read_accounting_entries:
@@ -824,6 +832,12 @@ export const CHANGES_SOMETHING = {
   platform_eve_retention_claim_artifact: REPLAY,
   platform_eve_retention_finalize_artifact: REPLAY,
   platform_eve_retention_release_artifact: REPLAY,
+  import_accounting_journals:
+    "reads a source mapping or checks and posts journals without storing the file",
+  post_named_entry:
+    "posts an entry naming a gift or an opening balance once for the legal entity",
+  record_opening_fund_loan:
+    "matches two Funds in the approved opening once and returns the loan ID",
   post_accounting_entry:
     "posts an entry to a legal entity's books in Asym, once",
   post_fund_transfer:

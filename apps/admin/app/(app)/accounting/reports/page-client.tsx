@@ -5,8 +5,6 @@ import {
   useTenantRouter,
 } from "@asym/auth/tenant-navigation";
 import type { AccountingReport } from "@asym/api/admin/accounting/reports-answer";
-import { useMC } from "@asym/lib/mission-control/context";
-import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
   AlertDescription,
@@ -16,24 +14,26 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, BookOpen, Printer } from "lucide-react";
+import { AlertCircle, Printer } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
-import { isNoAccess } from "../accounting-api";
 import { ReportsHeldNotice } from "../book-check";
-import { ACCOUNTING_BLOCKS, NoAccess } from "../doorway-states";
 import { Moment, useDayName, useMonthName } from "../moment";
 import { ReadingFailed } from "../reading-failed";
-import { useAccountingDoorway } from "../use-accounting-doorway";
 import { Activities } from "./activities";
 import { FigureLines } from "./figure-lines";
 import { FinancialPosition } from "./financial-position";
 import { readAddress, reportHref } from "./report-address";
 import type { ReportAddress } from "./report-address";
 import { ReportChoices, ReportLinks } from "./report-choices";
+import {
+  NotOurBooks,
+  Notice,
+  ReportDoorway,
+  ReportShell,
+} from "./report-shell";
 import { Missing, NewerEntries, WorkingReport } from "./report-state";
 import { OpenFigure } from "./report-table";
 import type { Opened } from "./report-table";
@@ -42,34 +42,11 @@ import { gapsQueryKey, isRefused } from "./reports-api";
 import { TrialBalance } from "./trial-balance";
 import { useReport } from "./use-reports";
 
-function Shell({
-  actions,
-  children,
-}: {
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <PageShell
-      title="Accounting reports"
-      description="What your books in Asym say. Every figure opens the lines behind it."
-      density="compact"
-      headerClassName="print:hidden"
-      breadcrumbs={
-        <ButtonLink
-          variant="outline"
-          size="sm"
-          render={<Link href="/accounting" />}
-        >
-          Back to Accounting
-        </ButtonLink>
-      }
-      actions={actions}
-    >
-      {children}
-    </PageShell>
-  );
-}
+const FRAME = {
+  title: "Accounting reports",
+  description:
+    "What your books in Asym say. Every figure opens the lines behind it.",
+};
 
 function ReportSkeleton() {
   return (
@@ -81,19 +58,9 @@ function ReportSkeleton() {
 
 export function ReportsLoading() {
   return (
-    <Shell>
+    <ReportShell frame={FRAME}>
       <ReportSkeleton />
-    </Shell>
-  );
-}
-
-function Notice({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Alert role="note">
-      <BookOpen aria-hidden="true" />
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
+    </ReportShell>
   );
 }
 
@@ -291,7 +258,8 @@ function Reports({
   const books = data?.state === "before_opening" ? data.books : report;
 
   return (
-    <Shell
+    <ReportShell
+      frame={FRAME}
       actions={
         current?.state === "found" ? (
           <Button
@@ -376,10 +344,7 @@ function Reports({
           </Notice>
         ) : null}
         {current?.state === "books_not_started" ? (
-          <Notice title="Asym doesn’t keep these books">
-            These reports come from books kept in Asym. The Accounting page says
-            where this legal entity keeps its books.
-          </Notice>
+          <NotOurBooks what="These reports come" />
         ) : null}
         {current?.state === "blocked" ? (
           <Notice title="Accounting isn’t set up yet">
@@ -387,70 +352,33 @@ function Reports({
           </Notice>
         ) : null}
       </div>
-    </Shell>
+    </ReportShell>
   );
 }
 
-function ReportsContent() {
+export default function ReportsPage() {
   const address = readAddress(new URLSearchParams(useSearchParams()));
 
-  const { data, error, refetch } = useAccountingDoorway();
-
-  if (isNoAccess(error)) {
-    return <NoAccess />;
-  }
-
-  if (!data) {
-    return error ? (
-      <Shell>
-        <ReadingFailed
-          title="Accounting couldn’t load"
-          onRetry={() => runDetached(refetch())}
-        />
-      </Shell>
-    ) : (
-      <ReportsLoading />
-    );
-  }
-
-  if (data.state === "blocked") {
-    const { title, description } = ACCOUNTING_BLOCKS[data.reason];
-
-    return (
-      <Shell>
-        <Notice title={title}>{description}</Notice>
-      </Shell>
-    );
-  }
-
-  const { legalEntity } = data.doorway;
-
-  if (address.entity !== null && address.entity !== legalEntity.id) {
-    return (
-      <Shell>
-        <Notice title="This report isn’t in your books">
-          <p>The address names a legal entity you can’t open here.</p>
-          <ButtonLink
-            variant="outline"
-            size="sm"
-            render={<Link href={reportHref({ entity: legalEntity.id })} />}
-          >
-            Open your reports
-          </ButtonLink>
-        </Notice>
-      </Shell>
-    );
-  }
-
-  return <Reports address={address} organization={legalEntity} />;
-}
-
-export default function ReportsPage() {
-  const { capabilities } = useMC();
-
-  return capabilities.includes("accounting.view") ? (
-    <ReportsContent />
-  ) : (
-    <NoAccess />
+  return (
+    <ReportDoorway frame={FRAME} loading={<ReportsLoading />}>
+      {(legalEntity) =>
+        address.entity !== null && address.entity !== legalEntity.id ? (
+          <ReportShell frame={FRAME}>
+            <Notice title="This report isn’t in your books">
+              <p>The address names a legal entity you can’t open here.</p>
+              <ButtonLink
+                variant="outline"
+                size="sm"
+                render={<Link href={reportHref({ entity: legalEntity.id })} />}
+              >
+                Open your reports
+              </ButtonLink>
+            </Notice>
+          </ReportShell>
+        ) : (
+          <Reports address={address} organization={legalEntity} />
+        )
+      }
+    </ReportDoorway>
   );
 }

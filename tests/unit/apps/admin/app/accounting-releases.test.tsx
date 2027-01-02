@@ -568,6 +568,10 @@ describe("AL-1062: the review of the gifts to release", () => {
   });
 
   it.each<[ReviewedGift["reason"], RegExp]>([
+    [
+      "gift_recorded_outside_asym",
+      /No release takes these\..*under “Entries”, with “Record gifts from another system”/u,
+    ],
     ["fund_not_settled", /under “Funds for your missionaries”/u],
     [
       "gift_toward_missionary",

@@ -2,7 +2,12 @@
 
 import { useId } from "react";
 
-import { COST_RULE_TITLE, costRuleInWords } from "./cost-rule-words";
+import {
+  COST_RULE_TITLE,
+  FORMER_FEE_RULE,
+  addedFeesFund,
+  costRuleInWords,
+} from "./cost-rule-words";
 import { NOT_COVERED, rulesInWords } from "./gift-rules-words";
 
 import {
@@ -11,6 +16,7 @@ import {
   nativeAnswer,
   undecided,
 } from "./native-words";
+import { LOAN_RULE_ID } from "./section-ids";
 
 import type { CostFund, PolicyRules } from "@asym/api/admin/accounting/answer";
 import type { NativeChoices } from "@asym/api/admin/accounting/native-choices";
@@ -18,29 +24,52 @@ import type { NativeChoices } from "@asym/api/admin/accounting/native-choices";
 export function NativeAnswers({
   choices,
   costFunds,
+  current = false,
 }: {
   choices: NativeChoices;
   costFunds: readonly CostFund[];
+  current?: boolean;
 }) {
+  const { processor_fee_fund: former, processor_costs: costs } = choices;
+
+  const fees = [
+    ...(former
+      ? [
+          {
+            title: FORMER_FEE_RULE.title,
+            answer: FORMER_FEE_RULE.answers[former],
+          },
+        ]
+      : []),
+    ...(costs || former !== "fund_of_the_gift"
+      ? [{ title: COST_RULE_TITLE, answer: costRuleInWords(costs, costFunds) }]
+      : []),
+  ];
+
   return (
     <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+      {fees.map(({ title, answer }) => (
+        <div key={title} className="flex flex-col gap-0.5">
+          <dt className="font-medium">{title}</dt>
+          <dd className="text-muted-foreground wrap-anywhere">{answer}</dd>
+        </div>
+      ))}
       {NATIVE_CHOICES.map((choice) => (
-        <div key={choice} className="flex flex-col gap-0.5">
+        <div
+          key={choice}
+          id={
+            current && choice === "loans_between_funds"
+              ? LOAN_RULE_ID
+              : undefined
+          }
+          className="flex flex-col gap-0.5"
+        >
           <dt className="font-medium">{NATIVE_WORDS[choice].title}</dt>
           <dd className="text-muted-foreground">
             {nativeAnswer(choices, choice)}
           </dd>
         </div>
       ))}
-      {choices.processor_costs ||
-      choices.processor_fee_fund !== "fund_of_the_gift" ? (
-        <div className="flex flex-col gap-0.5">
-          <dt className="font-medium">{COST_RULE_TITLE}</dt>
-          <dd className="text-muted-foreground">
-            {costRuleInWords(choices.processor_costs, costFunds)}
-          </dd>
-        </div>
-      ) : null}
     </dl>
   );
 }
@@ -49,10 +78,12 @@ export function RuleList({
   rules,
   costFunds,
   title,
+  current = false,
 }: {
   rules: Pick<PolicyRules, "choices" | "rulesVersion">;
   costFunds: readonly CostFund[];
   title: string;
+  current?: boolean;
 }) {
   const headingId = useId();
   const { nativeBooks } = rules.choices;
@@ -63,17 +94,23 @@ export function RuleList({
         {title}
       </h3>
       <dl className="flex flex-col gap-3 text-sm">
-        {rulesInWords(rules).map(({ title: term, description }) => (
-          <div key={term} className="flex flex-col gap-0.5">
-            <dt className="font-medium">{term}</dt>
-            <dd className="text-muted-foreground">{description}</dd>
-          </div>
-        ))}
+        {rulesInWords(rules, addedFeesFund(costFunds)).map(
+          ({ title: term, description }) => (
+            <div key={term} className="flex flex-col gap-0.5">
+              <dt className="font-medium">{term}</dt>
+              <dd className="text-muted-foreground">{description}</dd>
+            </div>
+          ),
+        )}
       </dl>
       {nativeBooks ? (
         <>
           <h4 className="text-sm font-medium">For books kept in Asym</h4>
-          <NativeAnswers choices={nativeBooks} costFunds={costFunds} />
+          <NativeAnswers
+            choices={nativeBooks}
+            costFunds={costFunds}
+            current={current}
+          />
           {undecided(nativeBooks).length > 0 ? (
             <p className="text-sm text-muted-foreground">
               Whatever needs an answer you haven’t decided yet waits.

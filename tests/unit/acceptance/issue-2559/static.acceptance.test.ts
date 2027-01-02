@@ -15,6 +15,7 @@ const NAME = "20270357364400_al2559_column_overrides.sql";
 const ORIGINAL = "20270357313500_al2557_import_records.sql";
 const SHARED = "packages/lib/import/";
 const CELLS = `${SHARED}cells/`;
+const ACCOUNTING_CELLS = "packages/api/src/admin/accounting/file-values.ts";
 
 const sources = repositorySources();
 
@@ -35,6 +36,7 @@ const inScope = [
     ...phase30Files(sources).modules,
     ...[...sources.keys()].filter((file) => file.startsWith(SHARED)),
     ...readsFiles,
+    ACCOUNTING_CELLS,
   ]),
 ].filter((file) => !file.startsWith(CELLS));
 
@@ -47,9 +49,9 @@ const WITH_A_REASON = [
     why: "The file of opening balances is a form of Accounting. Its one date, the end of a restriction, is written as the page gives it out or as a spreadsheet for US books saves it, and it accepts nothing else.",
   },
   {
-    file: "packages/api/src/admin/accounting/bank-reading.ts",
+    file: ACCOUNTING_CELLS,
     rules: "a date or an identifier, leading zeros, months or date formats",
-    why: "A bank statement is read by the rules of the money modules: it takes two-digit years, mixed separators and the beginning of a month's name, which #2559 refuses for people.",
+    why: "Bank statements and journals share the accounting reader. It accepts two-digit years, mixed separators and short month names, which #2559 refuses for people.",
   },
   {
     file: `${DOMAIN}column-schemas.ts`,
@@ -94,6 +96,7 @@ describe("#2559 one place decides how a cell is read", () => {
       expect.arrayContaining([
         `${SHARED}text/plan.ts`,
         "packages/api/src/admin/accounting/bank-reading.ts",
+        ACCOUNTING_CELLS,
         "packages/api/src/admin/imports-migration/import-files.ts",
         "apps/admin/features/data-tools/import-page/column-rules.tsx",
       ]),

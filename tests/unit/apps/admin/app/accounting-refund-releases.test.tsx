@@ -167,6 +167,20 @@ describe("AL-1091: the review of refunds", () => {
     expect(item?.textContent).not.toContain("yet");
   });
 
+  it("says what to do about a refund of a gift that a person may have recorded from another system", async () => {
+    answers.review = reviewed({
+      ...NOTHING_LEFT,
+      refunds: [
+        waiting(1, "gift_recorded_outside_asym", { state: "excluded" }),
+      ],
+    });
+    const [item] = itemsOf(await show());
+    expect(item?.textContent).toContain(
+      "Its gift was recorded outside Asym first. No release takes it. If you recorded the gift under “Entries”, reverse that entry, then record what is left of the gift.",
+    );
+    expect(item?.textContent).not.toContain("never goes into");
+  });
+
   it("says that a refund waits for a gift the books never held", async () => {
     answers.review = reviewed({
       ...NOTHING_LEFT,

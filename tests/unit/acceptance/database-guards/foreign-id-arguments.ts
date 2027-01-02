@@ -446,6 +446,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_accounting_entries.period_start":
       "private.accounting_entries:entry_date",
     "read_accounting_entry.entry_id": "private.accounting_entries",
+    "read_named_entry_choices.entry_id": "private.accounting_entries",
+    "record_opening_fund_loan.opening_entry_id": "private.accounting_entries",
+    "record_opening_fund_loan.lender_id": "public.funds",
+    "record_opening_fund_loan.borrower_id": "closed fund",
     "read_accounting_restrictions.fund_id": "public.funds",
     "read_restriction_evidence.after_entry_id": "private.accounting_entries",
     "read_restriction_evidence.fund_id": "public.funds",
@@ -456,6 +460,9 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_entries:entry_date",
     "read_accounting_report.last_month":
       "private.accounting_entries:entry_date",
+    "read_accounting_year_export.after_id": "private.accounting_entries",
+    "read_accounting_year_export.year_start":
+      "private.accounting_period_changes:period_start",
     "read_accounting_report_gaps.last_month":
       "private.accounting_entries:entry_date",
     "read_accounting_report_lines.after_entry_id": "private.accounting_entries",
@@ -541,8 +548,11 @@ const NEW_ROW_ID = new Map(
       "private.accounting_period_changes:command_id",
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
+    "import_accounting_journals.command_id":
+      "private.accounting_journal_imports:command_id",
     "post_accounting_entry.command_id": "private.accounting_entries:command_id",
     "post_fund_transfer.command_id": "private.accounting_entries:command_id",
+    "post_named_entry.command_id": "private.accounting_entries:command_id",
     "post_restriction_release.command_id":
       "private.accounting_entries:command_id",
     "review_restriction_evidence.command_id":
@@ -577,6 +587,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_preparations:command_id",
     "publish_workspace_guide.command_id":
       "public.workspace_guide_releases:command_id",
+    "record_opening_fund_loan.command_id":
+      "private.accounting_fund_loans:command_id",
     "record_board_designation.command_id":
       "private.accounting_board_designations:command_id",
     "publish_workspace_resource.command_id":
@@ -949,6 +961,7 @@ const VALUES = new Map<string, Json>(
     "hard_close_accounting_period.expected_revision": 1,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
     "post_fund_transfer.preview_sha256": "a".repeat(64),
+    "post_named_entry.preview_sha256": "a".repeat(64),
     "post_restriction_release.preview_sha256": "a".repeat(64),
     "read_accounting_restrictions.set_aside_skip": 0,
     "read_accounting_restrictions.skip": 0,
@@ -956,6 +969,9 @@ const VALUES = new Map<string, Json>(
     "review_restriction_evidence.evidence_ordinal": 1,
     "review_restriction_evidence.finding": "not_released",
     "review_restriction_evidence.restriction_key": "no_words_saved",
+    "read_accounting_year_export.after_ordinal": 1,
+    "read_accounting_year_export.close_sequence": null,
+    "read_accounting_year_export.part": "lines",
     "read_accounting_report_lines.after_ordinal": 1,
     "read_accounting_report_lines.chart_roles": null,
     "read_accounting_report_lines.donor_restriction": null,
@@ -1069,6 +1085,7 @@ const VALUES = new Map<string, Json>(
     "read_workspace_resources.after_title": "a",
     "read_workspace_resources.search": null,
     "react_to_ministry_update.kind": "like",
+    "record_opening_fund_loan.amount": 100,
     "record_board_designation.amount_cents": 200_000,
     "record_board_designation.decided_by": "The board",
     "record_board_designation.decided_on": "2026-02-15",

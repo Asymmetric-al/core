@@ -7,6 +7,8 @@ import {
   entryPreviewSchema,
   entryRefusalSchema,
 } from "./entries-answer";
+import { namedPreviewSchema } from "./named-entries-answer";
+import { namedFactSchema } from "./named-facts";
 import { refundDatesRow } from "./releases-rows";
 
 import type { JsonObject } from "@asym/database/types";
@@ -34,6 +36,8 @@ export const entryArgument = (entry: AskedEntry): JsonObject => ({
   reason: entry.reason,
   reference: entry.reference,
   correction: entry.correction,
+  ...(entry.correction === null &&
+    entry.separate && { separate: entry.separate }),
   corrects_entry_id: entry.correction === null ? null : entry.correctsEntryId,
   lines: entry.correction === "reversal" ? null : entry.lines.map(lineArgument),
 });
@@ -82,6 +86,38 @@ const payoutOfEntryRow = z
     takeBack: row.take_back,
     takeBackProblem: row.take_back_problem,
   }));
+
+const namedFactRow = z
+  .object({
+    act: z.string(),
+    given: z.string().nullable(),
+    valued: z.string().nullable(),
+    file: z
+      .object({ file_id: z.string(), content_type: z.string() })
+      .transform((row) => ({
+        fileId: row.file_id,
+        contentType: row.content_type,
+      }))
+      .nullable(),
+    gifts: z.array(
+      z
+        .object({
+          gift_id: z.string().nullable(),
+          date: z.string().nullable(),
+          amount: z.number(),
+          opening_line: z.number().nullable(),
+          reference: z.string().nullable(),
+        })
+        .transform((row) => ({
+          giftId: row.gift_id,
+          date: row.date,
+          amountCents: row.amount,
+          openingLine: row.opening_line,
+          reference: row.reference,
+        })),
+    ),
+  })
+  .pipe(namedFactSchema);
 
 const releasedGiftRow = z.strictObject({
   contribution_id: z.string().nullable(),
@@ -269,6 +305,15 @@ export const entryDetailRow = z
     legal_entity_id: z.string(),
     ...entryColumns,
     ...shownColumns,
+    journal_import: z
+      .object({
+        source: z.string(),
+        version: z.number(),
+        imported_at: z.string(),
+        imported_by_name: z.string().nullable(),
+      })
+      .nullish(),
+    named: namedFactRow.nullish(),
     corrected_by: z
       .object({ entry_id: z.string(), correction: z.string() })
       .transform((row) => ({
@@ -276,58 +321,141 @@ export const entryDetailRow = z
         correction: row.correction,
       }))
       .nullable(),
+    loan_id: z.guid().optional(),
     content_sha256: z.string(),
   })
-  .transform((row) => ({
-    ...wordsOf(row),
-    legalEntityId: row.legal_entity_id,
-    lines: row.lines,
-    funds: row.funds,
-    correctedBy: row.corrected_by,
-    contentSha256: row.content_sha256,
-  }))
+  .transform((row) => {
+    const detail = {
+      ...wordsOf(row),
+      ...(row.named && { named: row.named }),
+      legalEntityId: row.legal_entity_id,
+      lines: row.lines,
+      funds: row.funds,
+      correctedBy: row.corrected_by,
+      ...(row.loan_id && { loanId: row.loan_id }),
+      contentSha256: row.content_sha256,
+    };
+
+    if (!row.journal_import) {
+      return detail;
+    }
+
+    return {
+      ...detail,
+      journalImport: {
+        source: row.journal_import.source,
+        version: row.journal_import.version,
+        importedAt: row.journal_import.imported_at,
+        importedByName: row.journal_import.imported_by_name,
+      },
+    };
+  })
   .pipe(entryDetailSchema);
+
+const foundRefusal = z.object({
+  reason: z.string(),
+  line: z.number().optional(),
+  fund_id: z.string().optional(),
+  entry_id: z.string().optional(),
+  amount: z.number().nullish(),
+  imported: z.boolean().optional(),
+  reference: z.string().optional(),
+  match: z.enum(["amounts", "payment", "reference"]).optional(),
+  bank_account: z.string().nullish(),
+  end_date: z.string().optional(),
+});
+
+const refusalOf = ({
+  line,
+  fund_id: fundId,
+  entry_id: entryId,
+  amount,
+  bank_account: bankAccount,
+  end_date: endDate,
+  ...details
+}: z.infer<typeof foundRefusal>) => ({
+  ...details,
+  line: line ?? null,
+  fundId: fundId ?? null,
+  entryId: entryId ?? null,
+  ...(amount !== undefined && { amountCents: amount }),
+  ...(bankAccount !== undefined && {
+    reconciled:
+      bankAccount === null || endDate === undefined
+        ? null
+        : { bankAccount, endDate },
+  }),
+});
+
+const previewColumns = {
+  outcome: z.literal("found"),
+  preview_sha256: z.string().nullable(),
+  amount: z.number().nullable(),
+  ...shownColumns,
+};
+
+const previewOf = (row: z.infer<z.ZodObject<typeof previewColumns>>) => ({
+  previewSha256: row.preview_sha256,
+  amountCents: row.amount,
+  lines: row.lines,
+  funds: row.funds,
+});
 
 export const entryPreviewRow = z
   .object({
-    outcome: z.literal("found"),
-    preview_sha256: z.string().nullable(),
-    amount: z.number().nullable(),
-    refusals: z.array(
-      z
-        .object({
-          reason: z.string(),
-          line: z.number().optional(),
-          fund_id: z.string().optional(),
-          entry_id: z.string().optional(),
-          amount: z.number().nullish(),
-          bank_account: z.string().optional(),
-          end_date: z.string().optional(),
-        })
-        .transform((row) => ({
-          reason: row.reason,
-          line: row.line ?? null,
-          fundId: row.fund_id ?? null,
-          entryId: row.entry_id ?? null,
-          ...(row.amount !== undefined && { amountCents: row.amount }),
-          ...(row.bank_account !== undefined && {
-            reconciled:
-              row.end_date === undefined
-                ? null
-                : { bankAccount: row.bank_account, endDate: row.end_date },
-          }),
-        })),
-    ),
-    ...shownColumns,
+    ...previewColumns,
+    restricted_amount: z.number().nullable().optional(),
+    refusals: z.array(foundRefusal.transform(refusalOf)),
   })
   .transform((row) => ({
-    previewSha256: row.preview_sha256,
-    amountCents: row.amount,
+    ...(row.restricted_amount !== undefined && {
+      restrictedAmountCents: row.restricted_amount,
+    }),
+    ...previewOf(row),
     refusals: row.refusals,
-    lines: row.lines,
-    funds: row.funds,
   }))
   .pipe(entryPreviewSchema);
+
+export const namedPreviewRow = z
+  .object({
+    ...previewColumns,
+    refusals: z.array(
+      foundRefusal
+        .extend({ part: z.number().optional(), gift_id: z.string().optional() })
+        .transform((row) => ({
+          ...refusalOf(row),
+          part: row.part ?? null,
+          giftId: row.gift_id ?? null,
+        })),
+    ),
+    standing: z.array(
+      z
+        .object({
+          part: z.number(),
+          account_role: z.string(),
+          fund_id: z.string(),
+          fund_name: z.string().nullable(),
+          now: z.number(),
+          after: z.number(),
+        })
+        .transform((row) => ({
+          part: row.part,
+          kind: row.account_role,
+          fundId: row.fund_id,
+          fundName: row.fund_name,
+          nowCents: row.now,
+          afterCents: row.after,
+        })),
+    ),
+    named: namedFactRow.nullable(),
+  })
+  .transform((row) => ({
+    ...previewOf(row),
+    refusals: row.refusals,
+    standing: row.standing,
+    named: row.named,
+  }))
+  .pipe(namedPreviewSchema);
 
 export const entryPostedRow = z
   .object({

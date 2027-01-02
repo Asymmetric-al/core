@@ -112,6 +112,22 @@ const fundTransfer: JsonArgument = {
   }),
 };
 
+const namedEntry: JsonArgument = {
+  names: (organization) => ({
+    act: "gift_from_history",
+    entry_date: `${organization.year}-02-01`,
+    entry_kind: "ordinary",
+    reason: "The foreign ID sweep records this gift",
+    reference: null,
+    file_id: idOf(organization, "kept opening file"),
+    account_id: String(
+      seededRow(organization, "private.accounting_accounts").account_id,
+    ),
+    gift_ids: [idOf(organization, "public.posted_gifts")],
+    fee: null,
+  }),
+};
+
 const settledPayout: JsonArgument = {
   names: (organization) => ({
     fact_id: idOf(organization, "payout that left"),
@@ -332,8 +348,51 @@ const jsonArguments = {
       },
     ],
   },
+  "import_accounting_journals.request": {
+    names: (organization) => ({
+      action: "preview",
+      source: "payroll",
+      file: {
+        size: 120,
+        sha256: "a".repeat(64),
+        version: 1,
+        mapping: {
+          columns: { account: "Account" },
+          accounts: {
+            rent: String(
+              seededRow(organization, "private.accounting_accounts").account_id,
+            ),
+          },
+          funds: { A: idOf(organization, "public.funds") },
+          functions: {},
+        },
+        journals: [
+          {
+            reference: "June",
+            date: `${organization.year}-02-01`,
+            reason: "",
+            reverse: false,
+            lines: [
+              {
+                row: 2,
+                account: "rent",
+                fund: "A",
+                cents: -100,
+                fact: "payment",
+                factId: idOf(
+                  organization,
+                  "private.external_payment_occurrences",
+                ),
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  },
   "post_accounting_entry.entry": entryByHand,
   "post_fund_transfer.transfer": fundTransfer,
+  "post_named_entry.act": namedEntry,
   "post_restriction_release.release": restrictionRelease,
   "prepare_native_books.answers": {
     namesNoRow:
@@ -349,6 +408,7 @@ const jsonArguments = {
   "settle_payout.payout": settledPayout,
   "preview_accounting_entry.entry": entryByHand,
   "preview_fund_transfer.transfer": fundTransfer,
+  "preview_named_entry.act": namedEntry,
   "preview_restriction_release.release": restrictionRelease,
   "read_accounting_policy.choices": accountingChoices,
   "create_accounting_release.costs": {

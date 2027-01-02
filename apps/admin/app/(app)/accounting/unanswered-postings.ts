@@ -4,12 +4,14 @@ export interface PostingAttempts<Body> extends Attempts<Body> {
   pending: (change: Body) => Body | undefined;
 }
 
-export function unansweredPostings<
-  Body extends { previewSha256: string },
->(): PostingAttempts<Body> {
+export function unansweredPostings<Body extends { previewSha256: string }>(
+  identify?: (body: Body) => string,
+): PostingAttempts<Body> {
   const kept = new Map<string, { commandId: string; pending?: Body }>();
 
-  const keyOf = ({ previewSha256: _, ...asked }: Body) => JSON.stringify(asked);
+  const keyOf =
+    identify ??
+    (({ previewSha256: _, ...asked }: Body) => JSON.stringify(asked));
 
   const attemptOf = (change: Body) => {
     const key = keyOf(change);

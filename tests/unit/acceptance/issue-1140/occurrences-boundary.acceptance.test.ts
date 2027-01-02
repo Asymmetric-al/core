@@ -25,6 +25,12 @@ const CLOSE =
 const START =
   "supabase/migrations/20270357366929_al1144_gifts_at_the_start.sql";
 
+const EARLIER_ACTIVITY =
+  "supabase/migrations/20270358101400_al3702_field_activity_lookup.sql";
+
+const RESTORE_ACTIVITY =
+  "supabase/migrations/rollback_20270358101400_al3702_field_activity_lookup.sql";
+
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al1140_field_account_occurrences.sql";
 
@@ -60,7 +66,7 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
     "field_accounts_started_at",
     "field_account_(occurrences|entries|coverage|assessment_policies)",
   ])(
-    "keeps %s private to occurrence, settlement, publication, notices, the close and gifts at the start",
+    "keeps %s private to occurrence, settlement, publication, notices, the close, gifts at the start and earlier activity",
     (pattern) => {
       expect(filesNaming(pattern, "supabase")).toStrictEqual([
         MIGRATION,
@@ -70,7 +76,9 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
           : [
               PUBLICATION,
               UPDATES,
-              ...(pattern.startsWith("field_account_") ? [LATE_REFUND] : []),
+              ...(pattern.startsWith("field_account_")
+                ? [LATE_REFUND, EARLIER_ACTIVITY]
+                : []),
               CLOSE,
               START,
               "supabase/migrations/20270357366931_al1150_field_account_integrity.sql",
@@ -81,6 +89,7 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
               "supabase/migrations/rollback_20270357366785_al1144_live_balance.sql",
               "supabase/migrations/rollback_20270357366807_al3702_late_refund_excess.sql",
               "supabase/migrations/rollback_20270357366928_al1148_support_cycle_close.sql",
+              RESTORE_ACTIVITY,
             ]
           : []),
         ...(pattern.startsWith("append_")
@@ -90,6 +99,20 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
             ]),
       ]);
       expect(filesNaming(pattern, "apps", "packages")).toStrictEqual([]);
+    },
+  );
+
+  it.each([EARLIER_ACTIVITY, RESTORE_ACTIVITY])(
+    "checks the dates of this entity’s earlier activity without changing its Field Accounts in %s",
+    (file) => {
+      const sql = readFileSync(path.resolve(ROOT, file), "utf-8");
+      expect(sql).toContain("FUNCTION private.accounting_earlier_activity(");
+      expect(sql).toMatch(
+        /FROM private\.field_account_occurrences AS o\s+WHERE o\.tenant_id = p_tenant_id\s+AND o\.legal_entity_id = p_legal_entity_id/iu,
+      );
+      expect(sql).not.toMatch(
+        /(?:INSERT INTO|UPDATE|DELETE FROM) private\.field_account_|FUNCTION private\.field_accounts_started_at|append_field_account_occurrence/iu,
+      );
     },
   );
 

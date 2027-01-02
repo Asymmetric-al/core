@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
 import { WAITS } from "../../../../../apps/admin/app/(app)/accounting/book-check-words";
@@ -62,6 +62,8 @@ const BANK = "bbbbbbbb-0000-4000-8000-000000000000";
 
 const EXPENSE = "bbbbbbbb-0000-4000-8000-000000000003";
 
+const ADDED_FEES = "eeeeeeee-0000-4000-8000-000000000009";
+
 const OLD_BANK = "cccccccc-0000-4000-8000-000000000001";
 
 const INTEREST: Account = {
@@ -97,6 +99,14 @@ const chart: AccountingChart = {
       name: "Clean water",
       restrictionClass: "purpose_restricted",
       isActive: true,
+      holdsAddedFees: false,
+    },
+    {
+      fundId: ADDED_FEES,
+      name: "Added fees",
+      restrictionClass: "unrestricted",
+      isActive: true,
+      holdsAddedFees: true,
     },
   ],
   policy: { confirmed: true, notDecided: [] },
@@ -279,6 +289,8 @@ const sentSchema = z.looseObject({ commandId: z.uuid().optional() });
 
 const sent = vi.fn<(url: string, body: z.infer<typeof sentSchema>) => void>();
 
+const paymentQueries = vi.fn<(body: z.infer<typeof sentSchema>) => boolean>();
+let paymentState: "booked" | "possible" | "free";
 let client: QueryClient;
 
 beforeEach(() => {
@@ -291,12 +303,84 @@ beforeEach(() => {
   });
   read.mockReset();
   sent.mockReset();
+  paymentQueries.mockReset();
+  paymentState = "free";
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
-      sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));
+      const body = sentSchema.parse(JSON.parse(z.string().parse(init.body)));
+
+      const action = z
+        .object({ request: z.object({ action: z.string() }) })
+        .safeParse(body).data?.request.action;
+
+      if (action === "sources") {
+        return json({ outcome: "sources", sources: ["Gusto payroll"] })();
+      }
+
+      if (action === "payments") {
+        if (paymentQueries(body)) {
+          return json({ outcome: "payments_hidden" })();
+        }
+
+        return json({
+          outcome: "payments",
+          payments: [
+            {
+              id: FIRST,
+              reference: "Check 721",
+              entryId: paymentState === "free" ? undefined : SECOND,
+              entryReference: paymentState === "free" ? undefined : "PR-17",
+              possible: paymentState === "possible",
+              date: "2026-04-01",
+              cents: 15_000,
+            },
+          ],
+        })();
+      }
+
+      sent(url, body);
 
       return url.endsWith("/preview") ? answers.check() : answers.post();
+    }
+
+    if (url.startsWith("/api/admin/accounting/restrictions?")) {
+      return json({
+        state: "found",
+        restrictions: {
+          legalEntityId: ENTITY,
+          state: "native",
+          today: TODAY,
+          earlierExpense: "not_decided",
+          dueCount: 0,
+          dueCents: 0,
+          more: false,
+          beyondEvidenceCount: 0,
+          beyondEvidence: [],
+          setAsideCount: 0,
+          setAside: [],
+          restrictions: [
+            {
+              fundId: FUND,
+              fundName: "Clean water",
+              restrictionKey: SHA,
+              purpose: "New wells",
+              version: 1,
+              restricted: true,
+              endsBy: "purpose",
+              endsOn: null,
+              heldCents: 5000,
+              lowestCents: 5000,
+              firstOn: "2026-01-01",
+              dueCount: 0,
+              dueCents: 0,
+              dueSince: null,
+              waitsForRuleCents: 0,
+              due: [],
+            },
+          ],
+        },
+      })();
     }
 
     if (url.endsWith("/periods")) {
@@ -305,6 +389,17 @@ beforeEach(() => {
 
     if (url.endsWith("/book-check")) {
       return answers.bookCheck();
+    }
+
+    if (url.startsWith("/api/admin/accounting/fund-transfers?")) {
+      return json({
+        state: "found",
+        legalEntityId: ENTITY,
+        openingEntryId: null,
+        unpaired: [],
+        suggestions: [],
+        loans: [],
+      })();
     }
 
     read(url);
@@ -322,7 +417,7 @@ afterEach(() => {
 const mount = (canManage = true) =>
   render(
     <QueryClientProvider client={client}>
-      <Entries chart={chart} canManage={canManage} />
+      <Entries chart={chart} canManage={canManage} canDecide />
     </QueryClientProvider>,
   );
 
@@ -381,6 +476,10 @@ const focused = (name: string) =>
 const PURPOSE = "What was it for?";
 
 const PLACE = "Where was the activity?";
+
+const RESTRICTED = "Did donors restrict it?";
+
+const WHICH = "Which restriction does it belong to?";
 
 const fillLines = async (view: View) => {
   await choose(view, "Account", "5000 Expenses", 0);
@@ -650,6 +749,28 @@ describe("AL-3702: an entry by hand", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it("takes income that donors restricted into any fund but the one of the added fees, and says why", async () => {
+    const refused =
+      "Line 1: Added fees holds what donors pay in fees, so it takes no restricted money.";
+
+    const view = await writing();
+    await choose(view, "Account", "4200 Interest", 0);
+    await choose(view, "Fund", "Added fees", 0);
+    await choose(view, RESTRICTED, "With donor restrictions");
+    expect(view.queryByLabelText(WHICH)).toBeNull();
+    click(view, "Check entry");
+    expect(problems(view)).toEqual([refused]);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(view.getByRole("alert"));
+    });
+    fireEvent.click(view.getByRole("link", { name: refused }));
+    expect(document.activeElement).toBe(view.getByLabelText(RESTRICTED));
+    expect(sent).not.toHaveBeenCalled();
+    await choose(view, RESTRICTED, "Without donor restrictions");
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+  });
+
   it("points at the credit when only the credit is wrong", async () => {
     const view = await writing();
     type(view, "Credit", "ten", 1);
@@ -757,6 +878,79 @@ describe("AL-3702: an entry by hand", () => {
     expect(view.getByText(/by Ada Finance/u)).toBeTruthy();
   });
 
+  it("blocks a checked entry if a restore starts before posting", async () => {
+    const view = await checking();
+    answers.bookCheck = bookCheck("restore_check_due");
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: ["admin", "accounting", "book-check"],
+      }),
+    );
+    const post = view.getByRole("button", { name: "Post entry" });
+    await waitFor(() =>
+      expect(post.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(post.getAttribute("aria-describedby")).toBe(
+      view.getByText(WAITS).id,
+    );
+    fireEvent.click(post);
+    expect(sent).toHaveBeenCalledOnce();
+    click(view, "Cancel");
+    expect(
+      view
+        .getByRole("button", { name: "Import journals" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  it.each([
+    [
+      false,
+      "amounts",
+      "An entry with the same day and amounts is in the books.",
+    ],
+    [true, "reference", "An entry with the same reference is in the books."],
+    [true, "payment", "A related payment is in the books."],
+  ] as const)(
+    "opens the similar booking from a refused undo, imported %s, same %s",
+    async (imported, match, description) => {
+      answers.check = checked({
+        refusals: [
+          {
+            reason: "entry_replaced",
+            imported,
+            match,
+            reference: "INV-204",
+            line: null,
+            fundId: null,
+            entryId: SECOND,
+            amountCents: null,
+            reconciled: null,
+          },
+        ],
+      });
+      const view = await checking();
+
+      const action = imported
+        ? "import this run again and choose “This is a separate event”."
+        : "enter it again as a new entry.";
+
+      expect(
+        view.getByText(/Correct anything left of this entry to zero/u)
+          .textContent,
+      ).toBe(
+        `${description} Correct anything left of this entry to zero. If both are right, then ${action}`,
+      );
+      answers.entry = entry({ entryId: SECOND });
+      click(view, "Open INV-204");
+      await waitFor(() =>
+        expect(read).toHaveBeenCalledWith(
+          `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+        ),
+      );
+    },
+  );
+
   it("shows all that would refuse it, offers no posting, and keeps what was typed", async () => {
     answers.check = checked({
       refusals: [
@@ -784,6 +978,22 @@ describe("AL-3702: an entry by hand", () => {
           amountCents: null,
           reconciled: null,
         },
+        {
+          reason: "fund_takes_no_restricted_money",
+          line: 1,
+          fundId: FUND,
+          entryId: null,
+          amountCents: null,
+          reconciled: null,
+        },
+        {
+          reason: "fund_takes_no_restricted_money",
+          line: null,
+          fundId: FUND,
+          entryId: null,
+          amountCents: null,
+          reconciled: null,
+        },
       ],
     });
     const view = await checking();
@@ -795,6 +1005,8 @@ describe("AL-3702: an entry by hand", () => {
       ENTRY_REFUSED.period_soft_closed,
       `Line 2: ${ENTRY_REFUSED.account_retired}`,
       `Clean water: ${ENTRY_REFUSED.fund_unbalanced}`,
+      "Line 1: Clean water holds what donors pay in fees, so it takes no restricted money.",
+      "Clean water holds what donors pay in fees, so it takes no restricted money.",
     ]);
     expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
     click(view, "Change it");
@@ -877,6 +1089,34 @@ describe("AL-3702: an entry by hand", () => {
     click(view, "Check entry");
     await view.findByText("The entry wasn’t checked");
     expect(view.getByRole("alert").textContent).toContain(said);
+  });
+
+  it("opens the matching entry and asks for a separate event before posting by hand", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "same_by_hand",
+          entryId: SECOND,
+          line: null,
+          fundId: null,
+          amountCents: null,
+          reconciled: null,
+        },
+      ],
+    });
+    const view = await checking();
+    expect(view.container.textContent).toContain(
+      "The same day, accounts, funds and amounts are already in the books.",
+    );
+    expect(view.getByRole("button", { name: "Open that entry" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    answers.check = checked({});
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "This is a separate event" }),
+    );
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+    expect(posts()[0]?.entry).toMatchObject({ separate: [SECOND] });
   });
 
   it("repeats a lost posting exactly", async () => {
@@ -1028,6 +1268,41 @@ describe("AL-3702: an entry by hand", () => {
     expect(second).toEqual({ ...first, previewSha256: NEWER });
   });
 
+  it("remembers the separate event after losing the answer and reopening the form", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "same_by_hand",
+          entryId: SECOND,
+          line: null,
+          fundId: null,
+          amountCents: null,
+          reconciled: null,
+        },
+      ],
+    });
+    const duplicate = answers.check;
+    const view = await checking();
+    answers.check = checked({});
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "This is a separate event" }),
+    );
+    await view.findByRole("button", { name: "Post entry" });
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    answers.check = duplicate;
+    click(view, "Check entry");
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: "Try the original posting again",
+      }),
+    );
+    await view.findByText("The entry was posted");
+    const [first, second] = posts();
+    expect(second).toEqual(first);
+  });
+
   const turnAway = async (view: View, status: number) => {
     answers.post = json({ error: "Not now." }, { status });
     click(view, "Post entry");
@@ -1147,6 +1422,22 @@ describe("AL-3702: an entry by hand", () => {
 });
 
 describe("AL-3702: one entry and its correction", () => {
+  it("shows who imported the journal, when and with which source mapping", async () => {
+    answers.entry = entry({
+      journalImport: {
+        source: "Gusto payroll",
+        version: 3,
+        importedAt: listed.postedAt,
+        importedByName: "Ada Finance",
+      },
+    });
+    const view = await opening();
+    await view.findByText(/Gusto payroll · mapping version 3/u);
+    expect(view.getByText("Imported").parentElement?.textContent).toContain(
+      "Ada Finance",
+    );
+  });
+
   it("shows its lines, who posted it, when, and why", async () => {
     const view = await opening();
     const table = await view.findByRole("table");
@@ -1848,4 +2139,810 @@ describe("AL-3702: the amount of a line", () => {
   ])("reads debit “%s” and credit “%s”", (debit, credit, amounts) => {
     expect(amountsOf({ ...line, debit, credit })).toEqual(amounts);
   });
+});
+
+test("offers journal imports beside New entry to a person who can manage the books", async () => {
+  const view = mount();
+  await view.findByText("Rent for the office.");
+  click(view, "Import journals");
+  expect(view.getByLabelText("Journal source")).toBeTruthy();
+  await view.findByRole("button", { name: "Gusto payroll" });
+  expect(view.getByLabelText("CSV file")).toBeTruthy();
+  expect(view.getByText(/names of workers/iu)).toBeTruthy();
+});
+
+test.each([true, false])(
+  "reuses matches, sends totals without names, and retries a lost posting with the same command when payments are hidden %s",
+  async (hidden) => {
+    paymentQueries.mockReturnValue(hidden);
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    click(view, "Import journals");
+
+    const bytes = new TextEncoder().encode(
+      [
+        "Date,Reference,Account,Fund,Function,Amount,Worker,Note",
+        "2026-04-01,PR42,cost,A,P,100,Anna,Smith",
+        "2026-04-01,PR42,cost,A,P,50,Beth,Smith",
+        "2026-04-01,PR42,cash,A,,-150,,",
+      ].join("\n"),
+    );
+
+    const file = new File([bytes], "pay.csv");
+    Object.defineProperty(file, "arrayBuffer", {
+      value: () => Promise.resolve(bytes.buffer),
+    });
+    type(view, "Journal source", "Gusto");
+    fireEvent.change(view.getByLabelText("CSV file"), {
+      target: { files: [file] },
+    });
+    answers.post = json({
+      outcome: "mapping",
+      version: 2,
+      setBy: FIRST,
+      setAt: "2026-03-01T12:00:00Z",
+      mapping: {
+        columns: {
+          date: "Date",
+          reference: "Reference",
+          account: "Account",
+          fund: "Fund",
+          purpose: "Function",
+          amount: "Amount",
+        },
+        accounts: { cost: EXPENSE, cash: BANK },
+        funds: { A: FUND },
+        functions: { P: "program" },
+      },
+    });
+    click(view, "Choose columns");
+
+    await view.findByText(/Using mapping version 2/u);
+
+    if (hidden) {
+      await view.findByText(/ask someone who records them to import it/u);
+    } else {
+      await view.findByLabelText("Payment for row 4");
+      await choose(view, "Payment for row 4", "Another payment");
+    }
+
+    expect(view.queryByLabelText("Payment for row 4") === null).toBe(hidden);
+    await waitFor(() => expect(view.queryByText("Check 721")).toBeNull());
+    answers.post = json({ outcome: "ready", version: 3, preview: SHA });
+    click(view, "Check journals");
+    const post = await view.findByRole("button", { name: "Post all journals" });
+
+    answers.bookCheck = bookCheck("restore_check_due");
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: ["admin", "accounting", "book-check"],
+      }),
+    );
+    await waitFor(() =>
+      expect(post.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(post.getAttribute("aria-describedby")).toBe(
+      view.getByText(WAITS).id,
+    );
+    fireEvent.click(post);
+    expect(sent).toHaveBeenCalledTimes(2);
+    answers.bookCheck = bookCheck(null);
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: ["admin", "accounting", "book-check"],
+      }),
+    );
+    await waitFor(() =>
+      expect(post.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    expect(JSON.stringify(sent.mock.calls)).not.toMatch(
+      /Anna|Beth|Smith|Worker/u,
+    );
+    expect(sent.mock.calls[1]?.[1]).toMatchObject({
+      request: {
+        action: "preview",
+        file: {
+          version: 2,
+          journals: [
+            {
+              reference: "PR42",
+              lines: [{ cents: 15_000 }, { cents: -15_000 }],
+            },
+          ],
+        },
+      },
+    });
+    answers.post = lost;
+    click(view, "Post all journals");
+    await view.findByText(/couldn’t confirm the posting/u);
+    answers.post = json({
+      outcome: "exact_replay",
+      version: 3,
+      entries: [{ entryId: FIRST, turnId: null, reference: "PR42" }],
+    });
+    click(view, "Post all journals");
+    await view.findByRole("button", { name: "Open PR42" });
+    expect(sent.mock.calls[2]).toEqual(sent.mock.calls[3]);
+    expect(
+      view.queryByRole("button", { name: "Post all journals" }),
+    ).toBeNull();
+  },
+);
+
+test("remembers a journal after Cancel and another check", async () => {
+  paymentQueries.mockReturnValue(true);
+  const view = mount();
+
+  for (const repeat of [false, true]) {
+    await view.findByText("Rent for the office.");
+    click(view, "Import journals");
+
+    const bytes = new TextEncoder().encode(
+      [
+        "Date,Reference,Account,Fund,Function,Amount,Worker,Note",
+        "2026-04-01,PR42,cost,A,P,100,Anna,Smith",
+        "2026-04-01,PR42,cost,A,P,50,Beth,Smith",
+        "2026-04-01,PR42,cash,A,,-150,,",
+      ].join("\n"),
+    );
+
+    const file = new File([bytes], "pay.csv");
+    Object.defineProperty(file, "arrayBuffer", {
+      value: () => Promise.resolve(bytes.buffer),
+    });
+    type(view, "Journal source", "Gusto");
+    fireEvent.change(view.getByLabelText("CSV file"), {
+      target: { files: [file] },
+    });
+    answers.post = json({
+      outcome: "mapping",
+      version: 2,
+      setBy: FIRST,
+      setAt: "2026-03-01T12:00:00Z",
+      mapping: {
+        columns: {
+          date: "Date",
+          reference: "Reference",
+          account: "Account",
+          fund: "Fund",
+          purpose: "Function",
+          amount: "Amount",
+        },
+        accounts: { cost: EXPENSE, cash: BANK },
+        funds: { A: FUND },
+        functions: { P: "program" },
+      },
+    });
+    click(view, "Choose columns");
+
+    await view.findByText(/Using mapping version 2/u);
+
+    await view.findByText(/ask someone who records them to import it/u);
+    answers.post = json({
+      outcome: "ready",
+      version: 3,
+      preview: repeat ? "b".repeat(64) : SHA,
+    });
+    click(view, "Check journals");
+    const post = await view.findByRole("button", { name: "Post all journals" });
+    answers.post = repeat
+      ? json({
+          outcome: "exact_replay",
+          version: 3,
+          entries: [{ entryId: FIRST, turnId: null, reference: "PR42" }],
+        })
+      : lost;
+    fireEvent.click(post);
+
+    if (!repeat) {
+      await view.findByText(/couldn’t confirm the posting/u);
+      click(view, "Cancel");
+    }
+  }
+
+  const postRequest = z.object({ action: z.literal("post") });
+  await view.findByText(
+    "These entries already stand. Nothing more was posted.",
+  );
+
+  const ids = sent.mock.calls
+    .filter(([, body]) => postRequest.safeParse(body.request).success)
+    .map(([, body]) => body.commandId);
+
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(1);
+});
+
+test("discards employee codes after changing the column and never sends the file name", async () => {
+  const view = mount();
+  await view.findByText("Rent for the office.");
+  click(view, "Import journals");
+
+  const bytes = new TextEncoder().encode(
+    [
+      "Date,Reference,Employee,GL,Fund,Function,Amount",
+      "2026-04-01,PR42,Anna Smith,cost,A,P,100",
+      "2026-04-01,PR42,Beth Jones,cost,A,P,50",
+      "2026-04-01,PR42,Net pay,cash,A,Ignore,-150",
+    ].join("\n"),
+  );
+
+  const file = new File([bytes], "pay Anna Smith.csv");
+  Object.defineProperty(file, "arrayBuffer", {
+    value: () => Promise.resolve(bytes.buffer),
+  });
+  type(view, "Journal source", "Gusto");
+  fireEvent.change(view.getByLabelText("CSV file"), {
+    target: { files: [file] },
+  });
+  answers.post = json({
+    outcome: "mapping",
+    version: 0,
+    mapping: null,
+    setBy: null,
+    setAt: null,
+  });
+  click(view, "Choose columns");
+  await view.findByLabelText("Account");
+  await choose(view, "Account", "Employee");
+  await choose(view, "Account for Anna Smith", "5000 Expenses");
+  await choose(view, "Account", "GL");
+
+  const pick = async (label: string, id: string) =>
+    await choose(view, label, id);
+
+  const expense = "5000 Expenses";
+  fireEvent.click(view.getByLabelText("Account for cost"));
+  const menu = within(document.body);
+  const choice = await menu.findByRole("option", { name: expense });
+  expect(
+    menu.queryByRole("option", { name: /Bills to pay|Contributions/u }),
+  ).toBeNull();
+  await act(async () => {
+    fireEvent.pointerDown(choice);
+    fireEvent.click(choice);
+  });
+  await pick("Account for cash", "1000 Bank account");
+  await pick("Fund for A", "Clean water");
+  await pick("Function for P", "Program");
+  expect(view.queryByLabelText("Function for Ignore")).toBeNull();
+  expect(view.queryByText(/named any payments/u)).toBeNull();
+  await view.findByLabelText("Payment for row 4");
+  expect(
+    view
+      .getByRole("button", { name: "Check journals" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  await choose(view, "Payment for row 4", "Check 721");
+  click(view, /Show entry type/u);
+  await choose(view, "Entry type", "Adjusting");
+  expect(view.getByText("Give a reason for this entry.")).toBeTruthy();
+  type(view, "Reason for this entry", "Year-end correction");
+  answers.post = json({
+    outcome: "refused",
+    problems: [
+      {
+        row: 2,
+        reason: "same_journal",
+        entryId: FIRST,
+        entryReference: "INV-204",
+      },
+    ],
+  });
+  click(view, "Check journals");
+  fireEvent.click(
+    await view.findByRole("checkbox", { name: /This is a separate event/u }),
+  );
+
+  answers.post = json({ outcome: "ready", version: 1, preview: SHA });
+  click(view, "Check journals");
+  await view.findByRole("button", { name: "Post all journals" });
+  expect(sent.mock.calls.at(-1)?.[1]).toMatchObject({
+    request: {
+      file: {
+        journals: [
+          {
+            kind: "adjusting",
+            separate: [{ entryId: FIRST }],
+            reason: "Year-end correction",
+          },
+        ],
+      },
+    },
+  });
+  expect(JSON.stringify(sent.mock.calls)).toContain(FIRST);
+  expect(
+    view.getByText(/ignored on lines that are not expenses/u),
+  ).toBeTruthy();
+  expect(JSON.stringify(sent.mock.calls)).not.toMatch(
+    /Anna|Beth|Smith|Employee|\.csv/u,
+  );
+}, 30_000);
+
+test("offers restrictions on an interest line and names the entry that still stands", async () => {
+  const view = mount();
+  await view.findByText("Rent for the office.");
+  click(view, "Import journals");
+  await view.findByRole("button", { name: "Gusto payroll" });
+  click(view, "Gusto payroll");
+
+  const bytes = new TextEncoder().encode(
+    [
+      "Date,Reference,Account,Fund,Amount",
+      "2026-03-05,INV-204,cash,A,50",
+      "2026-03-05,INV-204,income,A,-50",
+    ].join("\n"),
+  );
+
+  const file = new File([bytes], "interest.csv");
+  Object.defineProperty(file, "arrayBuffer", {
+    value: () => Promise.resolve(bytes.buffer),
+  });
+  fireEvent.change(view.getByLabelText("CSV file"), {
+    target: { files: [file] },
+  });
+  answers.post = json({
+    outcome: "mapping",
+    version: 1,
+    setBy: FIRST,
+    setAt: listed.postedAt,
+    mapping: {
+      columns: {
+        date: "Date",
+        reference: "Reference",
+        account: "Account",
+        fund: "Fund",
+        purpose: "Function",
+        amount: "Amount",
+      },
+      accounts: { cash: BANK, income: INTEREST.accountId },
+      funds: { A: FUND },
+      functions: {},
+    },
+  });
+  click(view, "Choose columns");
+  await view.findByLabelText("Did donors restrict it?");
+  await choose(view, "Did donors restrict it?", "With donor restrictions");
+  await view.findByLabelText("Which restriction does it belong to?");
+  await choose(view, "Which restriction does it belong to?", /New wells/u);
+  answers.post = json({ outcome: "ready", preview: SHA, version: 1 });
+  click(view, "Check journals");
+  await view.findByRole("button", { name: "Post all journals" });
+  expect(view.getByText(/New wells/u)).toBeTruthy();
+  expect(view.queryByText(new RegExp(SHA, "u"))).toBeNull();
+  click(view, "Change choices");
+  answers.post = json({
+    outcome: "refused",
+    problems: [
+      {
+        row: 2,
+        reason: "correction_stands",
+        balance: [{ accountId: BANK, fundId: FUND, cents: 4000 }],
+        entryId: FIRST,
+        entryReference: "INV-204",
+        entryDate: "2026-03-05",
+      },
+    ],
+  });
+  click(view, "Check journals");
+  await view.findByRole("button", { name: /Open INV-204.*2026-03-05/u });
+  expect(sent.mock.calls.at(-1)?.[1]).toMatchObject({
+    request: {
+      action: "preview",
+      file: {
+        journals: [
+          {
+            lines: [
+              { cents: 5000 },
+              { restriction: "with_donor_restrictions", restrictionKey: SHA },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  click(view, /Open INV-204/u);
+  await view.findByText("INV-204");
+  click(view, "Back to import");
+  await view.findByText(/Using mapping version 1/u);
+  expect(view.getByText(/Post a correction.*opposite/iu)).toBeTruthy();
+  expect(view.getByText(/40\.00/u)).toBeTruthy();
+  expect(view.getByText(/New wells/u)).toBeTruthy();
+}, 30_000);
+
+const dayRun = async (amount: number) => {
+  const view = mount();
+  await view.findByText("Rent for the office.");
+  click(view, "Import journals");
+  type(view, "Journal source", "Gusto");
+
+  const bytes = new TextEncoder().encode(
+    [
+      "Date,Account,Fund,Function,Amount",
+      `2026-04-01,cost,A,P,${amount}`,
+      `2026-04-01,cash,A,,-${amount}`,
+    ].join("\n"),
+  );
+
+  const file = new File([bytes], "office.csv");
+  Object.defineProperty(file, "arrayBuffer", {
+    value: () => Promise.resolve(bytes.buffer),
+  });
+  fireEvent.change(view.getByLabelText("CSV file"), {
+    target: { files: [file] },
+  });
+  answers.post = json({
+    outcome: "mapping",
+    version: 1,
+    setBy: FIRST,
+    setAt: listed.postedAt,
+    mapping: {
+      columns: {
+        date: "Date",
+        account: "Account",
+        fund: "Fund",
+        purpose: "Function",
+        amount: "Amount",
+      },
+      accounts: { cost: EXPENSE, cash: BANK },
+      funds: { A: FUND },
+      functions: { P: "program" },
+    },
+  });
+  click(view, "Choose columns");
+  await view.findByText(/Using mapping version 1/u);
+
+  return view;
+};
+
+test.each(["exact_replay", "already_imported"] as const)(
+  "can name another group after %s without paying twice",
+  async (outcome) => {
+    const view = await dayRun(50);
+    answers.post = json(
+      outcome === "exact_replay"
+        ? {
+            outcome,
+            version: 1,
+            entries: [
+              { reference: "2026-04-01", entryId: FIRST, turnId: null },
+            ],
+          }
+        : {
+            outcome: "refused",
+            problems: [
+              {
+                reason: outcome,
+                row: 2,
+                entryId: FIRST,
+                entryReference: "2026-04-01",
+              },
+            ],
+          },
+    );
+    await waitFor(() =>
+      expect(
+        view
+          .getByRole("button", { name: "Check journals" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    click(view, "Check journals");
+
+    const question = await view.findByRole("checkbox", {
+      name: /Is this another run of 1 April/u,
+    });
+
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(
+      view
+        .getByRole("button", { name: "Check journals" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    fireEvent.click(question);
+    type(view, "Short name for this run", "Field");
+    answers.post = json({ outcome: "ready", version: 1, preview: SHA });
+    await waitFor(() =>
+      expect(
+        view
+          .getByRole("button", { name: "Check journals" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    click(view, "Check journals");
+    await view.findByRole("button", { name: "Post all journals" });
+    expect(sent.mock.calls.at(-1)?.[1]).toMatchObject({
+      request: { file: { journals: [{ reference: "2026-04-01 Field" }] } },
+    });
+  },
+  30_000,
+);
+
+test("checks booked bank lines first and asks only for runs still missing", async () => {
+  paymentState = "booked";
+  const view = await dayRun(150);
+  await view.findByText(/Already booked in entry PR-17/u);
+  expect(view.queryByLabelText("Payment for row 3")).toBeNull();
+  answers.post = json({ outcome: "ready", version: 1, preview: SHA });
+  click(view, "Check journals");
+  await view.findByLabelText("Payment for row 3");
+
+  const status = view.getByText(
+    "Answer the question about a payment below, then check again.",
+  );
+
+  expect(status.getAttribute("role")).toBe("status");
+  expect(status.parentElement).toBe(
+    view.getByRole("heading", { name: "Import journals" }).parentElement,
+  );
+  expect(view.queryByRole("button", { name: "Post all journals" })).toBeNull();
+  await choose(view, "Payment for row 3", "Another payment");
+  expect(status.isConnected).toBe(false);
+  click(view, "Check journals");
+  await view.findByRole("button", { name: "Post all journals" });
+}, 30_000);
+
+test("warns about a possible payment but lets Finance identify a separate withdrawal", async () => {
+  paymentState = "possible";
+  const view = await dayRun(150);
+  await view.findByText(/may already be booked in entry PR-17/iu);
+  await choose(view, "Payment for row 3", "Check 721");
+  answers.post = json({
+    outcome: "refused",
+    problems: [
+      {
+        reason: "payment_booked",
+        row: 2,
+        entryId: SECOND,
+        entryReference: "PR-17",
+        possible: true,
+      },
+    ],
+  });
+  click(view, "Check journals");
+
+  const separate = await view.findByRole("checkbox", {
+    name: /This is a separate event/u,
+  });
+
+  expect(view.getByRole("alert").textContent).toMatch(/may already be booked/u);
+  fireEvent.click(separate);
+  type(view, "Reason for this entry", "Different bank reference");
+  answers.post = json({ outcome: "ready", version: 1, preview: SHA });
+  click(view, "Check journals");
+  await view.findByRole("button", { name: "Post all journals" });
+  expect(sent.mock.calls.at(-1)?.[1]).toMatchObject({
+    request: {
+      file: {
+        journals: [
+          {
+            separate: [{ entryId: SECOND }],
+            lines: [{ cents: 15_000 }, { factId: FIRST }],
+          },
+        ],
+      },
+    },
+  });
+}, 30_000);
+
+test("asks once about 60 bank lines, leaves out old runs and sends only the chosen days", async () => {
+  paymentState = "booked";
+  const view = mount();
+  await view.findByText("Rent for the office.");
+  click(view, "Import journals");
+  type(view, "Journal source", "Gusto");
+
+  const rows = Array.from({ length: 60 }, (_worker, i) => [
+    `2026-04-01,cost,A,P,${100 + i}`,
+    `2026-04-01,cash,A,,-${100 + i}`,
+  ]).flat();
+
+  const bytes = new TextEncoder().encode(
+    [
+      "Date,Account,Fund,Function,Amount",
+      ...rows,
+      "2026-04-02,cost,A,P,5",
+      "2026-04-02,cash,A,,-5",
+      "2026-04-03,cost,A,P,4",
+      "2026-04-03,cash,A,,-4",
+    ].join("\n"),
+  );
+
+  const file = new File([bytes], "many.csv");
+  Object.defineProperty(file, "arrayBuffer", {
+    value: () => Promise.resolve(bytes.buffer),
+  });
+  fireEvent.change(view.getByLabelText("CSV file"), {
+    target: { files: [file] },
+  });
+  answers.post = json({
+    outcome: "mapping",
+    version: 1,
+    setBy: FIRST,
+    setAt: listed.postedAt,
+    mapping: {
+      columns: {
+        date: "Date",
+        account: "Account",
+        fund: "Fund",
+        purpose: "Function",
+        amount: "Amount",
+      },
+      accounts: { cost: EXPENSE, cash: BANK },
+      funds: { A: FUND },
+      functions: { P: "program" },
+    },
+  });
+  click(view, "Choose columns");
+  await view.findByText(/Already booked in entry PR-17/u);
+  expect(paymentQueries).toHaveBeenCalledOnce();
+  expect(view.getByText(/Already booked in entry PR-17/u)).toBeTruthy();
+  expect(view.queryByLabelText(/Payment for row/u)).toBeNull();
+  answers.post = json({
+    outcome: "refused",
+    problems: [
+      {
+        row: 122,
+        reason: "already_imported",
+        entryId: FIRST,
+        entryReference: "2026-04-02",
+      },
+    ],
+  });
+  click(view, "Check journals");
+  await view.findByRole("button", { name: /Open 2026-04-02/u });
+  await view.findByLabelText("Payment for row 103");
+  await choose(view, "Payment for row 103", "Another payment");
+  fireEvent.click(
+    view.getByRole("checkbox", { name: /Leave out 2026-04-03/u }),
+  );
+  answers.post = json({
+    outcome: "refused",
+    problems: [
+      {
+        row: 2,
+        reason: "reference_changed",
+        differenceKind: "lines",
+        entryId: FIRST,
+        entryReference: "2026-04-01",
+      },
+    ],
+  });
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("button", { name: "Check journals" })
+        .hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  click(view, "Check journals");
+
+  const nextRun = await view.findByRole("checkbox", {
+    name: /Is this another run of 1 April/u,
+  });
+
+  expect(view.getByRole("alert").textContent).toContain(
+    "A run with different details is in the books for this day. If this is the same run with new amounts, open that entry and reverse it first. If it is another run, give it a name below.",
+  );
+  fireEvent.click(nextRun);
+  type(view, "Short name for this run", "Field staff");
+  answers.post = json({ outcome: "ready", version: 1, preview: SHA });
+  await waitFor(() =>
+    expect(
+      view
+        .getByRole("button", { name: "Check journals" })
+        .hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  click(view, "Check journals");
+  await view.findByRole("button", { name: "Post all journals" });
+  expect(sent.mock.calls.at(-1)?.[1]).toMatchObject({
+    request: { file: { journals: [{ reference: "2026-04-01 Field staff" }] } },
+  });
+}, 30_000);
+
+test.each(["stay", "change"])(
+  "remembers exactly the shown entries when the lines %s",
+  async (when) => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    click(view, "Import journals");
+
+    const bytes = new TextEncoder().encode(
+      [
+        "Date,Reference,Account,Fund,Function,Amount",
+        "2026-04-01,PR42,cost,A,P,99",
+        "2026-04-01,PR42,cash,A,,-99",
+      ].join("\n"),
+    );
+
+    const file = new File([bytes], "pay.csv");
+    Object.defineProperty(file, "arrayBuffer", {
+      value: () => Promise.resolve(bytes.buffer),
+    });
+    type(view, "Journal source", "Gusto");
+    fireEvent.change(view.getByLabelText("CSV file"), {
+      target: { files: [file] },
+    });
+    answers.post = json({
+      outcome: "mapping",
+      version: 0,
+      mapping: null,
+      setBy: null,
+      setAt: null,
+    });
+    click(view, "Choose columns");
+    await view.findByLabelText("Account for cost");
+    await choose(view, "Account for cost", "5000 Expenses");
+    await choose(view, "Account for cash", "1000 Bank account");
+    await choose(view, "Fund for A", "Clean water");
+    await choose(view, "Function for P", "Program");
+    answers.post = json({
+      outcome: "refused",
+      problems: [
+        {
+          row: 2,
+          reason: "same_journal",
+          entryId: FIRST,
+          entryReference: "INV-204",
+          entryDate: "2026-04-01",
+        },
+        { row: 2, reason: "same_journal", entryReference: "PR41" },
+      ],
+    });
+    await waitFor(() =>
+      expect(
+        view
+          .getByRole("button", { name: "Check journals" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    click(view, "Check journals");
+    await view.findByText(/Compare with PR41 in this file/u);
+    fireEvent.click(
+      await view.findByRole("checkbox", { name: /This is a separate event/u }),
+    );
+    type(view, "Reason for this entry", "Office rent");
+
+    if (when === "change") {
+      await choose(view, "Function for P", "Management");
+    }
+
+    answers.post = json({ outcome: "ready", version: 1, preview: SHA });
+    await waitFor(() =>
+      expect(
+        view
+          .getByRole("button", { name: "Check journals" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    click(view, "Check journals");
+    await view.findByRole("button", { name: "Post all journals" });
+    const last = JSON.stringify(sent.mock.calls.at(-1)?.[1]);
+    expect(last.includes('"separate"')).toBe(when === "stay");
+    expect(last.includes(FIRST)).toBe(when === "stay");
+    expect(last.includes('{"reference":"PR41"}')).toBe(when === "stay");
+    expect(
+      view.container.textContent?.includes("Separate from PR41 in this file"),
+    ).toBe(when === "stay");
+    expect(
+      view.container.textContent?.includes(
+        "Separate from entry INV-204 of 1 April",
+      ),
+    ).toBe(when === "stay");
+  },
+  30_000,
+);
+
+test("does not suggest reversing an old run for a payment question", async () => {
+  const { journalWords } =
+    await import("../../../../../apps/admin/app/(app)/accounting/journal-words");
+
+  expect(
+    journalWords({
+      row: 2,
+      reason: "reference_changed",
+      differenceKind: "payment",
+    }),
+  ).not.toMatch(/Reverse the incorrect entry/u);
 });

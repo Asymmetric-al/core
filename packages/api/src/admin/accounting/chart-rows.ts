@@ -81,20 +81,16 @@ const fundRow = z
     name: z.string(),
     restriction_class: z.string(),
     is_active: z.boolean(),
+    holds_added_fees: z.boolean().optional(),
   })
   .transform((row) => ({
     fundId: row.fund_id,
     name: row.name,
     restrictionClass: row.restriction_class,
     isActive: row.is_active,
-  }));
-
-const feeCoverRow = z
-  .object({ fund_id: z.string(), name: z.string(), is_active: z.boolean() })
-  .transform((row) => ({
-    fundId: row.fund_id,
-    name: row.name,
-    isActive: row.is_active,
+    ...(row.holds_added_fees !== undefined && {
+      holdsAddedFees: row.holds_added_fees,
+    }),
   }));
 
 const policyRow = z
@@ -115,7 +111,6 @@ export const accountingChartRow = z
     designations: z.array(designationRow),
     designated_cents: z.string(),
     funds: z.array(fundRow),
-    fee_cover_fund: feeCoverRow.nullish(),
     policy: policyRow.nullable(),
   })
   .transform((row) => ({
@@ -127,7 +122,6 @@ export const accountingChartRow = z
     designations: row.designations,
     designatedCents: row.designated_cents,
     funds: row.funds,
-    feeCoverFund: row.fee_cover_fund ?? null,
     policy: row.policy,
   }))
   .pipe(accountingChartSchema);

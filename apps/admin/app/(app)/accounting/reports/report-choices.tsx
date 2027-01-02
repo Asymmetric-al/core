@@ -16,19 +16,26 @@ import { REPORT_TITLES } from "./report-words";
 
 const ALL_FUNDS = "all";
 
-export function ReportLinks({ address }: { address: ReportAddress }) {
+export function ReportLinks({ address }: { address: ReportAddress | null }) {
   return (
     <nav aria-label="Reports" className="flex flex-wrap gap-2 print:hidden">
       {REPORT_NAMES.map((report) => (
         <ButtonLink
           key={report}
-          variant={report === address.report ? "secondary" : "outline"}
-          aria-current={report === address.report ? "page" : undefined}
+          variant={report === address?.report ? "secondary" : "outline"}
+          aria-current={report === address?.report ? "page" : undefined}
           render={<Link href={reportHref({ ...address, report })} />}
         >
           {REPORT_TITLES[report]}
         </ButtonLink>
       ))}
+      <ButtonLink
+        variant={address === null ? "secondary" : "outline"}
+        aria-current={address === null ? "page" : undefined}
+        render={<Link href="/accounting/reports/auditor" />}
+      >
+        For your auditor
+      </ButtonLink>
     </nav>
   );
 }

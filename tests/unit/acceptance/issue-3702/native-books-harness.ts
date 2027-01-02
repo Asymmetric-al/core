@@ -317,6 +317,62 @@ export const start = async (
 ) =>
   await whileBooksCanStart(db, async () => await approve(db, org, extra, who));
 
+export async function payingFund(
+  db: Client,
+  { tenant, entity }: Pick<Org, "tenant" | "entity">,
+) {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    `SELECT f.id FROM public.funds AS f
+      WHERE f.tenant_id = $1 AND f.legal_entity_id = $2 AND NOT f.is_reserved_fee_cover
+        AND private.accounting_cost_fund_usable($1, $2, jsonb_build_object('fund_id', f.id))
+      ORDER BY f.created_at, f.id LIMIT 1`,
+    [tenant, entity],
+  );
+
+  if (rows.length > 0) {
+    return readText(readRow(rows[0]).id);
+  }
+
+  const fund = randomUUID();
+  await db.query(
+    `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, fund_kind, restriction_class)
+     VALUES ($1, $2, $3, 'Operations', 'usd', 'organization', 'unrestricted')`,
+    [fund, tenant, entity],
+  );
+
+  return fund;
+}
+
+export const paidFrom = (fund: string): JsonObject => ({
+  fund_id: fund,
+  expense_function: "management",
+  activity_region: "united_states",
+});
+
+async function answerAboutCosts(
+  db: Client,
+  org: Pick<Org, "tenant" | "entity">,
+): Promise<JsonObject> {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    `SELECT to_regprocedure('private.accounting_cost_fund_usable(uuid,uuid,jsonb)') IS NOT NULL AS fund,
+            EXISTS (SELECT 1 FROM private.accounting_native_policy_choices()
+                     WHERE choice = 'processor_fee_fund') AS former`,
+  );
+
+  const asked = readRow(rows[0]);
+
+  return {
+    ...(asked.former === true && { processor_fee_fund: "general_fund" }),
+    ...(asked.fund === true && {
+      processor_costs: paidFrom(await payingFund(db, org)),
+    }),
+  };
+}
+
 export async function confirmNativePolicy(
   db: Client,
   org: Org,
@@ -326,7 +382,11 @@ export async function confirmNativePolicy(
   const { data } = await confirm(db, org, {
     ...START,
     ...giftChoices,
-    native_books: { ...NATIVE_POLICY.native_books, ...choices },
+    native_books: {
+      ...NATIVE_POLICY.native_books,
+      ...(await answerAboutCosts(db, org)),
+      ...choices,
+    },
   });
 
   if (readRow(data).outcome !== "applied") {

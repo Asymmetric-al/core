@@ -462,6 +462,37 @@ export async function behindTheGuards(
   await db.query("SET LOCAL session_replication_role = 'origin'");
 }
 
+const RULES = "private.accounting_policy_versions";
+
+const withFormerAnswer = async (db: Client, rules: string) => {
+  await behindTheGuards(
+    db,
+    [RULES],
+    `UPDATE ${RULES} AS v
+        SET content = n.content, content_sha256 = encode(sha256(convert_to(n.content, 'UTF8')), 'hex'),
+            rules_version = (n.content::jsonb ->> 'rules_version')::int
+       FROM (SELECT b.ctid AS place, jsonb_set(c.content::jsonb,
+                      '{choices,native_books,processor_fee_fund}', '"general_fund"')::text AS content
+               FROM ${RULES} AS b
+              CROSS JOIN LATERAL ${rules} AS c
+              WHERE b.content::jsonb #> '{choices,native_books}' IS NOT NULL) AS n
+      WHERE v.ctid = n.place`,
+  );
+};
+
+export const answerBesideTheFund = async (db: Client) => {
+  await withFormerAnswer(db, "(SELECT b.content)");
+};
+
+export const answerAsBefore = async (db: Client) => {
+  await withFormerAnswer(
+    db,
+    `private.accounting_policy_content(b.source_family, b.contract_version,
+       (b.content::jsonb -> 'choices') #- '{native_books,processor_costs}'
+         #- '{native_books,processor_fee_fund}')`,
+  );
+};
+
 const ENTRIES = "private.accounting_entries";
 
 const LINES = "private.accounting_entry_lines";
@@ -480,7 +511,8 @@ export const rewritten = async (
       [LINES],
       `UPDATE ${LINES} AS l
           SET restriction_key = m.restriction_key, missionary_id = m.missionary_id,
-              evidence_on = m.evidence_on, evidence_ordinal = m.evidence_ordinal
+              evidence_on = m.evidence_on, evidence_ordinal = m.evidence_ordinal,
+              expense_function = m.expense_function
          FROM ${LINES} AS o
         CROSS JOIN LATERAL jsonb_populate_record(o, $2) AS m
         WHERE o.entry_id = $1 AND o.ordinal = m.ordinal
