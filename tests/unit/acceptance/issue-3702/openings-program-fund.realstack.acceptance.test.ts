@@ -19,10 +19,12 @@ import {
   APPLIED,
   CHANGED,
   INCOMPLETE,
+  OWED,
   disputed,
 } from "./openings-disputes-harness";
 import {
   BANK,
+  NET_ASSETS,
   carried,
   changeOfGift,
   findingsOf,
@@ -125,6 +127,7 @@ describe.skipIf(!ADMIN_URL)(
       missing,
       disputesOf,
       holding,
+      above,
       listed,
       opening,
       world,
@@ -350,15 +353,28 @@ describe.skipIf(!ADMIN_URL)(
               -4000,
               "2025-09-01T12:00:00Z",
             );
+            const excess = beyond > 0;
             expect(inOrder(await disputesOf(at.org, []))).toEqual(
-              inOrder(asked(at, stage.donation, right)),
+              inOrder([
+                ...asked(at, stage.donation, right),
+                ...(excess ? [above(stage.donation, beyond)] : []),
+              ]),
             );
 
-            const lines = balancesOf(at, right, name);
+            const lines = [
+              ...balancesOf(at, right, name),
+              ...(excess
+                ? [
+                    carried(OWED, at.funds.Relief, beyond, name),
+                    carried(NET_ASSETS, at.funds.Relief, -beyond),
+                  ]
+                : []),
+            ];
+
             await expect(findingsOf(db, at.org, lines)).resolves.toEqual([]);
             expect(
               (await listed(at.org, lines)).map((row) => row.beyond),
-            ).toEqual(beyond > 0 ? [beyond] : []);
+            ).toEqual(excess ? [beyond] : []);
             await saved(db, at.org, lines, { attested: true });
             await expect(opening(at.org)).resolves.toMatchObject(APPLIED);
           });

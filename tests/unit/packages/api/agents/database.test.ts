@@ -199,7 +199,13 @@ describe("AL-2898: the server's reads for an agent", () => {
       ]);
 
       expect(answer).toEqual(
-        expected.get(status) ?? { outcome: "refused", reason: page.code },
+        expected.get(status) ?? {
+          outcome: "refused",
+          reason: page.code,
+          ...(page.code === "before_opening" && {
+            openingDate: readRow(database.data).opening_date,
+          }),
+        },
       );
     },
   );

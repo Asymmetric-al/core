@@ -2,6 +2,7 @@ import type { SiteFunctions } from "@asym/database/types";
 
 import { donorAccountAddress, isDonorAccountLabel } from "./donor-account-zone";
 import { isObjectValue, isText } from "./guards";
+import { withinReadDeadline } from "./read-deadline";
 import {
   createVerifiedNameClient,
   VERIFIED_NAME_TIMEOUT_MS,
@@ -46,27 +47,13 @@ async function askWithin(
   client: DonorAccountNameClient,
   label: string,
 ): Promise<LookupAnswer | null> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const timedOut = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve(null);
-    }, VERIFIED_NAME_TIMEOUT_MS);
-  });
-
-  try {
-    const call = Promise.resolve(
+  return await withinReadDeadline(
+    (signal) =>
       client
         .rpc("resolve_donor_account_name", { p_label: label })
-        .abortSignal(controller.signal),
-    );
-
-    return await Promise.race([call, timedOut]);
-  } finally {
-    clearTimeout(timer);
-  }
+        .abortSignal(signal),
+    VERIFIED_NAME_TIMEOUT_MS,
+  );
 }
 
 function namedBy(answer: LookupAnswer | null, asked: string): DonorAccountName {

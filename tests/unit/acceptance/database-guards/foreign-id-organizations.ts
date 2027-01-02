@@ -56,6 +56,16 @@ const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
 const CHECK_IN_DAYS = 90;
 
+const CYCLE_IS_PROVED = [
+  ["private.field_account_closes", "field_account_closes_proved"],
+  ["private.field_account_close_lines", "field_account_close_lines_sealed"],
+  ["private.field_account_close_items", "field_account_close_items_sealed"],
+  [
+    "private.field_account_assessment_determinations",
+    "field_account_assessment_determinations_sealed",
+  ],
+] as const;
+
 const CLAIM_AMOUNTS_AGREE = [
   "expense_claim_versions_items",
   "expense_claim_items_add_up",
@@ -381,6 +391,12 @@ const ministryHold = () => ({
   reason_code: "audit",
   review_on: "2100-01-01",
   placed_as: "member",
+});
+
+const missingGiftFound = ({ rows }: Organization): Row => ({
+  case_id: rows.get("private.field_account_integrity_cases")?.id,
+  codes: ["gift_missing"],
+  fence: "1:1:",
 });
 
 const sentFile = (
@@ -815,6 +831,65 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       reason: "needs_opening",
       last_error_code: null,
       attempts: 0,
+    }),
+    "private.field_account_ingestion": () => ({ captured_after: 0 }),
+    "private.field_account_integrity_cases": ({ rows }) => ({
+      cause: "gift_not_counted",
+      posted_gift_id: rows.get("public.posted_gifts")?.id,
+      legal_entity_id: rows.get("public.posted_gifts")?.legal_entity_id,
+    }),
+    "private.field_account_integrity_events": missingGiftFound,
+    "private.field_account_closes": ({ side, marker, cents }) => {
+      const review = {
+        number: 1,
+        starts_on: "2026-01-01",
+        ends_on: "2026-02-01",
+        note: `${marker} reviewed`,
+        legal_entity_id: side.entity,
+      };
+
+      const content = JSON.stringify({
+        schema: "support_cycle_integrity_manifest@1",
+        review,
+        later_items: 0,
+        checks: { names: ["boundary"] },
+      });
+
+      return {
+        legal_entity_id: review.legal_entity_id,
+        cycle_start: review.starts_on,
+        cycle_end: review.ends_on,
+        previous_cursor: 0,
+        captured_cursor: 1,
+        account_opening: 0,
+        account_increase: cents,
+        account_decrease: 0,
+        account_closing: cents,
+        control_opening: 0,
+        control_increase: 0,
+        control_decrease: -cents,
+        control_closing: -cents,
+        opening_sha256: hexDigest(),
+        reviewed_sha256: hexDigest(),
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
+    "private.field_account_close_lines": ({ cents }) => ({
+      opening_minor: 0,
+      increase_minor: cents,
+      decrease_minor: 0,
+      closing_minor: cents,
+      item_count: 1,
+      late_count: 0,
+      late_minor: 0,
+    }),
+    "private.field_account_close_items": () => ({ settlement: "no_source" }),
+    "private.field_account_assessment_determinations": () => ({
+      period_start: "2026-01-01",
+      period_end: "2026-02-01",
+      covers_from: "2026-01-01",
+      assessed_minor: 0,
     }),
     "private.field_account_coverage": ({ rows }) => ({
       source_kind: "line",
@@ -2307,6 +2382,20 @@ const openingFile = (organization: Organization): Row => ({
 
 const LATE_ROWS: typeof NAMED_ROWS = [
   [
+    "repaired integrity case",
+    "private.field_account_integrity_events",
+    (organization) => ({
+      ...missingGiftFound(organization),
+      number: 2,
+      kind: "repaired",
+      previous_kind: "opened",
+      recorded_by: organization.finance.user,
+      recorded_by_assignment_id: organization.finance.assignment,
+      command_id: randomUUID(),
+      correlation_id: randomUUID(),
+    }),
+  ],
+  [
     "first inbound email",
     "public.email_inbound_messages",
     () => ({ id: sortsFirst(), resend_email_id: randomUUID() }),
@@ -2703,6 +2792,7 @@ const PAYOUT_IN_THE_BOOKS: (typeof NAMED_ROWS)[number] = [
       id: randomUUID(),
       command_id: randomUUID(),
       source_event: "payout_left",
+      payout_round: 1,
       source_revision: rows.get("private.processor_payouts")?.revision,
       source_fact_id: randomUUID(),
       posted_gift_id: null,
@@ -3339,6 +3429,10 @@ async function seedOrganization(
 
   await db.query(`SET CONSTRAINTS ${CLAIM_AMOUNTS_AGREE} DEFERRED`);
 
+  for (const [table, trigger] of CYCLE_IS_PROVED) {
+    await db.query(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
+  }
+
   let refusals = new Map<string, string>();
   let waiting = [...tables.keys()].filter((t) => !organization.rows.has(t));
 
@@ -3429,6 +3523,11 @@ async function seedOrganization(
 
   await insertLaterPackage(db, tables, organization);
   await db.query(`SET CONSTRAINTS ${CLAIM_AMOUNTS_AGREE} IMMEDIATE`);
+
+  for (const [table, trigger] of CYCLE_IS_PROVED) {
+    await db.query(`ALTER TABLE ${table} ENABLE ALWAYS TRIGGER ${trigger}`);
+  }
+
   await insertNamed(LATE_ROWS);
   const formerPath = `/${marker.toLowerCase()}-former`;
 

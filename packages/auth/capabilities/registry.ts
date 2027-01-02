@@ -141,6 +141,27 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "field_accounts",
     source: "code",
   },
+  "field_accounts.close_cycles": {
+    label: "Close support cycles",
+    description:
+      "Review and close the support cycles of a legal entity, read what closed cycles say, and choose how often cycles close.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.view_integrity": {
+    label: "View account checks",
+    description:
+      "Read what Asym’s checks of a legal entity’s Field Accounts found, what each problem affects, and what was done about it.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.repair_integrity": {
+    label: "Add a missing gift to its accounts",
+    description:
+      "Have a gift that a check found missing counted in its Field Accounts, the way every other gift is counted.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "field_accounts.view_own": {
     label: "View your own support account",
     description:

@@ -10,7 +10,7 @@ import {
   inTx,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { readRows } from "../issue-2681/postgres-result";
-import { filesFrom, undoing } from "../issue-1133/field-files";
+import { filesFrom, redoing, undoing } from "../issue-1133/field-files";
 
 const FILES = filesFrom("20270357366787_al1141_command_id_scope.sql");
 
@@ -64,7 +64,9 @@ describe.skipIf(!ADMIN_URL)("AL-1141 the migrations", () => {
       for (const name of FILES) {
         seen.pop();
 
-        await db.query(sqlOf(name));
+        for (const file of redoing([name])) {
+          await db.query(sqlOf(file));
+        }
 
         await expect(stateOf(db), name).resolves.toEqual(seen.at(-1));
       }

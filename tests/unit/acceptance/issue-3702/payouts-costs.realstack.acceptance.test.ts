@@ -22,6 +22,7 @@ import {
 import {
   AGAIN,
   fromTheStart,
+  stepsIn,
   waitsIn,
   payoutReview,
   ARRIVED,
@@ -160,11 +161,25 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       return { ...books, back, charge, debit, failed, paid, processor };
     };
 
-    const afterRelease = async ({ org }: Pick<PayoutBooks, "org">) => {
+    const afterRelease = async (
+      { org }: Pick<PayoutBooks, "org">,
+      payout: string,
+    ) => {
       await releaseAll(db, org);
+      const review = await payoutReview(db, org);
+      const steps = stepsIn(review);
+      const index = steps.findIndex(([id]) => id === payout);
+      expect(steps[index]).toStrictEqual([
+        payout,
+        "payout_left",
+        "waits",
+        "movements_waiting",
+        9900,
+        null,
+      ]);
 
       return {
-        waits: waitsIn(await payoutReview(db, org))[0],
+        waits: waitsIn(review)[index],
         money: await money(db, org),
       };
     };
@@ -199,7 +214,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       expect(answer).toMatchObject({ outcome: "kept" });
       await role(db, null);
-      await expect(afterRelease(books)).resolves.toStrictEqual(
+      await expect(afterRelease(books, next.id)).resolves.toStrictEqual(
         heldAt(books.own, 9900),
       );
     });
@@ -209,8 +224,8 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await processor.says(paid, { failure_balance_transaction: null });
       const next = paidOn(AGAIN, AGAIN, 9900);
       await processor.pays(next, [back]);
-      await expect(afterRelease(books)).resolves.toStrictEqual(
-        heldAt(books.own, 9900),
+      await expect(afterRelease(books, next.id)).resolves.toStrictEqual(
+        heldAt(books.own, 10_000),
       );
     });
 

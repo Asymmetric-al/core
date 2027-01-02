@@ -103,23 +103,23 @@ export async function chartFor(db: Client, org: Org) {
 
 export type Chart = Awaited<ReturnType<typeof chartFor>>;
 
-async function openedAYearEarlier(db: Client, org: Org) {
+async function openedEarlier(db: Client, org: Org, opened: string) {
   await role(db, null);
   await db.query(
     "ALTER TABLE private.accounting_native_preparations DISABLE TRIGGER accounting_native_preparations_no_mutate",
   );
   await db.query(
     "UPDATE private.accounting_native_preparations SET opening_date = $2 WHERE tenant_id = $1",
-    [org.tenant, OPENED],
+    [org.tenant, opened],
   );
   await db.query(
     "ALTER TABLE private.accounting_native_preparations ENABLE ALWAYS TRIGGER accounting_native_preparations_no_mutate",
   );
 }
 
-export async function emptyBook(db: Client) {
+export async function emptyBook(db: Client, opened = OPENED) {
   const org = await booksSince(db, 8);
-  await openedAYearEarlier(db, org);
+  await openedEarlier(db, org, opened);
   const general = await namedFund(db, org, "General");
   const relief = await namedFund(db, org, "Relief");
 
@@ -267,8 +267,8 @@ export function sampleEntries({ chart, general, relief }: Book): BookEntry[] {
 
 export async function sampleBook(db: Client) {
   const book = await emptyBook(db);
-  await fillBooks(db, book.org, sampleEntries(book));
   applied(await change(db, book.org, retiring(book.org, book.chart.savings)));
+  await fillBooks(db, book.org, sampleEntries(book));
   applied(await change(db, book.org, retiring(book.org, book.chart.travel)));
 
   for (const [p_name, amount] of [

@@ -22,6 +22,7 @@ const ledgerAccountRow = z
     number: z.string().nullable(),
     name: z.string(),
     is_retired: z.boolean(),
+    has_lines: z.boolean().optional(),
     opening_book_balance: z.number(),
   })
   .transform((row) => ({
@@ -29,6 +30,7 @@ const ledgerAccountRow = z
     number: row.number,
     name: row.name,
     isRetired: row.is_retired,
+    ...(row.has_lines !== undefined && { hasLines: row.has_lines }),
     openingBookCents: row.opening_book_balance,
   }));
 
@@ -181,12 +183,14 @@ const openingItemRow = z
     date: z.string(),
     reference: z.string(),
     amount: z.number(),
+    missing_from: z.string().nullish(),
   })
   .transform((row) => ({
     openItemId: row.open_item_id,
     date: row.date,
     reference: row.reference,
     amountCents: row.amount,
+    ...(row.missing_from !== undefined && { missingFrom: row.missing_from }),
   }));
 
 const eventRow = z
