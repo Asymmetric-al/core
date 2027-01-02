@@ -43,6 +43,7 @@ export function RenameFolderDialog({
       action: "rename",
       siteId,
       requestKey,
+      expectedGeneration: library.generation,
       folderId,
       name: check.displayName,
       expectedRevision: now.revision,

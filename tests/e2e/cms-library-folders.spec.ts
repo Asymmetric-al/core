@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect } from "@playwright/test";
+import { z } from "zod";
 
 import {
   chooseFromMenu,
@@ -147,6 +148,12 @@ test.describe("@cms Content Library folders in the browser", () => {
     await place.focus();
     await page.keyboard.press("Space");
     await expect(place).toBeChecked();
+    const filter = picker.getByRole("searchbox", { name: "Search folders" });
+    await filter.fill("No such destination");
+    await expect(place).toHaveCount(0);
+    await expect(move).toBeDisabled();
+    await filter.clear();
+    await expect(place).toBeChecked();
     await move.focus();
     await page.keyboard.press("Enter");
     await expect(picker).toHaveCount(0);
@@ -186,10 +193,14 @@ test.describe("@cms Content Library folders in the browser", () => {
       name: `Remove “${renamed}”?`,
     });
 
-    await expect(removing).toContainText(
+    await expect(removing).toHaveAccessibleDescription(
       `1 item will become Unfiled, and 1 folder will move to the top level. ${NOTHING_IS_LOST}`,
     );
-    await expect(removing.getByText(/Remove “/u)).toHaveCount(1);
+
+    await expect(
+      removing.getByRole("heading", { name: /Remove “/u }),
+    ).toHaveCount(1);
+
     await expectNoAxeViolations(page, "the question before removing");
     await saveShot(page, "04-remove-folder-1280.png");
 
@@ -300,8 +311,18 @@ test.describe("@cms Content Library folders in the browser", () => {
     await willBeFiled.scrollIntoViewIfNeeded();
     await saveShot(page, "06-new-article-in-folder-1280.png");
 
-    await page.getByRole("textbox", { name: /^Title/u }).fill(title);
-    await page.getByRole("button", { name: "Create draft" }).click();
+    const updated = `Reports ${library.tag}`;
+    const titleField = page.getByRole("textbox", { name: /^Title/u });
+    const create = page.getByRole("button", { name: "Create draft" });
+    await titleField.fill(title);
+    await library.renameAsColleague(above, updated);
+    await create.press("Enter");
+    await expect(
+      page.getByText(`This article will be in “${updated}”.`),
+    ).toBeVisible();
+    await expect(titleField).toHaveValue(title);
+    await expect(create).toBeFocused();
+    await create.press("Enter");
     await expect(page).toHaveURL(/\/collections\/pages\/[a-f0-9-]+$/u);
 
     const inspector = page.getByRole("complementary", { name: "Inspector" });
@@ -313,7 +334,7 @@ test.describe("@cms Content Library folders in the browser", () => {
     await expect(card).toHaveCount(1);
     await expect(card).toContainText("Staff organization only");
     await expect(card.getByRole("status")).toBeEmpty();
-    await expect(card).toContainText(above.name);
+    await expect(card).toContainText(updated);
     await card.scrollIntoViewIfNeeded();
     await saveShot(page, "07-page-folder-beside-text-1280.png");
 
@@ -324,7 +345,7 @@ test.describe("@cms Content Library folders in the browser", () => {
     await picker.getByRole("radio", { name: below.name }).click();
     await picker.getByRole("button", { name: "Move", exact: true }).click();
     await expect(picker).toHaveCount(0);
-    await expect(card).toContainText(`${above.name} / ${below.name}`);
+    await expect(card).toContainText(`${updated} / ${below.name}`);
     await expect(card.getByRole("status")).toHaveText(
       `Moved to “${below.name}”.`,
     );
@@ -335,13 +356,199 @@ test.describe("@cms Content Library folders in the browser", () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await expect(inspector).toBeHidden();
     await expect(card).toHaveCount(1);
-    await expect(card).toContainText(`${above.name} / ${below.name}`);
+    await expect(card).toContainText(`${updated} / ${below.name}`);
     await card.scrollIntoViewIfNeeded();
     await saveShot(page, "08-page-folder-below-text-1024.png");
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await library.open(`?folder=${below.id}`);
     await expect(tick(page, title)).toBeVisible();
+  });
+
+  test("asks for the destination again when a colleague renames it before a folder move", async ({
+    page,
+    library,
+  }) => {
+    const source = await library.addFolder(`Letters ${library.tag}`);
+    const target = await library.addFolder(`Campaign ${library.tag}`);
+    const updated = `Winter ${library.tag}`;
+    await library.open();
+
+    await chooseFromMenu(
+      page,
+      actionsFor(folderColumn(page), source.name),
+      "Move folder",
+    );
+
+    const dialog = page.getByRole("dialog", { name: `Move “${source.name}”` });
+    const inside = dialog.getByRole("combobox", { name: "Inside" });
+    const move = dialog.getByRole("button", { name: "Move folder" });
+    await inside.click();
+    await page.getByRole("option", { name: target.name }).click();
+    await library.renameAsColleague(target, updated);
+    await move.press("Enter");
+    await dialog.getByRole("button", { name: "Refresh" }).press("Enter");
+
+    await expect(dialog.getByRole("status")).toContainText(
+      "The folder you chose was renamed or moved. Choose a place again.",
+    );
+
+    await expect(inside).toContainText("Choose a place");
+    await expect(move).toBeDisabled();
+    await inside.click();
+    await page.getByRole("option", { name: updated }).click();
+    await move.press("Enter");
+
+    await expect(resultLine(page)).toHaveText(
+      `Moved folder “${source.name}” to “${updated}”.`,
+    );
+  });
+
+  test("names the folder in the preview when the list still has the old name", async ({
+    page,
+    library,
+  }) => {
+    const folder = await library.addFolder(`Spring ${library.tag}`);
+    const updated = `Winter ${library.tag}`;
+    await library.open();
+    const actions = actionsFor(folderColumn(page), folder.name);
+    await expect(actions).toBeVisible();
+    await library.renameAsColleague(folder, updated);
+    await chooseFromMenu(page, actions, "Remove folder");
+
+    const dialog = page.getByRole("alertdialog", {
+      name: `Remove “${updated}”?`,
+    });
+
+    await expect(dialog.getByRole("status")).toContainText(
+      `“${folder.name}” is now called “${updated}”.`,
+    );
+    await dialog.getByRole("button", { name: "Remove folder" }).press("Enter");
+    await expect(resultLine(page)).toHaveText(`Removed folder “${updated}”.`);
+  });
+
+  test("asks again before moving items to a renamed parent", async ({
+    page,
+    library,
+  }) => {
+    const parent = await library.addFolder(`Year ${library.tag}`);
+    const child = await library.addFolder(`Letters ${library.tag}`, parent.id);
+    const updated = `Archive ${library.tag}`;
+
+    await library.addPage(`Letter ${library.tag}`, { folderId: child.id });
+    await library.open(`?folder=${child.id}`);
+
+    const column = folderColumn(page);
+
+    await chooseFromMenu(page, actionsFor(column, child.name), "Remove folder");
+
+    const dialog = page.getByRole("alertdialog", {
+      name: `Remove “${child.name}”?`,
+    });
+
+    const remove = dialog.getByRole("button", { name: "Remove folder" });
+
+    const spoken = dialog.locator('p[aria-live="polite"]');
+
+    await expect(dialog).toHaveAccessibleDescription(/^1 item will stay in/u);
+
+    await expect(spoken).toContainText(
+      `Remove “${child.name}”? 1 item will stay in “${parent.name}”`,
+    );
+
+    await library.renameAsColleague(parent, updated);
+    await remove.press("Enter");
+    await expect(dialog.getByRole("status")).toContainText(
+      "Review the updated summary",
+    );
+
+    await expect(spoken).toContainText(
+      `Remove “${child.name}”? 1 item will stay in “${updated}”`,
+    );
+
+    await remove.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(resultLine(page)).toHaveText(
+      `Removed folder “${child.name}”.`,
+    );
+  });
+
+  test("reloads an older page without applying its folder change", async ({
+    page,
+    library,
+  }) => {
+    const folder = await library.addFolder(`Before update ${library.tag}`);
+    await library.open();
+
+    const column = folderColumn(page);
+    await chooseFromMenu(page, actionsFor(column, folder.name), "Rename");
+
+    const dialog = page.getByRole("dialog", { name: "Rename folder" });
+    await dialog
+      .getByRole("textbox", { name: "Name" })
+      .fill(`After update ${library.tag}`);
+
+    await page.route("**/web-studio/folders", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+
+        return;
+      }
+
+      const command = z
+        .record(z.string(), z.unknown())
+        .parse(route.request().postDataJSON());
+
+      Reflect.deleteProperty(command, "expectedGeneration");
+      const postData = JSON.stringify(command);
+
+      if (command.action === "remove") {
+        const response = await route.fetch({ postData });
+
+        const legacyFields = z
+          .object({ code: z.string(), error: z.string() })
+          .parse(await response.json());
+
+        await route.fulfill({ response, json: legacyFields });
+
+        return;
+      }
+
+      await route.continue({ postData });
+    });
+    await dialog.getByRole("button", { name: "Save name" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Web Studio was updated. Reload this page and try again.",
+    );
+    await dialog.getByRole("button", { name: "Reload page" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      column.getByRole("button", { name: folder.name, exact: true }),
+    ).toBeVisible();
+
+    await chooseFromMenu(
+      page,
+      actionsFor(column, folder.name),
+      "Remove folder",
+    );
+
+    const removal = page.getByRole("alertdialog", {
+      name: `Remove “${folder.name}”?`,
+    });
+
+    const remove = removal.getByRole("button", { name: "Remove folder" });
+
+    await expect(remove).toBeEnabled();
+    await remove.press("Enter");
+    await expect(removal.getByRole("alert")).toContainText(
+      "Web Studio was updated. Reload this page and try again.",
+    );
+    await expect(
+      removal.getByRole("button", { name: /Refresh|Try again|Reload page/ }),
+    ).toHaveCount(0);
+    await expect(removal.getByRole("status")).not.toContainText(
+      "Review the updated summary",
+    );
   });
 
   test("works on after somebody else renamed or removed a folder", async ({

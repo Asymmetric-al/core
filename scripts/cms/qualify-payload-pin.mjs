@@ -1023,7 +1023,7 @@ async function runChecks(options) {
            AND relkind IN ('r', 'p')) AS tables,
         (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
            AND relkind IN ('r', 'p')
-           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass, 'cms.library_folder_audit'::regclass, 'cms.page_checkpoints'::regclass)
+           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass, 'cms.library_folder_audit'::regclass, 'cms.page_checkpoints'::regclass, 'cms.publish_capacity_audit'::regclass)
            AND has_table_privilege('cms_runtime', oid, 'SELECT')
            AND has_table_privilege('cms_runtime', oid, 'INSERT')
            AND has_table_privilege('cms_runtime', oid, 'UPDATE')
@@ -1040,6 +1040,8 @@ async function runChecks(options) {
           AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'INSERT')
           AND has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'DELETE')
           AND NOT has_table_privilege('cms_runtime', 'cms.page_checkpoints', 'UPDATE')) AS checkpoint_grants,
+        (has_table_privilege('cms_runtime', 'cms.publish_capacity_audit', 'INSERT')
+          AND NOT has_table_privilege('cms_runtime', 'cms.publish_capacity_audit', 'SELECT, UPDATE, DELETE')) AS publish_capacity_grants,
         has_table_privilege('cms_runtime', 'cms.payload_migrations', 'SELECT') AS ledger_select,
         (has_table_privilege('cms_runtime', 'cms.payload_migrations', 'INSERT')
           OR has_table_privilege('cms_runtime', 'cms.payload_migrations', 'UPDATE')
@@ -1070,12 +1072,13 @@ async function runChecks(options) {
       own,
     );
     record(
-      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only and receipts and checkpoints cannot be updated",
+      "cms_runtime can only read the migration ledger and append publication evidence. It cannot update receipts, folder history or checkpoints.",
       own.tables > 0 &&
-        own.runtime_rw_tables === own.tables - 4 &&
+        own.runtime_rw_tables === own.tables - 5 &&
         own.receipt_grants &&
         own.folder_audit_grants &&
         own.checkpoint_grants &&
+        own.publish_capacity_grants &&
         own.ledger_select &&
         !own.ledger_write &&
         own.runtime_extra_tables === 0 &&

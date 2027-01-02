@@ -1,12 +1,14 @@
 import { sql } from "@payloadcms/db-postgres";
 import { getTableColumns } from "@payloadcms/db-postgres/drizzle";
 import {
+  bigserial,
   check,
   foreignKey,
   index,
   integer,
   jsonb,
   pgSchema,
+  smallint,
   text,
   timestamp,
   uuid,
@@ -719,6 +721,67 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
     ],
   );
 
+  schema.tables.publish_capacity_audit = pgSchema("cms").table(
+    "publish_capacity_audit",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      tenant: text("tenant").notNull(),
+      siteId: uuid("site_id").notNull(),
+      actor: uuid("actor").notNull(),
+      attempt: uuid("attempt").notNull(),
+      requestKey: uuid("request_key"),
+      pageId: uuid("page_id"),
+      navigationId: uuid("navigation_id"),
+      intentId: uuid("intent_id"),
+      phase: text("phase").notNull(),
+      recordedAt: timestamp("recorded_at", { withTimezone: true })
+        .notNull()
+        .default(sql`clock_timestamp()`),
+      build: text("build"),
+      appProfile: integer("app_profile").notNull(),
+      databaseProfile: smallint("database_profile"),
+    },
+    (table) => [
+      unique("publish_capacity_attempt_phase_key").on(
+        table.tenant,
+        table.siteId,
+        table.attempt,
+        table.phase,
+      ),
+      index("publish_capacity_intent")
+        .on(table.tenant, table.siteId, table.intentId)
+        .where(sql`intent_id IS NOT NULL`),
+      index("publish_capacity_request")
+        .on(table.tenant, table.siteId, table.requestKey)
+        .where(sql`request_key IS NOT NULL`),
+      check(
+        "publish_capacity_audit_tenant_check",
+        sql.raw(`tenant ~ '${UUID_TEXT}'`),
+      ),
+      check(
+        "publish_capacity_audit_phase_check",
+        sql`phase IN ('started', 'intent', 'published', 'replay', 'refused', 'unknown')`,
+      ),
+      check(
+        "publish_capacity_audit_build_check",
+        sql`build ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'`,
+      ),
+      check("publish_capacity_audit_app_profile_check", sql`app_profile > 0`),
+      check(
+        "publish_capacity_audit_database_profile_check",
+        sql`database_profile > 0`,
+      ),
+      check(
+        "publish_capacity_document_check",
+        sql`page_id IS NOT NULL OR navigation_id IS NOT NULL`,
+      ),
+      check(
+        "publish_capacity_intent_check",
+        sql`phase NOT IN ('intent', 'published', 'replay') OR intent_id IS NOT NULL`,
+      ),
+    ],
+  );
+
   schema.tables.library_folder_audit = pgSchema("cms").table(
     "library_folder_audit",
     {
@@ -736,6 +799,7 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
       childFolderCount: integer("child_folder_count").notNull().default(0),
       consequenceDigest: text("consequence_digest"),
       revision: integer("revision"),
+      position: bigserial("position", { mode: "bigint" }),
       createdAt: timestamp("created_at", { withTimezone: true })
         .notNull()
         .defaultNow(),
@@ -746,6 +810,14 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
         columns: [table.siteId, table.tenant],
         foreignColumns: [refs.presentationId, refs.presentationTenant],
       }).onDelete("restrict"),
+      uniqueIndex("library_folder_latest")
+        .on(
+          table.tenant,
+          table.siteId,
+          table.locale,
+          table.position.desc().nullsFirst(),
+        )
+        .where(sql`position IS NOT NULL`),
       index("library_folder_audit_scope_idx").on(
         table.tenant,
         table.siteId,

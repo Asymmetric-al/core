@@ -130,7 +130,9 @@ delete the folder. The next run gives both roles new passwords.
    existing long missionary-giving version-table/index/constraint names.
 2. Pause CMS writes and uploads. Keep public readers available only through the
    existing authorized serializer boundary. Drain in-flight CMS writes before
-   capturing the final pre-cutover preservation checks.
+   capturing the final pre-cutover preservation checks. For an existing flat
+   page store, complete the [page inventory](#page-inventory-before-the-tree-upgrade)
+   before either the Core address backfill or Payload migration.
 3. Run the committed migration runner; on a hosted database, that is the
    release job ([`docs/ops/release-job.md`](../../ops/release-job.md)). A
    fresh database first applies
@@ -148,6 +150,110 @@ delete the folder. The next run gives both roles new passwords.
    hashes, both public serializers, tenant denials and authenticated editor,
    upload, draft/publish and preview behavior. Resume writes only after the
    selected application revision and migrated schema pass these checks.
+
+#### Page inventory before the tree upgrade
+
+For #1354 and #1355 run this check while writes are paused, before Core
+`20270357366769` and `20270357366793` and before Payload
+`20261229_030000_page_tree`. A clean install without a CMS store has no old
+claims to migrate. The check exits 2 if either Core step or the Payload tree
+column is already in place. Use the saved report or rehearse on a
+pre-upgrade backup.
+
+Rehearse on the restored backup first. Run `ANALYZE;` on that copy before
+the check. Without fresh table statistics, Postgres can take many times
+longer to compare the addresses.
+
+Use the [release job](../../ops/release-job.md) environment for the verified
+target. The operator needs the release database read across both schemas.
+Neither Payload role can see all these rows. Supply `RELEASE_ENVIRONMENT`,
+`RELEASE_SUPABASE_PROJECT_REF`, `RELEASE_DATABASE_URL` and the project's
+`RELEASE_DATABASE_SSL_CA` through the approved environment. Only a local
+rehearsal sets `RELEASE_ALLOW_LOOPBACK_DATABASE=1`. Keep the input and report
+in a private directory outside source control.
+
+Inventory every additional static or legacy route outside Postgres in a JSON
+array. Each entry needs `tenant` and `site` UUIDs, `locale` set to `en`, a
+non-sensitive source identifier in `source`, an exact `path`, the expected
+Page UUID in `page` and `retired` set to false. For deliberate retirement
+supply null for `page` and true for `retired`. Use an empty array only after
+verifying there are no additional routes.
+
+```sh
+umask 077
+node scripts/cms/check-page-tree.mjs "$inventory" > "$report"
+```
+
+The check asks whether each address will have one owner on its website, in
+its organization and language. It reads all organizations in one snapshot,
+including closed ones. It lists the latest draft for each Page, replaced
+stored spellings, released addresses, reserved routes and the static or
+legacy addresses you supplied. A mapping grants no permission to serve or
+redirect a page.
+
+**Links never stop the upgrade.** The report lists nonblank links from
+stored pages, latest versions, draft menus and live releases. It skips links
+in past releases but keeps their page addresses. It counts external, email,
+phone and same-page links separately. It matches other links to a page ID
+or an exact address on the list, ignoring queries and fragments. External
+URLs and query strings stay out of the report.
+
+An `unassigned` link was “not matched to one page on this list”. It may
+point to a file, a screen or a missing page. Two drafts may compete for the
+address, or the link may spell it differently, for example with a trailing
+slash. A menu that names a page by ID needs a mapped draft or a mapped
+live release on that website. An unmatched link may still work. Check
+the destination separately before asking for an edit.
+
+**Drafts with a missing, invalid or reserved address** appear in
+`unassigned` with the reason. They could not be published before the
+upgrade. Editors can correct them separately. Use the Page ID to find a
+draft if the report omits its address. When the latest version has a null
+address, the Payload tree migration uses the stored address to resolve
+conflicts. In an open organization, the check stops if that stored address
+matches another page's usable draft address.
+
+Drafts in closed organizations never stop the upgrade. Their conflicts
+also appear in `unassigned`. Live releases still count in every organization.
+
+Compare `pages` with the Page count and `counts` by kind with the source
+inventory. The disposition counts in `totals` must sum to `totals.total` and
+the length of `claims`. Stop if the counts disagree.
+
+- **Exit 0** allows the upgrade. Keep the `unassigned` list. Past addresses
+  can appear there for deleted pages, disputed ownership without a live
+  owner, another language, invalid or reserved paths, former home pages and
+  page kinds other than standard pages and articles. Never edit a past
+  release or infer a redirect. History alone cannot reserve `/`.
+- **Exit 1** means stop. Resolve every address in `blocking` using the steps
+  below, then repeat the check with writes paused.
+- **Exit 2** means there is no complete inventory. Verify the target, read
+  access, flat schema and legacy JSON. If the upgrade has started, use the
+  pre-upgrade backup for rehearsal. If the inventory exceeds the output
+  limit, have the release engineer arrange a complete read before retrying.
+  Never trim the input or accept a partial report.
+
+| Reason for stopping                                                                            | What to do                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Competing drafts, another live owner or disputed history                                       | Keep the live owner's address. Have editors choose distinct unused addresses for competing drafts. If several pages held the address and none is live, leave it unused.                  |
+| Another page reserved the address, or this page already left it                                | Give the draft a fresh address or keep its current one. The head path takes precedence, then the last eligible release if the head has no path. Withdrawal does not free an old address. |
+| Stored address of a page with no draft address                                                 | Find the matching stored row on this website. Give that page an unused draft address so the other page can keep its address.                                                             |
+| Missing, invalid or reserved live address                                                      | Have the website owner publish a valid, unused address or withdraw the release. Escalate to the data owner if the organization is closed.                                                |
+| No declared legacy owner or conflicting destination                                            | Verify the website, exact path and Page ID in the input. Declare retirement only for a valid unused route that the website owner has retired.                                            |
+| Unknown website, wrong language or version from another website                                | Correct the input or have the data owner verify the organization, website and English page records. Resolve live releases in other languages before retrying.                            |
+| Missing page, missing or multiple latest versions, multiple live owners or unmatched live head | Have the data owner reconcile the page, versions and live release with the backup. Never pick a winner by age or ID.                                                                     |
+
+Keep writes paused through the release job. Compare the resulting address
+owners with the saved report before resuming writes. When drafts share an
+address in a closed organization or share an unusable address, the tree
+migration can add part of a Page ID to distinguish them. The live address
+stays the same, so this draft rename alone is no reason to stop or start
+recovery.
+
+If any other address owner differs, stop and use the release recovery
+procedure. The tree rollback does not undo renamed addresses.
+
+#### Reversing the media upgrade
 
 On a database marked `disposable`, before new media/storage metadata has been
 written, the guarded down migration can reverse the qualified batch while writes
@@ -258,7 +364,7 @@ cache, share, refresh, or removal result is guaranteed by this local proof.
 
 Ordinary **Pages** (`standard`) and **Articles** (`article`) can be organized
 into optional staff-only folders plus derived **Unfiled**. The [capacity
-profile](../operations/website-capacity.md) sets `folder.depth`,
+profile](../operations/website-capacity.md) sets `folder.treeRows`, `folder.depth`,
 `folder.nameCharacters` and `folder.moveItems`. Folders are private to Web
 Studio. They never change `parentPage`, `slug`, navigation, publication status,
 page versions, `updated_at`, releases, release heads, or public output.
@@ -275,6 +381,16 @@ Missionary and project pages stay outside folders.
   one serialized PostgreSQL transaction (`pg_advisory_xact_lock` per tenant and site) using
   `overrideAccess: false` and `overrideLock: false`. Direct REST or Local API
   writes against `library-folders` or `library-placements` are refused.
+- **Concurrent changes.** A list or removal preview reads the latest audit ID
+  under a shared lock. Before the first recorded change it uses the website ID.
+  The caller sends this value as `expectedGeneration`. The writer checks it
+  under the exclusive lock, after checking for a matching receipt. A change to
+  any folder or placement on the same website requires a fresh selection or a
+  new removal preview. A retry after a lost reply keeps its original key and
+  generation. Apply `20270101_000100_folder_generation` before starting the
+  new build. The audit position orders concurrent requests by their writes,
+  even if they began in the opposite order. After the first ordered write,
+  keep the migration and correct forward.
 - **Selected website:** Folders show and change the website chosen in Web
   Studio. A command for another website answers `409` with `site_mismatch`
   before anything is read. A folder address of another website answers like one
@@ -546,14 +662,16 @@ was deleted, choose a new destination or remove that link before publishing.
 
 ### Did my page get published?
 
-If a reply goes missing, leave the dialog open. Web Studio can retry the same confirmation up to three times before checking the result. In the dialog, **Try again** sends the same choice. After you close the dialog, **Try again** only checks the result. Reloading the editor in the same tab also checks once if Web Studio could save the question for this publisher. The tab keeps no page text or withdrawal reason.
+If a reply goes missing, Web Studio can retry the same confirmation up to three times before checking the result. In the dialog, **Try again** sends the same choice. After you close the dialog, **Check again** only checks the result. Reloading the editor in the same tab also checks once if Web Studio could save the question for this publisher. The tab keeps no page text or withdrawal reason.
 
 - **Published** means the release, media uses, published version and audit entry were committed together. A later publication or withdrawal can change what visitors see. Check the page and its menu separately.
 - **Withdrawn** confirms the withdrawal of that particular version. A later version stays published.
 - If the published version changed while you were deciding, review it and the latest save before confirming again. An expired, unfinished confirmation also needs a fresh decision.
-- If Web Studio cannot confirm the result, check the connection and use **Try again**. Avoid starting another publication to test the connection. If a publish rolled back and its reply was lost, the pending confirmation can leave a reload showing “couldn’t confirm” for up to five minutes.
+- If every reply says the server is busy, the attempt is over. You can use **Publish now** or **Withdraw now** again.
+- If Web Studio cannot confirm the result, check your connection and choose **Check again** outside the dialog. A publish or withdrawal can take up to five minutes from the last submission to appear. If your access changed, reload the same tab after you regain access.
+- While you wait, you can still choose **Withdraw** for a live page or menu. Review the version and enter a new reason. Web Studio checks that version before withdrawing it. If the reply goes missing, **Check again** now checks this withdrawal.
 
-Support can check the website, document, language, approximate time and confirmation key with the original publisher. The read-only `POST /web-studio/api/web-studio/publish-result` checks current publishing rights. It takes `siteId` and `requestKey`. For a withdrawal, use the expected release ID as the key and set `withdrawal` to true. A missing result means no completed action was found for this publisher. A 503 leaves the question open. Compare the returned release IDs with the current published versions and the publication or withdrawal audit entry. Keep names, page text and withdrawal reasons out of support logs.
+Support can check the website, document, language, approximate time and confirmation key with the original publisher. The read-only `POST /web-studio/api/web-studio/publish-result` checks current publishing rights. It takes `siteId` and `requestKey`. For a withdrawal, use the expected release ID as the key and set `withdrawal` to true. A missing result means no completed action was found for this publisher. Check again after five minutes from the latest submission. A 503 from the result check leaves the question open. Compare the returned release IDs with the current published versions and the publication or withdrawal audit entry. Keep names, page text and withdrawal reasons out of support logs.
 
 ### Phase 22 D17 certification note
 

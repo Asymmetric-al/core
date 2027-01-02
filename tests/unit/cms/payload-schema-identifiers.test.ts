@@ -73,6 +73,51 @@ describe("Payload PostgreSQL schema", () => {
     expect(payload.collections).not.toHaveProperty("library_folder_audit");
   });
 
+  it("declares the private publication evidence and the folder audit sequence", async () => {
+    const { getTableConfig } =
+      await import("../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/drizzle-proxy/pg-core.js");
+
+    const declared = Object.values(payload.db.tables).map((table) =>
+      getTableConfig(table),
+    );
+
+    const evidence = declared.find(
+      ({ name }) => name === "publish_capacity_audit",
+    );
+
+    const folderAudit = declared.find(
+      ({ name }) => name === "library_folder_audit",
+    );
+
+    assert.isDefined(evidence);
+    assert.isDefined(folderAudit);
+    expect(payload.collections).not.toHaveProperty("publish_capacity_audit");
+    expect(
+      evidence.columns
+        .filter((column) => column.primary)
+        .map((column) => column.name),
+    ).toEqual(["id"]);
+    expect(
+      evidence.uniqueConstraints.map((key) =>
+        key.columns.map((column) => column.name),
+      ),
+    ).toContainEqual(["tenant", "site_id", "attempt", "phase"]);
+    expect(evidence.indexes.map(({ config }) => config.name)).toEqual([
+      "publish_capacity_intent",
+      "publish_capacity_request",
+    ]);
+    expect(
+      folderAudit.columns.find((column) => column.name === "position"),
+    ).toMatchObject({
+      hasDefault: true,
+      notNull: false,
+      columnType: "PgBigSerial64",
+    });
+    expect(folderAudit.indexes.map(({ config }) => config.name)).toContain(
+      "library_folder_latest",
+    );
+  });
+
   it("gives every table a key of one column, because Payload's development start cannot read a longer one", async () => {
     const { getTableConfig } =
       await import("../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/drizzle-proxy/pg-core.js");

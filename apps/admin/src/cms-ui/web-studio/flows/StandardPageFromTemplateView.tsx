@@ -25,6 +25,7 @@ import {
   useCallback,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -35,6 +36,7 @@ import { pageAddressFromParts } from "../../../cms/page-address";
 import { FOLDER_UUID_PATTERN } from "../../../cms/folders/name-rules";
 import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
+import { rememberEditorFocus } from "../shell/web-studio-open-created";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
 import { usePagePublication } from "../collections/shared/list-workspace/page-publication";
 import { ArticleDateInput } from "../pages/document/ArticleDateField";
@@ -56,7 +58,11 @@ import {
   useStudioFieldErrors,
 } from "./studio-flow-frame";
 import { StudioFlowLoading } from "./studio-flow-loading";
-import { NewPageFolderLine, useNewPageFolder } from "./new-page-folder";
+import {
+  FOLDER_RETRY_ID,
+  NewPageFolderLine,
+  useNewPageFolder,
+} from "./new-page-folder";
 import { fetchStudioFunds } from "./studio-funds";
 import {
   fetchStudioMissionaries,
@@ -274,6 +280,7 @@ const draftResponseSchema = z.object({
 });
 
 const draftRefusalSchema = z.object({
+  code: z.string().optional().catch(undefined),
   error: z.string().optional().catch(undefined),
   errors: z
     .array(z.object({ message: z.string() }))
@@ -288,7 +295,7 @@ const draftRefusalSchema = z.object({
     .catch(undefined),
 });
 
-function StandardPageFromTemplateViewContent() {
+function StandardPageFromTemplateViewContent({ reset }: { reset: () => void }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
@@ -305,7 +312,7 @@ function StandardPageFromTemplateViewContent() {
   const retryMessage = useTemplateRetry();
   const retry = Boolean(retryMessage);
   const submitButton = useRef<HTMLButtonElement>(null);
-  const submission = useRef("");
+  const restoreSubmit = useRef(false);
 
   const [submittedReference, setSubmittedReference] = useState<{
     value: string;
@@ -319,7 +326,17 @@ function StandardPageFromTemplateViewContent() {
   const [parentPickerOpened, setParentPickerOpened] = useState(false);
   const [reference, setReference] = useState(missionaryParam);
   const [slugEdited, setSlugEdited] = useState(false);
-  const [isCreated, setIsCreated] = useState(false);
+  const [savedPath, setSavedPath] = useState<string | null>(null);
+  const isCreated = savedPath !== null;
+
+  useLayoutEffect(() => {
+    if (isCreated) {
+      return reset;
+    }
+
+    return () => undefined;
+  }, [isCreated, reset]);
+
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
   const templates = useStudioTemplates();
   const preselected = templates.find((item) => item.id === templateParam);
@@ -516,7 +533,6 @@ function StandardPageFromTemplateViewContent() {
           family: "article" | "standard";
           articleDate?: string | null;
           parentPage?: string;
-          folderId?: string;
         }
       | { missionaryId: string }
       | { fundId: string };
@@ -528,7 +544,6 @@ function StandardPageFromTemplateViewContent() {
         family,
         articleDate: article ? value.articleDate || null : undefined,
         ...(activeParent ? { parentPage: activeParent } : undefined),
-        ...(folder?.idToSend ? { folderId: folder.idToSend } : undefined),
       };
     } else if (family === "missionary") {
       targetPayload = { missionaryId: activeReference };
@@ -536,12 +551,71 @@ function StandardPageFromTemplateViewContent() {
       targetPayload = { fundId: activeReference };
     }
 
-    return JSON.stringify({
-      starterKey: template.templateKey,
-      site: siteId,
-      ...targetPayload,
-    });
+    return {
+      data: {
+        starterKey: template.templateKey,
+        site: siteId,
+        ...targetPayload,
+      },
+      destination: folder?.destination,
+    };
   };
+
+  type Submission = NonNullable<ReturnType<typeof newSubmission>>;
+
+  const submission = useRef<Submission | null>(null);
+
+  async function createDraft(first: Submission) {
+    let sent = first;
+    let retried = false;
+
+    for (;;) {
+      submission.current = sent;
+      const { data, destination } = sent;
+
+      const response = await fetch(createUrl, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...data,
+          folderId: destination?.folderId,
+          expectedGeneration: destination?.expectedGeneration,
+        }),
+      }).catch(() => null);
+
+      if (!response) {
+        return null;
+      }
+
+      const answer = await readJsonBody(response);
+
+      if (
+        !destination ||
+        !folder ||
+        answer.status !== 409 ||
+        draftRefusalSchema.safeParse(answer.body).data?.code !==
+          "folder_generation_changed"
+      ) {
+        return answer;
+      }
+
+      const refreshed = await folder.checkAgain();
+
+      if (
+        retried ||
+        !refreshed ||
+        refreshed.folderId !== destination.folderId ||
+        refreshed.path !== destination.path ||
+        refreshed.expectedGeneration === destination.expectedGeneration
+      ) {
+        return answer;
+      }
+
+      retried = true;
+      sent = { data, destination: refreshed };
+    }
+  }
 
   const form = useForm({
     defaultValues: {
@@ -561,16 +635,9 @@ function StandardPageFromTemplateViewContent() {
         setSubmittedReference(currentReference ?? null);
       }
 
-      submission.current = sent;
+      const result = await createDraft(sent);
 
-      const res = await fetch(createUrl, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: sent,
-      }).catch(() => null);
-
-      if (!res) {
+      if (!result) {
         setSubmitError(
           "Unable to create draft. Check your connection and try again.",
         );
@@ -578,10 +645,10 @@ function StandardPageFromTemplateViewContent() {
         return;
       }
 
-      const { ok, status, body } = await readJsonBody(res);
+      const { ok, status, body } = result;
 
       if (!ok) {
-        if (status === 404 && folder?.idToSend) {
+        if (status === 404 && folder?.destination) {
           await folder.checkAgain();
         }
 
@@ -617,20 +684,23 @@ function StandardPageFromTemplateViewContent() {
       const draft = draftResponseSchema.safeParse(body).data;
 
       if (draft && draft.id !== 0 && draft.id !== "" && draft.collectionSlug) {
-        setIsCreated(true);
-        router.push(
-          appPathname(
-            formatAdminURL({
-              adminRoute: routes.admin,
-              path: `/collections/${draft.collectionSlug}/${draft.id}`,
-            }),
-          ),
+        rememberEditorFocus(draft.id);
+
+        const path = appPathname(
+          formatAdminURL({
+            adminRoute: routes.admin,
+            path: `/collections/${draft.collectionSlug}/${draft.id}`,
+          }),
         );
+
+        setSavedPath(path);
+        router.push(path);
       }
     },
   });
 
-  const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+  const submitting = useSelector(form.store, (state) => state.isSubmitting);
+  const isSubmitting = submitting || isCreated;
 
   const hasTypedText = useSelector(form.store, ({ values }) =>
     Boolean(values.title.trim() || values.slug.trim()),
@@ -641,8 +711,30 @@ function StandardPageFromTemplateViewContent() {
   useLayoutEffect(() => registerUnsavedWork(() => isUnsaved), [isUnsaved]);
 
   useLayoutEffect(() => {
-    if (retry && !isSubmitting && openRefusal === null) {
-      submitButton.current?.focus();
+    if (isSubmitting || openRefusal !== null) {
+      return;
+    }
+
+    const restore = restoreSubmit.current;
+    restoreSubmit.current = false;
+    const button = submitButton.current;
+    const focused = document.activeElement;
+
+    const leavingNotice =
+      retry && Boolean(focused?.closest('[role="alertdialog"]'));
+
+    const leavingField = Boolean(focused?.matches(":disabled"));
+
+    if (
+      (restore || retry) &&
+      (focusIsLost() || leavingNotice || leavingField) &&
+      !focusOn(button)
+    ) {
+      const retryFolder = elementById(document, FOLDER_RETRY_ID);
+
+      if (!focusOn(retryFolder)) {
+        focusOn(pageHeading(button));
+      }
     }
   }, [retry, isSubmitting, openRefusal]);
 
@@ -685,13 +777,15 @@ function StandardPageFromTemplateViewContent() {
           : "/web-studio/collections/pages"
       }
       error={retryMessage ?? submitError ?? unavailable}
+      savedPath={savedPath}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
-      isSubmitting={isSubmitting || isCreated}
+      isSubmitting={isSubmitting}
       canSubmit={
         retry ||
         (Boolean(template) &&
           !noSite &&
+          !folder?.blocked &&
           !sites.isPending &&
           sitesData !== undefined &&
           referenceReady)
@@ -702,11 +796,12 @@ function StandardPageFromTemplateViewContent() {
         if (
           isCreated ||
           form.state.isSubmitting ||
-          (!retry && !referenceReady)
+          (!retry && (!referenceReady || folder?.blocked))
         ) {
           return;
         }
 
+        restoreSubmit.current = document.activeElement === submitButton.current;
         runDetached(form.handleSubmit());
       }}
     >
@@ -943,6 +1038,7 @@ function StandardPageFromTemplateViewContent() {
           {folder ? (
             <NewPageFolderLine
               folder={folder}
+              submitRef={submitButton}
               disabled={retry || isSubmitting}
             />
           ) : null}
@@ -986,9 +1082,11 @@ function StandardPageFromTemplateViewContent() {
 }
 
 export function StandardPageFromTemplateView() {
+  const [visit, reset] = useReducer((previous: number) => previous + 1, 0);
+
   return (
     <Suspense fallback={<StudioFlowLoading />}>
-      <StandardPageFromTemplateViewContent />
+      <StandardPageFromTemplateViewContent key={visit} reset={reset} />
     </Suspense>
   );
 }

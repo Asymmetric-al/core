@@ -191,7 +191,7 @@ describe("FR-88: text typed and undone leaves nothing to save", () => {
     await typeAndWait("One");
     type("title", OPENED_WITH);
     await pass(1500);
-    expect(state().autosave[0]).toBe("Not saved");
+    expect(state().autosave[0]).toBe("Save unconfirmed");
     expect(payloadForm().modified).toBe(true);
     await pass(5000);
     expect(titles()).toEqual(["One", "One", OPENED_WITH]);

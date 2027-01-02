@@ -229,11 +229,14 @@ const STATUS: Record<WebStudioRefusal, number> = {
   site_mismatch: 409,
 };
 
-export function webStudioRefusalResponse(refusal: WebStudioRefusal): Response {
+export function webStudioRefusalResponse(
+  refusal: WebStudioRefusal,
+  code?: string,
+): Response {
   const message = WEB_STUDIO_REFUSAL_MESSAGES[refusal];
 
   return Response.json(
-    { message, errors: [{ message }], docs: [] },
+    { code, message, errors: [{ message }], docs: [] },
     {
       status: STATUS[refusal],
       headers: {

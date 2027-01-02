@@ -13,6 +13,7 @@ const question = z.strictObject({
   requestKey: z.guid(),
   withdrawal: z.boolean(),
   replacementReleaseId: z.guid().optional(),
+  earlierReplacements: z.array(z.guid().nullable()).optional(),
   time: z.number(),
 });
 
@@ -83,7 +84,7 @@ export type ConfirmationOutcome =
       status: number;
       keepQuestion: boolean;
     }
-  | { kind: "unknown"; message?: string };
+  | { kind: "unknown" };
 
 const unknownOutcome: ConfirmationOutcome = { kind: "unknown" };
 
@@ -163,11 +164,15 @@ function accessRefusal(
   return {
     kind: "unchecked",
     status,
-    keepQuestion: explained || status !== 403,
+    keepQuestion: true,
     message: explained
       ? null
       : `We couldn't check whether this was ${action}, because your sign-in, your access or the organization changed. Go back to that organization or sign in again, then reload the page.`,
   };
+}
+
+export function withinConfirmationWindow(saved: Question) {
+  return Date.now() - saved.time < budgetLimit("publish.confirmationTime");
 }
 
 export async function checkConfirmation(
@@ -179,17 +184,29 @@ export async function checkConfirmation(
     return unknownOutcome;
   }
 
-  const result = await post(
-    target.apiRoute,
-    "publish-result",
-    JSON.stringify({
-      siteId: target.siteId,
-      requestKey: saved.requestKey,
-      withdrawal: saved.withdrawal,
-      replacementReleaseId: saved.replacementReleaseId,
-    }),
-    signal,
-  );
+  const wanted = saved.replacementReleaseId ?? null;
+  const replacements = new Set([wanted, ...(saved.earlierReplacements ?? [])]);
+  let checked = wanted;
+  let result: Awaited<ReturnType<typeof post>> = null;
+
+  for (const replacement of replacements) {
+    checked = replacement;
+    result = await post(
+      target.apiRoute,
+      "publish-result",
+      JSON.stringify({
+        siteId: target.siteId,
+        requestKey: saved.requestKey,
+        withdrawal: saved.withdrawal,
+        replacementReleaseId: replacement ?? undefined,
+      }),
+      signal,
+    );
+
+    if (result?.status !== 409 || result.explained) {
+      break;
+    }
+  }
 
   if (!result || result.status === 404 || result.status === 503) {
     return unknownOutcome;
@@ -217,6 +234,10 @@ export async function checkConfirmation(
     }
 
     if (read.data.status === "not_withdrawn") {
+      if (withinConfirmationWindow(saved)) {
+        return unknownOutcome;
+      }
+
       return {
         kind: "refused",
         message:
@@ -229,17 +250,29 @@ export async function checkConfirmation(
       return unknownOutcome;
     }
 
+    if (read.data.replaced) {
+      return {
+        kind: "confirmed",
+        message: "Withdrawn. A newer version was published afterwards.",
+      };
+    }
+
     return {
       kind: "confirmed",
-      message: read.data.replaced
-        ? "Withdrawn. A newer version was published afterwards."
-        : "Withdrawn",
+      message:
+        checked === wanted
+          ? "Withdrawn"
+          : "Withdrawn. Your earlier request was the one that worked, so your last choice for visitors wasn't used.",
     };
   }
 
   const read = publishResult.safeParse(result.data);
 
-  if (!read.success || read.data.status === "pending") {
+  if (
+    !read.success ||
+    read.data.status === "pending" ||
+    (read.data.status === "not_published" && withinConfirmationWindow(saved))
+  ) {
     return unknownOutcome;
   }
 
@@ -337,7 +370,8 @@ export async function submitConfirmation(
   const deadline =
     performance.now() + budgetLimit("publish.confirmationRetryTime");
 
-  let waitMessage: string | undefined;
+  let busy: ConfirmationOutcome | undefined;
+  let unanswered = options.retry ?? false;
 
   for (const delay of [0, 500, 1500, 3000]) {
     if (performance.now() + delay > deadline) {
@@ -367,26 +401,33 @@ export async function submitConfirmation(
     );
 
     if (!response) {
-      waitMessage = undefined;
+      unanswered = true;
       continue;
     }
 
-    if (response.status === 503) {
-      const detail = refusal.safeParse(response.data).data;
-      waitMessage =
-        detail?.error?.trim() ||
-        detail?.errors?.[0]?.message?.trim() ||
-        undefined;
+    const detail = response.ok
+      ? undefined
+      : refusal.safeParse(response.data).data;
+
+    if (
+      response.status === 503 ||
+      (response.status === 409 && detail?.code === "busy")
+    ) {
+      if (detail?.code === "busy") {
+        busy = explainRefusal(saved.withdrawal, response);
+      } else {
+        unanswered = true;
+      }
+
       continue;
     }
 
-    waitMessage = undefined;
+    busy = undefined;
 
     if (!response.ok) {
-      const gate =
-        delay || options.retry
-          ? accessRefusal(saved.withdrawal, response)
-          : null;
+      const gate = unanswered
+        ? accessRefusal(saved.withdrawal, response)
+        : null;
 
       return gate ?? explainRefusal(saved.withdrawal, response);
     }
@@ -419,11 +460,11 @@ export async function submitConfirmation(
     break;
   }
 
-  const result = await checkConfirmation(target, saved, signal);
+  if (busy && !unanswered) {
+    return busy;
+  }
 
-  return result.kind === "unknown" && waitMessage
-    ? { ...result, message: waitMessage }
-    : result;
+  return await checkConfirmation(target, saved, signal);
 }
 
 export async function checkMovedRelease(

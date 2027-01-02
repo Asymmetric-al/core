@@ -492,12 +492,12 @@ describe("ci-integration workflow contract", () => {
     );
   });
 
-  it("splits each Web Studio browser step by test over four runners, each with one worker because the cases share their fixture people (AL-3618)", () => {
+  it("splits each Web Studio browser step by test over eight runners, each with one worker because the cases share their fixture people (AL-3618)", () => {
     const job = browserJob("test-e2e-cms");
 
     expect(job.strategy).toEqual({
       "fail-fast": false,
-      matrix: { shard: [1, 2, 3, 4] },
+      matrix: { shard: [1, 2, 3, 4, 5, 6, 7, 8] },
     });
 
     const browserSteps = W.allSteps(job).filter(({ run }) =>

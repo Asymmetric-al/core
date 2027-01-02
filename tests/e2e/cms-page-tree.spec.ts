@@ -1,3 +1,17 @@
+import { randomUUID } from "node:crypto";
+import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
+import { requireDisposableDatabase } from "../../scripts/lib/environment-marker.mjs";
+import {
+  beginAsService,
+  beginAsUser,
+  fulfilQuery,
+  preparePage,
+  publishPage,
+  requestIntent,
+  seedChildren,
+  sha256,
+  withFixture,
+} from "../unit/acceptance/issue-2680/publish-race-fixture";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -7,6 +21,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { z } from "zod";
 
+import { observeAnnouncements } from "./helpers/web-studio-announcements";
 import { adminBaseURL } from "./base-urls";
 import {
   attachPayloadDbConsoleListener,
@@ -179,6 +194,24 @@ function requireBox(
   }
 
   return box;
+}
+
+function largeMoveDatabase() {
+  const connection =
+    process.env.PAYLOAD_DATABASE_URI ?? process.env.DATABASE_URL;
+
+  if (!connection || !isLoopbackDatabaseUrl(connection)) {
+    throw new Error(
+      "The page tree journey requires a disposable local database.",
+    );
+  }
+
+  requireDisposableDatabase({
+    databaseUrl: connection,
+    action: "exercise a large page move on",
+  });
+
+  return connection;
 }
 
 test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
@@ -916,7 +949,37 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       ).toHaveAttribute("aria-expanded", "false");
       await expect(main.getByRole("link", { name: childTitle })).toHaveCount(0);
 
-      await page.keyboard.press("Enter");
+      const search = main.getByRole("searchbox", {
+        name: "Search page structure",
+      });
+
+      await expect(search).toHaveAttribute(
+        "placeholder",
+        "Search by title or draft address",
+      );
+      await search.fill("/no-matching-draft-address");
+      await expect(
+        main.getByText("No matching titles or draft addresses"),
+      ).toBeVisible();
+      await search.fill(grandchildTitle);
+      await expect(
+        main.getByText("1 page found", { exact: true }),
+      ).toBeVisible();
+      await expect(main.getByRole("link", { name: parentTitle })).toBeVisible();
+      await expect(main.getByRole("link", { name: childTitle })).toBeVisible();
+      await expect(
+        main.getByRole("link", { name: grandchildTitle }),
+      ).toBeVisible();
+      await expect(destinationActions).toHaveCount(0);
+      await search.fill(`/${renamedParentSlug}/team`);
+      await expect(search).toBeFocused();
+      await expect(main.getByRole("link", { name: childTitle })).toBeVisible();
+      await main.getByRole("button", { name: "Clear search" }).press("Enter");
+      await expect(search).toBeFocused();
+      await expect(main.getByRole("link", { name: childTitle })).toHaveCount(0);
+      await main
+        .getByRole("button", { name: `Expand pages below ${parentTitle}` })
+        .press("Enter");
       await expect(
         main.getByRole("button", {
           name: `Collapse pages below ${parentTitle}`,
@@ -964,6 +1027,28 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       await expect(destinationRow).toContainText("Public");
       await expect(destinationRow).not.toContainText("Changed");
 
+      await expect(destinationActions).toBeFocused();
+      await destinationActions.press("Enter");
+      await page.getByRole("menuitem", { name: "Move after…" }).press("Enter");
+
+      const position = page.getByRole("dialog", {
+        name: `Move “${destinationTitle}” after…`,
+      });
+
+      await expect(position.getByRole("searchbox")).toHaveAttribute(
+        "placeholder",
+        "Search by title or draft address",
+      );
+      await position.getByRole("searchbox").fill(parentTitle);
+      await expect(position.getByRole("status")).toHaveText("1 page found");
+      await position
+        .getByRole("button", { name: new RegExp(parentTitle) })
+        .press("Enter");
+      await expect(position).toBeHidden();
+      await expect.poll(() => orderEndpointCalls).toBe(2);
+      await expect(destinationActions).toBeFocused();
+      await expect(destinationRow).toContainText(`/${destinationSlug}`);
+
       const childActions = page.getByRole("button", {
         name: `Actions for ${childTitle}`,
       });
@@ -984,6 +1069,18 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       await page.keyboard.press("Enter");
       await page.getByRole("menuitem", { name: "Move page…" }).click();
 
+      const pressBackdrop = () =>
+        page
+          .locator('[data-slot="dialog-overlay"]')
+          .click({ position: { x: 8, y: 8 } });
+
+      await expect(moveDialog).toBeVisible();
+      await pressBackdrop();
+      await expect(moveDialog).toBeHidden();
+      await expect(childActions).toBeFocused();
+
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Move page…" }).click();
       await expect(moveDialog).toBeVisible();
       await expectNoAxeViolations(page, "Move page dialog");
       await saveShot(page, info, "02-move-page-dialog.png");
@@ -1027,6 +1124,50 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       const moveEndpoint = (url: URL) =>
         url.pathname === `/web-studio/api/pages/${childId}`;
 
+      const submitMove = moveDialog.getByRole("button", { name: "Move page" });
+      const refusal = "Choose a different parent.";
+
+      await page.route(
+        moveEndpoint,
+        (route) => route.fulfill({ status: 422, json: { error: refusal } }),
+        { times: 1 },
+      );
+      await submitMove.press("Enter");
+      await expect(moveDialog.getByRole("alert")).toContainText(refusal);
+      await expect(moveDialog.getByRole("heading")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(
+        moveDialog.getByRole("button", {
+          name: `New parent page ${destinationTitle} (/${destinationSlug})`,
+        }),
+      ).toBeFocused();
+
+      const releaseRefusal = Promise.withResolvers<boolean>();
+      const focusedDialog = moveDialog.and(page.locator(":focus-within"));
+
+      await page.route(
+        moveEndpoint,
+        async (route) => {
+          await releaseRefusal.promise;
+          await route.fulfill({ status: 422, json: { error: refusal } });
+        },
+        { times: 1 },
+      );
+
+      try {
+        await submitMove.press("Enter");
+        await expect(
+          moveDialog.getByRole("button", { name: "Moving…" }),
+        ).toBeDisabled();
+        await pressBackdrop();
+        await expect(focusedDialog).toBeVisible();
+      } finally {
+        releaseRefusal.resolve(true);
+      }
+
+      await expect(moveDialog.getByRole("alert")).toContainText(refusal);
+      await expect(focusedDialog).toBeVisible();
+
       const moveRequests: string[] = [];
       let savedStatus = 0;
 
@@ -1046,7 +1187,7 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
         await route.continue();
       });
 
-      await moveDialog.getByRole("button", { name: "Move page" }).click();
+      await submitMove.click();
       await expect(moveDialog).toBeHidden();
       await page.unroute(moveEndpoint);
       expect(savedStatus).toBe(200);
@@ -1118,6 +1259,596 @@ test.describe("@cms Page tree editor journey (P23-14-proof-05)", () => {
       await saveShot(page, info, "09-structure-200pct-zoom.png");
     } finally {
       await cleanupPages(page, createdIds);
+    }
+  });
+
+  test("keeps the new website's structure when a previous order finishes", async ({
+    page,
+  }) => {
+    const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
+    await signInAs(page, "admin", "demoAdmin", adminBaseURL);
+    const main = randomUUID();
+    const other = randomUUID();
+    const root = randomUUID();
+    const pending = Promise.withResolvers<boolean>();
+
+    await page.route("**/web-studio/api/web-studio/sites", (route) =>
+      route.fulfill({
+        json: {
+          sites: [
+            { id: main, label: "Main" },
+            { id: other, label: "Other" },
+          ],
+        },
+      }),
+    );
+
+    const firstPages = [
+      { id: randomUUID(), title: "About", slug: "about" },
+      { id: randomUUID(), title: "Team", slug: "team" },
+    ];
+
+    const otherPages = [
+      { id: root, title: "Directory", slug: "directory" },
+      {
+        id: randomUUID(),
+        title: "Directory child",
+        slug: "child",
+        parentPage: root,
+      },
+      { id: randomUUID(), title: "Events", slug: "events" },
+      ...Array.from({ length: 150 }, (_, index) => ({
+        id: randomUUID(),
+        title: `Report ${String(index + 1).padStart(3, "0")}`,
+        slug: `report-${index + 1}`,
+      })),
+    ];
+
+    await page.route("**/web-studio/api/pages?*", (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const site = params.get("where[site][equals]");
+
+      if (site !== main && site !== other) {
+        return route.continue();
+      }
+
+      const docs = site === main ? firstPages : otherPages;
+      const number = Number(params.get("page"));
+      const limit = Number(params.get("limit"));
+
+      return route.fulfill({
+        json: {
+          docs: docs.slice((number - 1) * limit, number * limit),
+          hasNextPage: number * limit < docs.length,
+          nextPage: number + 1,
+        },
+      });
+    });
+    await page.route("**/web-studio/api/page-orders?*", (route) =>
+      route.fulfill({ json: { docs: [], hasNextPage: false } }),
+    );
+    await page.route(
+      "**/web-studio/api/web-studio/page-publication*",
+      (route) =>
+        route.fulfill({ json: { states: {}, visibility: {}, paths: {} } }),
+    );
+
+    const order = "**/web-studio/api/web-studio/page-order";
+
+    await page.route(order, async (route) => {
+      await pending.promise;
+      await route.fulfill({ json: { positions: {} } });
+    });
+    await switchOrganization(
+      page,
+      adminBaseURL,
+      requireDemoAdminTenantId(),
+      "/web-studio/collections/pages",
+    );
+    await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);
+    await page.getByRole("button", { name: "Structure", exact: true }).click();
+
+    const tree = page.getByRole("group", { name: "Page structure" });
+
+    await tree.getByRole("button", { name: "Actions for Team" }).press("Enter");
+    const saving = page.waitForRequest(order);
+    await page.getByRole("menuitem", { name: "Move up" }).press("Enter");
+    await saving;
+    const website = tree.getByRole("combobox", { name: /^Website/ });
+    await website.press("ArrowDown");
+    await page.getByRole("option", { name: "Other" }).press("Enter");
+    const child = tree.getByRole("link", { name: "Directory child" });
+    await expect(child).toBeVisible();
+    await expect(website).toBeFocused();
+    pending.resolve(true);
+    await tree
+      .getByRole("button", { name: "Actions for Events" })
+      .press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Move up" })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(child).toBeVisible();
+
+    await tree.getByRole("button", { name: "Next 52 pages" }).press("Enter");
+    await expect(tree.getByRole("link", { name: "Report 099" })).toBeFocused();
+    await tree
+      .getByRole("button", { name: "Previous 100 pages" })
+      .press("Enter");
+    await expect(
+      tree.getByRole("link", { name: "Directory", exact: true }),
+    ).toBeFocused();
+
+    const search = tree.getByRole("searchbox", {
+      name: "Search page structure",
+    });
+
+    await search.fill("Report");
+    const next = tree.getByRole("button", { name: "Next results" });
+    const previous = tree.getByRole("button", { name: "Previous results" });
+
+    await expect(tree.getByText("Showing 1–100 of 150 pages")).toBeVisible();
+    await expect(search).toBeFocused();
+    await next.press("Enter");
+    await expect(tree.getByRole("link", { name: "Report 101" })).toBeFocused();
+    await expect(next).toBeDisabled();
+    await previous.press("Enter");
+    await expect(tree.getByRole("link", { name: "Report 001" })).toBeFocused();
+    await expect(previous).toBeDisabled();
+
+    const refusal = Promise.withResolvers<boolean>();
+
+    await page.route(order, async (route) => {
+      await refusal.promise;
+      await route.fulfill({
+        status: 409,
+        json: { error: "Somebody else changed these pages." },
+      });
+    });
+
+    await tree
+      .getByRole("button", { name: "Actions for Report 001" })
+      .press("Enter");
+    const changing = page.waitForRequest(order);
+    await page.getByRole("menuitem", { name: "Move down" }).press("Enter");
+    await changing;
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
+
+    await tree
+      .getByRole("button", { name: "Actions for Report 050" })
+      .press("Enter");
+    await page.keyboard.press("Home");
+    await expect(
+      page.getByRole("menuitem", { name: "Move page…" }),
+    ).toBeFocused();
+    const removed = otherPages.findIndex((item) => item.title === "Report 050");
+    expect(removed).toBeGreaterThan(-1);
+    otherPages.splice(removed, 1);
+    refusal.resolve(true);
+
+    await expect(
+      tree.getByText("Somebody else changed these pages."),
+    ).toBeVisible();
+    await expect(tree.getByRole("link", { name: "Report 051" })).toBeFocused();
+  });
+
+  test("resumes a large SQL branch after reload and publishes by keyboard at 320px", async ({
+    page,
+  }, info) => {
+    const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
+
+    const ids: string[] = [];
+
+    await signInAs(page, "admin", "demoAdmin", adminBaseURL);
+    await switchOrganization(
+      page,
+      adminBaseURL,
+      requireDemoAdminTenantId(),
+      "/web-studio/collections/pages",
+    );
+    await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);
+
+    const connection = largeMoveDatabase();
+
+    try {
+      const slug = `work-${Date.now()}`;
+      const pathAfter = `/${slug}`;
+
+      const response = await page.request.post(
+        `${adminBaseURL}/web-studio/api/pages?draft=true`,
+        {
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
+          data: {
+            site: await siteOf(page, adminBaseURL),
+            family: "standard",
+            title: "Mission reports",
+            slug,
+          },
+        },
+      );
+
+      expect(response.status(), await response.text()).toBe(201);
+      const root = createdDocSchema.parse(await response.json()).doc.id;
+      ids.push(root);
+
+      await withFixture(async (f, [publisher, service, db]) => {
+        const before = await preparePage(db, f, root, "about");
+        await beginAsService(db);
+        const original = await fulfilQuery(db, before);
+        await db.query("commit");
+        await seedChildren(db, f, 251);
+
+        const startingRelease = z
+          .object({ res: z.object({ page_release_id: z.guid() }) })
+          .parse(original.rows[0]).res.page_release_id;
+
+        const version = randomUUID();
+        const scope = randomUUID();
+        const head = randomUUID();
+        const savedAt = new Date().toISOString();
+        const steps: number[] = [];
+        const interrupted = Promise.withResolvers<boolean>();
+        let published: string | undefined;
+        let confirmations = 0;
+        const reads: Promise<boolean>[] = [];
+
+        await page.route(
+          "**/web-studio/api/web-studio/page-publication*",
+          (route) =>
+            route.fulfill({
+              json: {
+                states: { [root]: "public" },
+                visibility: { [root]: "shown" },
+                paths: { [root]: published ? pathAfter : "/about" },
+              },
+            }),
+        );
+
+        await page.route("**/web-studio/api/web-studio/heads*", (route) =>
+          route.fulfill({
+            json: {
+              canPublish: true,
+              confirmationScope: scope,
+              orgDefaultReach: "listed",
+              latestVersionId: version,
+              plannedPath: pathAfter,
+              addressChanging: !published,
+              oldLinksCanFollow: true,
+              siteNavigations: [],
+              head: {
+                id: head,
+                status: "live",
+                path: published ? pathAfter : "/about",
+                releaseId: published ?? startingRelease,
+                headRevision: published ? 2 : 1,
+                reach: "listed",
+                sourceVersionId: published ? version : before.pageVersion,
+                sourceUpdatedAt: savedAt,
+                withdrawalCause: null,
+                publishedAt: savedAt,
+                updatedAt: savedAt,
+              },
+            },
+          }),
+        );
+
+        await page.route(
+          "**/web-studio/api/web-studio/page-branch*",
+          async (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            expect(params.get("docId")).toBe(root);
+
+            const readable = reads.shift();
+
+            if (readable && !(await readable)) {
+              await route.fulfill({ status: 503, json: {} });
+
+              return;
+            }
+
+            await beginAsUser(db, f.publisher, f.tenant, f.devAssignment);
+
+            const result = await db.query(
+              "select public.review_site_page_branch($1,$2,$3,$4,$5,$6) as review",
+              [
+                f.tenant,
+                f.site,
+                root,
+                pathAfter,
+                params.has("resume") ? null : (params.get("search") ?? ""),
+                Number(params.get("offset")),
+              ],
+            );
+
+            await db.query("commit");
+
+            const { review } = z
+              .object({ review: z.record(z.string(), z.unknown()) })
+              .parse(result.rows[0]);
+
+            await route.fulfill({ json: { ...review, path: pathAfter } });
+          },
+        );
+
+        await page.route(
+          "**/web-studio/api/web-studio/prepare-branch",
+          async (route) => {
+            const step = z
+              .object({
+                docId: z.literal(root),
+                path: z.literal(pathAfter),
+                digest: z.string(),
+                prepared: z.int(),
+                search: z.string(),
+                offset: z.int(),
+              })
+              .parse(route.request().postDataJSON());
+
+            steps.push(step.prepared);
+
+            if (steps.length === 1) {
+              await interrupted.promise;
+              await route.fulfill({ status: 503, json: {} });
+
+              return;
+            }
+
+            await beginAsUser(
+              publisher,
+              f.publisher,
+              f.tenant,
+              f.devAssignment,
+            );
+
+            const result = await publisher.query(
+              "select public.prepare_site_page_branch($1,$2,$3,$4,$5,$6,$7,$8) as progress",
+              [
+                f.tenant,
+                f.site,
+                root,
+                step.path,
+                step.digest,
+                step.prepared,
+                step.search,
+                step.offset,
+              ],
+            );
+
+            await publisher.query("commit");
+
+            const { progress } = z
+              .object({ progress: z.object({ prepared: z.int() }) })
+              .parse(result.rows[0]);
+
+            await route.fulfill({ json: progress });
+          },
+        );
+
+        await page.route(
+          "**/web-studio/api/web-studio/publish",
+          async (route) => {
+            const { requestKey, branchDigest } = publishBodySchema.parse(
+              route.request().postDataJSON(),
+            );
+
+            confirmations += 1;
+
+            const args = {
+              pageDoc: root,
+              pageSlug: slug,
+              pageVersion: version,
+            };
+
+            const intentId = await requestIntent(publisher, f, {
+              ...args,
+              subjectKind: "standard",
+              branchDigest,
+              confirmation: { key: requestKey, release: startingRelease },
+            });
+
+            await beginAsService(service);
+
+            const result = await fulfilQuery(service, {
+              ...args,
+              intentId,
+              digest: sha256(version),
+              pageBody: {
+                title: "Mission reports",
+                slug,
+                path: pathAfter,
+                blocks: [],
+              },
+            });
+
+            await service.query("commit");
+            published = z
+              .object({ res: z.object({ page_release_id: z.guid() }) })
+              .parse(result.rows[0]).res.page_release_id;
+            await route.fulfill({
+              json: {
+                intentId,
+                pageReleaseId: published,
+                reach: "listed",
+                path: pathAfter,
+              },
+            });
+          },
+        );
+
+        await page.goto(`${adminBaseURL}/web-studio/collections/pages/${root}`);
+
+        const trigger = page.getByRole("button", {
+          name: "Publish",
+          exact: true,
+        });
+
+        const dialog = page.getByRole("dialog", { name: "Publish page" });
+
+        const search = dialog.getByRole("textbox", {
+          name: "Search affected pages",
+        });
+
+        const confirm = dialog.getByRole("button", {
+          name: "Publish and change 252 addresses",
+        });
+
+        await expect(trigger).toBeEnabled();
+        await trigger.press("Enter");
+
+        try {
+          await search.focus();
+        } finally {
+          interrupted.resolve(true);
+        }
+
+        const title = dialog.getByRole("heading", { name: "Publish page" });
+        const retry = dialog.getByRole("button", { name: "Check again" });
+        await expect(retry).toBeVisible();
+        await expect(
+          dialog.getByText("0 of 251 pages are prepared."),
+        ).toBeVisible();
+        await expect(search).toBeFocused();
+        await expect(
+          dialog.getByRole("link", { name: "A letter" }).first(),
+        ).toBeVisible();
+        await expect(confirm).toBeDisabled();
+        const heard = await page.evaluateHandle(observeAnnouncements);
+        await retry.click();
+
+        await expect(
+          dialog.getByText("All pages are ready to publish."),
+        ).toBeVisible();
+
+        await expect
+          .poll(() => heard.evaluate(({ messages }) => messages))
+          .toContain("All pages are ready to publish.");
+
+        expect(steps).toEqual([0, 0, 250]);
+        await expect(title).toBeFocused();
+        await search.focus();
+        await page.keyboard.type("page-1");
+        await expect(
+          dialog.getByText("Showing 1–100 of 111 pages"),
+        ).toBeVisible();
+        await expect(search).toBeFocused();
+
+        const next = dialog.getByRole("button", { name: "Next", exact: true });
+
+        const saved = page.waitForResponse(
+          (res) =>
+            res.url().endsWith("/prepare-branch") &&
+            z.object({ offset: z.int() }).parse(res.request().postDataJSON())
+              .offset === 100,
+        );
+
+        await next.press("Enter");
+        await saved;
+        await expect(next).toBeFocused();
+
+        const ready = await heard.evaluate(({ messages, disconnect }) => {
+          disconnect();
+
+          return messages.filter(
+            (text) => text === "All pages are ready to publish.",
+          );
+        });
+
+        expect(ready).toHaveLength(1);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await page.reload();
+        await expect(trigger).toBeEnabled();
+        await trigger.press("Enter");
+        await expect(search).toHaveValue("page-1");
+        await expect(
+          dialog.getByText("Showing 101–111 of 111 pages"),
+        ).toBeVisible();
+        await expect(
+          dialog.getByRole("link", { name: "A letter" }),
+        ).toHaveCount(11);
+        await expect(confirm).toBeEnabled();
+        await page.setViewportSize({ width: 320, height: 760 });
+        await expectNoHorizontalOverflow(page, "resumed branch");
+        expect(
+          await dialog.evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBeLessThanOrEqual(2);
+        await expectNoAxeViolations(page, "resumed branch at 320px");
+        await saveShot(page, info, "09-large-branch-320px.png");
+
+        reads.push(Promise.resolve(false));
+        await search.fill("page-25");
+        await expect(
+          dialog.getByText(/Your newest search couldn’t be read/),
+        ).toBeVisible();
+        await expect(search).toBeFocused();
+        await expect(search).toHaveValue("page-25");
+        await expect(retry).toBeInViewport({ ratio: 1 });
+        await expect(
+          dialog.getByText("Showing 101–111 of 111 pages"),
+        ).toBeVisible();
+        await expect(confirm).toBeDisabled();
+
+        await publishPage(db, f, "about/new");
+        const fresh = Promise.withResolvers<boolean>();
+        reads.push(Promise.resolve(true), fresh.promise);
+
+        try {
+          await retry.press("Enter");
+          await expect(
+            dialog.getByText("Checking pages below this one…"),
+          ).toBeVisible();
+          await expect(
+            dialog.getByRole("button", { name: "Checking…" }),
+          ).toBeFocused();
+          await expect(search).toHaveValue("page-25");
+          await expect(dialog.getByText(/251 of 251|101–111/)).toHaveCount(0);
+          await expect(
+            dialog.getByRole("link", { name: "A letter" }),
+          ).toHaveCount(0);
+          await expect(
+            dialog.getByRole("button", { name: /^Publish/ }),
+          ).toBeDisabled();
+        } finally {
+          fresh.resolve(false);
+        }
+
+        await expect(retry).toBeFocused();
+        await expect(search).toHaveValue("page-25");
+        await expect(
+          dialog.getByRole("button", { name: /^Publish/ }),
+        ).toBeDisabled();
+
+        const kept = page.waitForResponse((res) =>
+          res.url().endsWith("/prepare-branch"),
+        );
+
+        await retry.press("Enter");
+        await kept;
+        await expect(title).toBeFocused();
+        await expect(
+          dialog.getByRole("link", { name: "A letter" }),
+        ).toHaveCount(3);
+
+        const updated = dialog.getByRole("button", {
+          name: "Publish and change 253 addresses",
+        });
+
+        await expect(updated).toBeEnabled();
+        await updated.press("Enter");
+        await expect(dialog).toBeHidden();
+        expect(confirmations).toBe(1);
+
+        const moved = await db.query(
+          "select count(*)::int as total from public.site_release_heads where site_id=$1 and (path=$2 or starts_with(path,$2||'/'))",
+          [f.site, pathAfter],
+        );
+
+        expect(moved.rows).toEqual([{ total: 253 }]);
+      }, connection);
+    } finally {
+      await cleanupPages(page, ids);
     }
   });
 });

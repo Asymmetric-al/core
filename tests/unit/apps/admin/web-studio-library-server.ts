@@ -26,7 +26,12 @@ export type LibraryPage = {
 };
 
 const target = { siteId: z.string(), folderId: z.string() };
-const keyed = { siteId: z.string(), requestKey: z.string() };
+
+const keyed = {
+  siteId: z.string(),
+  requestKey: z.string(),
+  expectedGeneration: z.guid(),
+};
 
 const commandSchema = z.discriminatedUnion("action", [
   z.object({
@@ -122,6 +127,7 @@ export function createLibraryServer(start: {
 
   const pages = start.pages.map((page) => ({ ...page }));
   const receipts = new Map<string, Answer>();
+  let generation = crypto.randomUUID();
   const requests: LibraryRequest[] = [];
   const control: Control = { intercept: null };
 
@@ -349,7 +355,10 @@ export function createLibraryServer(start: {
       const plan = planOf(command.siteId, command.folderId);
 
       return plan
-        ? { status: 200, body: { action: "previewRemove", ...plan } }
+        ? {
+            status: 200,
+            body: { action: "previewRemove", generation, ...plan },
+          }
         : FOLDER_GONE;
     }
 
@@ -363,6 +372,7 @@ export function createLibraryServer(start: {
 
     if (answer.status < 300) {
       receipts.set(command.requestKey, answer);
+      generation = crypto.randomUUID();
     }
 
     return answer;
@@ -381,6 +391,7 @@ export function createLibraryServer(start: {
       status: 200,
       body: {
         siteId: site,
+        generation,
         folders: folders.filter((folder) => folder.site === site),
         placements: Object.fromEntries(
           pages.flatMap((page) =>
@@ -429,6 +440,7 @@ export function createLibraryServer(start: {
     requests,
     sites: start.sites,
     commands,
+    generation: () => generation,
     respond,
   };
 }

@@ -560,6 +560,15 @@ const budgets = {
     owner: "packages/api/src/cms/publish/page-history.ts",
     basis: inherited("AL-1349"),
   },
+  "folder.treeRows": {
+    lane: "staff",
+    unit: "folders",
+    limit: 300,
+    owner: "apps/admin/src/cms/folders/folder-store.ts",
+    basis: decided(
+      "AL-1416: keep the complete tree within the 300-folder library fixture",
+    ),
+  },
   "folder.depth": {
     lane: "staff",
     unit: "levels",
@@ -718,9 +727,9 @@ const budgets = {
   "publish.branchPages": {
     lane: "staff",
     unit: "pages",
-    limit: 1000,
+    limit: 2000,
     owner: "database function private.move_site_page_branch",
-    basis: inherited("AL-1354"),
+    basis: decided("AL-1354, Phase 23 D2 proof 5"),
   },
   "publish.branchReviewRows": {
     lane: "staff",
@@ -1138,7 +1147,7 @@ export const REQUIRED_CELLS: Readonly<Record<Lane, readonly string[]>> = {
 };
 
 export const CAPACITY_PROFILE = {
-  version: 1,
+  version: 3,
   budgets,
   cohorts: {
     minimum: unmeasured,
@@ -1150,7 +1159,7 @@ export const CAPACITY_PROFILE = {
 export function budgetLimit(name: BudgetName): number {
   const { limit } = budgets[name];
 
-  return Number.isFinite(limit) && limit > 0 ? limit : 0;
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
 }
 
 export function withinBudget(
@@ -1163,7 +1172,7 @@ export function withinBudget(
 
   return value !== null &&
     value !== undefined &&
-    Number.isFinite(limit) &&
+    budgetLimit(name) > 0 &&
     value >= 0 &&
     value <= limit
     ? { ok: true }

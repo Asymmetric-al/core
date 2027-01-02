@@ -54,6 +54,12 @@ const NAMED_ROW = new Map<string, string | null>(
     expected_page_release_id: "public.site_releases",
     expected_navigation_release_id: "public.site_releases",
     "web_studio_address_source.release_id": "address target",
+    "prepare_site_page_branch.page_doc_id":
+      "private.site_branch_preparations:page_id",
+    "prepare_site_page_branch.path":
+      "private.site_branch_preparations:destination",
+    "prepare_site_page_branch.digest":
+      "private.site_branch_preparations:digest",
     "withdraw_site_page_to.doc_id": "address source:doc_id",
     "withdraw_site_page_to.expected_release_id": "address source",
     target_release_id: "address target",
@@ -812,6 +818,7 @@ const VALUES = new Map<string, Json>(
     reason: "Recorded by the foreign ID sweep",
     reach: "listed",
     request_key: "sweep-request-key-0001",
+    "prepare_site_page_branch.prepared": 0,
     "request_site_publish.request_fingerprint": "a".repeat(64),
     "read_site_publish_result.request_fingerprint": null,
     "read_site_publish_result.withdrawal": false,

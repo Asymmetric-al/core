@@ -5,11 +5,12 @@ import "./ui-sdk-strict";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
 } from "@testing-library/react";
-import { StrictMode, useEffect } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -36,6 +37,32 @@ function Status({ message }: { message: string }) {
   return <p>{message}</p>;
 }
 
+function Choice({ onChosen }: { onChosen: () => void }) {
+  const announce = useStatusAnnouncer();
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onChosen();
+        announce("Picture added.");
+      }}
+    >
+      Use this picture
+    </button>
+  );
+}
+
+function Picker() {
+  const [isOpen, setIsOpen] = useState(true);
+
+  return isOpen ? (
+    <dialog open aria-modal="true">
+      <Choice onChosen={() => setIsOpen(false)} />
+    </dialog>
+  ) : null;
+}
+
 const pass = async (ms: number) => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -59,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   cleanup();
   await pass(60_000);
   observer?.disconnect();
@@ -174,6 +202,62 @@ describe("useStatusAnnouncer (one shared polite live region)", () => {
     again.abort();
     expect(politeRegions()[0]?.textContent).toBe("Finished");
     expect(politeRegions()).toHaveLength(1);
+  });
+
+  it("speaks a waiting status on the page it was said on, even when that page is gone by its turn", async () => {
+    const page = document;
+    const { result } = renderHook(useStatusAnnouncer);
+    result.current("Saved");
+    result.current("Published");
+    observer?.disconnect();
+    vi.stubGlobal("document", undefined);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(page.querySelector('[data-ui-sdk-announcer=""]')?.textContent).toBe(
+      "Published",
+    );
+  });
+
+  it("stands in the open modal window before it speaks there, and on the page again afterwards", async () => {
+    const page = <Status key="page" message="Page ready" />;
+
+    const withWindow = (message: string) => (
+      <>
+        {page}
+        <dialog open aria-modal="true">
+          <Status message={message} />
+        </dialog>
+        <dialog open aria-modal="true" aria-hidden="true" />
+        <dialog aria-modal="true" />
+      </>
+    );
+
+    const view = render(page);
+    await pass(5000);
+    expect(politeRegions()[0]?.parentElement).toBe(document.body);
+
+    view.rerender(withWindow(""));
+    expect(politeRegions()).toHaveLength(1);
+    expect(politeRegions()[0]?.parentElement).toBe(screen.getByRole("dialog"));
+    expect(politeRegions()[0]?.textContent).toBe("");
+
+    view.rerender(withWindow("Window ready"));
+    await pass(5000);
+    expect(spoken).toEqual(["Page ready", "Window ready"]);
+
+    view.rerender(page);
+    expect(politeRegions()).toHaveLength(1);
+    expect(politeRegions()[0]?.parentElement).toBe(document.body);
+  });
+
+  it("speaks on the page what was said as the window closed", async () => {
+    render(<Picker />);
+    fireEvent.click(screen.getByRole("button", { name: "Use this picture" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await pass(5000);
+
+    expect(spoken).toEqual(["Picture added."]);
+    expect(politeRegions()[0]?.parentElement).toBe(document.body);
   });
 
   it("leaves focus where it is", async () => {

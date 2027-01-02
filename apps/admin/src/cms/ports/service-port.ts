@@ -11,7 +11,13 @@ import {
   isObjectValue,
   isString,
 } from "../../../lib/value-guards";
-import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
+import { MAX_BULK_MOVE_ITEMS, SERVICE_LIMITS } from "./service-commands";
+import {
+  PRINCIPAL_LINKS_SLUG,
+  outsideWebsite,
+  readPublishingActor,
+  readEditingActor,
+} from "../access/tenant-context";
 import { normalizeSitePagePath } from "../publish-serializer";
 import { pageVersionSave, sameInstant } from "../stale-document";
 import { idOf } from "../tenancy/reference-id";
@@ -47,6 +53,53 @@ import {
   serviceContext,
   isServicePortRequest as hasServiceMarker,
 } from "./service-context";
+
+type PublishCapacityEvent = {
+  siteId: string;
+  attempt: string;
+  requestKey: string | null;
+  pageId: string | null;
+  navigationId: string | null;
+  intentId: string | null;
+  phase: "started" | "intent" | "published" | "replay" | "refused" | "unknown";
+  build: string | null;
+  profile: number;
+};
+
+export async function recordPublishCapacity(
+  req: PayloadRequest,
+  event: PublishCapacityEvent,
+) {
+  const actor = readPublishingActor(req);
+
+  if (!actor || outsideWebsite(actor, event.siteId)) {
+    throw new APIError("You no longer have permission to publish here.", 403);
+  }
+
+  await req.payload.db.pool.query(
+    `INSERT INTO cms.publish_capacity_audit
+       (tenant, site_id, actor, attempt, request_key, page_id, navigation_id,
+        intent_id, phase, build, app_profile, database_profile)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,(
+       SELECT pg_get_expr(d.adbin, d.adrelid)::smallint
+         FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid=d.adrelid AND a.attnum=d.adnum
+        WHERE d.adrelid='public.site_releases'::regclass AND a.attname='capacity_profile'
+     ))`,
+    [
+      actor.tenantId,
+      event.siteId,
+      actor.userId,
+      event.attempt,
+      event.requestKey,
+      event.pageId,
+      event.navigationId,
+      event.intentId,
+      event.phase,
+      event.build,
+      event.profile,
+    ],
+  );
+}
 
 export function isServicePortRequest(
   req: Pick<PayloadRequest, "context"> | null | undefined,
@@ -141,6 +194,26 @@ function isLockTimeout(cause: unknown): boolean {
   return errorText(cause).includes("code:55P03");
 }
 
+const receiptKey = z.guid().length(SERVICE_LIMITS.receiptKey);
+const digestText = z.string().regex(/^[a-f0-9]{64}$/);
+const editorOrder = z.int().min(0).max(SERVICE_LIMITS.editorOrder);
+const editorKey = z.string().max(SERVICE_LIMITS.editorKey);
+
+const pageOrder = z
+  .array(
+    z.object({
+      id: z.guid(),
+      position: z.number().nonnegative().nullable(),
+    }),
+  )
+  .min(1)
+  .max(SERVICE_LIMITS.orderPages);
+
+const placement = z.array(z.guid()).min(1).max(MAX_BULK_MOVE_ITEMS);
+const referenceIds = z.array(z.guid()).max(SERVICE_LIMITS.referenceIds);
+const protectionCount = z.int().max(SERVICE_LIMITS.protectedVersions);
+const menuPurpose = z.enum(["primary", "footer"]);
+
 export async function writeSitePageOrders(
   req: PayloadRequest,
   input: {
@@ -154,6 +227,8 @@ export async function writeSitePageOrders(
   | { ok: true; positions: Record<string, number> }
   | { ok: false; reason: "level_mismatch" | "busy" }
 > {
+  pageOrder.parse(input.pages);
+  z.literal("en").optional().parse(input.locale);
   const tenantId = input.tenantId.toLowerCase();
   const siteId = input.siteId.toLowerCase();
   const parentPage = input.parentPage ? input.parentPage.toLowerCase() : null;
@@ -275,9 +350,13 @@ const LEFT_EDITOR_KEPT_MS = budgetLimit("save.departureMinutes") * 60_000;
 function leftEditorKey(
   user: NonNullable<PayloadRequest["user"]>,
   { collection, id }: EditedDocument,
-  { page }: EditorCall,
+  { page, order }: EditorCall,
 ): string {
-  return `${LEFT_EDITOR}${[user.id, collection, id, page].join(":")}`;
+  editorOrder.parse(order);
+
+  return editorKey.parse(
+    `${LEFT_EDITOR}${[user.id, collection, id, page].join(":")}`,
+  );
 }
 
 const departureOrder = z
@@ -361,6 +440,7 @@ export async function ensurePrincipalLink(
   payload: PayloadStore,
   login: { userId: string; email: string | null },
 ): Promise<PrincipalLinkRow> {
+  z.string().max(SERVICE_LIMITS.email).nullish().parse(login.email);
   const where: Where = { id: { equals: login.userId } };
   const email = login.email ?? null;
   const found = await findOne(payload, PRINCIPAL_LINKS_SLUG, where);
@@ -486,6 +566,10 @@ export async function registerMediaRecord(
   payload: PayloadStore,
   media: MediaRecordInput,
 ): Promise<ServiceDocument> {
+  const text = z.string().max(budgetLimit("picture.textCharacters"));
+  text.parse(media.alt);
+  text.nullish().parse(media.credit);
+  text.nullish().parse(media.folder);
   await createOwnedRow(payload, "media", {
     id: media.id,
     tenant: media.tenantId,
@@ -572,6 +656,8 @@ export async function readReferenceTargets(
     );
   }
 
+  referenceIds.parse(ids);
+
   const { docs } = await req.payload.find({
     collection,
     context: req.context,
@@ -608,7 +694,7 @@ async function serviceMatches(
     ...options,
     context: req.context,
     depth: 0,
-    limit: 2,
+    limit: SERVICE_LIMITS.matches,
     overrideAccess: true,
     pagination: false,
     req,
@@ -622,6 +708,10 @@ export async function readPagesToPlace(
   where: Where,
   draft: boolean,
 ) {
+  z.int()
+    .max(SERVICE_LIMITS.filterBytes)
+    .parse(Buffer.byteLength(JSON.stringify(where)));
+
   return await serviceMatches(req, { collection: "pages", where, draft });
 }
 
@@ -630,6 +720,7 @@ export async function readMenuForPurpose(
   menu: { tenant: string; site: string; purpose: "primary" | "footer" },
 ) {
   const { tenant, site, purpose } = menu;
+  menuPurpose.parse(purpose);
 
   return await serviceMatches(req, {
     collection: "navigation",
@@ -738,8 +829,8 @@ function isWriteSession(value: unknown): value is WriteSession {
 
 const NEWEST_SAVE = {
   pages: {
-    lock: (id: string) =>
-      sql`select id from cms.pages where id = ${id} for no key update`,
+    lock: (id: string, scope: ReturnType<typeof sql>) =>
+      sql`select id from cms.pages where id = ${id} and ${scope} for no key update`,
     read: (id: string) => sql`
       select (extract(epoch from coalesce(v.version_updated_at, p.updated_at)) * 1000)::float8 as saved_at
         from cms.pages as p
@@ -753,24 +844,24 @@ const NEWEST_SAVE = {
        where p.id = ${id}`,
   },
   forms: {
-    lock: (id: string) =>
-      sql`select id from cms.forms where id = ${id} for no key update`,
+    lock: (id: string, scope: ReturnType<typeof sql>) =>
+      sql`select id from cms.forms where id = ${id} and ${scope} for no key update`,
     read: (id: string) => sql`
       select (extract(epoch from updated_at) * 1000)::float8 as saved_at
         from cms.forms
        where id = ${id}`,
   },
   navigation: {
-    lock: (id: string) =>
-      sql`select id from cms.navigation where id = ${id} for no key update`,
+    lock: (id: string, scope: ReturnType<typeof sql>) =>
+      sql`select id from cms.navigation where id = ${id} and ${scope} for no key update`,
     read: (id: string) => sql`
       select (extract(epoch from updated_at) * 1000)::float8 as saved_at
         from cms.navigation
        where id = ${id}`,
   },
   media: {
-    lock: (id: string) =>
-      sql`select id from cms.media where id = ${id} for no key update`,
+    lock: (id: string, scope: ReturnType<typeof sql>) =>
+      sql`select id from cms.media where id = ${id} and ${scope} for no key update`,
     read: (id: string) => sql`
       select (extract(epoch from updated_at) * 1000)::float8 as saved_at
         from cms.media
@@ -799,6 +890,7 @@ export async function lockMenuCreation(
   site: string,
   purpose: string,
 ) {
+  menuPurpose.parse(purpose);
   const { db } = await saveTransaction(req);
   const scope = `menu:${tenant}:${site}:en:${purpose}`;
   await db.execute(
@@ -855,6 +947,7 @@ export async function lockSaveReceipt(
   req: PayloadRequest,
   { tenant, key }: SaveCommand,
 ) {
+  receiptKey.parse(key);
   const { db } = await saveTransaction(req);
 
   const lock = await db.execute(
@@ -879,6 +972,8 @@ export async function insertSaveReceipt(
   id: string,
   savedAt: string,
 ) {
+  receiptKey.parse(command.key);
+  digestText.parse(command.digest);
   const { db } = await saveTransaction(req);
   const { tenant, key, actor, operation, collection, digest } = command;
 
@@ -916,6 +1011,7 @@ export async function lockFolderReceipt(
   req: PayloadRequest,
   { tenant, key }: { tenant: string; key: string },
 ) {
+  receiptKey.parse(key);
   const { db } = await saveTransaction(req);
 
   const lock = await db.execute(
@@ -938,6 +1034,10 @@ export async function insertFolderReceipt(
   req: PayloadRequest,
   command: FolderReceiptCommand,
 ) {
+  receiptKey.parse(command.key);
+  digestText.parse(command.digest);
+  const encoded = JSON.stringify(command.result);
+  z.int().max(SERVICE_LIMITS.receiptBytes).parse(Buffer.byteLength(encoded));
   const { db } = await saveTransaction(req);
 
   const {
@@ -949,12 +1049,11 @@ export async function insertFolderReceipt(
     documentId,
     digest,
     savedAt,
-    result,
   } = command;
 
   const { rows } = await db.execute(sql`
     insert into cms.save_receipts (tenant, locale, save_key, actor, operation, collection, document_id, content_digest, saved_at, result)
-    values (${tenant}, 'en', ${key}, ${actor}, ${operation}, ${collection}, ${documentId}, ${digest}, ${savedAt}, ${JSON.stringify(result)}::jsonb)
+    values (${tenant}, 'en', ${key}, ${actor}, ${operation}, ${collection}, ${documentId}, ${digest}, ${savedAt}, ${encoded}::jsonb)
     on conflict do nothing returning save_key`);
 
   if (rows.length !== 1) {
@@ -965,12 +1064,23 @@ export async function insertFolderReceipt(
 export async function lockFolderTree(
   req: PayloadRequest,
   scope: { tenant: string; site: string },
+  mode: "read" | "write" = "write",
 ) {
   const { db } = await saveTransaction(req);
+  const key = sql`hashtextextended('library_folders:' || ${scope.tenant}::text || ':' || ${scope.site}::text, 0)`;
 
   await db.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended('library_folders:' || ${scope.tenant}::text || ':' || ${scope.site}::text, 0))`,
+    mode === "read"
+      ? sql`select pg_advisory_xact_lock_shared(${key})`
+      : sql`select pg_advisory_xact_lock(${key})`,
   );
+
+  const { rows } = await db.execute(sql`
+    select id from cms.library_folder_audit
+    where tenant = ${scope.tenant} and site_id = ${scope.site} and locale = 'en' and position is not null
+    order by position desc limit 1`);
+
+  return rows.length ? z.guid().parse(rows[0]?.id) : scope.site;
 }
 
 export type FolderAuditEntry = {
@@ -992,6 +1102,8 @@ export async function insertFolderAudit(
   req: PayloadRequest,
   entry: FolderAuditEntry,
 ) {
+  receiptKey.parse(entry.commandKey);
+  digestText.nullable().parse(entry.consequenceDigest);
   const { db } = await saveTransaction(req);
 
   await db.execute(sql`
@@ -1043,6 +1155,7 @@ export async function placePages(
     folderId: string | null;
   },
 ): Promise<number> {
+  placement.parse(pageIds);
   const pages = sql`${sql.param([...pageIds])}::uuid[]`;
 
   return await countChangedRows(
@@ -1295,13 +1408,39 @@ export async function lockPageTree(
   return placementRows.parse(result.rows);
 }
 
+async function lockSavedDocument(
+  req: PayloadRequest,
+  collection: SaveCheckedCollection,
+  id: string,
+): Promise<WriteSession["db"] | null> {
+  const actor = readEditingActor(req);
+
+  if (!actor) {
+    return null;
+  }
+
+  const { db } = await saveTransaction(req);
+
+  const scope =
+    collection === "media" || actor.siteId === undefined
+      ? sql`tenant = ${actor.tenantId}`
+      : sql`tenant = ${actor.tenantId} and site_id = ${actor.siteId}`;
+
+  const locked = await db.execute(NEWEST_SAVE[collection].lock(id, scope));
+
+  return locked.rows.length === 1 ? db : null;
+}
+
 export async function lockNewestSave(
   req: PayloadRequest,
   collection: SaveCheckedCollection,
   id: string,
 ): Promise<number | null> {
-  const { db } = await saveTransaction(req);
-  await db.execute(NEWEST_SAVE[collection].lock(id));
+  const db = await lockSavedDocument(req, collection, id);
+
+  if (!db) {
+    return null;
+  }
 
   const { rows } = await db.execute(NEWEST_SAVE[collection].read(id));
   const savedAt = rows[0]?.saved_at;
@@ -1323,8 +1462,11 @@ export async function lockNewestPageSave(
   slug: string;
   parentPage: string | null;
 } | null> {
-  const { db } = await saveTransaction(req);
-  await db.execute(NEWEST_SAVE.pages.lock(id));
+  const db = await lockSavedDocument(req, "pages", id);
+
+  if (!db) {
+    return null;
+  }
 
   const { rows } = await db.execute(sql`
     select (extract(epoch from coalesce(v.version_updated_at, p.updated_at)) * 1000)::float8 as saved_at,
@@ -1392,6 +1534,7 @@ export async function pageNeedsPruning(
   scope: PageScope,
   protectedVersions?: ReadonlySet<string>,
 ) {
+  protectionCount.parse(protectedVersions?.size ?? 0);
   const pool = readPayloadPgPool(payload);
 
   return pool ? await needsPruning(pool, scope, protectedVersions) : false;
@@ -1402,6 +1545,7 @@ export async function prunePageVersions(
   scope: PageScope,
   protectedVersions: ReadonlySet<string>,
 ) {
+  protectionCount.parse(protectedVersions.size);
   const pool = readPayloadPgPool(payload);
 
   if (pool) {
@@ -1495,6 +1639,7 @@ export async function readPublishDocuments(
   const pool = input.verifySourceLock ? readPayloadPgPool(payload) : null;
 
   let pageVersion: PublishPageVersion | null = null;
+  let needsSeal = false;
 
   if (input.page) {
     const pageDocId = input.page.docId.toLowerCase();
@@ -1579,25 +1724,7 @@ export async function readPublishDocuments(
       return { ok: false, reason: "page_version_moved" };
     }
 
-    if (found.autosave) {
-      const source = readPayloadPgPool(payload);
-
-      if (
-        !source ||
-        !(await sealPublishSource(
-          source,
-          {
-            tenantId: tenant,
-            siteId: site,
-            pageId: pageDocId,
-          },
-          pageVersionId,
-          savedAt,
-        ))
-      ) {
-        return { ok: false, reason: "page_version_moved" };
-      }
-    }
+    needsSeal = found.autosave === true;
 
     pageVersion = {
       id: pageVersionId,
@@ -1653,6 +1780,26 @@ export async function readPublishDocuments(
     }
 
     navigationDoc = row;
+  }
+
+  if (needsSeal && pageVersion) {
+    const source = readPayloadPgPool(payload);
+
+    if (
+      !source ||
+      !(await sealPublishSource(
+        source,
+        {
+          tenantId: tenant,
+          siteId: site,
+          pageId: pageVersion.parent,
+        },
+        pageVersion.id,
+        pageVersion.updatedAt,
+      ))
+    ) {
+      return { ok: false, reason: "page_version_moved" };
+    }
   }
 
   const sitePagePaths = new Map<string, string>();

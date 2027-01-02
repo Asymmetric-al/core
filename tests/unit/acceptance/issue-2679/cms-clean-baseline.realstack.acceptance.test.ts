@@ -2,7 +2,7 @@ import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -17,6 +17,12 @@ import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
+
+import {
+  admissionIds,
+  insertRelease,
+  seedAdmission,
+} from "../issue-2680/public-admission-fixture";
 
 const SIXTH = "20261125_120829_clean_baseline";
 
@@ -46,6 +52,7 @@ const TARGET_TABLES = [
   "payload_preferences",
   "payload_preferences_rels",
   "principal_links",
+  "publish_capacity_audit",
   "save_receipts",
   "site_presentations",
   "site_presentations_rels",
@@ -54,6 +61,7 @@ const TARGET_TABLES = [
 const TARGET_SEQUENCES = [
   "_pages_v_rels_id_seq",
   "forms_rels_id_seq",
+  "library_folder_position",
   "media_rels_id_seq",
   "navigation_rels_id_seq",
   "page_orders_rels_id_seq",
@@ -252,6 +260,134 @@ describe.skipIf(!ADMIN_URL)(
 
     const clone = (label: string) => createDatabase(label, five);
 
+    it("keeps existing and imported pages and articles Unfiled through the folder upgrade without changing public bytes", async () => {
+      const db = clone("folders");
+
+      const { migrations } =
+        await import("../../../../apps/admin/src/migrations");
+
+      const beforeFolders = migrations.findIndex(
+        ({ name }) => name === "20261229_031500_al1376_content_library_folders",
+      );
+
+      expect(beforeFolders).toBeGreaterThan(5);
+      const initial = migratePayload(db.url, beforeFolders);
+      expect(initial.ok, initial.message).toBe(true);
+      expect(catalog(db.url).tables).not.toContain("library_placements");
+
+      vi.resetModules();
+      const cms = await bootCmsStack(db.url, db.name);
+
+      try {
+        const ids = admissionIds();
+        const site = ids.sites.a;
+        const tenant = ids.TA;
+        const host = ids.hosts.a;
+        await cms.admin.query("begin");
+        await seedAdmission(cms.admin, ids);
+        await cms.admin.query("commit");
+        await cms.site(tenant, site);
+
+        const existing = [randomUUID(), randomUUID()];
+        const imported = [randomUUID(), randomUUID()];
+
+        psql(
+          db.url,
+          `INSERT INTO cms.pages (id, tenant, site_id, family, title, slug, article_date)
+          VALUES ('${existing[0]}','${tenant}','${site}','standard','Our work','our-work',null),
+                 ('${existing[1]}','${tenant}','${site}','article','Our story','our-story','2026-10-12');
+COPY cms.pages (id,tenant,site_id,family,title,slug,article_date) FROM STDIN WITH (FORMAT csv);
+${imported[0]},${tenant},${site},standard,New office,new-office,
+${imported[1]},${tenant},${site},article,Field report,field-report,2026-10-13
+\\.
+INSERT INTO cms._pages_v (parent_id,version_tenant,version_site_id,version_family,version_title,version_slug,version_article_date,version__status,latest)
+ SELECT id,tenant,site_id,family::text::cms.enum__pages_v_version_family,title,slug,article_date,'draft',true
+ FROM cms.pages;`,
+        );
+
+        const paths = ["our-work", "our-story", "new-office", "field-report"];
+        const pages = [...existing, ...imported];
+
+        const readers = [
+          `select to_jsonb(s) from public.read_public_site('${host}') s;`,
+        ];
+
+        for (const [index, slug] of paths.entries()) {
+          const path = `/${slug}`;
+
+          await cms.admin.query(
+            `insert into public.site_release_heads
+               (tenant_id, site_id, doc_kind, doc_id, locale, path, status, withdrawal_cause)
+             values ($1, $2, 'page', $3, 'en', $4, 'withdrawn', 'manual')`,
+            [tenant, site, pages[index], path],
+          );
+
+          const release = await insertRelease(cms.admin, ids, {
+            tenant,
+            site,
+            path,
+            pageId: readText(pages[index]),
+            kind: "page",
+            body: { title: slug },
+          });
+
+          readers.push(
+            `select to_jsonb(r) from public.read_public_release('${host}', '${path}', '${release}') r;`,
+          );
+        }
+
+        const capture = () =>
+          readers.map((query) => psql(db.url, query, "anon"));
+
+        const before = capture();
+        expect(before.every(Boolean)).toBe(true);
+
+        for (const [index, slug] of paths.entries()) {
+          expect(before[index + 1]).toContain(slug);
+        }
+
+        const upgrade = migratePayload(db.url);
+        expect(upgrade.ok, upgrade.message).toBe(true);
+
+        const placements = () =>
+          psql(db.url, "select count(*) from cms.library_placements;");
+
+        expect(placements()).toBe("0");
+        const editor = await cms.person(tenant);
+        const req = await cms.reqFor(editor);
+        req.query = { folder: "unfiled", site };
+
+        const { pagesBaseFilter } =
+          await import("../../../../apps/admin/src/cms/folders/base-filter");
+
+        const filter = await pagesBaseFilter({
+          req,
+          limit: 10,
+          page: 1,
+          sort: "-updatedAt",
+        });
+
+        expect(filter).toBeTruthy();
+
+        const found = await cms.payload.find({
+          collection: "pages",
+          overrideAccess: false,
+          user: editor,
+          draft: true,
+          limit: 10,
+          where: filter ?? undefined,
+        });
+
+        expect(new Set(found.docs.map(({ id }) => id))).toEqual(new Set(pages));
+        expect(placements()).toBe("0");
+        expect(capture()).toEqual(before);
+      } finally {
+        await cms.cleanup();
+        await cms.payload.db.pool.end().catch(() => undefined);
+        vi.resetModules();
+      }
+    });
+
     it("note 1: a replay of the five earlier migrations holds exactly the guard's hand list (94 tables, 0 views, 57 sequences, 19 enums)", () => {
       const found = catalog(fiveUrl);
       expect(found.tables).toEqual([...hand.PROTOTYPE_TABLES].sort());
@@ -380,6 +516,43 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it.each([
+      [
+        "library_folder_audit",
+        "20270101_000100_folder_generation",
+        `with site as (
+          insert into cms.site_presentations (tenant) values (gen_random_uuid()::text) returning id, tenant
+        )
+        insert into cms.library_folder_audit (tenant,site_id,actor,command_key,action)
+          select tenant, id, gen_random_uuid(), gen_random_uuid(), 'create' from site`,
+      ],
+      [
+        "publish_capacity_audit",
+        "20270101_000200_publish_capacity",
+        `insert into cms.publish_capacity_audit (tenant,site_id,actor,attempt,page_id,phase,app_profile)
+          values (gen_random_uuid()::text,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'started',1)`,
+      ],
+    ] as const)(
+      "rolls back an unused migration and preserves evidence in %s after the first write",
+      async (table, migration, insert) => {
+        const { migrations } =
+          await import("../../../../apps/admin/src/migrations");
+
+        const index = migrations.findIndex(({ name }) => name === migration);
+        expect(index).toBeGreaterThan(0);
+        const db = clone(table);
+        expect(migratePayload(db.url, index).ok).toBe(true);
+        const before = catalog(db.url);
+        expect(migratePayload(db.url, index + 1).ok).toBe(true);
+        expect(migratePayload(db.url, "down").ok).toBe(true);
+        expect(catalog(db.url)).toEqual(before);
+        expect(migratePayload(db.url, index + 1).ok).toBe(true);
+        psql(db.url, insert, "cms_runtime");
+        expect(migratePayload(db.url, "down").ok).toBe(false);
+        expect(psql(db.url, `select count(*) from cms.${table}`)).toBe("1");
+      },
+    );
+
     it("test 12: the upgraded database equals a fresh replay, and holds exactly the target's tables, sequences and enums", async () => {
       const upgraded = clone("upgraded");
       const before = ledger(upgraded.url);
@@ -398,6 +571,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(found.views).toEqual([]);
         expect(found.sequences).toEqual(TARGET_SEQUENCES);
         expect(found.enums).toEqual(TARGET_ENUMS);
+        expect(
+          psql(
+            url,
+            `select conrelid::regclass from pg_constraint
+              where connamespace = 'cms'::regnamespace and contype = 'p'
+                and cardinality(conkey) > 1`,
+          ),
+        ).toBe("");
+        expect(
+          psql(
+            url,
+            "select pg_get_serial_sequence('cms.library_folder_audit', 'position')",
+          ),
+        ).toBe("cms.library_folder_position");
       }
 
       expect(
@@ -415,6 +602,15 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT to_regclass('cms.payload_migrations_id_seq') IS NULL;",
         ),
       ).toBe("t");
+
+      expect(
+        psql(
+          upgraded.url,
+          `select has_table_privilege('cms_runtime','cms.publish_capacity_audit','SELECT, UPDATE, DELETE')
+            or has_table_privilege('authenticated','cms.publish_capacity_audit','SELECT, INSERT')
+            or has_table_privilege('anon','cms.publish_capacity_audit','SELECT, INSERT')`,
+        ),
+      ).toBe("f");
 
       const gates = runCatalogGates({ databaseUrl: upgraded.url });
       expect(gates.ok, gates.report).toBe(true);

@@ -727,7 +727,7 @@ test("a field error in a kept creation replaces the refusal before it", async ()
   await answerNext(
     Response.json(
       { errors: [{ message: "The following field is invalid: Label" }] },
-      { status: 400 },
+      { status: 400, headers: { "x-asym-web-studio-receipt-checked": "1" } },
     ),
     () => submitMenu(),
   );
@@ -735,7 +735,10 @@ test("a field error in a kept creation replaces the refusal before it", async ()
 });
 
 const newerVersion = () =>
-  Response.json({ errors: [{ message: "Reload it." }] }, { status: 409 });
+  Response.json(
+    { errors: [{ message: "Reload it." }] },
+    { status: 409, headers: { "x-asym-web-studio-receipt-checked": "1" } },
+  );
 
 test("a refused correction of a new menu counts as answered once it meets a newer version", async () => {
   openDocument(<NewMenu />);
@@ -743,8 +746,10 @@ test("a refused correction of a new menu counts as answered once it meets a newe
   keepFormOpen();
   underlyingFetch.mockResolvedValueOnce(confirmed());
   await answerNext(changedWebsite(), () => submitMenu("Changed"));
+  const notice = screen.getByRole("alertdialog").textContent;
   closeDialog();
-  expect(screen.getByRole("status")).toBeTruthy();
+  expect(notice).toContain("This was created.");
+  expect(screen.getByRole("status").textContent).toContain("This was created.");
 
   await answerNext(newerVersion(), () => submitMenu("Changed"));
   expect(screen.queryByRole("status")).toBeNull();

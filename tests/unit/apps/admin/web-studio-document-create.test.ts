@@ -9,6 +9,7 @@ import {
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 
 const REFUSAL = "x-asym-web-studio-refusal";
+const CHECKED = { "x-asym-web-studio-receipt-checked": "1" };
 const KEY = "x-asym-web-studio-save-key";
 const LOADED = "x-asym-web-studio-loaded-at";
 const id = "31ab3221-0e01-448e-b0a8-93d4ed220158";
@@ -21,6 +22,11 @@ const success = () =>
 
 function editor() {
   const creates = createRequests();
+  let open = true;
+
+  const leave = () => {
+    open = false;
+  };
 
   const calls: {
     key: string | null;
@@ -61,7 +67,7 @@ function editor() {
       body: multipart ? form : body,
     });
 
-    return creates.send({ request, scope, deliver });
+    return creates.send({ request, scope, deliver, isOpen: () => open });
   };
 
   const loseAll = async (destination = url) => {
@@ -75,7 +81,7 @@ function editor() {
     });
   };
 
-  return { creates, calls, answer, submit, loseAll };
+  return { creates, calls, answer, submit, leave, loseAll };
 }
 
 describe("Web Studio create requests", () => {
@@ -87,6 +93,31 @@ describe("Web Studio create requests", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it.each(["pages", "navigation", "forms"])(
+    "rejects another create of %s until the form closes",
+    async (collection) => {
+      const { creates, submit, answer, calls } = editor();
+      answer.mockImplementation(async () => success());
+      const destination = url.replace("navigation", collection);
+      await submit("One", "church", false, destination);
+
+      const repeated = await submit(
+        "Two",
+        "church",
+        true,
+        `${destination}?draft=true`,
+      );
+
+      expect(repeated.ok).toBe(false);
+      expect(calls).toHaveLength(1);
+      expect(creates.hasUnconfirmedCreate()).toBe(false);
+      creates.close(`/${collection}`);
+      await submit("New", "church", false, destination);
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.body).toBe('{"label":"New"}');
+    },
+  );
 
   it("tracks only the copying editor through success until it closes", async () => {
     const { creates, submit, answer } = editor();
@@ -237,7 +268,9 @@ describe("Web Studio create requests", () => {
     const pending = submit();
     await vi.advanceTimersByTimeAsync(61_000);
     expect((await pending).status).toBe(503);
-    expect(creates.paused("/navigation")).toBe(UNCONFIRMED_CREATE);
+    expect(creates.paused("/navigation")).toMatch(
+      /couldn.t confirm.*server is busy/,
+    );
     expect(calls).toHaveLength(2);
     expect((await submit()).status).toBe(201);
     expect(calls).toHaveLength(3);
@@ -269,7 +302,8 @@ describe("Web Studio create requests", () => {
       await vi.advanceTimersByTimeAsync(30_000);
       expect((await first).status).toBe(201);
       expect(deliver).toHaveBeenCalledOnce();
-      deliver.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      creates.close("/navigation");
+      deliver.mockResolvedValueOnce(webStudioRefusalResponse("no_session"));
       await submit();
       const retry = submit();
       await vi.advanceTimersByTimeAsync(30_000);
@@ -333,7 +367,10 @@ describe("Web Studio create requests", () => {
     answer
       .mockResolvedValueOnce(success())
       .mockResolvedValueOnce(
-        Response.json({ message: "Choose a label" }, { status: 400 }),
+        Response.json(
+          { message: "Choose a label" },
+          { status: 400, headers: CHECKED },
+        ),
       )
       .mockResolvedValueOnce(success());
 
@@ -375,7 +412,7 @@ describe("Web Studio create requests", () => {
       .mockImplementation(async () =>
         Response.json(
           { errors: [{ data: { code: "stale_document" } }] },
-          { status: 409 },
+          { status: 409, headers: CHECKED },
         ),
       );
 
@@ -487,6 +524,8 @@ describe("Web Studio create requests", () => {
   it.each([
     [403, "no_selection"],
     [403, null],
+    [400, null],
+    [404, null],
     [409, "scope_mismatch"],
     [409, "site_mismatch"],
   ] as const)(
@@ -541,11 +580,199 @@ describe("Web Studio create requests", () => {
     },
   );
 
+  it.each(["POST", "PATCH"])(
+    "sends shorter words after a 413 on the same %s bytes",
+    async (method) => {
+      const { answer, calls, submit, loseAll, creates } = editor();
+
+      if (method === "PATCH") {
+        await loseAll();
+        answer.mockResolvedValueOnce(success());
+      }
+
+      answer
+        .mockRejectedValueOnce(new Error("Lost reply"))
+        .mockImplementation(async () =>
+          (calls.at(-1)?.body.length ?? 0) > 2048
+            ? new Response(null, { status: 413 })
+            : success(),
+        );
+      const sending = submit("a".repeat(4096));
+      await vi.waitFor(() => expect(calls.at(-1)?.method).toBe(method));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await sending).status).toBe(413);
+      expect(creates.hasUnconfirmedCreate()).toBe(false);
+      expect(calls.at(-1)?.body).toBe(calls.at(-2)?.body);
+      expect(calls.at(-1)?.key).toBe(calls.at(-2)?.key);
+      const before = calls.length;
+      expect((await submit("Short")).ok).toBe(true);
+      expect(calls).toHaveLength(before + 1);
+      expect(calls.at(-1)).toMatchObject({
+        method,
+        body: '{"label":"Short"}',
+        loaded: method === "POST" ? null : updatedAt,
+      });
+      expect(calls.at(-1)?.key).not.toBe(calls.at(-2)?.key);
+    },
+  );
+
+  it.each(["POST", "PATCH"])(
+    "goes on with shorter words once the lost %s turns out too large",
+    async (method) => {
+      const { answer, calls, submit, loseAll, creates } = editor();
+
+      if (method === "PATCH") {
+        await loseAll();
+        answer.mockResolvedValueOnce(success());
+      }
+
+      answer.mockRejectedValue(new Error("Lost reply"));
+      const sending = submit("a".repeat(4096));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await sending).status).toBe(503);
+      expect(creates.hasUnconfirmedCreate()).toBe(true);
+      const before = calls.length;
+
+      const seen: (string | null)[] = [];
+      const shown: (string | null | undefined)[] = [];
+
+      creates.subscribe(() => {
+        seen.push(creates.paused("/navigation"));
+      });
+
+      answer.mockReset().mockImplementation(async () => {
+        if ((calls.at(-1)?.body.length ?? 0) > 2048) {
+          return new Response(null, { status: 413 });
+        }
+
+        shown.push(seen.at(-1));
+
+        return success();
+      });
+
+      expect((await submit("Short")).ok).toBe(true);
+      expect(shown).toEqual([
+        method === "POST"
+          ? null
+          : "This was created. Saving your latest changes.",
+      ]);
+      expect(calls).toHaveLength(before + 2);
+      expect(calls[before]?.body).toBe(calls[before - 1]?.body);
+      expect(calls[before]?.key).toBe(calls[before - 1]?.key);
+      expect(calls.at(-1)).toMatchObject({
+        method,
+        body: '{"label":"Short"}',
+        loaded: method === "POST" ? null : updatedAt,
+      });
+      expect(calls.at(-1)?.key).not.toBe(calls[before]?.key);
+      expect(creates.paused("/navigation")).toBeNull();
+    },
+  );
+
+  it.each(["POST", "PATCH"])(
+    "sends no shorter words once the person has left the form of the lost %s",
+    async (method) => {
+      const { answer, calls, submit, leave, loseAll } = editor();
+
+      if (method === "PATCH") {
+        await loseAll();
+        answer.mockResolvedValueOnce(success());
+      }
+
+      answer.mockRejectedValue(new Error("Lost reply"));
+      const sending = submit("a".repeat(4096));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await sending).status).toBe(503);
+      const before = calls.length;
+
+      answer.mockReset().mockImplementation(async () => {
+        leave();
+
+        return new Response(null, { status: 413 });
+      });
+
+      expect((await submit("Short")).status).toBe(413);
+      expect(calls).toHaveLength(before + 1);
+      expect(calls.at(-1)?.key).toBe(calls[before - 1]?.key);
+    },
+  );
+
+  it.each([408, 425, 429])(
+    "distinguishes an answered %i from a lost creation",
+    async (status) => {
+      const { answer, submit, creates } = editor();
+      answer
+        .mockResolvedValueOnce(
+          new Response(null, { status, headers: { "Retry-After": "60" } }),
+        )
+        .mockResolvedValueOnce(webStudioRefusalResponse("no_session"));
+      await submit();
+      expect(creates.paused("/navigation")).toContain("This was not created.");
+      expect(creates.paused("/navigation")).toContain("The server is busy.");
+      await submit();
+      expect(creates.paused("/navigation")).not.toMatch(
+        /couldn.t confirm|may already/i,
+      );
+    },
+  );
+
+  it.each([
+    [
+      "text that is too large",
+      () => new Response(null, { status: 413 }),
+      "This is too large to save.",
+    ],
+    [
+      "a marked field",
+      () =>
+        Response.json(
+          { errors: [{ data: { errors: [{ path: "label" }] } }] },
+          { status: 400 },
+        ),
+      "Fix the marked fields and save again.",
+    ],
+    [
+      "a newer version",
+      () =>
+        Response.json(
+          {
+            errors: [
+              {
+                data: {
+                  code: "stale_document",
+                  collection: "navigation",
+                  id,
+                  loadedAt: updatedAt,
+                  savedAt: "2026-12-28T01:05:00.000Z",
+                },
+              },
+            ],
+          },
+          { status: 409 },
+        ),
+      "It was changed somewhere else since then. Copy anything you want to keep, then open it from the list.",
+    ],
+  ])(
+    "names the creation and the reason when a correction is refused for %s",
+    async (_name, refusal, reason) => {
+      const { answer, submit, creates, loseAll } = editor();
+      await loseAll();
+      answer.mockResolvedValueOnce(success()).mockResolvedValueOnce(refusal());
+      await submit("Changed");
+      const shown = creates.paused("/navigation");
+      expect(shown).toContain(
+        "This was created. Your latest changes are not saved.",
+      );
+      expect(shown).toContain(reason);
+      expect(shown).not.toMatch(/couldn.t confirm/);
+    },
+  );
+
   it("keeps a JSON create through sign-in without showing a connection failure", async () => {
     const { creates, submit, calls, answer } = editor();
 
     answer
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(success())
       .mockResolvedValueOnce(success());
 
@@ -557,8 +784,9 @@ describe("Web Studio create requests", () => {
       errors: [],
     });
     expect(creates.paused("/navigation")).toContain(
-      "Copy your text first, then sign in again. It may already have been created.",
+      "Copy your text first, then sign in again.",
     );
+    expect(creates.paused("/navigation")).toContain("This was not created.");
     await submit("Two");
     expect(calls.map(({ method, body }) => [method, body])).toEqual([
       ["POST", '{"label":"One"}'],
@@ -720,7 +948,7 @@ describe("Web Studio create requests", () => {
   it("retains the key through sign-in and recognizes equivalent multipart form bodies", async () => {
     const { submit, calls, answer } = editor();
     answer
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(success());
     expect((await submit("One", "church", true)).status).toBe(401);
     expect((await submit("One", "church", true)).status).toBe(201);
@@ -751,7 +979,12 @@ describe("Web Studio create requests", () => {
     async (status) => {
       const { submit, calls, answer } = editor();
       answer
-        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status,
+            headers: status === 423 ? CHECKED : undefined,
+          }),
+        )
         .mockResolvedValueOnce(success());
       expect((await submit()).status).toBe(status);
       await submit();

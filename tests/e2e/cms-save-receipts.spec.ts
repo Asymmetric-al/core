@@ -21,6 +21,8 @@ import {
   writeHeaders,
 } from "./helpers/web-studio";
 
+import { observeAnnouncements } from "./helpers/web-studio-announcements";
+
 import type { Page, TestInfo } from "@playwright/test";
 
 const confirm =
@@ -251,6 +253,14 @@ async function loseAnswer(
       .poll(() => snapshots.length, { timeout: 30_000 })
       .toBeGreaterThanOrEqual(1);
 
+    if (path.startsWith("pages/versions/")) {
+      await expect(
+        page
+          .getByRole("alert")
+          .filter({ hasText: "We couldn’t confirm the restore." }),
+      ).toContainText("Choose Restore as a new draft again");
+    }
+
     if (!autosave) {
       await send();
     }
@@ -282,43 +292,23 @@ async function exerciseEditor(
 
   if (isPage) {
     await expect(title).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Where visitors find this page" }),
+    ).toHaveAttribute("aria-busy", "false");
 
-    const announcements = await page.evaluateHandle(() => {
-      const status = document.querySelector(
-        "[data-web-studio-save-announcer] [role=status]",
-      );
-
-      if (!status) {
-        throw new Error("No announcement");
-      }
-
-      const heard: string[] = [];
-
-      const observer = new MutationObserver(() => {
-        if (status.textContent) {
-          heard.push(status.textContent);
-        }
-      });
-
-      observer.observe(status, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-      });
-
-      return heard;
-    });
+    const announcements = await page.evaluateHandle(observeAnnouncements);
 
     await loseAnswer(page, db, id, path, true, () =>
       title.fill(`Automatic ${id}`),
     );
     await expect(title).toBeFocused();
     await expect
-      .poll(() => announcements.jsonValue())
+      .poll(() => announcements.evaluate(({ messages }) => messages))
       .toEqual([
-        "Your latest changes are not saved. We'll keep trying.",
+        "We couldn’t confirm the save. Check your connection. We'll keep trying. Keep this page open.",
         "Your changes are saved.",
       ]);
+    await announcements.evaluate(({ disconnect }) => disconnect());
   }
 
   const save = page.getByRole("button", {
@@ -374,7 +364,9 @@ async function exerciseEditor(
   await loseAnswer(page, db, id, `pages/versions/${before}`, false, restore);
   await expect(page).toHaveURL(address);
   await expect(title).toHaveValue(/^Receipt /);
-  const status = page.locator("[data-web-studio-save-announcer] [role=status]");
+
+  const status = page.locator('[data-ui-sdk-announcer=""]');
+
   const restored = await stored(db, id);
   await expect(
     page.locator('[data-lexical-editor="true"]').first(),
@@ -481,9 +473,15 @@ async function recoverMenu(
 
     expect(refusal.status()).toBe(reason === "no_session" ? 401 : 409);
     expect(refusal.headers()["x-asym-web-studio-refusal"]).toBe(reason);
+    expect(
+      refusal.headers()["x-asym-web-studio-receipt-checked"],
+    ).toBeUndefined();
     expect(await refusal.text()).not.toContain(id);
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toContainText(message);
+    await expect(dialog).toContainText(
+      "We couldn’t confirm that this was created.",
+    );
     await expect(dialog).toContainText(
       reason === "no_session"
         ? "Check the list before you create it again."
@@ -492,6 +490,9 @@ async function recoverMenu(
     await dialog.getByRole("button", { name: "Keep form open" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(retry).toBeFocused();
+    await expect(page.locator("[data-create-retry]")).toContainText(
+      reason === "no_session" ? "Copy your text first" : message,
+    );
     await expect(
       page.getByRole("textbox", { name: /^Label/ }).first(),
     ).toHaveValue(label);
@@ -712,6 +713,7 @@ async function exerciseCreate(
             expect(route.request().method()).toBe("PATCH");
             await route.fulfill({
               status: 400,
+              headers: { "x-asym-web-studio-receipt-checked": "1" },
               json: { errors: [{ message: "Choose another label." }] },
             });
           },

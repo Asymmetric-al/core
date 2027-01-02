@@ -1,11 +1,20 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
+import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
 import { useConfig } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
-import { fetchFoldersState } from "../pages/folders/folder-api";
+import { runDetached } from "../../../../lib/detached";
+import {
+  buildFolderTree,
+  fetchFoldersState,
+} from "../pages/folders/folder-api";
+import type { FoldersStateResponse } from "../pages/folders/folder-api";
+
+export const FOLDER_RETRY_ID = "page-folder-retry";
 
 type FolderFacts = {
   noun: string;
@@ -37,7 +46,7 @@ function folderSentence(facts: FolderFacts) {
 
   return facts.isChecking
     ? "Checking the folder…"
-    : `This ${noun} will be in the folder you came from.`;
+    : `Couldn’t check the folder. Try again or create this ${noun} without it.`;
 }
 
 export function useNewPageFolder({
@@ -60,7 +69,9 @@ export function useNewPageFolder({
 
   const {
     data: answer,
+    dataUpdatedAt,
     isPending,
+    isFetching,
     refetch,
   } = useQuery({
     queryKey: ["web-studio", "new-page-folder", routes.api, folderSiteId],
@@ -81,29 +92,54 @@ export function useNewPageFolder({
     return null;
   }
 
-  const folder = answer?.ok
-    ? answer.data.folders.find(({ id }) => id === folderId)
-    : undefined;
+  const readDestination = (data: FoldersStateResponse) => {
+    if (data.siteId !== folderSiteId || !data.generation) {
+      return null;
+    }
 
-  const isGone = answer?.ok ? !folder : answer?.status === 404;
+    const folder = buildFolderTree(data.folders).byId.get(folderId);
+
+    return folder
+      ? {
+          folderId,
+          path: folder.pathLabel,
+          expectedGeneration: data.generation,
+        }
+      : null;
+  };
+
+  const destination = answer?.ok ? readDestination(answer.data) : null;
+
+  const isGone = answer?.ok
+    ? answer.data.siteId === folderSiteId &&
+      answer.data.generation !== null &&
+      !destination
+    : answer?.status === 404;
+
   const isElsewhere = chosenSiteId !== "" && chosenSiteId !== folderSiteId;
   const canBeUsed = !isGone && !isElsewhere;
 
   return {
-    idToSend: canBeUsed && !isDeclined ? folderId : null,
+    destination: canBeUsed && !isDeclined ? destination : null,
+    blocked: canBeUsed && !isDeclined && !destination,
+    answered: !isPending,
+    dataUpdatedAt,
+    isChecking: isPending || isFetching,
     canBeUsed,
     isDeclined,
     sentence: folderSentence({
       noun,
-      name: folder?.name,
+      name: destination?.path,
       isGone,
       isElsewhere,
       isDeclined,
-      isChecking: isPending,
+      isChecking: isPending || isFetching,
     }),
     toggle: () => setIsDeclined(!isDeclined),
     checkAgain: async () => {
-      await refetch();
+      const { data } = await refetch();
+
+      return data?.ok ? readDestination(data.data) : null;
     },
   };
 }
@@ -111,20 +147,48 @@ export function useNewPageFolder({
 export function NewPageFolderLine({
   folder,
   disabled,
+  submitRef,
 }: {
   folder: NonNullable<ReturnType<typeof useNewPageFolder>>;
   disabled: boolean;
+  submitRef: RefObject<HTMLButtonElement | null>;
 }) {
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  const handoff = useFocusHandoff(
+    (from) =>
+      focusOn(toggle.current) ||
+      focusOn(submitRef.current) ||
+      focusOn(pageHeading(from)),
+  );
+
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
       <p role="status" className="min-w-0 wrap-anywhere">
-        {folder.sentence}
+        <span key={folder.blocked ? folder.dataUpdatedAt : undefined}>
+          {folder.sentence}
+        </span>
       </p>
+      {folder.blocked && folder.answered ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          id={FOLDER_RETRY_ID}
+          ref={handoff}
+          disabled={disabled || folder.isChecking}
+          focusableWhenDisabled
+          onClick={() => runDetached(folder.checkAgain())}
+        >
+          Try again
+        </Button>
+      ) : null}
       {folder.canBeUsed ? (
         <Button
           type="button"
           size="sm"
           variant="outline"
+          ref={toggle}
           disabled={disabled}
           focusableWhenDisabled
           onClick={folder.toggle}

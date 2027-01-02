@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { budgetLimit, CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { newPublicForm } from "@asym/lib/cms/public-form";
 import { isJsonBodyRecord } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
@@ -511,6 +511,9 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       failNextFulfil = true;
       const failedRes = await postPublish();
       expect(failedRes.status).toBe(503);
+      await expect(failedRes.json()).resolves.toMatchObject({
+        code: "outcome_unknown",
+      });
 
       const pendingIntents = await s.admin.query(
         "select id, status, expires_at from public.publish_intents where tenant_id = $1 and page_doc_id = $2 order by created_at asc",
@@ -533,6 +536,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       const retryBody = readRow(await retryRes.json());
 
+      expect(retryBody.code).toBe("published");
       expect(retryBody.intentId).not.toBe(failedIntentId);
       expect(retryBody.pageReleaseId).toBeTruthy();
       expect(retryBody.navigationReleaseId).toBeTruthy();
@@ -805,6 +809,21 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       await expect(state()).resolves.toEqual(before);
       await expect(live()).resolves.toEqual(shown);
+
+      const evidence = await s.admin.query(
+        `select phase, app_profile, database_profile, intent_id from cms.publish_capacity_audit
+         where tenant=$1 and site_id=$2 and page_id=$3 order by recorded_at desc limit 2`,
+        [A, SITE_A, page.id],
+      );
+
+      expect(evidence.rows).toEqual(
+        ["refused", "started"].map((phase) => ({
+          phase,
+          app_profile: CAPACITY_PROFILE.version,
+          database_profile: CAPACITY_PROFILE.version,
+          intent_id: null,
+        })),
+      );
     }, 120_000);
 
     it("saves, publishes and answers a page at its limits with its menu, then refuses one more section and keeps both live", async () => {
@@ -2635,6 +2654,105 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         };
       };
 
+      it("keeps the serving build and budget for every interrupted, completed and repeated publication", async () => {
+        const { page, seen } = await autosavedPage();
+        const originalVersion = CAPACITY_PROFILE.version;
+        const previousBuild = process.env.VERCEL_GIT_COMMIT_SHA;
+        const oldBuild = "a".repeat(40);
+        const newBuild = "b".repeat(40);
+
+        const body = {
+          siteId: SITE_A,
+          requestKey: randomUUID(),
+          expected: { pageReleaseId: null, navigationReleaseId: null },
+          page: {
+            docId: page.id,
+            versionId: seen.versionId,
+            versionUpdatedAt: seen.updatedAt,
+          },
+          reach: "listed",
+        };
+
+        const attempts = async () =>
+          readRows(
+            (
+              await s.admin.query(
+                `select attempt, phase, intent_id, build, app_profile, database_profile from cms.publish_capacity_audit
+           where tenant=$1 and site_id=$2 and actor=$3 and request_key=$4 and page_id=$5 order by recorded_at`,
+                [A, SITE_A, publisherA.id, body.requestKey, page.id],
+              )
+            ).rows,
+          );
+
+        const old = {
+          build: oldBuild,
+          app_profile: originalVersion - 1,
+          database_profile: originalVersion,
+        };
+
+        const current = {
+          build: newBuild,
+          app_profile: originalVersion,
+          database_profile: originalVersion,
+        };
+
+        try {
+          vi.stubEnv("VERCEL_GIT_COMMIT_SHA", oldBuild);
+          Object.assign(CAPACITY_PROFILE, { version: originalVersion - 1 });
+          let interrupted: unknown;
+
+          beforeFulfil = async () => {
+            interrupted = await attempts();
+          };
+
+          failNextFulfil = true;
+          expect((await callPublish(body)).status).toBe(503);
+          expect(interrupted).toMatchObject([
+            { phase: "started", ...old },
+            { phase: "intent", ...old },
+          ]);
+
+          vi.stubEnv("VERCEL_GIT_COMMIT_SHA", newBuild);
+          Object.assign(CAPACITY_PROFILE, { version: originalVersion });
+          const finished = await callPublish(body);
+          expect(finished.status).toBe(200);
+          const receipt = readRow(await finished.json());
+          const intent = readText(receipt.intentId);
+          const replay = await callPublish(body);
+          await expect(replay.json()).resolves.toMatchObject({
+            code: "replay",
+            intentId: intent,
+          });
+
+          const events = await attempts();
+          expect(events).toMatchObject([
+            { phase: "started", ...old },
+            { phase: "intent", intent_id: intent, ...old },
+            { phase: "unknown", intent_id: intent, ...old },
+            { phase: "started", ...current },
+            { phase: "intent", intent_id: intent, ...current },
+            { phase: "published", intent_id: intent, ...current },
+            { phase: "started", ...current },
+            { phase: "replay", intent_id: intent, ...current },
+          ]);
+          expect(new Set(events.map((event) => event.attempt)).size).toBe(3);
+
+          const releases = await s.admin.query(
+            "select capacity_profile from public.site_releases where tenant_id=$1 and intent_id=$2",
+            [A, intent],
+          );
+
+          expect(releases.rows).toEqual([
+            { capacity_profile: originalVersion },
+          ]);
+        } finally {
+          beforeFulfil = null;
+          failNextFulfil = false;
+          Object.assign(CAPACITY_PROFILE, { version: originalVersion });
+          vi.stubEnv("VERCEL_GIT_COMMIT_SHA", previousBuild);
+        }
+      });
+
       it("waits for a committing publish after the draft changes and returns its receipt", async () => {
         const { page, seen, autosave } = await autosavedPage();
 
@@ -2699,6 +2817,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         expect(answer.status).toBe(200);
         await expect(answer.json()).resolves.toEqual({
           ...readRow(await original.json()),
+          code: "replay",
           alreadyFulfilled: true,
         });
         await expect(releasesOf(page.id)).resolves.toHaveLength(1);
@@ -2791,7 +2910,8 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         expect(
           answers.filter((r) => r.alreadyFulfilled === false),
         ).toHaveLength(1);
-        const replay = { ...original, alreadyFulfilled: true };
+        expect(original?.code).toBe("published");
+        const replay = { ...original, code: "replay", alreadyFulfilled: true };
         expect(answers.filter((r) => r.alreadyFulfilled === true)).toEqual(
           Array.from({ length: 9 }, () => replay),
         );
@@ -2953,6 +3073,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         const refused = await publishPage(page.id, seen);
 
         expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+        expect(refused.body.code).toBe("stale");
         expect(refused.body.error).toMatch(/changed since you opened it/);
         await expect(releasesOf(page.id)).resolves.toEqual([]);
 

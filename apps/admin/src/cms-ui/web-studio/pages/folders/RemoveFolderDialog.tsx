@@ -18,6 +18,7 @@ import { useState } from "react";
 
 import { runDetached } from "../../../../../lib/detached";
 import {
+  FOLDERS_CHANGED,
   formatRemovalCollision,
   formatRemovalSummary,
 } from "../../../../cms/folders/copy";
@@ -26,10 +27,6 @@ import type { RemovePreviewResponse } from "./folder-api";
 import { FolderCommandMessages } from "./folder-dialog-parts";
 import type { FolderDialogProps } from "./folder-dialog-parts";
 import { useFolderCommand } from "./use-folder-command";
-import { useFolderNow } from "./use-folder-now";
-
-const CHANGED =
-  "This folder changed while the dialog was open. Review the updated summary before removing.";
 
 function useRemovalPreview(siteId: string, folderId: string) {
   const {
@@ -86,6 +83,22 @@ function Collisions({ plan }: { plan: RemovePreviewResponse }) {
   );
 }
 
+function RemovalAnnouncement({ message }: { message: string }) {
+  const [spoken, setSpoken] = useState({ last: message, text: "" });
+
+  if (message && message !== spoken.last) {
+    setSpoken({ last: message, text: message });
+  } else if (!message && spoken.text) {
+    setSpoken({ last: spoken.last, text: "" });
+  }
+
+  return (
+    <p aria-live="polite" aria-atomic="true" className="sr-only">
+      {spoken.text}
+    </p>
+  );
+}
+
 export function RemoveFolderDialog({
   siteId,
   library,
@@ -98,17 +111,49 @@ export function RemoveFolderDialog({
   onRemoved: (folder: { name: string; aboveId: string | null }) => void;
 }) {
   const command = useFolderCommand(library.refresh);
-  const folder = useFolderNow(library, folderId);
+  const [opened] = useState(() => library.tree.byId.get(folderId));
   const { plan, ...preview } = useRemovalPreview(siteId, folderId);
   const [hasChanged, setHasChanged] = useState(false);
-  const isGone = folder.now === undefined && !command.failure?.retryable;
-  const isBlocked = isGone || plan?.canRemove === false;
 
-  const changes =
-    hasChanged && !isGone ? [CHANGED, ...folder.changes] : folder.changes;
+  const isGone =
+    preview.failure?.status === 404 ||
+    (!library.tree.byId.has(folderId) && !command.failure?.retryable);
+
+  const isBlocked = isGone || plan?.canRemove === false;
+  const changes: string[] = [];
+  const shown = isGone ? null : plan;
+  const question = shown ? `Remove “${shown.folder.name}”?` : "Remove folder?";
+
+  const summary = shown
+    ? formatRemovalSummary({
+        itemCount: shown.itemCount,
+        childFolderCount: shown.childFolderCount,
+        destinationName: shown.destination.name,
+      })
+    : "";
+
+  if (isGone) {
+    changes.push("This folder is no longer there.");
+  } else {
+    if (hasChanged) {
+      changes.push(FOLDERS_CHANGED);
+    }
+
+    if (plan && opened && plan.folder.name !== opened.name) {
+      changes.push(`“${opened.name}” is now called “${plan.folder.name}”.`);
+    }
+
+    if (plan && opened && plan.folder.parentId !== opened.parentId) {
+      changes.push(
+        plan.destination.name
+          ? `This folder is now inside “${plan.destination.name}”.`
+          : "This folder is now at the top level.",
+      );
+    }
+  }
 
   async function remove() {
-    if (!plan) {
+    if (!plan || isBlocked || command.isSending) {
       return;
     }
 
@@ -118,6 +163,7 @@ export function RemoveFolderDialog({
       action: "remove",
       siteId,
       requestKey,
+      expectedGeneration: plan.generation,
       folderId,
       expectedRevision: plan.folder.revision,
       expectedConsequenceDigest: plan.consequenceDigest,
@@ -145,19 +191,16 @@ export function RemoveFolderDialog({
       <AlertDialogContent scrollable finalFocus={returnFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            <span className="wrap-anywhere">Remove “{folder.name}”?</span>
+            <span className="wrap-anywhere">{question}</span>
           </AlertDialogTitle>
           <AlertDialogDescription>
             {preview.isLoading ? "Checking what is inside this folder…" : null}
-            {plan && !isGone
-              ? formatRemovalSummary({
-                  itemCount: plan.itemCount,
-                  childFolderCount: plan.childFolderCount,
-                  destinationName: plan.destination.name,
-                })
-              : null}
+            {summary}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <RemovalAnnouncement
+          message={summary ? `${question} ${summary}` : ""}
+        />
         {preview.isLoading ? (
           <div aria-busy="true" className="flex flex-col gap-2 py-2">
             <Skeleton className="h-4 w-full" />

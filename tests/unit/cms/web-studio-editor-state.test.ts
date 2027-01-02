@@ -418,20 +418,29 @@ describe("Web Studio editor state adapter", () => {
       ]);
     });
 
-    it.each(["connection", "server"] as const)(
-      "promises nothing once the tries are used up and the page waits for its editor (%s)",
-      (cause) => {
+    it.each([
+      ["connection", true],
+      ["server", true],
+      ["server", false],
+    ] as const)(
+      "keeps the paused badge and explanation in agreement (%s, unconfirmed %s)",
+      (cause, saveOutcomeUnknown) => {
         const paused = {
           modified: true,
           saveOutcome: { cause, kind: "paused" },
+          saveOutcomeUnknown,
         } as const;
 
-        expect(labels(paused)).toEqual(["Not saved", "Not saved"]);
+        const label = saveOutcomeUnknown ? "Save unconfirmed" : "Not saved";
+
+        expect(labels(paused)).toEqual([label, label]);
         expect(
           resolveNativeDocumentPrimaryState({ ...baseInput, ...paused })
             .description,
         ).toBe(
-          "We couldn’t confirm your save. Autosave is paused. Keep this page open.",
+          saveOutcomeUnknown
+            ? "We couldn’t confirm your save. Autosave is paused. Keep this page open."
+            : "Your latest changes are not saved. Autosave is paused. Keep this page open.",
         );
       },
     );

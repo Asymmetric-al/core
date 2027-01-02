@@ -189,6 +189,15 @@ describe("Content Library folder removal consequence planning", () => {
     ]);
     expect(plan?.consequenceDigest).toMatch(/^[0-9a-f]{64}$/);
 
+    const renamedParent = buildRemovalPlan({
+      siteId,
+      folderId: "campaign",
+      folders: [node("root", "2028", null, 3), ...folders.slice(1)],
+      directPageIds: ["p1", "p2"],
+    });
+
+    expect(renamedParent?.consequenceDigest).not.toBe(plan?.consequenceDigest);
+
     const withoutCollision = buildRemovalPlan({
       siteId,
       folderId: "campaign",

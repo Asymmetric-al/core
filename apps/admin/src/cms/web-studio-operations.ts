@@ -224,6 +224,12 @@ export const WEB_STUDIO_OPERATIONS = [
     "pages",
     "Review pages that move together",
   ),
+  operation(
+    "POST",
+    "/web-studio/prepare-branch",
+    "pages",
+    "Prepare pages that move together",
+  ),
   operation("POST", "/web-studio/page-order", "pages", "Order pages"),
   operation("GET", "/web-studio/page-publication", "pages", "Show live status"),
   operation(

@@ -1,16 +1,22 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
-import { createHash } from "node:crypto";
+import { budgetLimit, CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
+import { createHash, randomUUID } from "node:crypto";
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { pictureRefusal } from "@asym/api/cms/media/picture-use";
 import {
   fulfilSitePublish,
   PictureRefusalError,
+  publicationBusyStatus,
+  PUBLISH_ACCESS_CHANGED,
+  PUBLISH_CODES,
+  PUBLISH_REVOKED,
+  PUBLISH_UNKNOWN,
 } from "@asym/api/cms/publish/fulfil";
 import {
   readBlockedPagePictures,
   withdrawToPage,
   readGivingListEmpty,
   readSitePageBranch,
+  prepareSitePageBranch,
   readSitePublishResult,
   readWebStudioReleaseHead,
 } from "@asym/api/cms/publish/reads";
@@ -53,7 +59,10 @@ import {
   requireEditingActor,
 } from "./ports/actor-port";
 import { firstFormSection, FORM_PUBLICATION_REFUSAL } from "./form-placement";
-import { readPublishDocuments } from "./ports/service-port";
+import {
+  readPublishDocuments,
+  recordPublishCapacity,
+} from "./ports/service-port";
 import {
   computePublishDigest,
   PageAddressRefusalError,
@@ -346,11 +355,13 @@ function publishConflict(
   return json({ code, error: messages[code] }, 409);
 }
 
-function publishWaitExpired() {
+function publishWaitExpired(withdrawal: boolean) {
   return json(
     {
-      error:
-        "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
+      code: PUBLISH_CODES.busy,
+      error: withdrawal
+        ? "Somebody else is publishing on this website or changing a worker's record. Nothing was withdrawn. Try again."
+        : "Somebody else is publishing on this website or changing a worker's record. Nothing was published. Try again.",
     },
     503,
   );
@@ -364,10 +375,14 @@ function mapRpcError(
     details?: string;
     detail?: string;
   },
-  sources?: ReferenceSourceMap,
+  command?:
+    | { kind: "publish"; sources: ReferenceSourceMap }
+    | { kind: "withdraw" },
 ): Response {
+  const sources = command?.kind === "publish" ? command.sources : undefined;
+
   if (error.code === "55P03") {
-    return publishWaitExpired();
+    return publishWaitExpired(command?.kind === "withdraw");
   }
 
   const staffRefusal = databaseStaffRefusal(error);
@@ -406,6 +421,23 @@ function mapRpcError(
     sources,
   );
 
+  if (sources && error.code === "42501" && error.hint === "site_unavailable") {
+    return json(
+      { code: PUBLISH_CODES.missingOrOutsideScope, error: message },
+      403,
+    );
+  }
+
+  if (
+    sources &&
+    error.code === "42501" &&
+    !error.hint &&
+    !error.details &&
+    !error.detail
+  ) {
+    return json({ code: PUBLISH_CODES.revoked, error: PUBLISH_REVOKED }, 403);
+  }
+
   if (error.code === "42501") {
     return json({ error: message }, 403);
   }
@@ -419,18 +451,50 @@ function mapRpcError(
   }
 
   if (error.code === "P0002") {
-    return json({ error: message }, 404);
+    return json(
+      {
+        code: sources ? PUBLISH_CODES.missingOrOutsideScope : undefined,
+        error: message,
+      },
+      404,
+    );
   }
 
   if (
-    error.code === "40001" ||
     error.code === "23505" ||
-    error.code === "55006"
+    (error.code === "40001" && error.hint === "release_changed")
   ) {
     return json({ error: message }, 409);
   }
 
-  return json({ error: "Could not complete request; retry safely." }, 503);
+  const busy = command && publicationBusyStatus(error.code);
+
+  if (command && busy) {
+    const retryMessage =
+      command.kind === "withdraw"
+        ? "Nothing was withdrawn. Try again."
+        : "Nothing was published. Try again.";
+
+    return json(
+      {
+        code: PUBLISH_CODES.busy,
+        error: busy === 409 ? message : retryMessage,
+      },
+      busy,
+    );
+  }
+
+  if (error.code === "40001" || error.code === "55006") {
+    return json({ error: message }, 409);
+  }
+
+  return json(
+    {
+      code: command ? PUBLISH_CODES.unknown : undefined,
+      error: "Could not complete request; retry safely.",
+    },
+    503,
+  );
 }
 
 function mapReadRefusal(
@@ -442,12 +506,19 @@ function mapReadRefusal(
 ): Response {
   switch (reason) {
     case "page_not_found": {
-      return json({ error: "Page version not found on this website." }, 404);
+      return json(
+        {
+          code: PUBLISH_CODES.missingOrOutsideScope,
+          error: "Page version not found on this website.",
+        },
+        404,
+      );
     }
 
     case "page_version_moved": {
       return json(
         {
+          code: PUBLISH_CODES.stale,
           error:
             "This page changed since you opened it. Reload the latest draft before publishing.",
         },
@@ -456,12 +527,19 @@ function mapReadRefusal(
     }
 
     case "navigation_not_found": {
-      return json({ error: "Navigation menu not found on this website." }, 404);
+      return json(
+        {
+          code: PUBLISH_CODES.missingOrOutsideScope,
+          error: "Navigation menu not found on this website.",
+        },
+        404,
+      );
     }
 
     case "navigation_moved": {
       return json(
         {
+          code: PUBLISH_CODES.stale,
           error:
             "This navigation menu changed since you opened it. Reload before publishing.",
         },
@@ -490,10 +568,7 @@ const resultBody = z
   .refine((value) => !value.replacementReleaseId || value.withdrawal === true);
 
 function unconfirmed() {
-  return json(
-    { error: "We couldn't confirm the result. Please try again." },
-    503,
-  );
+  return json({ code: PUBLISH_CODES.unknown, error: PUBLISH_UNKNOWN }, 503);
 }
 
 function resultError(error: { code?: string; hint?: string | null }) {
@@ -501,7 +576,10 @@ function resultError(error: { code?: string; hint?: string | null }) {
     return (
       databaseStaffRefusal(error) ??
       json(
-        { error: "You no longer have permission to check this publication." },
+        {
+          code: PUBLISH_CODES.revoked,
+          error: PUBLISH_ACCESS_CHANGED,
+        },
         403,
       )
     );
@@ -616,14 +694,32 @@ async function previousReceipt(
       receipt.data.siteId === confirmation.siteId &&
       receipt.data.tenantId === session.tenantId &&
       receipt.data.alreadyFulfilled
-      ? json(receipt.data)
+      ? json({ ...receipt.data, code: PUBLISH_CODES.replay })
       : unconfirmed();
   } catch {
     return unconfirmed();
   }
 }
 
+const publishOutcome = z.object({
+  code: z.string().optional(),
+  intentId: uuid.optional(),
+});
+
+function servingBuild() {
+  const sha =
+    process.env.VERCEL_GIT_COMMIT_SHA ??
+    process.env.GIT_SHA ??
+    process.env.GITHUB_SHA ??
+    process.env.NEXT_PUBLIC_GIT_SHA;
+
+  return sha && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha)
+    ? sha.toLowerCase()
+    : null;
+}
+
 const publishPorts = {
+  audit: recordPublishCapacity,
   open: openCoreSession,
   read: readPublishDocuments,
   fulfil: fulfilSitePublish,
@@ -631,35 +727,22 @@ const publishPorts = {
 };
 
 function publishHandler({
+  audit,
   open,
   read,
   fulfil,
   find,
 }: typeof publishPorts): Endpoint["handler"] {
-  return async (req): Promise<Response> => {
-    const actor = requirePublishingActor(req);
-    const body = await readPayloadJsonBody(req, publishBodySchema, json);
-
-    if (!body.ok) {
-      return body.response;
-    }
-
-    const { siteId, page, navigation, reach } = body.value;
-    const locale = body.value.locale || "en";
-
-    if (outsideWebsite(actor, siteId)) {
-      return webStudioRefusalResponse("site_mismatch");
-    }
-
-    if (!page && !navigation) {
-      return json(
-        { error: "Choose a page, a navigation menu, or both to publish." },
-        400,
-      );
-    }
-
-    const session = await openSession(req, open);
-    const confirmation = confirmationOf(body.value);
+  const execute = async (
+    req: PayloadRequest,
+    session: CoreSession,
+    tenantId: string,
+    choice: PublishChoice,
+    opened: (intentId: string) => Promise<boolean>,
+  ): Promise<Response> => {
+    const { siteId, page, navigation, reach } = choice;
+    const locale = choice.locale || "en";
+    const confirmation = confirmationOf(choice);
 
     if (confirmation) {
       const previous = await previousReceipt(session, confirmation);
@@ -681,6 +764,8 @@ function publishHandler({
       draftRefusal(
         json(
           {
+            code:
+              error === picturesUnavailable ? PUBLISH_CODES.busy : undefined,
             error: error?.message ?? "Document is not publishable.",
           },
           error === picturesUnavailable ? 503 : 400,
@@ -698,6 +783,7 @@ function publishHandler({
     } catch {
       return json(
         {
+          code: PUBLISH_CODES.busy,
           error:
             "Couldn't check the website's addresses and live pages. Try again.",
         },
@@ -706,7 +792,7 @@ function publishHandler({
     }
 
     const initialRead = await read(req.payload, {
-      tenantId: actor.tenantId,
+      tenantId,
       siteId,
       page: page ?? null,
       navigation: navigation ?? null,
@@ -812,16 +898,16 @@ function publishHandler({
     const { data: intentData, error: intentError } = await session.client.rpc(
       "request_site_publish",
       rpcArgs("request_site_publish", {
-        ...(confirmation && body.value.expected
+        ...(confirmation && choice.expected
           ? {
               p_request_key: confirmation.requestKey,
               p_request_fingerprint: confirmation.fingerprint,
-              p_expected_page_release_id: body.value.expected.pageReleaseId,
+              p_expected_page_release_id: choice.expected.pageReleaseId,
               p_expected_navigation_release_id:
-                body.value.expected.navigationReleaseId,
+                choice.expected.navigationReleaseId,
             }
           : undefined),
-        p_tenant_id: actor.tenantId,
+        p_tenant_id: tenantId,
         p_site_id: siteId,
         p_page_doc_id: page?.docId ?? null,
         p_page_version_id: page?.versionId ?? null,
@@ -847,8 +933,8 @@ function publishHandler({
           serializedPage?.body !== undefined && serializedPage.body !== null
             ? toJson({
                 ...serializedPage.body,
-                ...(body.value.branchDigest
-                  ? { branchDigest: body.value.branchDigest }
+                ...(choice.branchDigest
+                  ? { branchDigest: choice.branchDigest }
                   : undefined),
               })
             : null,
@@ -865,7 +951,10 @@ function publishHandler({
     );
 
     if (intentError) {
-      return mapRpcError(intentError, initialSources);
+      return mapRpcError(intentError, {
+        kind: "publish",
+        sources: initialSources,
+      });
     }
 
     const parsedIntent = parseSitePublishIntentResponse(intentData);
@@ -884,8 +973,12 @@ function publishHandler({
 
     const { intentId, resolvedReach } = parsedIntent;
 
+    if (!(await opened(intentId))) {
+      return unconfirmed();
+    }
+
     const verifiedRead = await read(req.payload, {
-      tenantId: actor.tenantId,
+      tenantId,
       siteId,
       page: chosenPage,
       navigation: navigation ?? null,
@@ -903,6 +996,7 @@ function publishHandler({
     } catch {
       return json(
         {
+          code: PUBLISH_CODES.busy,
           error:
             "Couldn't check the website's addresses and live pages. Try again.",
         },
@@ -1031,14 +1125,117 @@ function publishHandler({
 
         return json(
           {
+            code: error.code,
             error: prefixItemSource(error.message, error.code, verifiedSources),
           },
           error.status,
         );
       }
 
-      return json({ error: "Publish fulfillment failed." }, 500);
+      return json({ code: PUBLISH_CODES.unknown, error: PUBLISH_UNKNOWN }, 500);
     }
+  };
+
+  return async (req): Promise<Response> => {
+    const actor = readPublishingActor(req);
+
+    if (!actor) {
+      if (!req.user) {
+        throw new Forbidden(req.t);
+      }
+
+      return json({ code: PUBLISH_CODES.revoked, error: PUBLISH_REVOKED }, 403);
+    }
+
+    const body = await readPayloadJsonBody(req, publishBodySchema, json);
+
+    if (!body.ok) {
+      return body.response;
+    }
+
+    const { siteId, page, navigation } = body.value;
+
+    if (outsideWebsite(actor, siteId)) {
+      return webStudioRefusalResponse(
+        "site_mismatch",
+        PUBLISH_CODES.missingOrOutsideScope,
+      );
+    }
+
+    if (!page && !navigation) {
+      return json(
+        { error: "Choose a page, a navigation menu, or both to publish." },
+        400,
+      );
+    }
+
+    const session = await openSession(req, open);
+    const attempt = randomUUID();
+    const build = servingBuild();
+
+    const evidence = {
+      attempt,
+      siteId,
+      requestKey: body.value.requestKey ?? null,
+      pageId: page?.docId ?? null,
+      navigationId: navigation?.docId ?? null,
+      build,
+      profile: CAPACITY_PROFILE.version,
+    };
+
+    let intentId: string | null = null;
+
+    const record = async (phase: Parameters<typeof audit>[1]["phase"]) => {
+      try {
+        await audit(req, { ...evidence, phase, intentId });
+
+        return true;
+      } catch {
+        req.payload.logger?.error({
+          event: "cms.publish.capacity.failed",
+          attempt,
+          phase,
+        });
+
+        return false;
+      }
+    };
+
+    if (!(await record("started"))) {
+      return unconfirmed();
+    }
+
+    const opened = async (id: string) => {
+      intentId = id;
+
+      return await record("intent");
+    };
+
+    const response = await execute(
+      req,
+      session,
+      actor.tenantId,
+      body.value,
+      opened,
+    );
+
+    const receipt = publishOutcome.safeParse(await response.clone().json());
+
+    if (receipt.success && response.ok && receipt.data.intentId) {
+      intentId = receipt.data.intentId;
+      await record(
+        receipt.data.code === PUBLISH_CODES.replay ? "replay" : "published",
+      );
+    } else {
+      const unknown =
+        response.ok ||
+        (response.status >= 500 && receipt.data?.code !== PUBLISH_CODES.busy) ||
+        receipt.data?.code === PUBLISH_CODES.unknown;
+
+      await record(unknown ? "unknown" : "refused");
+    }
+
+    return response;
   };
 }
 
@@ -1094,7 +1291,7 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
     }
 
     if (error) {
-      return mapRpcError(error);
+      return mapRpcError(error, { kind: "withdraw" });
     }
 
     const parsedWithdraw = parseWithdrawSiteReleaseResponse(data);
@@ -1584,7 +1781,14 @@ function pagePublicationHandler({
   };
 }
 
+const switchedOn = z
+  .literal("1")
+  .optional()
+  .transform((value) => value === "1");
+
 const reviewQuery = z.object({
+  prepares: switchedOn,
+  resume: switchedOn,
   siteId: uuid,
   docId: uuid,
   search: z
@@ -1598,6 +1802,45 @@ const reviewQuery = z.object({
     .max(budgetLimit("publish.branchPages") + 1)
     .default(0),
 });
+
+const prepareBody = reviewQuery.omit({ prepares: true, resume: true }).extend({
+  path: z.string().min(1).max(2048),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  prepared: z.int().min(0).max(budgetLimit("publish.branchPages")),
+});
+
+function prepareBranchHandler(
+  open: typeof openCoreSession,
+): Endpoint["handler"] {
+  return async (req) => {
+    const actor = requirePublishingActor(req);
+    const body = await readPayloadJsonBody(req, prepareBody, json);
+
+    if (!body.ok) {
+      return body.response;
+    }
+
+    if (outsideWebsite(actor, body.value.siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
+    const session = await openSession(req, open);
+
+    try {
+      const result = await prepareSitePageBranch(session.client, {
+        tenantId: actor.tenantId,
+        ...body.value,
+      });
+
+      return result.error ? mapRpcError(result.error) : json(result.progress);
+    } catch {
+      return json(
+        { error: "We couldn’t prepare these pages. Try again." },
+        503,
+      );
+    }
+  };
+}
 
 async function branchPictureAdvice(
   req: PayloadRequest,
@@ -1800,6 +2043,12 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     handler: pageBranchHandler(ports),
   };
 
+  const webStudioPrepareBranchEndpoint: Endpoint = {
+    method: "post",
+    path: "/web-studio/prepare-branch",
+    handler: prepareBranchHandler(ports.open),
+  };
+
   const webStudioPagePublicationEndpoint: Endpoint = {
     method: "get",
     path: "/web-studio/page-publication",
@@ -1832,6 +2081,7 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
     webStudioPageBranchEndpoint,
+    webStudioPrepareBranchEndpoint,
     webStudioPagePublicationEndpoint,
   };
 }
@@ -1845,5 +2095,6 @@ export const {
   webStudioWithdrawEndpoint,
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
+  webStudioPrepareBranchEndpoint,
   webStudioPagePublicationEndpoint,
 } = createPublishEndpoints(publishPorts);

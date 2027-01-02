@@ -30,8 +30,7 @@ export function CreateFolderDialog({
   const command = useFolderCommand(library.refresh);
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
-  const [chosen, setChosen] = useState(parentId ?? TOP_LEVEL);
-  const parent = useParentChoice(library.tree, chosen);
+  const parent = useParentChoice(library.tree, parentId ?? TOP_LEVEL);
 
   async function create() {
     const check = validateFolderName(name);
@@ -42,12 +41,19 @@ export function CreateFolderDialog({
       return;
     }
 
+    const chosen = parent.value;
+
+    if (chosen === null) {
+      return;
+    }
+
     const target = chosen === TOP_LEVEL ? null : chosen;
 
     const answer = await command.send((requestKey) => ({
       action: "create",
       siteId,
       requestKey,
+      expectedGeneration: library.generation,
       name: check.displayName,
       parentId: target,
     }));
@@ -86,7 +92,7 @@ export function CreateFolderDialog({
         description={`Folders can nest up to ${MAX_FOLDER_DEPTH} levels.`}
         disabled={command.isSending}
         onChange={(next) => {
-          setChosen(next);
+          parent.choose(next);
           command.startOver();
         }}
       />

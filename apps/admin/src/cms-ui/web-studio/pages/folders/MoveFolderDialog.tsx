@@ -1,7 +1,5 @@
 "use client";
 
-import { useState } from "react";
-
 import {
   FolderFormDialog,
   FolderParentField,
@@ -27,12 +25,12 @@ export function MoveFolderDialog({
   const folder = useFolderNow(library, folderId);
   const { now } = folder;
   const parentNow = now?.parentId ?? TOP_LEVEL;
-  const [picked, setPicked] = useState<string | null>(null);
-  const chosen = picked ?? parentNow;
-  const parent = useParentChoice(library.tree, chosen, now);
+  const parent = useParentChoice(library.tree, null, now);
 
   async function move() {
-    if (!now) {
+    const chosen = parent.value;
+
+    if (!now || chosen === null || chosen === parentNow) {
       return;
     }
 
@@ -42,6 +40,7 @@ export function MoveFolderDialog({
       action: "moveFolder",
       siteId,
       requestKey,
+      expectedGeneration: library.generation,
       folderId,
       targetParentId: target,
       expectedRevision: now.revision,
@@ -72,7 +71,7 @@ export function MoveFolderDialog({
         value={parent.value}
         disabled={command.isSending || now === undefined}
         onChange={(next) => {
-          setPicked(next);
+          parent.choose(next);
           command.startOver();
         }}
       />

@@ -95,8 +95,6 @@ describe("FR-88: what one answer means", () => {
   it.each(Object.keys(WEB_STUDIO_REFUSAL_MESSAGES))(
     "leaves the words to Core's own notice after the refusal %s, whatever its status",
     (refusal) => {
-      const reason = refusal === "site_mismatch" ? "website" : "organization";
-
       expect(
         [401, 403, 409].map(
           (status) =>
@@ -105,8 +103,8 @@ describe("FR-88: what one answer means", () => {
         ),
       ).toEqual([
         { kind: "ended", noticed: true },
-        { kind: "stopped", noticed: true, reason },
-        { kind: "stopped", noticed: true, reason },
+        { kind: "stopped", noticed: true, reason: refusal },
+        { kind: "stopped", noticed: true, reason: refusal },
       ]);
     },
   );

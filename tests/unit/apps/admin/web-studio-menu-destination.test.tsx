@@ -9,19 +9,26 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { ConfigProvider } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import {
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { createLink } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/menu-editor";
-import {
-  MenuDestination,
-  useMenuPages,
-} from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/MenuDestination";
+import { MenuDestination } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/MenuDestination";
+import { useMenuPages } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/use-menu-pages";
 import { fetchSitePages } from "../../../../apps/admin/src/cms-ui/web-studio/pages/shared/use-site-pages";
 import { dashboardRequest } from "./web-studio-dashboard-payload";
 
@@ -94,12 +101,18 @@ const READY: PagePublication = {
 function Destination({
   first,
   publication,
+  disabled,
 }: {
   first: MenuLink;
   publication: PagePublication;
+  disabled: boolean;
 }) {
   const [link, setLink] = useState(first);
-  const pages = useMenuPages(SITE);
+
+  const pages = useMenuPages(SITE, link.page ? [link.page] : [], {
+    savedAt: null,
+    refusedPage: undefined,
+  });
 
   return (
     <>
@@ -109,14 +122,18 @@ function Destination({
         site={SITE}
         pages={pages}
         publication={publication}
-        disabled={false}
+        disabled={disabled}
         change={setLink}
       />
     </>
   );
 }
 
-function openLink(first: MenuLink, publication: PagePublication = READY) {
+function openLink(
+  first: MenuLink,
+  publication: PagePublication = READY,
+  disabled = false,
+) {
   return render(
     <ConfigProvider config={{ ...config, serverURL: "" }}>
       <QueryClientProvider
@@ -124,7 +141,11 @@ function openLink(first: MenuLink, publication: PagePublication = READY) {
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
         }
       >
-        <Destination first={first} publication={publication} />
+        <Destination
+          first={first}
+          publication={publication}
+          disabled={disabled}
+        />
       </QueryClientProvider>
     </ConfigProvider>,
   );
@@ -319,7 +340,7 @@ describe("a destination that is unavailable", () => {
       Object.assign(server, { docs, status });
       openLink(linkTo(8, "Gone"));
       await screen.findByText(
-        "We couldn’t load the page’s title and address. Reload to try again.",
+        "We couldn’t load the page’s title and address. Choose “Change page” to try again.",
       );
       expect(screen.queryByText(/unavailable on this website/)).toBeNull();
       const dialog = await choose();
@@ -329,6 +350,54 @@ describe("a destination that is unavailable", () => {
         ),
       );
     }
+  });
+
+  it.each(["server", "connection"])(
+    "keeps the title and address it has when the %s fails later",
+    async (cause) => {
+      openLink(linkTo(1, "Kenya"));
+      await screen.findByText("Kenya · /kenya");
+
+      if (cause === "connection") {
+        onTestFinished(() => onlineManager.setOnline(true));
+        onlineManager.setOnline(false);
+        vi.stubGlobal("fetch", () =>
+          Promise.reject(new TypeError("Failed to fetch")),
+        );
+      } else {
+        server.status = 503;
+      }
+
+      const dialog = await choose();
+      await waitFor(() =>
+        expect(dialog.getByRole("alert").textContent).toContain(
+          "We couldn’t load the pages.",
+        ),
+      );
+      expect(screen.getByText("Kenya · /kenya")).toBeTruthy();
+      expect(screen.queryByText(/the page’s title and address/)).toBeNull();
+      expect(screen.queryByText(/Reload/)).toBeNull();
+    },
+  );
+
+  it("loads a missing title and address again through Change page", async () => {
+    server.status = 503;
+    openLink(linkTo(1, "Kenya"));
+    await screen.findByText(/Choose “Change page” to try again/);
+    server.status = 200;
+    await choose();
+    await screen.findByText("Kenya · /kenya");
+    expect(screen.queryByText(/the page’s title and address/)).toBeNull();
+  });
+
+  it("asks for a reload only where the page can’t be changed", async () => {
+    server.status = 503;
+    openLink(linkTo(1, "Kenya"), READY, true);
+    await expect(
+      screen.findByText(
+        "We couldn’t load the page’s title and address. Reload to try again.",
+      ),
+    ).resolves.toBeTruthy();
   });
 
   it("skips a version without a document and a page of another website, and reports a broken answer as a failure", async () => {

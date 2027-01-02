@@ -65,8 +65,9 @@ import {
   rowsFromFields,
   updateRow,
 } from "./menu-editor";
-import { MenuDestination, useMenuPages } from "./MenuDestination";
+import { MenuDestination } from "./MenuDestination";
 import { FROM_MENU, useMenuPlacements } from "./menu-placements";
+import { useMenuPages } from "./use-menu-pages";
 import { UndoRemoval } from "../../collections/shared/document-workspace/UndoRemoval";
 
 import type { MenuAction, MenuGroup, MenuRow } from "./menu-editor";
@@ -346,12 +347,19 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const groups = items.filter((item) => item.kind === "group");
   const button = items.find((item) => item.kind === "link" && item.prominent);
 
-  const pages = useMenuPages(site);
+  const updatedAt: unknown = data?.updatedAt;
+  const savedAt = isString(updatedAt) ? updatedAt : null;
+  const linkedPages = links.flatMap(({ page }) => (page ? [page] : []));
+
+  const pages = useMenuPages(site, linkedPages, {
+    savedAt,
+    refusedPage: Object.entries(fields).find(
+      ([path, { valid }]) => path.endsWith(".page") && valid === false,
+    )?.[1],
+  });
 
   const publication = usePagePublication(
-    links.flatMap((item) =>
-      item.page ? [{ id: item.page, updatedAt: null }] : [],
-    ),
+    linkedPages.map((page) => ({ id: page, updatedAt: null })),
   );
 
   const full = items.length >= limit;
@@ -409,13 +417,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
     (target, { linkId, add: append }) => {
       const chosen = target.menus[0];
 
-      const updatedAt: unknown = data?.updatedAt;
-
-      if (
-        !chosen ||
-        !isString(updatedAt) ||
-        !sameInstant(chosen.updatedAt, updatedAt)
-      ) {
+      if (!chosen || !savedAt || !sameInstant(chosen.updatedAt, savedAt)) {
         return refuse("This menu changed. Reload before adding the page.");
       }
 

@@ -14,6 +14,7 @@ import {
   clearLibrary,
   countQueries,
   folderCommands,
+  foldersStateSchema,
   placesOf,
   seedPages,
 } from "./library-folders-harness";
@@ -85,6 +86,151 @@ describe.skipIf(!ADMIN_URL)(
         ),
       };
     };
+
+    it("requires a fresh selection after a page leaves Unfiled and comes back", async () => {
+      const siteId = site.id;
+
+      const target = await folders.create(
+        editor,
+        siteId,
+        `Target ${randomUUID()}`,
+      );
+
+      const parent = await folders.create(
+        editor,
+        siteId,
+        `Parent ${randomUUID()}`,
+      );
+
+      const ids = await seed(2, null);
+      const first = ids.slice(0, 1);
+      const empty = await folders.preview(editor, siteId, parent.id);
+
+      const selected = await folders.read(
+        editor,
+        `siteId=${siteId}&pageIds=${ids.join(",")}`,
+      );
+
+      const expectedGeneration = foldersStateSchema.parse(
+        selected.json,
+      ).generation;
+
+      for (const [from, to] of [
+        [null, parent.id],
+        [parent.id, null],
+      ] as const) {
+        await expect(
+          folders.move(editor, siteId, { ids: first, from, to }),
+        ).resolves.toMatchObject({ status: 200 });
+      }
+
+      const before = await stored();
+
+      const refreshed = await folders.preview(editor, siteId, parent.id);
+
+      expect(empty.consequenceDigest).toBe(refreshed.consequenceDigest);
+      expect(empty.generation).not.toBe(refreshed.generation);
+      await expect(folders.remove(editor, empty)).resolves.toMatchObject({
+        status: 409,
+        json: {
+          code: "consequence_changed",
+          preview: { generation: refreshed.generation },
+        },
+      });
+      await expect(stored()).resolves.toEqual(before);
+
+      const move = (pages: string[]) => ({
+        action: "moveItems",
+        targetFolderId: target.id,
+        items: pages.map((pageId) => ({ pageId, expectedFolderId: null })),
+      });
+
+      for (const command of [
+        move(first),
+        move(ids),
+        { action: "create", parentId: parent.id, name: "Old choice" },
+        {
+          action: "moveFolder",
+          folderId: target.id,
+          targetParentId: parent.id,
+          expectedRevision: target.revision,
+        },
+        {
+          action: "rename",
+          folderId: target.id,
+          name: "Old name",
+          expectedRevision: target.revision,
+        },
+      ]) {
+        const stale = await folders.send(editor, {
+          ...command,
+          siteId,
+          expectedGeneration,
+          requestKey: randomUUID(),
+        });
+
+        expect(stale.json).toMatchObject({
+          code: "stale_state",
+          error:
+            "Folders changed since you opened this list. Refresh and check your choices.",
+        });
+        expect(stale.status).toBe(409);
+        await expect(stored()).resolves.toEqual(before);
+      }
+
+      await expect(
+        folders.move(editor, siteId, { ids, from: null, to: target.id }),
+      ).resolves.toMatchObject({ status: 200 });
+    });
+
+    it("asks for a fresh removal preview when the destination has a new name", async () => {
+      const siteId = site.id;
+
+      const parent = await folders.create(
+        editor,
+        siteId,
+        `Above ${randomUUID()}`,
+      );
+
+      const child = await folders.create(
+        editor,
+        siteId,
+        `Child ${randomUUID()}`,
+        parent.id,
+      );
+
+      const seen = await folders.preview(editor, siteId, child.id);
+      const name = `New ${randomUUID()}`;
+
+      await expect(
+        folders.send(editor, {
+          action: "rename",
+          siteId,
+          folderId: parent.id,
+          expectedRevision: parent.revision,
+          name,
+          requestKey: randomUUID(),
+        }),
+      ).resolves.toMatchObject({ status: 200 });
+
+      const before = await stored();
+
+      await expect(folders.remove(editor, seen)).resolves.toMatchObject({
+        status: 409,
+        json: {
+          code: "consequence_changed",
+          error:
+            "Folders changed while the dialog was open. Review the updated summary before removing this folder.",
+          preview: { destination: { name } },
+        },
+      });
+      await expect(stored()).resolves.toEqual(before);
+      const fresh = await folders.preview(editor, siteId, child.id);
+      expect(fresh.consequenceDigest).not.toBe(seen.consequenceDigest);
+      await expect(folders.remove(editor, fresh)).resolves.toMatchObject({
+        status: 200,
+      });
+    });
 
     const removalQueries = async (count: number, parentId: string | null) => {
       const folder = await folders.create(
@@ -461,6 +607,7 @@ describe.skipIf(!ADMIN_URL)(
           rename: async () =>
             await folders.send(editor, {
               action,
+              expectedGeneration: seen.generation,
               siteId: site.id,
               requestKey: randomUUID(),
               folderId: folder.id,
@@ -470,6 +617,7 @@ describe.skipIf(!ADMIN_URL)(
           moveFolder: async () =>
             await folders.send(editor, {
               action,
+              expectedGeneration: seen.generation,
               siteId: site.id,
               requestKey: randomUUID(),
               folderId: folder.id,
@@ -533,6 +681,11 @@ describe.skipIf(!ADMIN_URL)(
               ...scope,
               pageIds: ids,
               folderId: null,
+            }),
+          async (req: Request) =>
+            await service.releaseFolderName(req, {
+              ...scope,
+              folderId: from.id,
             }),
           async (req: Request) =>
             await service.liftSubfolders(req, {

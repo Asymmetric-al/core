@@ -1,10 +1,10 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { z } from "zod";
 
 import { outsideWebsite } from "./access/tenant-context";
 import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
+import { SERVICE_LIMITS } from "./ports/service-commands";
 import { writeSitePageOrders } from "./ports/service-port";
 import { idOf } from "./tenancy/reference-id";
 
@@ -37,7 +37,7 @@ const pageOrderBodySchema = z
         }),
       )
       .min(1)
-      .max(budgetLimit("studio.sitePages")),
+      .max(SERVICE_LIMITS.orderPages),
   })
   .refine(
     (input) =>

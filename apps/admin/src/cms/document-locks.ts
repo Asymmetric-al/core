@@ -268,6 +268,12 @@ export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
     return;
   }
 
+  if (!(await canLockDocument(req, document.collection, document.id))) {
+    args.where = { id: { exists: false } };
+
+    return;
+  }
+
   const departure = await lockEditorDeparture(req, document, call, !!left);
 
   if (

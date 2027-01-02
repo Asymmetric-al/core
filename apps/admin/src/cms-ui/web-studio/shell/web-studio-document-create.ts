@@ -1,19 +1,27 @@
 import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { SCOPE_GENERATION_HEADER } from "@asym/auth/request-headers";
 import { readDocumentScopeForSend } from "@asym/database/document-scope";
-import { isSessionHeld } from "@asym/database/session-hold";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
 import { useEffect, useSyncExternalStore } from "react";
 
 import {
   WEB_STUDIO_REFUSAL_HEADER,
-  WEB_STUDIO_REFUSAL_MESSAGES,
+  isWebStudioRefusal,
 } from "../../../cms/auth/web-studio-refusal";
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { useOpenEditor } from "./web-studio-open-editors";
+import { rememberEditorFocus } from "./web-studio-open-created";
+import { saveAdvice } from "./web-studio-save-message";
+import type { SaveProblem } from "./web-studio-save-message";
+import {
+  fieldRefusalSchema,
+  saveStopReason,
+  settlesRepeatedSave,
+} from "./web-studio-save-status";
 import { content } from "./web-studio-save-request";
 import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
+import { staleDocumentAnswer } from "../../../cms/stale-document";
 import {
   commandFor,
   confirm,
@@ -28,21 +36,28 @@ import type {
 } from "./web-studio-create-command";
 import type { DocumentScope } from "@asym/database/document-scope";
 
-export const UNCONFIRMED_CREATE =
-  "We couldn't confirm that this was created. Check your connection, then try again. You won't get a second one.";
+const CREATING: SaveProblem = {
+  action: "try",
+  atRisk: true,
+  unconfirmed: true,
+  reason: "connection",
+};
 
-export const MAYBE_CREATED =
-  "It may already have been created. Check the list before you create it again.";
+export const UNCONFIRMED_CREATE = saveAdvice(CREATING);
 
-const UNCONFIRMED_EDIT =
-  "This was created. We couldn't confirm your latest changes. Check your connection, then try again.";
+const CORRECTING: SaveProblem = {
+  ...CREATING,
+  created: true,
+  reason: "correcting",
+  unconfirmed: false,
+};
 
 type Form = {
-  message: string | null;
+  problem: SaveProblem | null;
   pending: Command | null;
   created: (DocumentTime & { by: Command }) | null;
   running: Promise<Response> | null;
-  copied: boolean;
+  completedId: string | null;
   closed: AbortController;
 };
 
@@ -62,20 +77,37 @@ export function isDocumentCreate(method: string, pathname: string) {
   );
 }
 
-async function siteRefusedAfterLookup(path: string, response: Response) {
-  if (path !== TEMPLATE || response.headers.has(WEB_STUDIO_REFUSAL_HEADER)) {
+async function definiteRefusal(path: string, response: Response) {
+  if (response.headers.has(WEB_STUDIO_REFUSAL_HEADER)) {
     return false;
   }
 
   const { body } = await readJsonBody(response.clone());
 
-  return isJsonBodyRecord(body) && body.code === "website_unavailable";
+  return (
+    settlesRepeatedSave(response, isJsonBodyRecord(body) ? body : null) ||
+    (path === TEMPLATE &&
+      isJsonBodyRecord(body) &&
+      (body.code === "website_unavailable" || response.status === 422))
+  );
 }
 
-function isUnconfirmed(form: Form) {
+async function correctionStopReason(response: Response) {
+  const { body } = await readJsonBody(response.clone());
+
+  if (response.status === 400 && fieldRefusalSchema.safeParse(body).success) {
+    return "fields";
+  }
+
+  return response.status === 409 && staleDocumentAnswer.parse(body)
+    ? "stale"
+    : saveStopReason(response.status);
+}
+
+function keepsForm(form: Form) {
   return (
-    form.created === null &&
-    (form.running !== null || (form.pending !== null && form.message !== null))
+    form.completedId === null &&
+    (form.running !== null || form.problem?.action === "try")
   );
 }
 
@@ -104,7 +136,7 @@ export function createRequests() {
   ): Promise<Response> {
     const { request } = submission;
     const text = await content(request);
-    const retrying = form.pending !== null;
+    const retrying = form.problem?.unconfirmed ? form.pending : null;
     form.pending ??= await commandFor(request, text, form.created);
 
     const ask = (command: Command) =>
@@ -115,12 +147,19 @@ export function createRequests() {
         form.created ? budgetLimit("save.correctionRetryTime") : undefined,
       );
 
-    const unconfirmed = (
-      message = form.created ? UNCONFIRMED_EDIT : UNCONFIRMED_CREATE,
+    const pause = (
+      reason: SaveProblem["reason"],
+      unconfirmed: boolean,
       status = 503,
       refusal?: string | null,
     ) => {
-      form.message = message;
+      form.problem = {
+        ...CREATING,
+        created: Boolean(form.created),
+        reason,
+        unconfirmed,
+      };
+      const message = saveAdvice(form.problem);
       const headers = new Headers({ "cache-control": "no-store" });
 
       if (refusal) {
@@ -139,62 +178,73 @@ export function createRequests() {
       const command = form.pending;
       const answer = await ask(command);
 
-      if (answer?.response.status === 401) {
-        const advice = isSessionHeld()
-          ? "Your session has ended. Sign in again, then try again in this form. You won't get a second one."
-          : `Your session has ended. Copy your text first, then sign in again. ${MAYBE_CREATED}`;
-
-        return unconfirmed(
-          form.created ? WEB_STUDIO_REFUSAL_MESSAGES.no_session : advice,
-          401,
-          "no_session",
-        );
-      }
-
-      if (!answer || form.closed.signal.aborted) {
-        return unconfirmed();
-      }
-
+      const unconfirmed = retrying === command || answer.unconfirmed;
       const { response, doc } = answer;
 
-      if (
-        !form.created &&
-        (retrying || answer.retried) &&
-        ((response.status === 403 &&
-          !(await siteRefusedAfterLookup(path, response))) ||
-          (response.status === 409 &&
-            (response.headers.get(WEB_STUDIO_REFUSAL_HEADER) ===
-              "scope_mismatch" ||
-              response.headers.get(WEB_STUDIO_REFUSAL_HEADER) ===
-                "site_mismatch")))
-      ) {
-        return unconfirmed(
-          "We couldn't confirm that this was created. Keep this form open and try again here when you have access. You won't get a second one.",
-          response.status,
-          response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
+      if (!response || form.closed.signal.aborted) {
+        return pause(
+          "busy" in answer && answer.busy ? "server" : "connection",
+          unconfirmed,
         );
       }
 
-      form.message = null;
+      const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
+
+      const reason = isWebStudioRefusal(refusal)
+        ? refusal
+        : saveStopReason(response.status);
+
+      if (response.status === 401) {
+        return pause("no_session", unconfirmed, 401, "no_session");
+      }
+
+      if (
+        !response.ok &&
+        unconfirmed &&
+        !(await definiteRefusal(path, response))
+      ) {
+        return pause(reason, true, response.status, refusal);
+      }
+
+      form.problem = null;
       form.pending = null;
 
+      if (response.status === 413 && command.text !== text) {
+        const shorter = await commandFor(request, text, form.created);
+
+        if (submission.isOpen?.() !== false) {
+          form.problem = form.created && CORRECTING;
+          form.pending = shorter;
+          notify();
+          continue;
+        }
+      }
+
       if (form.created && !response.ok) {
-        const reason =
-          response.status === 403 &&
-          !response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
-            ? (await ask(form.created.by))?.response
+        const check =
+          response.status === 403 && !refusal
+            ? (await ask(form.created.by)).response
             : response;
 
-        if (!reason) {
-          return unconfirmed();
+        if (!check) {
+          return pause("connection", false);
         }
 
-        if (reason.status === 401 || reason.status === 409) {
-          return reason;
-        }
+        if (check.status !== SAVED_DOCUMENT_GONE.status) {
+          const gate = check.headers.get(WEB_STUDIO_REFUSAL_HEADER);
+          form.problem = {
+            action: "save",
+            created: true,
+            atRisk: true,
+            reason: isWebStudioRefusal(gate)
+              ? gate
+              : await correctionStopReason(response),
+            unconfirmed: false,
+          };
 
-        if (reason.status !== SAVED_DOCUMENT_GONE.status) {
-          return response;
+          return check.status === 401 || check.status === 409
+            ? check
+            : response;
         }
 
         forms.delete(path);
@@ -206,8 +256,12 @@ export function createRequests() {
       }
 
       if (!doc || command.text === text) {
-        if (doc && path.endsWith("/duplicate")) {
-          form.copied = true;
+        if (doc) {
+          form.completedId = doc.id;
+
+          if (!path.endsWith("/duplicate")) {
+            rememberEditorFocus(doc.id);
+          }
         } else {
           forms.delete(path);
         }
@@ -216,6 +270,8 @@ export function createRequests() {
       }
 
       form.created = { ...doc, by: form.created?.by ?? command };
+      form.problem = CORRECTING;
+      notify();
       form.pending = await commandFor(request, text, doc);
     }
   }
@@ -232,13 +288,17 @@ export function createRequests() {
     const path = endpoint(new URL(submission.request.url));
 
     const form: Form = forms.get(path) ?? {
-      message: null,
+      problem: null,
       pending: null,
       created: null,
       running: null,
-      copied: false,
+      completedId: null,
       closed: new AbortController(),
     };
+
+    if (form.completedId && !path.endsWith("/duplicate")) {
+      return Promise.resolve(Response.json({ errors: [] }, { status: 409 }));
+    }
 
     forms.set(path, form);
 
@@ -262,20 +322,33 @@ export function createRequests() {
       const form = forms.get(path);
 
       return (
-        path.endsWith("/duplicate") && Boolean(form?.running ?? form?.copied)
+        path.endsWith("/duplicate") &&
+        Boolean(form?.running ?? form?.completedId)
       );
     },
-    paused: (path: string) => forms.get(path)?.message ?? null,
-    hasUnconfirmedCreate: () => [...forms.values()].some(isUnconfirmed),
+    completedId: (path: string) => forms.get(path)?.completedId ?? null,
+    problem: (path: string) => forms.get(path)?.problem ?? null,
+    paused: (path: string) => {
+      const problem = forms.get(path)?.problem;
+
+      return problem ? saveAdvice(problem) : null;
+    },
+    recovery: () => {
+      const form = [...forms.values()].find(keepsForm);
+
+      return form ? (form.problem ?? CREATING) : null;
+    },
+    hasUnconfirmedCreate: () =>
+      [...forms.values()].some((form) => form.problem?.unconfirmed),
     keepOpen: () => {
       for (const form of forms.values()) {
-        if (isUnconfirmed(form)) {
+        if (keepsForm(form)) {
           kept.add(form);
         }
       }
     },
     keptOpen: () =>
-      [...forms.values()].some((form) => kept.has(form) && isUnconfirmed(form)),
+      [...forms.values()].some((form) => kept.has(form) && keepsForm(form)),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
 
@@ -286,11 +359,12 @@ export function createRequests() {
 
 export const documentCreates = createRequests();
 
-export function useUnconfirmedCreate() {
+export function useCreateRecovery(key?: string) {
   return useSyncExternalStore(
     documentCreates.subscribe,
-    documentCreates.hasUnconfirmedCreate,
-    () => false,
+    () =>
+      documentCreates.recovery() ?? (key ? documentCreates.problem(key) : null),
+    () => null,
   );
 }
 
@@ -321,6 +395,9 @@ export function sendDocumentCreate({
       pagePath,
     ]),
     isOpen: () => location.pathname === pagePath,
+    redirects: pagePath.endsWith(
+      `/collections${endpoint(new URL(request.url))}/create`,
+    ),
     deliver: (outgoing) => {
       const current = first
         ? { kind: "scoped", scope }
@@ -369,10 +446,10 @@ export function useOpenCreate(collection: string, id: DocumentId) {
   );
 }
 
-export function useCreateMessage(collection: string, id: DocumentId) {
+export function useCreateProblem(collection: string, id: DocumentId) {
   return useSyncExternalStore(
     documentCreates.subscribe,
-    () => (isCreateForm(id) ? documentCreates.paused(collection) : null),
+    () => (isCreateForm(id) ? documentCreates.problem(collection) : null),
     () => null,
   );
 }
@@ -380,5 +457,7 @@ export function useCreateMessage(collection: string, id: DocumentId) {
 export function useTemplateRetry() {
   useOpenCreate(TEMPLATE, null);
 
-  return useCreateMessage(TEMPLATE, null);
+  const problem = useCreateProblem(TEMPLATE, null);
+
+  return problem ? saveAdvice(problem) : null;
 }

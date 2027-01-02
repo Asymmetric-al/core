@@ -114,7 +114,8 @@ describe("FR-143: a page is open for editing once in a tab", () => {
     type("title", "Newer words");
     await pass(4000);
 
-    expect(savedTitles(network)).toEqual(["A new page", "Newer words"]);
+    expect(savedTitles(network)).toEqual(["A new page"]);
+    expect(field("title").closest("[inert]")).toBeTruthy();
 
     const held = state();
     await press("A link to this page");
@@ -185,7 +186,7 @@ describe("FR-143: a page is open for editing once in a tab", () => {
     expect(last?.headers.get(WEB_STUDIO_SAVE_KEY_HEADER)).toBe(key);
   });
 
-  it("takes the unanswered save of a page that didn't load again with it when it goes", async () => {
+  it("blocks another create until the first page closes and leaves the next page a fresh key", async () => {
     await openStudioEditor({
       isNew: true,
       summaryField: <PageLink name="Add another page" />,
@@ -198,9 +199,8 @@ describe("FR-143: a page is open for editing once in a tab", () => {
     await press("Save Draft");
     await pass(25_000);
 
-    const lost = network.saves.findLast(({ method }) => method === "POST");
-
-    expect(lost?.body.title).toBe("The first page, saved again");
+    expect(savedTitles(network)).toEqual(["The first page"]);
+    const first = network.saves[0];
 
     await press("Add another page");
     const drawer = topWindow();
@@ -213,7 +213,7 @@ describe("FR-143: a page is open for editing once in a tab", () => {
       drawer.getByRole("button", {
         name: "Close window",
         description:
-          "It was created. Close this window and wait for it to open. If it doesn’t, copy anything you added since, then open it from Pages. Don’t save it here again.",
+          "It was created. Close this window and choose Open saved draft to continue.",
       }),
     ).toBeTruthy();
 
@@ -230,7 +230,7 @@ describe("FR-143: a page is open for editing once in a tab", () => {
     expect(next?.body.title).toBe("The next page");
 
     expect(next?.headers.get(WEB_STUDIO_SAVE_KEY_HEADER)).not.toBe(
-      lost?.headers.get(WEB_STUDIO_SAVE_KEY_HEADER),
+      first?.headers.get(WEB_STUDIO_SAVE_KEY_HEADER),
     );
 
     expect(more).toEqual([]);

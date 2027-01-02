@@ -19,6 +19,7 @@ const PAGE_FOLDER = ["web-studio", "page-folder"];
 export type PagePlace = FolderTreeNode | null | undefined;
 
 export type LibraryFolders = {
+  generation: string | null;
   siteId: string | null;
   tree: FolderTree;
   placeOf: (pageId: string) => PagePlace;
@@ -117,6 +118,7 @@ export function useLibraryFolders({
 
   return {
     siteId,
+    generation: shown?.generation ?? null,
     tree,
     placeOf,
     failure,

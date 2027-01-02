@@ -2,7 +2,8 @@ import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 
 export const MAX_FOLDER_DEPTH = budgetLimit("folder.depth");
 export const MAX_FOLDER_NAME_LENGTH = budgetLimit("folder.nameCharacters");
-export const MAX_BULK_MOVE_ITEMS = budgetLimit("folder.moveItems");
+
+export { MAX_BULK_MOVE_ITEMS } from "../ports/service-commands";
 
 export const FOLDER_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -10,7 +10,7 @@ import {
   requireChangedRows,
 } from "./command-outcome";
 import { recordContentsChange } from "./command-record";
-import { formatRemovalCollision } from "./copy";
+import { FOLDERS_CHANGED, formatRemovalCollision } from "./copy";
 import { readFolderPageIds } from "./folder-store";
 import { buildRemovalPlan } from "./rules";
 
@@ -24,6 +24,7 @@ import type { FolderNode, RemovalPlan } from "./rules";
 import type { PayloadRequest } from "payload";
 
 type RemoveFolderCommand = {
+  expectedGeneration: string;
   folderId: string;
   expectedRevision: number;
   expectedConsequenceDigest: string;
@@ -38,8 +39,12 @@ function serializeCollisions({ collisions }: RemovalPlan) {
   }));
 }
 
-export function serializePreview(plan: RemovalPlan): JsonBodyObject {
+export function serializePreview(
+  plan: RemovalPlan,
+  generation: string,
+): JsonBodyObject {
   return {
+    generation,
     siteId: plan.siteId,
     folder: {
       id: plan.folder.id,
@@ -73,16 +78,22 @@ export async function planFolderRemoval(
   });
 }
 
-function refuseChangedContents(plan: RemovalPlan): FolderCommandRefusal {
+function refuseChangedContents(
+  plan: RemovalPlan,
+  generation: string,
+  error = "This folder’s contents changed since you opened this dialog. Review the updated summary before removing it.",
+): FolderCommandRefusal {
   return refuseCommand(409, {
     code: "consequence_changed",
-    error:
-      "This folder’s contents changed since you opened this dialog. Review the updated summary before removing it.",
-    preview: serializePreview(plan),
+    error,
+    preview: serializePreview(plan, generation),
   });
 }
 
-function refuseCollisions(plan: RemovalPlan): FolderCommandRefusal {
+function refuseCollisions(
+  plan: RemovalPlan,
+  generation: string,
+): FolderCommandRefusal {
   const [collision] = plan.collisions;
 
   return refuseCommand(409, {
@@ -95,13 +106,13 @@ function refuseCollisions(plan: RemovalPlan): FolderCommandRefusal {
         })
       : "A subfolder name conflicts with an existing folder in the destination.",
     collisions: serializeCollisions(plan),
-    preview: serializePreview(plan),
+    preview: serializePreview(plan, generation),
   });
 }
 
 async function emptyFolder(
   req: PayloadRequest,
-  { tenant, siteId }: FolderCommandScope,
+  { tenant, siteId, generation }: FolderCommandScope,
   plan: RemovalPlan,
 ) {
   const contents = {
@@ -114,19 +125,19 @@ async function emptyFolder(
   requireChangedRows(
     await moveFolderPages(req, contents),
     plan.itemCount,
-    refuseChangedContents(plan),
+    refuseChangedContents(plan, generation),
   );
 
   requireChangedRows(
     await releaseFolderName(req, contents),
     1,
-    refuseChangedContents(plan),
+    refuseChangedContents(plan, generation),
   );
 
   requireChangedRows(
     await liftSubfolders(req, contents),
     plan.childFolderCount,
-    refuseChangedContents(plan),
+    refuseChangedContents(plan, generation),
   );
 }
 
@@ -136,22 +147,26 @@ export async function removeFolder(
   command: RemoveFolderCommand,
   folders: readonly FolderNode[],
 ): Promise<FolderCommandOutcome> {
-  const { siteId } = scope;
+  const { siteId, generation } = scope;
   const plan = await planFolderRemoval(req, siteId, command.folderId, folders);
 
   if (!plan) {
     return refuseCommand(404, { code: "not_found", error: FOLDER_NOT_FOUND });
   }
 
+  if (generation !== command.expectedGeneration) {
+    return refuseChangedContents(plan, generation, FOLDERS_CHANGED);
+  }
+
   if (
     plan.folder.revision !== command.expectedRevision ||
     plan.consequenceDigest !== command.expectedConsequenceDigest
   ) {
-    return refuseChangedContents(plan);
+    return refuseChangedContents(plan, generation);
   }
 
   if (!plan.canRemove) {
-    return refuseCollisions(plan);
+    return refuseCollisions(plan, generation);
   }
 
   await emptyFolder(req, scope, plan);

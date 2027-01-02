@@ -375,7 +375,8 @@ html[data-theme="dark"] {
 /* Payload keeps the actions (Save Draft, Publish, the ⋯ menu and their
    permissions and states); they read as the shared Buttons beside them:
    Publish as the primary, Save Draft as outline, icon actions as ghost. */
-.payload-native-edit .doc-controls:has([data-create-retry]) {
+.payload-native-edit
+  .doc-controls:has([data-create-retry], [data-web-studio-save-announcer]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
 

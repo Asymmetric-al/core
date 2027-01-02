@@ -28,7 +28,9 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { z } from "zod";
+import { Activity } from "react";
 
 import { hasUnsavedWork } from "@asym/database/unsaved-work";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
@@ -40,6 +42,7 @@ import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { documentCreates } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
+import { dropFocusLikeABrowser } from "./drop-focus-like-a-browser";
 import { createLibraryServer } from "./web-studio-library-server";
 import type { LibraryServer } from "./web-studio-library-server";
 
@@ -178,19 +181,28 @@ function renderFlow(
 
   vi.stubGlobal("fetch", fetchMock);
 
-  const view = render(
+  const starter = (mode: "visible" | "hidden") => (
     <QueryClientProvider client={client}>
       <AppRouterContext value={router}>
         <PathnameContext value="/web-studio/pages/new-from-template">
           <SearchParamsContext value={new URLSearchParams(fixture.search)}>
             <StudioStarterFamilies families={offeredFamilies}>
-              <StandardPageFromTemplateView />
+              <Activity mode={mode}>
+                <StandardPageFromTemplateView />
+              </Activity>
             </StudioStarterFamilies>
           </SearchParamsContext>
         </PathnameContext>
       </AppRouterContext>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+
+  const view = render(starter("visible"));
+
+  const back = () => {
+    view.rerender(starter("hidden"));
+    view.rerender(starter("visible"));
+  };
 
   const form = () => {
     const element = view.container.querySelector("form");
@@ -199,7 +211,7 @@ function renderFlow(
     return element;
   };
 
-  return { create, fetchMock, form, client };
+  return { create, fetchMock, form, client, back };
 }
 
 const GRACE = {
@@ -226,6 +238,140 @@ function rememberedCreate(deliver: (request: Request) => Promise<Response>) {
 }
 
 describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates collection with starters in code and adds the Site)", () => {
+  it.each(["standard", "article"])(
+    "starts another %s after Back without submitting the old title",
+    async (template) => {
+      fixture.search = `template=${template}`;
+      const { create, form, client, back } = renderFlow();
+      const title = () => screen.getByRole("textbox", { name: "Title" });
+
+      const submit = async (text: string) => {
+        fireEvent.change(title(), { target: { value: text } });
+        const save = screen.getByRole("button", { name: "Create draft" });
+        await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+        fireEvent.click(save);
+        await waitFor(() => expect(title()).toHaveProperty("readOnly", true));
+      };
+
+      await submit("First");
+      fireEvent.submit(form());
+      back();
+      expect(title()).toHaveProperty("readOnly", false);
+      expect(title()).toHaveProperty("value", "");
+      expect(hasUnsavedWork()).toBe(false);
+      expect(create).toHaveBeenCalledOnce();
+      await submit("Second");
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(
+        JSON.parse(z.string().parse(create.mock.calls[1]?.[1]?.body)),
+      ).toMatchObject({
+        title: "Second",
+        slug: "second",
+        family: template,
+      });
+      expect(
+        screen
+          .getByRole("link", { name: "Open saved draft" })
+          .getAttribute("href"),
+      ).toBe("/web-studio/collections/pages/page-9");
+      client.clear();
+    },
+  );
+
+  it.each([
+    { role: "textbox", name: "Title", ends: "moves to the direct link" },
+    { role: "button", name: "Create draft", ends: "moves to the direct link" },
+    { role: "link", name: "Cancel", ends: "stays there" },
+  ] as const)(
+    "when opening a starter draft stalls, the keyboard on $name $ends",
+    async ({ role, name, ends }) => {
+      fixture.search = "template=standard";
+      const { client } = renderFlow();
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+        target: { value: "My page" },
+      });
+
+      const button = screen.getByRole("button", { name: "Create draft" });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      const holder = screen.getByRole(role, { name });
+      holder.focus();
+      vi.useFakeTimers();
+
+      try {
+        fireEvent.click(button);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        const link = screen.getByRole("link", { name: "Open saved draft" });
+
+        expect(
+          screen.getByText("Saved. Opening your draft.").getAttribute("role"),
+        ).toBe("status");
+        expect(document.activeElement).toBe(holder);
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(document.activeElement).toBe(
+          ends === "stays there" ? holder : link,
+        );
+      } finally {
+        vi.useRealTimers();
+        client.clear();
+      }
+    },
+  );
+
+  it.each([
+    { move: "before the reply", back: false },
+    { move: "after the link appears", back: false },
+    { move: "and back to Title", back: true },
+  ])(
+    "keeps a deliberate move to URL slug $move when opening a starter stalls",
+    async ({ move, back }) => {
+      fixture.search = "template=standard";
+      const { client, create, form } = renderFlow();
+      const reply = Promise.withResolvers<Response>();
+      create.mockReturnValueOnce(reply.promise);
+      const title = screen.getByRole("textbox", { name: "Title" });
+      const slug = screen.getByRole("textbox", { name: "URL slug" });
+      fireEvent.change(title, { target: { value: "My page" } });
+      const button = screen.getByRole("button", { name: "Create draft" });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      title.focus();
+      vi.useFakeTimers();
+
+      try {
+        fireEvent.submit(form());
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(title).toHaveProperty("readOnly", true);
+        expect(slug).toHaveProperty("readOnly", true);
+
+        if (move === "before the reply") {
+          slug.focus();
+        }
+
+        reply.resolve(Response.json({ id: "page-9", collectionSlug: "pages" }));
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        expect(
+          screen.getByRole("link", { name: "Open saved draft" }),
+        ).toBeTruthy();
+
+        if (move !== "before the reply") {
+          slug.focus();
+        }
+
+        if (back) {
+          title.focus();
+        }
+
+        const chosen = back ? title : slug;
+        expect(document.activeElement).toBe(chosen);
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(document.activeElement).toBe(chosen);
+      } finally {
+        vi.useRealTimers();
+        client.clear();
+      }
+    },
+  );
+
   it.each([
     { title: "a dated article", chosen: "2024-02-29", sent: "2024-02-29" },
     { title: "an article without a date", chosen: "", sent: null },
@@ -274,7 +420,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ id: SITE, collectionSlug: "pages" }),
       );
@@ -388,6 +534,14 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         "/web-studio/collections/pages/page-9",
       ),
     );
+
+    for (const name of ["Title", "URL slug"]) {
+      expect(screen.getByRole("textbox", { name })).toHaveProperty(
+        "readOnly",
+        true,
+      );
+    }
+
     client.clear();
   });
 
@@ -489,11 +643,11 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.submit(form());
       await waitFor(() => expect(deliver).toHaveBeenCalledOnce());
       expect(hasUnsavedWork()).toBe(true);
-      first.resolve(new Response(null, { status: 401 }));
+      first.resolve(webStudioRefusalResponse("no_session"));
 
       const retry = await screen.findByRole("button", { name: "Try again" });
       await expect(
-        screen.findByText(/sign in again\. It may already have been created\./),
+        screen.findByText(/This was not created.*sign in again/i),
       ).resolves.toBeTruthy();
       expect(hasUnsavedWork()).toBe(true);
       expect(field.hasAttribute("disabled")).toBe(true);
@@ -527,7 +681,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
       const deliver = vi
         .fn<(request: Request) => Promise<Response>>()
-        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
         .mockResolvedValueOnce(
           Response.json({ id: SITE, collectionSlug: "pages" }),
         );
@@ -690,7 +844,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json(
           { code: "website_unavailable", error: "Choose another website." },
@@ -718,7 +872,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ error: "This fund is closed." }, { status: 422 }),
       );
@@ -1804,6 +1958,7 @@ describe("New page from an open folder", () => {
     title: z.string(),
     site: z.string(),
     folderId: z.string().optional(),
+    expectedGeneration: z.guid().optional(),
   });
 
   async function openFromFolder() {
@@ -1861,7 +2016,7 @@ describe("New page from an open folder", () => {
 
     const deliver = vi
       .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(webStudioRefusalResponse("no_session"))
       .mockResolvedValueOnce(
         Response.json({ id: SITE, collectionSlug: "pages" }),
       );
@@ -1939,12 +2094,318 @@ describe("New page from an open folder", () => {
     ).toEqual({ title: "Spring Gala", site: YOUTH });
   });
 
+  const changedFolder = () =>
+    Response.json(
+      { code: "folder_generation_changed", error: "Check the folder again." },
+      { status: 409 },
+    );
+
+  async function changeList(
+    library: LibraryServer,
+    change: "rename" | "move" | "other",
+  ) {
+    const archive = "aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
+
+    library.folders.push({
+      id: archive,
+      site: SITE,
+      name: "Archive",
+      parentId: null,
+      revision: 1,
+    });
+
+    const response = await library.respond(
+      new URL("http://localhost/folders"),
+      {
+        body: JSON.stringify({
+          siteId: SITE,
+          requestKey: crypto.randomUUID(),
+          folderId: change === "other" ? archive : CAMPAIGN,
+          expectedGeneration: library.generation(),
+          expectedRevision: 1,
+          ...(change === "move"
+            ? { action: "moveFolder", targetParentId: archive }
+            : { action: "rename", name: "Winter" }),
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+  }
+
+  it.each([
+    ["changed folder", "button", "Create draft"],
+    ["missing folder", "button", "Create draft"],
+    ["lost connection", "button", "Create draft"],
+    ["server refusal", "button", "Create draft"],
+    ["unavailable list", "button", "Try again"],
+    ["invalid slug", "textbox", "URL slug"],
+    ["deliberate move", "textbox", "Title"],
+  ] as const)(
+    "keeps a keyboard landing after a refused draft (%s)",
+    async (outcome, role, name) => {
+      const { create, library } = await openFromFolder();
+      onTestFinished(dropFocusLikeABrowser());
+      const reply = Promise.withResolvers<Response>();
+      create.mockReturnValueOnce(reply.promise);
+
+      if (outcome === "changed folder") {
+        await changeList(library, "rename");
+      } else if (outcome === "missing folder") {
+        library.folders.length = 0;
+      } else if (outcome === "unavailable list") {
+        library.control.intercept = () => Response.json({}, { status: 503 });
+      }
+
+      const button = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Create draft",
+      });
+
+      button.focus();
+      fireEvent.click(button);
+      await waitFor(() => expect(button.disabled).toBe(true));
+      expect(document.activeElement).toBe(document.body);
+
+      if (outcome === "deliberate move") {
+        screen.getByRole("textbox", { name: "Title" }).focus();
+      }
+
+      if (outcome === "lost connection") {
+        reply.reject(new TypeError("Connection closed"));
+      } else if (outcome === "missing folder") {
+        reply.resolve(
+          Response.json({ error: "Folder missing" }, { status: 404 }),
+        );
+      } else if (
+        outcome === "changed folder" ||
+        outcome === "unavailable list"
+      ) {
+        reply.resolve(changedFolder());
+      } else if (outcome === "invalid slug") {
+        reply.resolve(
+          Response.json(
+            { fieldErrors: { slug: ["Slug taken"] } },
+            { status: 400 },
+          ),
+        );
+      } else {
+        reply.resolve(Response.json({ error: "Busy" }, { status: 503 }));
+      }
+
+      await screen.findByRole("button", { name: "Create draft" });
+      const next = await screen.findByRole(role, { name });
+      expect(document.activeElement).toBe(next);
+      expect(screen.getByDisplayValue("Spring Gala")).toBeTruthy();
+    },
+  );
+
+  it.each(["Title", "URL slug"])(
+    "moves the keyboard from %s to Try again when the answer to Enter is lost",
+    async (name) => {
+      const { create } = await openFromFolder();
+      create.mockImplementation(
+        rememberedCreate(() =>
+          Promise.reject(new TypeError("Connection closed")),
+        ),
+      );
+
+      const field = screen.getByRole("textbox", { name });
+      const form = z.instanceof(HTMLFormElement).parse(field.closest("form"));
+      field.focus();
+      vi.useFakeTimers();
+
+      try {
+        fireEvent.submit(form);
+        await act(() => vi.advanceTimersByTimeAsync(40_000));
+        const retry = screen.getByRole("button", { name: "Try again" });
+        expect(field.matches(":disabled")).toBe(true);
+        expect(document.activeElement).toBe(retry);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("keeps focus on Cancel if the draft needs another try after sign-in", async () => {
+    const { create } = await openFromFolder();
+    onTestFinished(dropFocusLikeABrowser());
+    const reply = Promise.withResolvers<Response>();
+    create.mockImplementation(rememberedCreate(() => reply.promise));
+    const button = screen.getByRole("button", { name: "Create draft" });
+    const cancel = screen.getByRole("link", { name: "Cancel" });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(document.activeElement).toBe(document.body));
+    cancel.focus();
+    reply.resolve(new Response(null, { status: 401 }));
+    await screen.findByRole("button", { name: "Try again" });
+    expect(document.activeElement).toBe(cancel);
+  });
+
+  it("retries a changed folder list once with the new generation for an unchanged path", async () => {
+    const { create, library, sent, submit } = await openFromFolder();
+    const before = library.generation();
+    await changeList(library, "other");
+
+    const deliver = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(changedFolder())
+      .mockResolvedValueOnce(
+        Response.json({ id: SITE, collectionSlug: "pages" }),
+      );
+
+    create.mockImplementation(rememberedCreate(deliver));
+    await submit();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(sent().map((body) => body.expectedGeneration)).toEqual([
+      before,
+      library.generation(),
+    ]);
+    expect(sent()[1]).toEqual({
+      ...sent()[0],
+      expectedGeneration: library.generation(),
+    });
+    expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops after a second folder conflict, keeping the typed title", async () => {
+    const { create, library, sent, submit } = await openFromFolder();
+    await changeList(library, "other");
+
+    create
+      .mockResolvedValueOnce(changedFolder())
+      .mockResolvedValueOnce(changedFolder());
+    await submit();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(fixture.push).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("Spring Gala")).toBeTruthy();
+    await submit();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(sent()).toHaveLength(3);
+  });
+
+  it.each([
+    { change: "move", path: "Archive / Campaign" },
+    { change: "rename", path: "Winter" },
+  ] as const)(
+    "shows the changed folder path before creating the draft after a $change",
+    async ({ change, path }) => {
+      const { create, library, sent, submit } = await openFromFolder();
+      const before = library.generation();
+      await changeList(library, change);
+      create.mockResolvedValueOnce(changedFolder());
+      await submit();
+      await screen.findByText(`This page will be in “${path}”.`);
+      expect(fixture.push).not.toHaveBeenCalled();
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]?.expectedGeneration).toBe(before);
+      expect(screen.getByDisplayValue("Spring Gala")).toBeTruthy();
+      await submit();
+      await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+      expect(sent()[1]).toEqual({
+        title: "Spring Gala",
+        site: SITE,
+        folderId: CAMPAIGN,
+        expectedGeneration: library.generation(),
+      });
+    },
+  );
+
+  const checkFailure =
+    "Couldn’t check the folder. Try again or create this page without it.";
+
+  it.each([
+    ["available", "This page will be in “Campaign”.", "Don’t use the folder"],
+    [
+      "gone",
+      "The folder is no longer there, so this page won’t be in a folder.",
+      "Create draft",
+    ],
+    ["failed", checkFailure, "Try again"],
+    ["focus moved", "This page will be in “Campaign”.", "Title"],
+  ] as const)(
+    "keeps focus through a folder retry when the result is %s",
+    async (outcome, expected, nextName) => {
+      const { create, library, submit } = await openFromFolder();
+
+      library.control.intercept = () => Response.json({}, { status: 503 });
+      create.mockResolvedValueOnce(changedFolder());
+      await submit();
+      const message = await screen.findByText(checkFailure);
+      const status = message.closest('[role="status"]');
+      const retry = screen.getByRole("button", { name: "Try again" });
+      const reply = Promise.withResolvers<boolean>();
+
+      library.control.intercept = async (_request, answer) => {
+        await reply.promise;
+
+        return outcome === "failed"
+          ? Response.json({}, { status: 503 })
+          : answer();
+      };
+
+      if (outcome === "gone") {
+        library.folders.length = 0;
+      }
+
+      retry.focus();
+      fireEvent.click(retry);
+      await screen.findByText("Checking the folder…");
+      expect(retry.isConnected).toBe(true);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(retry);
+      const title = screen.getByRole("textbox", { name: "Title" });
+
+      if (outcome === "focus moved") {
+        title.focus();
+      }
+
+      reply.resolve(true);
+
+      const result = await screen.findByText(expected);
+      expect(result.closest('[role="status"]')).toBe(status);
+      expect(retry.isConnected).toBe(outcome === "failed");
+
+      const next =
+        nextName === "Title"
+          ? title
+          : screen.getByRole("button", { name: nextName });
+
+      expect(next.getAttribute("aria-disabled")).not.toBe("true");
+      expect(document.activeElement).toBe(next);
+    },
+  );
+
+  it("never submits an unversioned folder when the fresh list is unavailable", async () => {
+    const { create, library, sent, submit } = await openFromFolder();
+    library.control.intercept = () => Response.json({}, { status: 503 });
+    create.mockResolvedValueOnce(changedFolder());
+    await submit();
+    await screen.findByText(
+      "Couldn’t check the folder. Try again or create this page without it.",
+    );
+    const button = screen.getByRole("button", { name: "Create draft" });
+    fireEvent.click(button);
+    expect(sent()).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Don’t use the folder" }),
+    );
+    await submit();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(sent()[1]).toEqual({ title: "Spring Gala", site: SITE });
+  });
+
   it("names the folder in one line and puts the page there", async () => {
-    const { sent, submit } = await openFromFolder();
+    const { sent, submit, library } = await openFromFolder();
 
     await submit();
     expect(sent()).toEqual([
-      { title: "Spring Gala", site: SITE, folderId: CAMPAIGN },
+      {
+        title: "Spring Gala",
+        site: SITE,
+        folderId: CAMPAIGN,
+        expectedGeneration: library.generation(),
+      },
     ]);
   });
 

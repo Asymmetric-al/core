@@ -71,11 +71,19 @@ generation compiler and head in 2.5 and 2.6 are the later target.
 - [ ] 3.1 Add Page Placement Revision parent, normalized segment and sibling
       order; deterministic paths and breadcrumbs; cycle, depth, reserved-claim,
       uniqueness, normalization and same-scope invariants.
+      The English Structure view searches draft titles and derived addresses
+      across all levels. It counts matching pages, shows their ancestors and
+      restores the previous expansion and pagination when cleared. Move before
+      and Move after use the complete sibling order and the same conflict checks
+      as Move up and Move down. Addresses and menus stay the same.
 - [ ] 3.2 Add small and high-fan-out move/rename impact preparation, searchable
       resumable descendant review, atomic branch activation, and 2,000-
       descendant qualification without request-time descendant writes.
 - [ ] 3.3 Add permanent same-Page predecessor reservations and direct current-
       route resolution without chains or mutable request-time traversal.
+      Before upgrading a flat store, reconcile routes, references and release
+      history by tenant, website and locale with the read-only page inventory.
+      Quarantine disputed claims and stop before migration.
 - [ ] 3.4 Add the one exact historical-path repair lane with stable same-Site/
       locale ordinary target identity, strict conflict proof, and no patterns,
       external targets, query transforms, priorities or schedules.
@@ -179,7 +187,8 @@ generation compiler and head in 2.5 and 2.6 are the later target.
         append-only privacy-safe `cms.library_folder_audit`, serialized
         `/web-studio/api/web-studio/folders` commands (create, rename,
         moveFolder, bounded 1–100 all-or-none moveItems, previewRemove,
-        non-cascading remove), server `Pages.admin.baseFilter`, atomic
+        non-cascading remove) with an expected generation for every change,
+        server `Pages.admin.baseFilter`, atomic
         create-in-folder placement, and Web Studio folder navigation, shared
         picker, dialogs and the folder card of the page editor. Export/import
         of the folder tree and P23 operational health numbers are not built
@@ -191,7 +200,10 @@ generation compiler and head in 2.5 and 2.6 are the later target.
         `tests/unit/acceptance/issue-2679`) verify byte-for-byte invariance across `cms.pages`, `cms._pages_v`,
         `cms.navigation`, `public.publish_intents`, `public.site_releases`,
         `public.site_release_heads`, public serializers and `read_public_release`
-        outputs, plus tenant/site isolation, raw API refusal, five-level depth
+        outputs. The clean baseline suite upgrades existing and CSV-imported
+        Pages and Articles with no placements. All four appear under Unfiled
+        with identical anonymous reader output. The folder suites also cover
+        tenant/site isolation, raw API refusal, five-level depth
         and cycle enforcement, removal failpoint atomicity, 2,000-page /
         300-folder indexed queries, and browser accessibility/mobile proofs
         (`cms-library-folders.spec.ts`). Topics, public search projections and
@@ -296,7 +308,9 @@ generation compiler and head in 2.5 and 2.6 are the later target.
       and no direct public or downstream effects.
 - [ ] 8.5 Add deliberate Site/locale context switching, acknowledged-work
       preservation through auth expiry, current revocation and non-enumerating
-      denial across every Web Studio surface.
+      denial across every Web Studio surface. The top bar identifies the
+      organization, website, environment and English locale. Language controls
+      wait for multi-locale authoring.
 - [ ] 8.6 Add incident-bound read-only Engine Diagnostics with current incident,
       fresh AAL2, least-disclosure scope, ledger-before-read, bounded duration,
       immediate revocation, redacted output and zero repair mutation.
@@ -320,8 +334,10 @@ generation compiler and head in 2.5 and 2.6 are the later target.
       numeric Minimum, Typical and Measured maximum workload, UX, correctness,
       freshness, recovery, fairness, headroom and unit-cost outcomes.
       As of 2026-12-29 (AL-1416): `packages/lib/cms/capacity-profile.ts` holds
-      the versioned limits, the three sizes and every required result, and each
-      release records the version. Every production result still says "not
+      the versioned limits, including the complete folder tree budget, the
+      three sizes and every required result. Publication attempts record the
+      serving build, application profile and database default, including
+      refusals and replays. Each release records the database version. Every production result still says "not
       measured", so no size is supported and this task stays open.
 - [ ] 9.2 Add one exact Vercel Qualification Attachment covering public routes,
       staff/Preview functions, build/cache/transform behavior, Postgres

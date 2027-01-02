@@ -13,6 +13,8 @@ import * as migration_20261229_031000_page_orders from "./20261229_031000_page_o
 import * as migration_20261229_031500_al1376_content_library_folders from "./20261229_031500_al1376_content_library_folders";
 import * as migration_20261229_034108_page_history from "./20261229_034108_page_history";
 import * as migration_20261231_100000_save_receipts_limit from "./20261231_100000_save_receipts_limit";
+import * as migration_20270101_000100_folder_generation from "./20270101_000100_folder_generation";
+import * as migration_20270101_000200_publish_capacity from "./20270101_000200_publish_capacity";
 
 export const migrations = [
   {
@@ -89,5 +91,15 @@ export const migrations = [
     up: migration_20261231_100000_save_receipts_limit.up,
     down: migration_20261231_100000_save_receipts_limit.down,
     name: "20261231_100000_save_receipts_limit",
+  },
+  {
+    up: migration_20270101_000100_folder_generation.up,
+    down: migration_20270101_000100_folder_generation.down,
+    name: "20270101_000100_folder_generation",
+  },
+  {
+    up: migration_20270101_000200_publish_capacity.up,
+    down: migration_20270101_000200_publish_capacity.down,
+    name: "20270101_000200_publish_capacity",
   },
 ];

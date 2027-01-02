@@ -9,7 +9,8 @@ import {
 } from "@payloadcms/ui";
 import { useLayoutEffect } from "react";
 
-import { useCreateMessage } from "../../../shell/web-studio-document-create";
+import { saveAdvice } from "../../../shell/web-studio-save-message";
+import { useCreateProblem } from "../../../shell/web-studio-document-create";
 import { useWebStudioRefusalNotice } from "../../../shell/web-studio-refusal-notice";
 import { NativeCollectionEditView } from "./NativeCollectionEditView";
 
@@ -42,25 +43,30 @@ export function CreateRetryEditView({
   ...props
 }: DocumentViewClientProps & { collection: "forms" | "navigation" }) {
   const { id } = useDocumentInfo();
-  const retry = useCreateMessage(`/${collection}`, id);
+  const problem = useCreateProblem(`/${collection}`, id);
+  const isCorrecting = problem?.reason === "correcting";
 
   return (
     <NativeCollectionEditView
       {...props}
       studioCollection={collection}
       BeforeDocumentMeta={
-        retry ? (
+        problem ? (
           <>
             {props.BeforeDocumentMeta}
-            <Alert variant="destructive" data-create-retry="">
-              <AlertDescription>{retry}</AlertDescription>
+            <Alert
+              variant={isCorrecting ? "default" : "destructive"}
+              role={isCorrecting ? "status" : "alert"}
+              data-create-retry=""
+            >
+              <AlertDescription>{saveAdvice(problem)}</AlertDescription>
             </Alert>
           </>
         ) : (
           props.BeforeDocumentMeta
         )
       }
-      SaveButton={retry ? <RetrySave /> : props.SaveButton}
+      SaveButton={problem?.action === "try" ? <RetrySave /> : props.SaveButton}
     />
   );
 }

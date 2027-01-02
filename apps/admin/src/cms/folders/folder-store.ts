@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { isNumber, isString } from "../../../lib/value-guards";
 import { actorFind } from "../ports/actor-port";
 import { idOf } from "../tenancy/reference-id";
@@ -33,16 +34,29 @@ function parsePlacement(doc: ActorDocument): StoredPlacement | null {
   return pageId && folderId ? { pageId, folderId } : null;
 }
 
+export const MAX_SITE_FOLDERS = budgetLimit("folder.treeRows");
+
 export async function readSiteFolders(
   req: PayloadRequest,
   siteId: string,
-): Promise<FolderNode[]> {
+): Promise<FolderNode[] | null> {
+  if (!MAX_SITE_FOLDERS) {
+    return null;
+  }
+
   const docs = await actorFind(req, {
     collection: "library-folders",
+    limit: MAX_SITE_FOLDERS + 1,
+    pagination: true,
+    select: { name: true, normalizedName: true, parent: true, revision: true },
     where: {
       and: [{ site: { equals: siteId } }, { locale: { equals: "en" } }],
     },
   });
+
+  if (docs.length > MAX_SITE_FOLDERS) {
+    return null;
+  }
 
   return docs
     .map(parseFolderNode)

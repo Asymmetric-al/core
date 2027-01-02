@@ -265,6 +265,7 @@ export function buildRemovalPlan({
         folderId: target.id,
         revision: target.revision,
         parentId: destinationId,
+        parentRevision: destinationParent?.revision ?? null,
         directPageIds: sortedPageIds,
         childFolders: childFolders.map((child) => ({
           id: child.id,
