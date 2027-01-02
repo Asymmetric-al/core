@@ -25,6 +25,14 @@ const judge = (file: string, source: string) =>
   );
 
 describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () => {
+  it("restricts history SQL to the service port", () => {
+    const code = "import { protectDraft } from './page-history-port';";
+    expect(judge("apps/admin/src/cms/ports/unlisted.ts", code)).toMatchObject([
+      { rule: "page-history-port-import" },
+    ]);
+    expect(judge("apps/admin/src/cms/ports/service-port.ts", code)).toEqual([]);
+  });
+
   it("fails a planted overrideAccess: true outside the service port", () => {
     const failures = judge(
       "apps/admin/src/cms/planted.ts",

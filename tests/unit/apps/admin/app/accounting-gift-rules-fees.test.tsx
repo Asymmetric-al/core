@@ -258,6 +258,33 @@ describe("AL-3702: the Fund of the processing fees in the rules for gifts", () =
     ).not.toMatch(/Disputes now go into your books/u);
   });
 
+  it("says that the newer rules put the payouts in the books, and how", async () => {
+    server.start = FEES_IN_GENERAL;
+    server.costFunds = COST_FUNDS;
+    server.versions = [
+      { choices: FEES_IN_GENERAL, reason: null, rulesVersion: 6 },
+    ];
+    server.newest = 7;
+    const view = show();
+    await view.findByText("There are newer rules");
+    expect(
+      view.getByText(
+        /Payouts from your payment processor to your bank now go into your books/u,
+      ),
+    ).toBeTruthy();
+    expect(
+      view.queryByText("Payouts to your bank", { selector: "dt" }),
+    ).toBeNull();
+    expect(
+      view.queryByText(/What your payment processor charges now goes/u),
+    ).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    expect(
+      view.getByText("Payouts to your bank", { selector: "dt" })
+        .nextElementSibling?.textContent,
+    ).toContain("A payout adds nothing to income and costs nothing.");
+  });
+
   it("sees another fund with the same purpose and place as a change", async () => {
     server.start = FEES_IN_GENERAL;
     server.costFunds = [

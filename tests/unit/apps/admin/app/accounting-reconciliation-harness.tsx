@@ -32,6 +32,7 @@ import { CHECKED_BOOKS } from "./accounting-book-check-fixture";
 import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 import {
   ALL,
+  EVIDENCE,
   HELD,
   LINES,
   MATCHES,
@@ -120,6 +121,7 @@ const usual = {
   one: one(),
   list: lists,
   held: json({ state: "found", found: HELD }) satisfies Answer,
+  evidence: json({ state: "found", found: EVIDENCE }) satisfies Answer,
   write: saved,
   chart: json({ state: "found", chart }) satisfies Answer,
   check: json({
@@ -162,6 +164,10 @@ const answerTo = (path: string): Answer => {
 
     case `${ROUTE}/finished`: {
       return answers.held;
+    }
+
+    case `${ROUTE}/evidence`: {
+      return answers.evidence;
     }
 
     case "/api/admin/accounting/chart": {

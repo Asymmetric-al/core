@@ -201,7 +201,9 @@ reading. The list's `#support-our-ministry` anchor stands outside its boundary,
 so a link to it lands before the list arrives. Only for a visitor whose address
 names that anchor, the place keeps a screen's height free until the list is
 there (`SupportOurMinistryLoading`): on a page that ends too soon, the browser
-would stop above the place. With no fund to give to, the section says so, and
+would stop above the place. For the same visitor the temporary footer, which has
+no name and no portal link yet, keeps their height
+(`apps/donor/app/globals.css`). With no fund to give to, the section says so, and
 only to a visitor whose address names that anchor. The browser's address decides
 (`no-gifts-here.tsx`): the browser marks the streamed copy of the anchor, and
 React may draw its own copy in its stead, so CSS `:target` alone shows the

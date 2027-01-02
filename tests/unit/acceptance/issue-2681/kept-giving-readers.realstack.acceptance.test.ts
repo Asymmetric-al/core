@@ -7,7 +7,10 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
-import { fixtureSessionId } from "../shared/provider-session";
+import {
+  createProviderSession,
+  fixtureSessionId,
+} from "../shared/provider-session";
 import { postingKit } from "./donor-giving-posting-harness";
 import {
   ADMIN_URL,
@@ -2098,12 +2101,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const slug = `fr41a-new-${randomUUID().slice(0, 8)}`;
+        const session = await createProviderSession(db, operator);
 
         await db.query("SET LOCAL ROLE authenticated");
         await db.query(
           "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', '', true)",
           [
             JSON.stringify({
+              session_id: session,
               sub: operator,
               role: "authenticated",
               aal: "aal2",

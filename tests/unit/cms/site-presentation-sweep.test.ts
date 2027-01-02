@@ -151,6 +151,63 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     PAYLOAD_DATABASE_SSL_CA: CA,
   };
 
+  it("keeps the shared sweep closed while production uses development", async () => {
+    const { assertSweepTarget } = await sweep();
+
+    expect(() =>
+      assertSweepTarget({
+        ...hosted,
+        CMS_SWEEP_ENVIRONMENT: "shared-development",
+      }),
+    ).toThrow("production still reads shared development");
+  });
+
+  it("admits only the selected project once development has its own migration path", async () => {
+    const { assertSweepTarget } = await sweep();
+
+    const shared =
+      await import("../../../scripts/release/lib/shared-development.mjs");
+
+    const policy = shared.sharedDevelopmentTarget({
+      candidateRef: REF,
+      environments: { production: { forbiddenRefs: [DEVELOPMENT] } },
+    });
+
+    const target = () => policy;
+
+    const own = {
+      ...hosted,
+      CMS_SWEEP_ENVIRONMENT: "shared-development",
+      CMS_SWEEP_PROJECT_REF: DEVELOPMENT,
+      PAYLOAD_DATABASE_URI: hosted.PAYLOAD_DATABASE_URI.replaceAll(
+        REF,
+        DEVELOPMENT,
+      ),
+    };
+
+    expect(() => assertSweepTarget(own, target)).not.toThrow();
+    expect(() =>
+      assertSweepTarget(
+        {
+          ...hosted,
+          CMS_SWEEP_ENVIRONMENT: "shared-development",
+        },
+        target,
+      ),
+    ).toThrow("development project");
+    expect(() =>
+      assertSweepTarget(
+        {
+          ...own,
+          CMS_SWEEP_ALLOW_LOOPBACK: "1",
+          PAYLOAD_DATABASE_URI:
+            "postgresql://cms_runtime:pw@127.0.0.1:5432/postgres",
+        },
+        target,
+      ),
+    ).toThrow("loopback");
+  });
+
   it("accepts cms_runtime on the job's project over verify-full with the project's CA", async () => {
     const { assertSweepTarget } = await sweep();
     expect(() => assertSweepTarget(hosted)).not.toThrow();
@@ -206,7 +263,7 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ],
     [
       "an unknown environment",
-      "CMS_SWEEP_ENVIRONMENT must be production or preview.",
+      "CMS_SWEEP_ENVIRONMENT must be production, preview or shared-development.",
       { CMS_SWEEP_ENVIRONMENT: "toString" },
     ],
     [

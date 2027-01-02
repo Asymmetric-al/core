@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2575: import_clears_confirmed gives the Clears of one import that a person confirmed for the present check, with their number and the operation that confirmed them. It is a postgres-owned SECURITY INVOKER function with an empty search path. It reads only the steps of the import it is given, with the read access the guard already has, and only the guard may execute it. The ten functions replaced beside it keep their owners and grants, and the guard gains no privilege on a table."
+  ],
+  "entries": [
+    "tenant_guard.import_clears_confirmed(public.imports_migration_imports) EXECUTE"
+  ]
+}

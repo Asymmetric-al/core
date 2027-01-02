@@ -420,7 +420,12 @@ describe("Web Studio published page address from Core heads", () => {
 
     expect(
       details.getAllByRole("term").map((term) => term.textContent),
-    ).toEqual(["Document ID", "Organization ID", "Versions", "Your access"]);
+    ).toEqual([
+      "Document ID",
+      "Organization ID",
+      "Versions including autosaves",
+      "Your access",
+    ]);
   });
 
   it("warns editors about the live version’s fund even with a newer draft, and clears the warning on recovery", async () => {

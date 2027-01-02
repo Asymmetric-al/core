@@ -44,6 +44,7 @@ const ARGUMENTS = {
     "p_correlation_id",
     "p_refunds",
     "p_costs",
+    "p_payouts",
   ],
   read_accounting_refund_review: [
     "p_tenant_id",
@@ -57,6 +58,13 @@ const ARGUMENTS = {
     "p_legal_entity_id",
     "p_month_start",
     "p_after_cost_id",
+    "p_treatment",
+  ],
+  read_accounting_payout_review: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_month_start",
+    "p_after_fact_id",
     "p_treatment",
   ],
   read_accounting_releases: [
@@ -74,11 +82,12 @@ export const RELEASE_CALLS = [
   "create_accounting_release",
   "read_accounting_refund_review",
   "read_accounting_cost_review",
+  "read_accounting_payout_review",
   "read_accounting_releases",
   "read_accounting_release",
 ] as const satisfies readonly ReleaseCall[];
 
-const OPTIONAL = new Set<string>(["p_refunds", "p_costs"]);
+const OPTIONAL = new Set<string>(["p_refunds", "p_costs", "p_payouts"]);
 
 const isReleaseCall = (name: string): name is ReleaseCall => name in ARGUMENTS;
 

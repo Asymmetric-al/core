@@ -30,6 +30,10 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
     "The reference points to the retained summary. The upload stays until custody has deleted the bytes.",
   ],
   [
+    "imports_migration_held_review_requests",
+    "The ordered row numbers and reviewer stay with the confirmed import so a retry cannot start a second job.",
+  ],
+  [
     "imports_migration_held_reviews",
     "Only a confirmed import has reviews, and the row of a confirmed import is never deleted.",
   ],
@@ -71,6 +75,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 13,
-  digest: "a96eddae23fd03d9f90e1e2ac2b2163431d4f20ed9179403286f5cdd5baeb047",
+  version: 15,
+  digest: "20a9091c1e2352e7db70534cfa9e0b24ad35a0b1ddc6e334992a7251e40b1b74",
 } as const;

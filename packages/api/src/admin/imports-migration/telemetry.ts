@@ -169,6 +169,7 @@ const jobSchema = z.strictObject({
       "import_legal_hold",
       "import_plan",
       "import_reversal",
+      "import_review",
       "switch",
     ]),
     id: identifierSchema,
@@ -198,6 +199,7 @@ const auditSchema = z.strictObject({
   action: z.enum([
     "crm_export_created",
     "import_rows_downloaded",
+    "import_results_downloaded",
   ] satisfies ExportAuditAction[]),
   resource: z.enum(["import", "import_reversal", "switch"]),
   resourceId: identifierSchema,

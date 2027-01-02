@@ -1879,6 +1879,10 @@ describe("AL-1347 Web Studio save receipts", () => {
           selectedWebsite: data.site,
         });
 
+      await s.admin.query("delete from cms.save_receipts where tenant=$1", [
+        tenant,
+      ]);
+
       const original = await save(key);
       const id = docField(original, "id");
       s.created.push(["navigation", id]);
@@ -1899,6 +1903,9 @@ describe("AL-1347 Web Studio save receipts", () => {
       );
 
       expect(permissions.rows).toEqual([{ truncate: false }]);
+      await s.admin.query("analyze cms.save_receipts");
+      data.site = (await s.site(tenant)).id;
+      s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
 
       await s.admin.query(
         `insert into cms.save_receipts (tenant,save_key,actor,operation,collection,document_id,content_digest,saved_at)

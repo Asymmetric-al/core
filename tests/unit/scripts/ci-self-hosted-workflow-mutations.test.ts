@@ -21,6 +21,7 @@ import { z } from "zod";
 import {
   MIGRATION_JOBS,
   PROGRAM_SHARDS,
+  REHEARSAL_ENDED,
   SEED_READY,
   SMOKE_GATE_NEEDS,
 } from "../helpers/migrate-jobs";
@@ -3948,7 +3949,7 @@ describe.each([
   {
     name: "Verify release job database steps, schema fingerprint and CMS roles (real stack)",
     jobId: "migrate-release",
-    position: 12,
+    position: 13,
     keys: [
       "RELEASE_IT_ADMIN_DATABASE_URL",
       "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
@@ -3960,7 +3961,7 @@ describe.each([
   {
     name: "Qualify the pinned Payload release (cms:qualify)",
     jobId: "migrate-release",
-    position: 14,
+    position: 15,
     keys: ["PAYLOAD_QUALIFICATION_ADMIN_URL"],
     run: "bun run cms:qualify -- --database=payload_qualification --transaction-pooler",
     narrower: "bun run cms:qualify -- --database=payload_qualification",
@@ -4058,6 +4059,74 @@ describe.each([
     });
   },
 );
+
+describe("AL-2684: the migrate-release bootstrap rehearsal and the seed after it", () => {
+  const jobId = "migrate-release";
+  const NAME = "Rehearse a seed-free production bootstrap and roll it back";
+  const RUN = "node scripts/verify/production-bootstrap.mjs";
+  const REHEARSAL = `      - name: ${NAME}\n        id: bootstrap\n        run: ${RUN}\n`;
+  const SEED_LINES = `      - name: Apply demo seed\n        id: seed\n`;
+  const SEED_IF = `        if: ${REHEARSAL_ENDED}\n`;
+
+  const SEED_RUN = `        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1\n`;
+
+  const release = (text: string) => requireJob(jobsOf(text, "AL-2684"), jobId);
+
+  const edit = (from: string, to: string) =>
+    release(
+      mutateJob(source(CI_INTEGRATION), jobId, (block) =>
+        mutate(block, from, to, 1),
+      ),
+    );
+
+  it("the real steps are pinned: the rehearsal on the unseeded database, then the seed once it ended", () => {
+    const job = release(source(CI_INTEGRATION));
+    const steps = requireJobSteps(job, jobId);
+    expect(steps[11]).toEqual({ name: NAME, id: "bootstrap", run: RUN });
+    expect(steps[12]?.name).toBe("Apply demo seed");
+    expect(steps[12]?.if).toBe(REHEARSAL_ENDED);
+    expect(forkRejectProblems(job)).toEqual([]);
+    expect(requiredJobFailsClosedOnFork(job)).toBe(true);
+  });
+
+  it.each([
+    [
+      "another rehearsal command",
+      REHEARSAL,
+      REHEARSAL.replace(RUN, "echo skipped"),
+      "run differs from the pinned body",
+    ],
+    [
+      "a rehearsal whose failure is ignored",
+      REHEARSAL,
+      `${REHEARSAL}        continue-on-error: true\n`,
+      "key 'continue-on-error' is not modelled",
+    ],
+    [
+      "a rehearsal after the seed",
+      `${REHEARSAL}${SEED_LINES}${SEED_IF}${SEED_RUN}`,
+      `${SEED_LINES}${SEED_IF}${SEED_RUN}${REHEARSAL}`,
+      "pinned to position 11",
+    ],
+    ["no rehearsal", REHEARSAL, "", `Pinned step "name:${NAME}"`],
+    [
+      "a seed that a failed rehearsal skips",
+      `${SEED_LINES}${SEED_IF}`,
+      SEED_LINES,
+      `step 12 if "absent" is not allowed`,
+    ],
+    [
+      "a seed that runs after a failed setup",
+      SEED_IF,
+      "        if: always()\n",
+      `step 12 if "always()" is not allowed`,
+    ],
+  ])("%s is refused", (_label, from, to, problem) => {
+    const job = edit(from, to);
+    expect(forkRejectProblems(job).join("\n")).toContain(problem);
+    expect(requiredJobFailsClosedOnFork(job)).toBe(false);
+  });
+});
 
 describe.each(PROGRAM_SHARDS)(
   "program $shard fails when no test files match",

@@ -17,6 +17,7 @@ export const failureSchema = z.object({
 
 const JSON_ARGUMENTS = new Set([
   "p_result",
+  "p_items",
   "p_duplicates",
   "p_fields",
   "p_outcomes",
@@ -54,11 +55,24 @@ export const call = async (
   return z.json().parse(readColumn(result.rows[0], "answer"));
 };
 
+const refuseOpenTransaction = async (client: pg.Client) => {
+  const { rows } = await client.query(
+    "select now() = statement_timestamp() as alone",
+  );
+
+  if (readColumn(rows[0], "alone") !== true) {
+    throw new Error(
+      "asService commits, so it needs a connection without an open transaction. Use asServiceWithin inside one.",
+    );
+  }
+};
+
 export const asService = async (
   client: pg.Client,
   name: string,
   args: JsonObject,
 ): Promise<Answer> => {
+  await refuseOpenTransaction(client);
   await client.query("begin");
 
   try {

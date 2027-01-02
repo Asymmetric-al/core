@@ -95,7 +95,10 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     // proves the server render makes no read.
     // The read goes through the tenant helper (council round 1, A10).
     expect(source.match(/useRoutePathname\(/g)).toHaveLength(1);
-    expect(source).toMatch(/isHydrated \? <CurrentPathname /);
+    expect(source.match(/<CurrentPathname /g)).toHaveLength(2);
+    expect(
+      source.match(/isHydrated && !preview \?\s*\(\s*<CurrentPathname /g),
+    ).toHaveLength(2);
     expect(source).not.toMatch(/HERO_PAGES/);
     expect(source).not.toMatch(
       /NavbarVariant|isHeroPage|variant === "hero"|scrollY|"scroll"/,

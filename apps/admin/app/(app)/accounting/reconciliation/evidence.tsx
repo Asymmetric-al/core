@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 
 import { counted } from "../bank-words";
 import { Day, useDayName } from "../moment";
+import { AcceptEvidence } from "./accept-evidence";
 import { VIEW_TITLES, moneyWords } from "./reconciliation-words";
 import { useReconciliations } from "./use-reconciliation";
 
@@ -29,11 +30,13 @@ const LISTED = new Intl.ListFormat("en-US", { type: "conjunction" });
 const MOST_CHANGES = 100;
 
 function Changed({
-  shown,
+  changes,
+  limited = true,
   title,
   children,
 }: {
-  shown: Reconciliation;
+  changes: Reconciliation["evidenceChanges"];
+  limited?: boolean;
   title: string;
   children: ReactNode;
 }) {
@@ -43,9 +46,9 @@ function Changed({
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
         {children}
-        {shown.evidenceChanges.length > 0 ? (
+        {changes.length > 0 ? (
           <ul className="flex list-disc flex-col gap-1 pl-5">
-            {shown.evidenceChanges.map((one) => (
+            {changes.map((one) => (
               <li
                 key={`${one.observationId}-${one.change}`}
                 className="wrap-anywhere"
@@ -57,7 +60,7 @@ function Changed({
             ))}
           </ul>
         ) : null}
-        {shown.evidenceChanges.length >= MOST_CHANGES ? (
+        {limited && changes.length >= MOST_CHANGES ? (
           <p>The first {MOST_CHANGES} are shown. There can be more.</p>
         ) : null}
       </AlertDescription>
@@ -159,12 +162,23 @@ function FinishedEvidence({ shown }: { shown: Reconciliation }) {
   return (
     <>
       {shown.evidenceChanges.length > 0 ? (
-        <Changed shown={shown} title="The bank evidence changed">
-          <p>
-            It’s no longer what this reconciliation was finished with, so it
-            doesn’t count as reconciled. {howToReopen()}
-          </p>
-        </Changed>
+        <AcceptEvidence
+          key={shown.reconciliationId}
+          reconciliationId={shown.reconciliationId}
+        >
+          {(answer) => (
+            <Changed
+              changes={answer?.items ?? shown.evidenceChanges}
+              limited={!answer}
+              title="The bank evidence changed"
+            >
+              <p>
+                It’s no longer what this reconciliation was finished with, so it
+                doesn’t count as reconciled. {howToReopen()}
+              </p>
+            </Changed>
+          )}
+        </AcceptEvidence>
       ) : null}
       <EarlierChanged shown={shown} />
     </>
@@ -183,7 +197,10 @@ export function EvidenceChanged({ shown }: { shown: Reconciliation }) {
       <EarlierChanged shown={shown} />
       <LostElsewhere shown={shown} />
       {shown.evidenceChanges.length === 0 && broken === 0 ? null : (
-        <Changed shown={shown} title="The bank evidence changed">
+        <Changed
+          changes={shown.evidenceChanges}
+          title="The bank evidence changed"
+        >
           <p>
             {`${counted(broken, "match", "matches")} ${broken === 1 ? "holds" : "hold"} a bank row that no longer counts. ${broken === 1 ? "Take it" : "Take them"} apart under “${VIEW_TITLES.matches}”. Until then Asym doesn’t offer to enter a row, because its entry may be in ${broken === 1 ? "that match" : "one of them"}.`}
           </p>
