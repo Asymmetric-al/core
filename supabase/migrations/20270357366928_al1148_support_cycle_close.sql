@@ -2153,8 +2153,11 @@ BEGIN
     END IF;
 
     v_now := pg_catalog.clock_timestamp();
+    -- The audit row names the digest of this text. No function answers the salt, so nobody can
+    -- try sums against that digest, also not for a cycle without an occurrence.
     v_content := pg_catalog.jsonb_build_object(
-      'schema', 'support_cycle_integrity_manifest@1', 'review', v_view.review,
+      'schema', 'support_cycle_integrity_manifest@1', 'salt', pg_catalog.gen_random_uuid(),
+      'review', v_view.review,
       'captured_cursor', v_last + pg_catalog.cardinality(v_view.arrivals), 'later_items', v_view.later_count,
       'checks', pg_catalog.jsonb_build_object(
         'version', 1, 'result', 'pass', 'names', pg_catalog.jsonb_build_array(
@@ -2296,10 +2299,16 @@ BEGIN
   -- The open cycle comes with the first page of the closed ones, not again with each other.
   IF v_entity IS NOT NULL AND p_before IS NULL THEN
     SELECT * INTO v_view FROM private.field_account_cycle_review(p_tenant_id, v_entity, v_currency);
+    -- The digest of the lines covers account IDs and sums and nothing random. Whoever reads it
+    -- after each gift could try the amount on every account and learn whose gift it was. So the
+    -- open cycle shows neither that one nor the digest of the items, without which
+    -- reviewed_sha256, which covers the same sums, cannot be tried either. A closed cycle shows
+    -- both, because its statement has the sums.
     v_cycle := pg_catalog.jsonb_build_object(
       'state', v_view.state, 'holds', v_view.holds, 'ends_at', v_view.ends_at,
       'checked_at', v_view.checked_at, 'later_items', COALESCE(v_view.later_count, 0),
-      'review', private.field_account_review_summary(v_view.review),
+      'review', private.field_account_review_summary(v_view.review)
+        || '{"lines_sha256": null, "items_sha256": null}'::JSONB,
       'reviewed_sha256', CASE WHEN v_view.state = 'ready_for_close' THEN v_view.review_sha256 END);
   END IF;
 
