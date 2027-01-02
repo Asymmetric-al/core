@@ -1049,6 +1049,7 @@ export async function expectNoCarryOver(
 export async function expectStalePublish(
   page: Page,
   site: Site,
+  opened: { id: string; savedAt: string },
   newTitle: string,
 ) {
   const dialog = await publishDialog(page);
@@ -1071,16 +1072,28 @@ export async function expectStalePublish(
   }
 
   await expect.poll(() => documentLocks("pages", site.pageId)).toBe(0);
+  await expect(
+    dialog.getByText("A newer version was saved", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Publish now" }),
+  ).toBeDisabled();
 
   const before = storedState(site);
-  const conflict = await confirmPublish(page);
+
+  const conflict = await requestPublish(
+    page,
+    site,
+    await writeHeaders(page, adminBaseURL),
+    opened.id,
+    opened.savedAt,
+  );
+
   expect(conflict.status()).toBe(409);
-
-  const message =
-    "This page changed since you opened it. Reload the latest draft before publishing.";
-
-  expect(await conflict.json()).toMatchObject({ error: message });
-  await expect(dialog.getByText(message, { exact: true })).toBeVisible();
+  expect(await conflict.json()).toMatchObject({
+    error:
+      "This page changed since you opened it. Reload the latest draft before publishing.",
+  });
   expect(storedState(site)).toEqual(before);
 }
 
