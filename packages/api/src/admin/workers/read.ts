@@ -1,4 +1,6 @@
+import { hasContextCapability } from "@asym/auth/context";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import {
   WORKERS_CAPABILITY,
@@ -133,7 +135,7 @@ export const GET_FUND_NAMES = withNoStore(
 );
 
 export const GET_RECORD = withNoStore(
-  withOperation(async ({ sessionClient, requestId }, context) => {
+  withOperation(async ({ auth, sessionClient, requestId }, context) => {
     const assignmentId = await assignmentIdOf(context);
 
     if (!assignmentId) {
@@ -152,7 +154,32 @@ export const GET_RECORD = withNoStore(
       return workerError("NOT_FOUND");
     }
 
-    return NextResponse.json({ worker: toWorker(row) });
+    if (!hasContextCapability(auth, WORKERS_CAPABILITY)) {
+      return NextResponse.json({ worker: toWorker(row) });
+    }
+
+    let countryHold = false;
+
+    if (row.do_not_publish) {
+      const hold = await rpcClient(sessionClient).rpc(
+        "worker_has_country_hold",
+        { p_party_id: row.party_id },
+      );
+
+      if (hold.error) {
+        return await refusal("record", hold.error, requestId);
+      }
+
+      const answer = z.boolean().safeParse(hold.data);
+
+      if (!answer.success) {
+        return await workersFailure("record", null, requestId);
+      }
+
+      countryHold = answer.data;
+    }
+
+    return NextResponse.json({ worker: { ...toWorker(row), countryHold } });
   }, STAFF),
 );
 

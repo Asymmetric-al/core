@@ -56,6 +56,8 @@ const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
 const CHECK_IN_DAYS = 90;
 
+export const OFFERED_COUNTRY_LIST = "sweep-list";
+
 const CYCLE_IS_PROVED = [
   ["private.field_account_closes", "field_account_closes_proved"],
   ["private.field_account_close_lines", "field_account_close_lines_sealed"],
@@ -1761,6 +1763,25 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       reason: `${marker} checked a visa`,
       origin: "reveal_worker_identity",
     }),
+    "private.country_risk_versions": ({ marker }) => ({
+      version: 1,
+      reason: `${marker} yearly review`,
+    }),
+    "private.country_risk": ({ marker }) => ({
+      version: 1,
+      country_code: "QM",
+      default_security_level: "standard",
+      source_ref: `${marker} board decision`,
+    }),
+    "private.worker_countries": ({ rows }) => ({
+      party_id: rows.get("public.parties")?.id,
+      country_code: "QM",
+    }),
+    "private.country_risk_reviews": ({ rows }) => ({
+      party_id: rows.get("public.parties")?.id,
+      kind: "manual_below_country",
+      country_level: "restricted",
+    }),
     "private.sealed_care_cases": ({ staff: lead, marker }) => ({
       purpose: `${marker} sealed case`,
       created_by: lead.user,
@@ -3426,6 +3447,21 @@ async function seedOrganization(
   await db.query(
     "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = display_name WHERE id = $1",
     [guarded.party],
+  );
+  await keepRow(
+    db,
+    organization,
+    "guarded worker",
+    "public.parties",
+    "id",
+    guarded.party,
+  );
+  await db.query(
+    `INSERT INTO private.platform_country_risk_seed
+       (seed_version, country_code, default_security_level, source_ref, effective_at)
+     VALUES ($1, 'QN', 'sensitive', 'Sweep list', now())
+     ON CONFLICT DO NOTHING`,
+    [OFFERED_COUNTRY_LIST],
   );
   await db.query(
     `INSERT INTO private.party_restricted (tenant_id, party_id, legal_name)

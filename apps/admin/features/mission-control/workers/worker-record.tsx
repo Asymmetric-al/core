@@ -10,14 +10,15 @@ import { ChevronLeft } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 
 import { WorkerIdentityAccess } from "./identity-access";
+import { LiftDialog } from "./lift-dialog";
 import { WithdrawnPages } from "./restriction-pages";
 import { UpdateReaders } from "./update-readers";
 import { UPDATES_CAPABILITY } from "./update-readers-api";
 import { AliasCheckFailed, AliasWarningNotice } from "./worker-alias";
+import { WorkerCountry } from "./worker-country";
 import {
   ConfirmLevelDialog,
   InviteDialog,
-  LiftDialog,
   RestrictDialog,
 } from "./worker-dialogs";
 import { RestrictionEffects, WorkerBadges, loginLabel } from "./worker-display";
@@ -294,6 +295,11 @@ export function WorkerRecord() {
       {query.isError || securityHeld ? null : (
         <WorkerIdentityAccess key={worker.partyId} worker={worker} />
       )}
+      <WorkerCountry
+        key={`country-${worker.partyId}`}
+        worker={worker}
+        canChange={canChange}
+      />
     </PageShell>
   );
 }

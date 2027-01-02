@@ -567,6 +567,7 @@ export async function cleanupWorkerRecordStack() {
             "delete from public.posts where tenant_id = any($1::uuid[])",
             "delete from public.account_links where tenant_id = any($1::uuid[])",
             "delete from private.party_restricted where tenant_id = any($1::uuid[])",
+            "delete from private.worker_lowering_consents where tenant_id = any($1::uuid[])",
             "delete from public.donations where tenant_id = any($1::uuid[])",
             "delete from public.giving_target_entity_locks where tenant_id = any($1::uuid[])",
             "delete from public.donors where tenant_id = any($1::uuid[])",

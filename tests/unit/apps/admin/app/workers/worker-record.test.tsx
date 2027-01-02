@@ -233,6 +233,16 @@ function fillReason(dialog: HTMLElement, value = "Field security") {
   });
 }
 
+function fillAgreement(dialog: HTMLElement) {
+  fireEvent.change(within(dialog).getByLabelText("Date the worker agreed"), {
+    target: { value: "2026-12-20" },
+  });
+  fireEvent.change(
+    within(dialog).getByLabelText("Where the agreement is recorded"),
+    { target: { value: "Signed form" } },
+  );
+}
+
 describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
   it("returns staff to their review queue and keeps a direct record link rooted in Workers", async () => {
     state.search = "review=unreviewed";
@@ -352,7 +362,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     ["an empty capability list", { capabilities: [] }],
     ["only an unrelated capability", { capabilities: ["care.access"] }],
   ])(
-    "without the capability (%s) the safety settings are read-only and checking identity access is separate",
+    "without the capability (%s) the safety settings are read-only and checking identity access or the recorded country is separate",
     async (_label, mc) => {
       state.mc = mc;
       current = worker({ hasLegalIdentity: null });
@@ -362,6 +372,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(screen.queryByText("Legal name")).toBeNull();
       expect(screen.queryAllByRole("button")).toEqual([
         screen.getByRole("button", { name: "Check identity access" }),
+        screen.getByRole("button", {
+          name: "Show recorded country for Worker Kestrel",
+        }),
       ]);
       expect(screen.getByText("Security level unreviewed")).toBeTruthy();
       expect(posts).toEqual([]);
@@ -903,11 +916,19 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(posts).toEqual([]);
     expect(reasonField(dialog).value).toBe("Field security");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Standard" }));
+    fillAgreement(dialog);
     fireEvent.click(submit);
     await waitFor(() => expect(posts).toHaveLength(1));
-    expect(posts[0]?.body).toEqual({
-      level: "standard",
-      reason: "Field security",
+    expect(posts[0]).toEqual({
+      path: `/api/admin/worker-country-risk/workers/${current.partyId}/lower`,
+      body: {
+        expectedLevel: "sensitive",
+        level: "standard",
+        clearDoNotPublish: false,
+        consentedOn: "2026-12-20",
+        consentEvidence: "Signed form",
+        reason: "Field security",
+      },
     });
   });
 
@@ -1011,6 +1032,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         fireEvent.click(
           within(dialog).getByRole("radio", { name: "Standard" }),
         );
+        fillAgreement(dialog);
       }
 
       const submit = within(dialog).getByRole("button", {

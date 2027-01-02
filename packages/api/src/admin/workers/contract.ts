@@ -154,6 +154,10 @@ export const WORKER_ERRORS = {
     status: 409,
     text: "This worker's level has changed. Reload to see it.",
   },
+  WORKER_CONSENT_REQUIRED: {
+    status: 409,
+    text: "Record the worker's agreement before you lower their protection or end this do not publish.",
+  },
   INVALID_CHANGE: { status: 400, text: "That change is not allowed here." },
   ALIAS_REQUIRED: {
     status: 400,
@@ -408,6 +412,10 @@ function refusalOf(error: RpcError): WorkerErrorCode | null {
     }
 
     return null;
+  }
+
+  if (code === "55000" && error.hint === "WORKER_CONSENT_REQUIRED") {
+    return "WORKER_CONSENT_REQUIRED";
   }
 
   if (code === "55006") {

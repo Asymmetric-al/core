@@ -28,6 +28,7 @@ const GUARDED_COMMANDS = [
   "erase_person",
   "invite_member",
   "invite_worker",
+  "lower_worker_protection",
   "make_agent",
   "revoke_membership",
   "revoke_membership_invitation",

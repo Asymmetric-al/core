@@ -13,6 +13,7 @@ import {
   test,
 } from "vitest";
 
+import { lowerProtectionSql } from "../shared/lower-protection";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -155,7 +156,9 @@ describe.skipIf(!ADMIN_URL)(
     const lift = (level: string | null, clearDoNotPublish = false) =>
       act(
         admin,
-        `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(id.pMA)}, ${lit(level)}, ${clearDoNotPublish ? "true" : "false"}, 'Returned home')`,
+        level === null
+          ? `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(id.pMA)}, null, ${clearDoNotPublish ? "true" : "false"}, 'Returned home')`
+          : lowerProtectionSql(id.pMA, level, clearDoNotPublish),
       );
 
     const approve = async (post: string) => {

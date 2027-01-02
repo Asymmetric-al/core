@@ -303,7 +303,17 @@ export function WorkersDirectory() {
       title={WORKERS_TITLE}
       description={WORKERS_DESCRIPTION}
       density="compact"
-      actions={canChange ? <CreateWorkerDialog read={workers} /> : undefined}
+      actions={
+        <>
+          <Link
+            href="/workers/country-risk"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Country risk
+          </Link>
+          {canChange ? <CreateWorkerDialog read={workers} /> : null}
+        </>
+      }
     >
       <div className="flex flex-col gap-4">
         {warnings.isError ? (

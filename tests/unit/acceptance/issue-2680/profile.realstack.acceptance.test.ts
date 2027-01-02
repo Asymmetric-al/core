@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
+import { lowerProtectionSql } from "../shared/lower-protection";
 import { receiptFileTemplate } from "../../../../packages/api/src/receipt-files/template";
 import {
   afterAll,
@@ -469,7 +470,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       ).toBe("42501");
       await act(
         admin,
-        `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',${level === "do_not_publish" ? "true" : "false"},'Returned home')`,
+        lowerProtectionSql(id.pMA, "standard", level === "do_not_publish"),
       );
       await expectMatrix(revision, asset, {
         story: "Approved automatically",
@@ -533,7 +534,12 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       );
       await act(
         admin,
-        `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',${level === "do_not_publish" ? "true" : "false"},'Returned home again')`,
+        lowerProtectionSql(
+          id.pMA,
+          "standard",
+          level === "do_not_publish",
+          "Returned home again",
+        ),
       );
       const afterSecondLiftAsset = await ready(author);
 
@@ -563,7 +569,12 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},${lit(level === "do_not_publish" ? "sensitive" : level)},'Cedar',${level === "do_not_publish" ? "true" : "null"},'Safety review')`;
 
       const lift = (reason: string) =>
-        `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',${level === "do_not_publish" ? "true" : "false"},${lit(reason)})`;
+        lowerProtectionSql(
+          id.pMA,
+          "standard",
+          level === "do_not_publish",
+          reason,
+        );
 
       await act(admin, restrict());
       await act(admin, lift("Returned home"));

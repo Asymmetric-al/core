@@ -1,6 +1,7 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { lowerProtectionSql } from "../shared/lower-protection";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -207,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
     const restrict = (party: string, level: string) =>
       command(
         level === "standard"
-          ? `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(party)}, 'standard', false, 'Returned home') as r`
+          ? lowerProtectionSql(party, "standard", false)
           : `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(party)}, ${lit(level)}, 'Cedar', null, 'Threat reported') as r`,
       );
 
