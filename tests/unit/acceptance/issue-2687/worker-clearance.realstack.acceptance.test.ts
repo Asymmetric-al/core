@@ -496,7 +496,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const lifted = await ask(
         admin,
-        `lift_worker_restriction('${id.TA}', '${id.pK}', 'standard', false, 'Came home')`,
+        `lower_worker_protection('${id.pK}', 'restricted', 'standard', false, '2026-12-30', 'Signed letter', 'Came home')`,
       );
 
       expect(lifted.code, lifted.message).toBeNull();

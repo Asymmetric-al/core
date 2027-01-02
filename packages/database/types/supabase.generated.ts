@@ -20623,6 +20623,15 @@ export type Database = {
         };
         Returns: boolean;
       };
+      adopt_country_risk_seed: {
+        Args: {
+          p_expected_version: number | null;
+          p_reason: string | null;
+          p_request_id: string | null;
+          p_seed_version: string | null;
+        };
+        Returns: Json;
+      };
       adopt_recurring_invoice_case: {
         Args: {
           p_case: string | null;
@@ -22496,6 +22505,21 @@ export type Database = {
             };
             Returns: Json;
           };
+      create_worker_in_country: {
+        Args: {
+          p_alias_is_pseudonym: boolean | null;
+          p_country_code: string | null;
+          p_display_name: string | null;
+          p_legal_entity_id: string | null;
+          p_legal_name: string | null;
+          p_precise_location: string | null;
+          p_public_alias: string | null;
+          p_real_country: string | null;
+          p_reason: string | null;
+          p_security_level: string | null;
+        };
+        Returns: Json;
+      };
       crm_derived_roles: {
         Args: { p_party_id: string | null; p_tenant_id: string };
         Returns: {
@@ -24411,6 +24435,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      keep_country_risk_review: {
+        Args: { p_note: string | null; p_review_id: string | null };
+        Returns: Json;
+      };
       keep_opening_file: {
         Args: {
           p_correlation_id: string | null;
@@ -24563,6 +24591,18 @@ export type Database = {
       login_recovery_unused: {
         Args: { p_started_at: string | null; p_user_id: string | null };
         Returns: boolean;
+      };
+      lower_worker_protection: {
+        Args: {
+          p_clear_do_not_publish: boolean | null;
+          p_consent_evidence: string | null;
+          p_consented_on: string | null;
+          p_expected_level: string | null;
+          p_party_id: string | null;
+          p_reason: string | null;
+          p_security_level: string | null;
+        };
+        Returns: Json;
       };
       mail_delivery_apply_event: {
         Args: { p_event: Json | null };
@@ -26897,6 +26937,7 @@ export type Database = {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
       };
+      read_country_risk: { Args: Record<PropertyKey, never>; Returns: Json };
       read_crm_duplicate_donors: {
         Args: {
           p_duplicate_ids: string[] | null;
@@ -27535,6 +27576,10 @@ export type Database = {
           p_dispatch_request_id: string | null;
           p_expected_tenant_id: string;
         };
+        Returns: Json;
+      };
+      read_worker_country: {
+        Args: { p_party_id: string | null; p_reason: string | null };
         Returns: Json;
       };
       read_workspace_guide: { Args: { p_tenant_id: string }; Returns: Json };
@@ -29259,6 +29304,16 @@ export type Database = {
             };
             Returns: Json;
           };
+      set_country_risk: {
+        Args: {
+          p_changes: Json | null;
+          p_expected_version: number | null;
+          p_reason: string | null;
+          p_request_id: string | null;
+          p_source_ref: string | null;
+        };
+        Returns: Json;
+      };
       set_crm_party_kind: {
         Args: {
           p_kind: string | null;
@@ -29626,6 +29681,14 @@ export type Database = {
           p_reason: string | null;
           p_status: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      set_worker_country: {
+        Args: {
+          p_country_code: string | null;
+          p_party_id: string | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
@@ -31540,6 +31603,10 @@ export type Database = {
           assignment_id: string;
           sources: string[];
         }[];
+      };
+      worker_has_country_hold: {
+        Args: { p_party_id: string | null };
+        Returns: boolean;
       };
       worker_is_publishable: {
         Args: {

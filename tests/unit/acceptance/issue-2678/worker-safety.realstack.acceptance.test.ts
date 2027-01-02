@@ -1,3 +1,4 @@
+import { lowerProtectionSql } from "../shared/lower-protection";
 import type { Caller } from "./harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
@@ -272,7 +273,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const lifted = await act(
           admin,
-          `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'Returned home') as r`,
+          lowerProtectionSql(id.pMA, "standard", true),
         );
 
         expect(readColumn(lifted.rows[0], "r")).toMatchObject({

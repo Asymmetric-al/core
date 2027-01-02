@@ -291,8 +291,11 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "org_contacts.contact_party_id",
         "org_contacts.org_party_id",
         "parties.merged_into_party_id",
+        "private.country_risk_reviews.party_id",
         "private.expense_claims.claimant_party_id",
         "private.field_support_participants.party_id",
+        "private.worker_countries.party_id",
+        "private.worker_lowering_consents.party_id",
       ].map((reference) => ({ reference })),
     );
   });

@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
+import { lowerProtectionSql } from "../shared/lower-protection";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -405,8 +406,7 @@ describe.skipIf(!ADMIN_URL)(
     async function lift(party: string, caller = admin) {
       const answer = await act(
         caller,
-        "select public.lift_worker_restriction($1, $2, 'standard', true, 'Returned home')",
-        [caller.headers["x-asym-tenant"], party],
+        lowerProtectionSql(party, "standard", true),
       );
 
       expect(answer).toMatchObject({ code: null });

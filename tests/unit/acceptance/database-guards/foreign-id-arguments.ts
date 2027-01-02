@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { JSON_ARGUMENTS } from "./foreign-id-json";
-import { seededRow } from "./foreign-id-organizations";
+import { OFFERED_COUNTRY_LIST, seededRow } from "./foreign-id-organizations";
 import type { Organization } from "./foreign-id-organizations";
 import type { Json } from "@asym/database/types";
 
@@ -475,6 +475,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "confirm_worker_security_level.expected_source":
       "new worker:security_level_source",
     "confirm_worker_security_level.party_id": "new worker",
+    "keep_country_risk_review.review_id": "private.country_risk_reviews",
+    "lower_worker_protection.party_id": "guarded worker",
+    "read_worker_country.party_id": "private.worker_countries:party_id",
+    "worker_has_country_hold.party_id": "private.worker_countries:party_id",
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
     "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",
@@ -1003,6 +1007,15 @@ const VALUES = new Map<string, Json>(
     "create_organization_fund.restriction_class": "unrestricted",
     "create_worker.alias_is_pseudonym": false,
     "create_worker.public_alias": null,
+    "adopt_country_risk_seed.expected_version": 1,
+    "adopt_country_risk_seed.seed_version": OFFERED_COUNTRY_LIST,
+    "create_worker_in_country.alias_is_pseudonym": false,
+    "create_worker_in_country.country_code": "QM",
+    "create_worker_in_country.public_alias": null,
+    "lower_worker_protection.consented_on": "2026-01-15",
+    "lower_worker_protection.expected_level": "restricted",
+    "set_country_risk.expected_version": 1,
+    "set_worker_country.country_code": "QM",
     "decide_accounting_donor_terms.donor_restriction":
       "with_donor_restrictions",
     "decide_accounting_donor_terms.ends_by": "purpose",
