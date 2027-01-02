@@ -284,6 +284,16 @@ const gifts: CloseFinding = {
   items: [item],
 };
 
+const closed: CloseFinding = {
+  code: "period",
+  state: "open",
+  found: 1,
+  amountCents: null,
+  items: [
+    { ...item, kind: "period", id: START, what: "period_is_hard_closed" },
+  ],
+};
+
 const CHECKING = "eeeeeeee-0000-4000-8000-000000000001";
 
 const SAVINGS = "eeeeeeee-0000-4000-8000-000000000002";
@@ -814,6 +824,29 @@ describe("AL-3702: closing a month for good", () => {
     expect(second).toBe(first);
     expect(view.queryByText(PERIODS_CHANGED)).toBeNull();
   });
+
+  it.each([
+    ["the list says that it is closed", [closed]],
+    ["nothing else on the list changed", []],
+  ])(
+    "says that the month was closed when only the answer got lost and %s",
+    async (_, stillOpen) => {
+      const view = await filled();
+      answers.write = lost;
+      answers.periods = storedNow;
+      answers.close = closeOf({
+        viewSha256: "b".repeat(64),
+        findings: findings(...stillOpen),
+      });
+      submit(view);
+      await view.findByText("The month was closed for good");
+      expect(view.queryByText(CHANGED)).toBeNull();
+      expect(view.queryByText("The close isn’t confirmed")).toBeNull();
+      expect(view.queryByRole("form")).toBeNull();
+      expect(document.activeElement?.textContent).toBe("Periods");
+      expect(sent).toHaveBeenCalledOnce();
+    },
+  );
 
   it("tells the person who prepared the close that somebody else closes it", async () => {
     answers.close = closeOf({ needsSomeoneElse: true });

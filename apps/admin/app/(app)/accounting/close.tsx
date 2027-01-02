@@ -500,7 +500,7 @@ function Needs({
         <p className="text-sm font-medium">{CLOSE_NEEDS_SOMEONE_ELSE}</p>
       ) : null}
       <ChangedMeanwhile
-        changes={sending.pending ? 0 : changes}
+        changes={sending.pending || sending.stored !== null ? 0 : changes}
         says={`This month’s list changed while you were working${
           ready
             ? ", so your confirmations are cleared. What you wrote is still here."

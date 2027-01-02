@@ -223,6 +223,7 @@ export function useReconciliationChange(
   heading: RefObject<HTMLHeadingElement | null>,
   onDone: (done: ReconciliationDone) => void,
   opened: Reconciliation | null = null,
+  checked = true,
 ) {
   const queryClient = useQueryClient();
   const acts = useActs();
@@ -307,6 +308,9 @@ export function useReconciliationChange(
     acts.attempts,
   );
 
+  const waitsForTick =
+    !checked && unanswered?.asked.body.expectedRevision === shown?.revision;
+
   const send = (asked: ReconciliationAsked) => {
     clear();
     change.sending.send(asked);
@@ -329,6 +333,8 @@ export function useReconciliationChange(
             type="button"
             variant="outline"
             className="self-start"
+            disabled={waitsForTick}
+            focusableWhenDisabled
             autoFocus={unanswered.again}
             onClick={() => {
               isRetry.current = true;
