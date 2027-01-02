@@ -125,6 +125,7 @@ type Access = {
 };
 
 const fixture = vi.hoisted(() => ({
+  modal: { closeModal: vi.fn(), modalState: {} },
   preference: vi.fn(async () => null),
   recent: vi.fn(async () => ({ items: [], page: 1, totalDocs: 0 })),
 }));
@@ -172,6 +173,7 @@ vi.mock(
         labels: { plural: "Media" },
       }),
     }),
+    ConfigProvider: ({ children }: { children: React.ReactNode }) => children,
     TableColumnsProvider: ({ children }: { children: React.ReactNode }) =>
       children,
     RelationshipProvider: ({ children }: { children: React.ReactNode }) =>
@@ -186,6 +188,7 @@ vi.mock(
     useListQuery: () => ({ data: { docs: [], totalDocs: 0 } }),
     useDocumentTitle: () => ({ title: "A new well" }),
     useLocale: () => ({ code: "en" }),
+    useModal: () => fixture.modal,
     useLivePreviewContext: () => ({ isLivePreviewEnabled: false }),
     DefaultEditView: () => null,
 
