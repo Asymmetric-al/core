@@ -121,6 +121,57 @@ describe("AL-2683: the archive of an organization export", () => {
     );
   });
 
+  it("keeps the layout of row pages, long paths and files it does not hold", async () => {
+    const storage = new MemoryExportStorage();
+    const rows = Buffer.from('{"id":1}\n{"id":2}\n');
+    const storageKey = `${MANIFEST.tenantId}/${MANIFEST.exportId}/parts/public.donors/000001.ndjson`;
+    const longKey = `a/${"folder/".repeat(14)}picture.png`;
+    storage.put({ bucket: "tenant-exports", key: storageKey, bytes: rows });
+
+    const entries: OffboardingEntry[] = [
+      {
+        kind: "rows",
+        source: "public.donors",
+        page: 1,
+        rows: 2,
+        storageKey,
+        sha256: sha256(rows),
+        byteSize: rows.byteLength,
+      },
+      fileEntry(storage, ["a/one.png", longKey]),
+      {
+        kind: "files",
+        files: [
+          {
+            bucket: "gift-files",
+            key: "a/lost.pdf",
+            recordedSha256: null,
+            missing: true,
+          },
+          {
+            bucket: "cms-media",
+            refused: "outside_organization",
+            keySha256: "0".repeat(64),
+          },
+        ],
+      },
+    ];
+
+    const { members } = planArchive(MANIFEST, entries, PART_BYTES);
+    const longPath = `files/cms-media/${longKey}`;
+    expect(longPath.length).toBeGreaterThan(100);
+    expect(members.map(({ path }) => path)).toEqual([
+      "manifest.json",
+      "rows/public.donors/000001.ndjson",
+      "files/cms-media/a/one.png",
+      longPath,
+    ]);
+
+    expect(sha256(await build(storage, entries))).toBe(
+      "17bdb4effd0258c28f443a48f671f5127b322b676abf294e1d722d0dc743ca7d",
+    );
+  });
+
   it("refuses a file that is gone since it was measured", async () => {
     const storage = new MemoryExportStorage();
     const entries = [fileEntry(storage, ["a/one.png"])];

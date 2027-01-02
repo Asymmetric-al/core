@@ -12,6 +12,8 @@ import { onlyTheRecordedBytes } from "../../storage/private-file-store";
 import type { ExportOwner } from "../../storage/tenant-export-key";
 import type { TenantExportStorage } from "../../storage/tenant-export-store";
 
+import { requestedRange } from "./byte-range";
+import type { SentRange } from "./byte-range";
 import { downloadAnswerSchema } from "./contract";
 import type { ArchivePart } from "./contract";
 import { commandAnswer, OffboardingCommandError } from "./run-step";
@@ -46,10 +48,45 @@ function commandRefusal({ code, hint }: OffboardingCommandError) {
     : signInFirst();
 }
 
+interface PartSlice {
+  part: ArchivePart;
+  from: number;
+  to: number;
+}
+
+const wholeParts = (parts: readonly ArchivePart[]): PartSlice[] =>
+  parts.map((part) => ({ part, from: 0, to: part.bytes }));
+
+function partsOfRange(
+  parts: readonly ArchivePart[],
+  size: number,
+  { start, end }: SentRange,
+): PartSlice[] {
+  const slices: PartSlice[] = [];
+  let offset = 0;
+
+  for (const part of parts) {
+    const from = Math.max(0, start - offset);
+    const to = Math.min(part.bytes, end + 1 - offset);
+
+    if (from < to) {
+      slices.push({ part, from, to });
+    }
+
+    offset += part.bytes;
+  }
+
+  if (offset !== size) {
+    throw new Error("The parts of an archive do not add up to its size.");
+  }
+
+  return slices;
+}
+
 async function openPart(
   storage: TenantExportStorage,
   owner: ExportOwner,
-  part: ArchivePart,
+  { part, from, to }: PartSlice,
 ) {
   const body = await storage.readArchivePart(part.key, owner);
 
@@ -57,13 +94,15 @@ async function openPart(
     throw new Error("A part of a finished export's archive is missing.");
   }
 
-  return body.pipeThrough(onlyTheRecordedBytes(part.bytes, part.sha256));
+  return body.pipeThrough(
+    onlyTheRecordedBytes(part.bytes, part.sha256, from, to),
+  );
 }
 
 async function openArchive(
   storage: TenantExportStorage,
   owner: ExportOwner,
-  [first, ...others]: readonly ArchivePart[],
+  [first, ...others]: readonly PartSlice[],
 ): Promise<ReadableStream<Uint8Array>> {
   if (!first) {
     throw new Error("A finished export has no archive.");
@@ -144,27 +183,56 @@ async function download(
     return notFound();
   }
 
-  const storage = await openStorage(session);
+  const size = file.archive_size_bytes;
+  const etag = `"${file.archive_sha256}"`;
+  const range = requestedRange(request.headers, etag, size);
+
+  const headers = {
+    "accept-ranges": "bytes",
+    "cache-control": "no-store",
+    "content-disposition": `attachment; filename="organization-export-${file.export_id}.tar"`,
+    "content-security-policy": "default-src 'none'; sandbox",
+    "cross-origin-resource-policy": "same-origin",
+    etag,
+    "x-content-type-options": "nosniff",
+  };
+
+  if (range === "unsatisfiable") {
+    return new NextResponse(null, {
+      status: 416,
+      headers: { ...headers, "content-range": `bytes */${size}` },
+    });
+  }
+
+  const slices = range
+    ? partsOfRange(file.archive_parts, size, range)
+    : wholeParts(file.archive_parts);
 
   const body = await openArchive(
-    storage,
+    await openStorage(session),
     { tenantId: file.tenant_id, exportId: file.export_id },
-    file.archive_parts,
+    slices,
   );
 
+  if (range) {
+    return new NextResponse(body, {
+      status: 206,
+      headers: {
+        ...headers,
+        "content-length": String(range.end - range.start + 1),
+        "content-range": `bytes ${range.start}-${range.end}/${size}`,
+        "content-type": "application/x-tar",
+      },
+    });
+  }
+
   return new NextResponse(
-    body.pipeThrough(
-      onlyTheRecordedBytes(file.archive_size_bytes, file.archive_sha256),
-    ),
+    body.pipeThrough(onlyTheRecordedBytes(size, file.archive_sha256)),
     {
       headers: {
-        "cache-control": "no-store",
-        "content-disposition": `attachment; filename="organization-export-${file.export_id}.tar"`,
-        "content-length": String(file.archive_size_bytes),
-        "content-security-policy": "default-src 'none'; sandbox",
+        ...headers,
+        "content-length": String(size),
         "content-type": "application/x-tar",
-        "cross-origin-resource-policy": "same-origin",
-        "x-content-type-options": "nosniff",
       },
     },
   );

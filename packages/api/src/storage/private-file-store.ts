@@ -377,13 +377,19 @@ export async function runReadUploadedPrivateFile(
   return found;
 }
 
-export function onlyTheRecordedBytes(byteSize: number, sha256: string) {
+export function onlyTheRecordedBytes(
+  byteSize: number,
+  sha256: string,
+  from = 0,
+  to = byteSize,
+) {
   const hash = createHash("sha256");
   let received = 0;
   let held: Uint8Array | null = null;
 
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
+      const at = received;
       received += chunk.byteLength;
 
       if (received > byteSize) {
@@ -392,11 +398,17 @@ export function onlyTheRecordedBytes(byteSize: number, sha256: string) {
 
       hash.update(chunk);
 
+      const sent = chunk.subarray(Math.max(0, from - at), Math.max(0, to - at));
+
+      if (sent.byteLength === 0) {
+        return;
+      }
+
       if (held) {
         controller.enqueue(held);
       }
 
-      held = chunk;
+      held = sent;
     },
     flush(controller) {
       if (received !== byteSize || hash.digest("hex") !== sha256) {
