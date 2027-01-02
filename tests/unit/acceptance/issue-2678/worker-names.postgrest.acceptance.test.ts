@@ -19,6 +19,7 @@ import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/an
 import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/service";
 import { GET as getComments } from "../../../../packages/api/src/posts/comments";
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
+import { proveOnlyProviderSession } from "../shared/provider-session";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
 import {
   fixtureSetting,
@@ -470,15 +471,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         };
 
         const restoreV = async () => {
+          await proveOnlyProviderSession(fx.db, user.admin, TA);
+
           const lifted = await as(
             "admin",
-            "rest/v1/rpc/lift_worker_restriction",
+            "rest/v1/rpc/lower_worker_protection",
             {
               body: {
-                p_tenant_id: TA,
                 p_party_id: ids.pV,
+                p_expected_level: "restricted",
                 p_security_level: "standard",
                 p_clear_do_not_publish: false,
+                p_consented_on: "2026-12-30",
+                p_consent_evidence: "Signed letter",
                 p_reason: "r2a: restore",
               },
             },

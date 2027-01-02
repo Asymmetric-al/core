@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
+import { lowerProtectionSql } from "../shared/lower-protection";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -226,9 +227,9 @@ describe.skipIf(!ADMIN_URL)(
           db,
           admin,
           level === "standard"
-            ? "SELECT public.lift_worker_restriction($1, $2, 'standard', false, 'Back home') AS r"
+            ? lowerProtectionSql(party, "standard", false, "Back home")
             : "SELECT public.restrict_worker_publication($1, $2, 'high_risk', NULL, NULL, 'Field risk raised') AS r",
-          [admin.tenant, party],
+          level === "standard" ? [] : [admin.tenant, party],
         ),
       );
     }

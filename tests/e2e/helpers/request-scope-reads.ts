@@ -13,6 +13,7 @@ import {
   waitForHydratedForm,
 } from "./auth-mail";
 import type { AuthMailEnv } from "./auth-mail";
+import { removeSensitiveReads } from "../../fixtures/sensitive-reads";
 
 /**
  * Real people, real rows and the pages' own reads for the request-scope
@@ -189,11 +190,12 @@ export async function deletePerson(env: AuthMailEnv, person: Person | null) {
     return;
   }
 
-  await withOwner(env, (db) =>
-    db.query("delete from authz.memberships where user_id = $1", [
+  await withOwner(env, async (db) => {
+    await removeSensitiveReads(db, [person.userId]);
+    await db.query("delete from authz.memberships where user_id = $1", [
       person.userId,
-    ]),
-  );
+    ]);
+  });
   await deleteUser(env, person.userId);
 }
 

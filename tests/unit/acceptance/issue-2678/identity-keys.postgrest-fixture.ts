@@ -419,11 +419,26 @@ export function identityKeysFixture() {
           await db.query("begin");
 
           try {
+            await db.query(
+              "alter table private.sensitive_read_audit disable trigger sensitive_read_audit_no_mutate",
+            );
+            await db.query(
+              "delete from private.sensitive_read_audit where tenant_id = any($1::uuid[])",
+              [[TA, TB]],
+            );
+            await db.query(
+              "alter table private.sensitive_read_audit enable always trigger sensitive_read_audit_no_mutate",
+            );
+
             for (const sql of [
+              "delete from authz.identity_access_grants where tenant_id = any($1::uuid[])",
+              "delete from authz.security_clearance_roles where tenant_id = any($1::uuid[])",
               "delete from public.audit_logs where tenant_id = any($1::uuid[])",
               "delete from public.account_claim_requests where tenant_id = any($1::uuid[])",
               "delete from public.account_links where tenant_id = any($1::uuid[])",
               "delete from private.party_restricted where tenant_id = any($1::uuid[])",
+              "delete from private.worker_lowering_consents where tenant_id = any($1::uuid[])",
+              "delete from private.staff_session_proofs where tenant_id = any($1::uuid[])",
               "delete from public.crm_command_logs where tenant_id = any($1::uuid[])",
               "delete from public.missionary_tasks where tenant_id = any($1::uuid[])",
               "delete from public.follower_requests where tenant_id = any($1::uuid[])",

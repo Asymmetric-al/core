@@ -141,6 +141,10 @@ async function saveSettings(path: string, init?: RequestInit) {
     }
   }
 
+  if (path === "/api/auth/account-closure" && !init?.method) {
+    return Response.json({ available: false });
+  }
+
   unexpected.push(`${init?.method} ${path}`);
   throw new Error("Unexpected settings request");
 }

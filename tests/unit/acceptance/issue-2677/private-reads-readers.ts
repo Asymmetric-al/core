@@ -808,6 +808,7 @@ export const CHANGES_SOMETHING = {
   create_ministry_update: "saves a new update",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
+  create_worker_in_country: "adds a worker",
   decide_accounting_donor_terms:
     "decides how gifts under one set of donor terms are recorded in a legal entity's books",
   decide_accounting_placed_gifts:

@@ -66,7 +66,7 @@ describe.skipIf(!READY)(
     async function forget() {
       await requireDisposable();
       await db.query(
-        "TRUNCATE private.outside_journal_kinds, private.outside_journal_records, private.outside_journal_sources",
+        "TRUNCATE private.outside_journal_kinds, private.outside_journal_records, private.outside_journal_sources, private.outside_journal_proofs",
       );
     }
 
@@ -171,7 +171,9 @@ describe.skipIf(!READY)(
         db,
         "UPDATE private.outside_journal_records SET recorded_at = recorded_at - interval '40 days'",
       );
-      await expect(journal("write")).resolves.toContain("Written: 1");
+      const written = await journal("write");
+      expect(written).toContain("Written: 1");
+      const receipt = /^Receipt: (\S+)$/m.exec(written)?.[1] ?? "";
       await expect(journal("expect-restore")).resolves.toContain(
         "Generation: 2",
       );
@@ -202,9 +204,9 @@ describe.skipIf(!READY)(
       await expect(journal("replay")).resolves.toContain(
         "Would apply again: 1",
       );
-      await expect(journal("replay", "--apply")).resolves.toContain(
-        "Complete for generation 2.",
-      );
+      await expect(
+        journal("replay", "--apply", "--receipt", receipt),
+      ).resolves.toContain("Complete for generation 2.");
       await expect(
         rowsOf(
           db,

@@ -8,12 +8,9 @@ import {
 import { withOperation } from "../../shared/with-operation";
 
 export const GET = withOperation(
-  async ({ auth, sessionClient }) => {
+  async ({ sessionClient }) => {
     try {
-      const directory = await readMemberCareDirectorySnapshot(
-        sessionClient,
-        auth.tenantId,
-      );
+      const directory = await readMemberCareDirectorySnapshot(sessionClient);
 
       return NextResponse.json(directory.personnel, {
         headers: {

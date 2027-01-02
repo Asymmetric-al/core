@@ -18,7 +18,7 @@ export interface HeldWrite extends UnconfirmedWrite {
   thing: string;
 }
 
-interface Hold extends UnconfirmedWrite {
+export interface Hold extends UnconfirmedWrite {
   ticket: number;
   failed: boolean;
   lastRead?: number;

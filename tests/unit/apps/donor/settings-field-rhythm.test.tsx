@@ -50,6 +50,10 @@ beforeEach(() => {
       return Response.json({ user: { id: "donor", email: null } });
     }
 
+    if (path === "/api/auth/account-closure") {
+      return Response.json({ available: false });
+    }
+
     unexpected.push(path);
     throw new Error(path);
   });

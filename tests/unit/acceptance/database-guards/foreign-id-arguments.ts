@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { JSON_ARGUMENTS } from "./foreign-id-json";
-import { seededRow } from "./foreign-id-organizations";
+import { OFFERED_COUNTRY_LIST, seededRow } from "./foreign-id-organizations";
 import type { Organization } from "./foreign-id-organizations";
 import type { Json } from "@asym/database/types";
 
@@ -65,6 +65,9 @@ const NAMED_ROW = new Map<string, string | null>(
     fund_id: "public.funds",
     gift_id: "public.posted_gifts",
     goal_id: "public.member_care_goals",
+    grant_id: "authz.identity_access_grants",
+    "end_support_access.grant_id": "authz.support_grants",
+    "end_tenant_support_access.grant_id": "authz.support_grants",
     group: "public.recurring_groups",
     hold_id: "public.staged_gift_holds",
     host: "public.site_domains:host",
@@ -178,6 +181,9 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
+    "read_member_care_profile.before_id": "public.member_care_goals",
+    "read_sensitive_reads.before_id": "private.sensitive_read_audit",
+    "review_identity_emergency.grant_id": "finance identity emergency",
     "close_field_account_cycle.reviewed_sha256":
       "private.field_account_closes:reviewed_sha256",
     "read_field_account_integrity.before":
@@ -475,6 +481,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "confirm_worker_security_level.expected_source":
       "new worker:security_level_source",
     "confirm_worker_security_level.party_id": "new worker",
+    "keep_country_risk_review.review_id": "private.country_risk_reviews",
+    "lower_worker_protection.party_id": "guarded worker",
+    "read_worker_country.party_id": "private.worker_countries:party_id",
+    "worker_has_country_hold.party_id": "private.worker_countries:party_id",
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
     "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",
@@ -1014,6 +1024,15 @@ const VALUES = new Map<string, Json>(
     "create_organization_fund.restriction_class": "unrestricted",
     "create_worker.alias_is_pseudonym": false,
     "create_worker.public_alias": null,
+    "adopt_country_risk_seed.expected_version": 1,
+    "adopt_country_risk_seed.seed_version": OFFERED_COUNTRY_LIST,
+    "create_worker_in_country.alias_is_pseudonym": false,
+    "create_worker_in_country.country_code": "QM",
+    "create_worker_in_country.public_alias": null,
+    "lower_worker_protection.consented_on": "2026-01-15",
+    "lower_worker_protection.expected_level": "restricted",
+    "set_country_risk.expected_version": 1,
+    "set_worker_country.country_code": "QM",
     "decide_accounting_donor_terms.donor_restriction":
       "with_donor_restrictions",
     "decide_accounting_donor_terms.ends_by": "purpose",
@@ -1174,6 +1193,12 @@ const VALUES = new Map<string, Json>(
     "search_support_tickets.term": "subject",
     "create_eve_admin_memory_entry.source": "manual",
     "review_sealed_care_emergency.saw_take_over": false,
+    "decide_identity_access.until_revoked": false,
+    "read_member_care_profile.before": "2100-01-01",
+    "read_member_care_profile.section": "goals",
+    "read_sensitive_reads.before_at": "2100-01-01",
+    "read_sensitive_reads.category": "security",
+    "set_security_clearance_role.role": "staff:hr",
     "save_ministry_update.expected_draft": false,
     "submit_ministry_update.expected_draft": false,
     "sealed_care_case.before_no": 2,

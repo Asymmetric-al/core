@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { readText } from "../../../fixtures/pg-results";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -197,10 +198,11 @@ describe.skipIf(!ADMIN_URL)(
       const ids = fixture();
       const { url, store } = bench;
       const { conversation } = await ordinary(bench.db, ids);
-      await expect(journal([url, "start"])).resolves.toMatchObject({
-        status: 0,
-      });
+      const started = await journal([url, "start"]);
+      expect(started.status, started.output).toBe(0);
+      const startedHead = store.held.get("head.json") ?? "";
       await committed(bench.db, () => transfer(bench.db, ids, conversation));
+      const earlier = await bench.copy();
       await expect(journal([url, "write"])).resolves.toMatchObject({
         status: 0,
       });
@@ -212,13 +214,26 @@ describe.skipIf(!ADMIN_URL)(
         status: 0,
       });
       const head = store.held.get("head.json") ?? "";
-      store.held.set("head.json", head.replace('"last":1', '"last":0'));
-      await expect(journal([twin, "replay", "--apply"])).resolves.toMatchObject(
-        { status: 1 },
-      );
-      await expect(
-        journal([twin, "write", "--take-over"]),
-      ).resolves.toMatchObject({ status: "refused" });
+      store.held.set("head.json", startedHead);
+
+      for (const [database, status] of [
+        [earlier, 1],
+        [twin, "refused"],
+      ] as const) {
+        await expect(
+          journal([
+            database,
+            "replay",
+            "--apply",
+            "--receipt",
+            started.receipt,
+          ]),
+        ).resolves.toMatchObject({ status });
+        await expect(
+          journal([database, "write", "--take-over"]),
+        ).resolves.toMatchObject({ status: "refused" });
+      }
+
       store.held.set("head.json", head);
       await expect(journal([twin, "replay", "--apply"])).resolves.toMatchObject(
         { status: 0 },
@@ -239,8 +254,15 @@ describe.skipIf(!ADMIN_URL)(
       await expect(journal([url, "write"])).resolves.toMatchObject({
         status: 0,
       });
-      const head = store.held.get("head.json") ?? "";
-      store.held.set("head.json", head.replace('"first":1', '"first":2'));
+
+      const head = z
+        .looseObject({ digest: z.string() })
+        .parse(JSON.parse(store.held.get("head.json") ?? "null"));
+
+      store.held.set(
+        "head.json",
+        JSON.stringify({ ...head, first: 2, base: head.digest }),
+      );
       store.held.delete(FIRST);
       await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
         status: 0,

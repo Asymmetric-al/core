@@ -193,7 +193,7 @@ describe("what a mailed link can be for", () => {
   it("names the mail of each kind", () => {
     expectTypeOf<`auth_${LinkKind}`>().toExtend<AuthMailPurpose>();
     expectTypeOf<Exclude<AuthMailPurpose, `auth_${LinkKind}`>>().toEqualTypeOf<
-      "auth_address_changed" | "auth_account_address"
+      "auth_address_changed" | "auth_account_address" | "auth_account_closure"
     >();
   });
 });

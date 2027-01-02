@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "D-18, AL-2687: clearance commands lock a live staff membership and check its organization's current role policy.",
+    "D-18, AL-2687: the identity reader checks the current membership's grant for one worker. Requests and emergency reviews must distinguish the same person across logins."
+  ],
+  "entries": [
+    "authz.assignment_has_security_clearance(uuid) EXECUTE",
+    "private.is_same_person(uuid,uuid) EXECUTE",
+    "tenant_guard.live_identity_grant(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.lock_live_staff(tenant_guard.command_context) EXECUTE",
+    "tenant_guard.require_security_clearance(tenant_guard.command_context) EXECUTE"
+  ]
+}

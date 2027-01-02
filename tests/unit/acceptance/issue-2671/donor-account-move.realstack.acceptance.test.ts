@@ -1443,6 +1443,7 @@ describe.skipIf(!ADMIN_URL)("moving one organization's donor logins", () => {
         "private.field_account_close_summary(private.field_account_closes)",
         "private.hold_support_reply_author(uuid,uuid)",
         "private.is_logins_gift(uuid,uuid,uuid,uuid)",
+        "private.is_same_person(uuid,uuid)",
         "private.keep_known_logins()",
         "private.outside_journal_handover_state()",
         "private.support_address_signs_in(uuid,text)",

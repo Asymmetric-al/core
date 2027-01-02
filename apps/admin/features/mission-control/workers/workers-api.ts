@@ -1,5 +1,6 @@
 "use client";
 
+import { identityAnswerSchema } from "@asym/api/admin/worker-clearance/contract";
 import { membershipInvitationListSchema } from "@asym/api/admin/members/invitation-answer";
 import type { MembershipInvitationSummary } from "@asym/api/admin/members/invitation-answer";
 import {
@@ -11,7 +12,6 @@ import {
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
   restrictPreviewEnvelopeSchema,
-  revealEnvelopeSchema,
   withdrawnPagesEnvelopeSchema,
   workerEnvelopeSchema,
   workerListEnvelopeSchema,
@@ -34,7 +34,7 @@ import {
 } from "../route-answer";
 import type { RouteBody } from "../route-answer";
 
-import type { z } from "zod";
+import { z } from "zod";
 
 export {
   NOT_PERMITTED_TEXT,
@@ -115,6 +115,30 @@ function workerRefusal(status: number, payload: RouteBody): WorkerRequestError {
   return new WorkerRequestError(status, code, message);
 }
 
+const clearanceRefusalSchema = z.object({
+  error: z.string().min(1),
+  code: z.string().optional(),
+});
+
+const NEEDS_ACCESS_TEXT =
+  "You need security clearance or current access to this worker to see their legal name.";
+
+function clearanceRefusal(
+  status: number,
+  payload: RouteBody,
+): WorkerRequestError {
+  const refusal = clearanceRefusalSchema.safeParse(payload).data;
+  const code = refusal?.code ?? null;
+
+  return new WorkerRequestError(
+    status,
+    code,
+    status === 403 && code === null
+      ? NEEDS_ACCESS_TEXT
+      : (refusal?.error ?? FAILURE_TEXT),
+  );
+}
+
 async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   const response = await ownApiFetch(path, {
     credentials: "same-origin",
@@ -141,6 +165,7 @@ async function postJson<T>(
   body: RouteBody,
   schema: z.ZodType<T>,
   unknown: string = OUTCOME_UNKNOWN_TEXT,
+  refusal = workerRefusal,
 ): Promise<T> {
   try {
     return await writeRouteWithRefusal(
@@ -160,7 +185,7 @@ async function postJson<T>(
     );
   } catch (error) {
     if (error instanceof RefusedWrite) {
-      throw workerRefusal(error.status, error.payload);
+      throw refusal(error.status, error.payload);
     }
 
     throw error;
@@ -275,7 +300,7 @@ export type WorkerCommand =
     }
   | {
       kind: "lift";
-      body: { level?: SecurityLevel; clearDoNotPublish?: true; reason: string };
+      body: { clearDoNotPublish: true; reason: string };
     }
   | { kind: "confirm"; body: { level: SecurityLevel; reason: string } };
 
@@ -386,14 +411,22 @@ export function useInviteWorker(assignmentId: string) {
 }
 
 export async function revealWorkerIdentity(
-  assignmentId: string,
+  partyId: string,
   reason: string,
 ): Promise<RevealedIdentity> {
-  return await postJson(
-    `/api/admin/workers/${encodeURIComponent(assignmentId)}/reveal`,
+  const identity = await postJson(
+    `/api/admin/worker-clearance/workers/${encodeURIComponent(partyId)}/reveal`,
     { reason },
-    revealEnvelopeSchema,
+    identityAnswerSchema.refine((answer) => answer.party_id === partyId),
+    OUTCOME_UNKNOWN_TEXT,
+    clearanceRefusal,
   );
+
+  return {
+    legalName: identity.legal_name,
+    realCountry: identity.real_country,
+    preciseLocation: identity.precise_location,
+  };
 }
 
 export function isUnreviewed(worker: Pick<Worker, "securityLevelSource">) {

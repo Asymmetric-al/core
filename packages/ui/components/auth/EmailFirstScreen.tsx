@@ -14,6 +14,7 @@ import type { SessionEndReason } from "@asym/database/session-end";
 import { Eye, EyeOff, Mail } from "lucide-react";
 import * as React from "react";
 
+import { AccountClosureNotice } from "./account-closure-notice";
 import {
   AuthButton,
   AuthCard,
@@ -415,6 +416,7 @@ export function EmailFirstScreen({
   if (step === "address") {
     return (
       <AuthShell>
+        <AccountClosureNotice />
         <AuthCard>
           <AuthCardHeader>
             <AuthMark />
@@ -490,6 +492,7 @@ export function EmailFirstScreen({
 
   return (
     <AuthShell>
+      <AccountClosureNotice />
       <AuthCard>
         <AuthCardHeader>
           <AuthMark icon={<Mail />} />

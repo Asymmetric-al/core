@@ -38,12 +38,22 @@ function gift(status: "active" | "stop_pending", revision: number) {
 }
 
 const sent = vi.fn<typeof fetch>();
+const closure = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/auth/monthly-gifts");
   vi.resetModules();
   sent.mockReset();
-  vi.stubGlobal("fetch", sent);
+  closure.mockReset();
+  closure.mockResolvedValue(Response.json({ available: false }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>((input, init) =>
+      input === "/api/auth/account-closure"
+        ? closure(input, init)
+        : sent(input, init),
+    ),
+  );
 });
 
 afterEach(() => {
@@ -185,30 +195,46 @@ test("lists every gift with its stop when one still awaits proof", async () => {
   ).toEqual(["Stop monthly gift", "Stop monthly gift"]);
 });
 
-test("says so when the donor has no live monthly gift", async () => {
-  sent.mockResolvedValue(Response.json({ commitments: [], nextCursor: null }));
+test.each([false, true])(
+  "shows no live gift and respects account closure availability (%s)",
+  async (available) => {
+    closure.mockResolvedValue(Response.json({ available }));
+    sent.mockResolvedValue(
+      Response.json({ commitments: [], nextCursor: null }),
+    );
 
-  const { SuspendedMonthlyGifts } =
-    await import("../../../../apps/donor/app/auth/monthly-gifts/suspended-monthly-gifts");
+    const { SuspendedMonthlyGifts } =
+      await import("../../../../apps/donor/app/auth/monthly-gifts/suspended-monthly-gifts");
 
-  const { QueryProvider } =
-    await import("../../../../packages/database/providers/query-provider");
+    const { QueryProvider } =
+      await import("../../../../packages/database/providers/query-provider");
 
-  render(
-    <QueryProvider>
-      <SuspendedMonthlyGifts
-        scope={{
-          userId: USER,
-          tenantId: TENANT,
-          assignmentId: ASSIGNMENT,
-          addressPrefix: "",
-        }}
-      />
-    </QueryProvider>,
-  );
+    render(
+      <QueryProvider>
+        <SuspendedMonthlyGifts
+          scope={{
+            userId: USER,
+            tenantId: TENANT,
+            assignmentId: ASSIGNMENT,
+            addressPrefix: "",
+          }}
+        />
+      </QueryProvider>,
+    );
 
-  await expect(
-    screen.findByText("You have no live monthly gifts with this organization."),
-  ).resolves.toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
-});
+    await expect(
+      screen.findByText(
+        "You have no live monthly gifts with this organization.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(closure).toHaveBeenCalledOnce();
+
+    const action = { name: "Send a code" };
+
+    const buttons = available
+      ? await screen.findAllByRole("button", action)
+      : screen.queryAllByRole("button");
+
+    expect(buttons).toHaveLength(available ? 1 : 0);
+  },
+);

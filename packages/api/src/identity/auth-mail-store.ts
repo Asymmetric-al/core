@@ -32,7 +32,8 @@ import type { WorkflowDispatchRequestRow } from "../workflows/ledger";
 export type AuthMailPurpose =
   | `auth_${LinkKind}`
   | "auth_address_changed"
-  | "auth_account_address";
+  | "auth_account_address"
+  | "auth_account_closure";
 
 export type AuthMailRequest<P extends AuthMailPurpose = AuthMailPurpose> = {
   purpose: P;

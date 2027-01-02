@@ -138,8 +138,8 @@ Sign-in links and their notices go through the same gateway, by
 sender. Each message is one `email_send_logs` record of its own purpose:
 `auth_recovery`, `auth_registration`, `auth_sign_in`, `auth_invitation`,
 `auth_address_change_current`, `auth_address_change_new`,
-`auth_account_claim`, `auth_monthly_gift_proof` and `auth_account_address` use
-source kind `auth_request`. The account-claim link adds the organization's giving history
+`auth_account_claim`, `auth_monthly_gift_proof`, `auth_account_address` and
+`auth_account_closure` use source kind `auth_request`. The account-claim link adds the organization's giving history
 to the account. The monthly gift proof link lets a donor show that a monthly
 gift matched only by its email address is their own (AL-3339). Its mail names
 the login and the issued link, and opens only while that proof is still open.
@@ -147,7 +147,12 @@ No screen sends it yet. The account address mail
 (`packages/api/src/auth/account-address-request.ts`) carries no link to redeem,
 only the address of the person's donor account at that organization. A person
 asks for it on the shared donor address, and each organization where they have
-a donor account sends its own. Its source is that donor membership. The sign-in
+a donor account sends its own. Its source is that donor membership. The account
+closure mail (`packages/api/src/identity/account-closure/connection.ts`) carries
+the one-time code that a person enters to close their own account (AL-2683). It
+goes to the login's real mailbox. Its source is the person's own live membership
+at the sending organization, and it opens only while that code is open. It sends
+only while `ACCOUNT_CLOSURE_ENABLED` is on. The sign-in
 mail carries one link and one code for the same issuance. A person asks for it
 on an organization's own donor address, and that organization sends it. Its
 recipient is `typed` and carries the issued link's id, because no login may be

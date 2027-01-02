@@ -22,6 +22,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { hasCodeText, hasErrorText, isOkBody } from "../../lib/api-body";
+import { AccountClosureNotice } from "./account-closure-notice";
 import { AuthShell } from "./auth-primitives";
 import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
@@ -305,6 +306,7 @@ export function LoginScreen({
 
   return (
     <AuthShell>
+      <AccountClosureNotice />
       {demoOnly ? (
         <DemoOnlyLoginCard
           title={title}

@@ -2,6 +2,7 @@
 
 import { DocumentScopeProvider } from "@asym/database/document-scope";
 import type { DocumentScope } from "@asym/database/document-scope";
+import { CloseAccount } from "@asym/ui/components/auth/close-account";
 
 import { MonthlyGifts } from "../../(dashboard)/donor-dashboard/pledges/recurring-controls";
 
@@ -19,6 +20,7 @@ export function SuspendedMonthlyGifts({ scope }: { scope: DocumentScope }) {
           You have no live monthly gifts with this organization.
         </p>
       </MonthlyGifts>
+      <CloseAccount />
     </DocumentScopeProvider>
   );
 }

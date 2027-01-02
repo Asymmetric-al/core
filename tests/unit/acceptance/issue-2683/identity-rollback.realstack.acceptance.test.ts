@@ -22,6 +22,16 @@ const oldestFirst = [
   "20270357366912_al2683_close_account.sql",
   "20270357366913_al2683_lock_login.sql",
   "20270357366914_al2683_identity_image_keys.sql",
+  "20270357366943_al2687_worker_clearance.sql",
+  "20270357366944_al2687_sealed_care_read_audit.sql",
+  "20270357366945_al2687_care_readers.sql",
+  "20270357366946_al2687_country_risk.sql",
+  "20270357366947_al2687_country_risk_lowering.sql",
+];
+
+const journalNewestFirst = [
+  "20270357366953_al2683_journal_identity_replay.sql",
+  "20270357366952_al2683_journal_identity_records.sql",
 ];
 
 const fingerprintRows = z
@@ -70,11 +80,14 @@ describe.skipIf(!ADMIN_URL)(
       await drop();
     }, 90_000);
 
-    it("can reverse an unused installation and bring the five migrations back unchanged", () =>
+    it("can reverse an unused installation and bring them back unchanged with the journal on top", () =>
       inTx(db, async () => {
         const installed = await fingerprint(db);
 
-        for (const file of oldestFirst.toReversed()) {
+        for (const file of [
+          ...journalNewestFirst,
+          ...oldestFirst.toReversed(),
+        ]) {
           await db.query(down(file));
         }
 
@@ -106,7 +119,10 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        for (const file of oldestFirst) {
+        for (const file of [
+          ...oldestFirst,
+          ...journalNewestFirst.toReversed(),
+        ]) {
           await db.query(migrationBody(`supabase/migrations/${file}`));
         }
 
@@ -158,7 +174,10 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(`No rollback for ${name}`);
         }
 
-        for (const file of oldestFirst.toReversed()) {
+        for (const file of [
+          ...journalNewestFirst,
+          ...oldestFirst.toReversed(),
+        ]) {
           if (file === guarded) {
             break;
           }
