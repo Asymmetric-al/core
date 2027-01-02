@@ -15,6 +15,7 @@ import {
   countryRiskCalls,
   countryRiskIds,
   offerErasure,
+  openReviews,
   seedCountryRisk,
   workerState,
 } from "./country-risk-harness";
@@ -25,6 +26,7 @@ import {
   waitsOn,
 } from "../issue-2678/harness";
 import { copyOfDatabase } from "../shared/database-copy";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -135,6 +137,129 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(kept.rows).toEqual([]);
+    });
+
+    it("refuses a lowering when Security Clearance is revoked while it waits for the worker lock", async () => {
+      const two = countryRiskCalls(second, id);
+      const revoker = countryRiskCalls(observer, id);
+
+      await first.query("begin");
+      await first.query(
+        "select 1 from public.parties where id = $1 for update",
+        [id.pV],
+      );
+
+      await second.query("begin");
+
+      const waiting = two.ask(
+        two.people.admin,
+        two.lower(id.pV, "high_risk", "sensitive"),
+      );
+
+      await waitsOn(observer, waiter, await backendPid(first));
+
+      await observer.query("begin");
+      await revoker.must(
+        revoker.people.admin,
+        revoker.setRole("tenant_admin", false),
+      );
+      await observer.query("commit");
+
+      await first.query("commit");
+      const result = await waiting;
+      await second.query("commit");
+
+      expect(result).toMatchObject({ code: "42501" });
+      await expect(workerState(observer, id.pV)).resolves.toMatchObject({
+        level: "high_risk",
+      });
+
+      const consents = await observer.query(
+        "select 1 from private.worker_lowering_consents where tenant_id = $1 and party_id = $2",
+        [id.TA, id.pV],
+      );
+
+      expect(consents.rows).toEqual([]);
+    });
+
+    it("refuses a policy adoption when Security Clearance is revoked while it waits for the policy lock", async () => {
+      const one = countryRiskCalls(first, id);
+      const two = countryRiskCalls(second, id);
+      const revoker = countryRiskCalls(observer, id);
+
+      await first.query("begin");
+      await one.must(one.people.admin, one.setCountry(id.pMA, "QM"));
+
+      await second.query("begin");
+
+      const waiting = two.ask(
+        two.people.admin,
+        two.setPolicy([{ country_code: "QM", level: "restricted" }]),
+      );
+
+      await waitsOn(observer, waiter, await backendPid(first));
+
+      await observer.query("begin");
+      await revoker.must(
+        revoker.people.admin,
+        revoker.setRole("tenant_admin", false),
+      );
+      await observer.query("commit");
+
+      await first.query("commit");
+      const result = await waiting;
+      await second.query("commit");
+
+      expect(result).toMatchObject({ code: "42501" });
+
+      const versions = await observer.query(
+        "select 1 from private.country_risk_versions where tenant_id = $1",
+        [id.TA],
+      );
+
+      expect(versions.rows).toEqual([]);
+    });
+
+    it("refuses closing a review when Security Clearance is revoked while it waits for the policy lock", async () => {
+      const one = countryRiskCalls(first, id);
+      const two = countryRiskCalls(second, id);
+      const revoker = countryRiskCalls(observer, id);
+
+      await first.query("begin");
+      await one.must(
+        one.people.admin,
+        one.setPolicy([{ country_code: "QM", level: "restricted" }]),
+      );
+      await one.must(one.people.admin, one.setCountry(id.pMA, "QM"));
+      await one.must(one.people.admin, one.setCountry(id.pMA, "QN"));
+      await first.query("commit");
+
+      const reviewId = readText(
+        readColumn((await openReviews(observer, id.pMA))[0], "id"),
+      );
+
+      await first.query("begin");
+      await one.must(one.people.admin, one.setCountry(id.pM2, "QN"));
+
+      await second.query("begin");
+      const waiting = two.ask(two.people.admin, two.keep(reviewId));
+      await waitsOn(observer, waiter, await backendPid(first));
+
+      await observer.query("begin");
+      await revoker.must(
+        revoker.people.admin,
+        revoker.setRole("tenant_admin", false),
+      );
+      await observer.query("commit");
+
+      await first.query("commit");
+      const result = await waiting;
+      await second.query("commit");
+
+      expect(result).toMatchObject({ code: "42501" });
+      await expect(openReviews(observer, id.pMA)).resolves.toMatchObject([
+        { id: reviewId },
+      ]);
     });
   },
 );
