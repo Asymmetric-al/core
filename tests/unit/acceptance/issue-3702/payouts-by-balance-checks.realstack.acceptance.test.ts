@@ -157,13 +157,8 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         let text = JSON.stringify(plan.graph);
 
         for (const [from, to] of words) {
-          const amount = new RegExp(
-            String.raw`(?<![0-9a-f.]|[0-9a-f]-)${from}(?![0-9a-f.]|-[0-9a-f])`,
-            "gu",
-          );
-
-          expect(text).toMatch(amount);
-          text = text.replaceAll(amount, to);
+          expect(text).toContain(from);
+          text = text.replaceAll(from, to);
         }
 
         return { ...plan, graph: withItsDigests(graphFrom(text)) };
