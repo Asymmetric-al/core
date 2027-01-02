@@ -1,8 +1,9 @@
 -- AL-1218. The opening of Field Accounts tells nobody which worker a gift was for. Its
 -- text named the fund of a worker by ID, so the review answered that ID, and the digest
 -- of the text could confirm a guess. What was left out for workers is now one part for
--- each reason: how many, how much, and a digest of the gift lines. Funds that belong to
--- no worker are named as before.
+-- each reason (how many and how much), and each family carries one factsSha256 over its
+-- fact IDs and amounts rather than one digest per fund. Funds that belong to no worker
+-- still keep their counts and sums.
 --
 -- An opening that was prepared before this file and left out a gift to the fund of a
 -- worker has the earlier text. It no longer counts for a start (manifest_differs) until
@@ -89,7 +90,16 @@ BEGIN
          ), (
            SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                     'name', n.name,
-                    'facts', (SELECT pg_catalog.count(*) FROM facts AS f WHERE f.family = n.name))
+                    'facts', (SELECT pg_catalog.count(*) FROM facts AS f WHERE f.family = n.name),
+                    'factsSha256', (
+                      SELECT CASE WHEN pg_catalog.count(*) > 0 THEN
+                               pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+                                 pg_catalog.string_agg(
+                                   f.fact_id::TEXT || ' ' || COALESCE(f.amount_minor::TEXT, ''),
+                                   E'\n' ORDER BY f.fact_id), 'UTF8')), 'hex')
+                             END
+                        FROM facts AS f WHERE f.family = n.name
+                    ))
                   ORDER BY n.place)
              FROM pg_catalog.unnest(ARRAY[
                'gift_lines', 'staged_gifts', 'payments', 'payment_cases', 'monthly_payment_cases',
@@ -98,14 +108,10 @@ BEGIN
          ), (
            SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                     'family', d.family, 'disposition', d.disposition, 'reason', d.reason,
-                    'fundId', d.fund_id, 'facts', d.facts, 'amountMinor', d.amount_minor::TEXT,
-                    'factsSha256', d.facts_sha256)
+                    'fundId', d.fund_id, 'facts', d.facts, 'amountMinor', d.amount_minor::TEXT)
                   ORDER BY d.family COLLATE "C", d.reason COLLATE "C", d.fund_id), '[]'::JSONB)
              FROM (SELECT f.family, f.disposition, f.reason, f.fund_id,
-                          pg_catalog.count(*) AS facts, pg_catalog.sum(f.amount_minor) AS amount_minor,
-                          pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
-                            pg_catalog.string_agg(f.fact_id::TEXT || ' ' || f.amount_minor::TEXT, E'\n'
-                              ORDER BY f.fact_id), 'UTF8')), 'hex') AS facts_sha256
+                          pg_catalog.count(*) AS facts, pg_catalog.sum(f.amount_minor) AS amount_minor
                      FROM facts AS f GROUP BY f.family, f.disposition, f.reason, f.fund_id) AS d
          ), (
            SELECT pg_catalog.jsonb_build_object(

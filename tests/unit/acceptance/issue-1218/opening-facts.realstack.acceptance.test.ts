@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { addFund, addMissionary } from "../issue-1055/fund-mapping-harness";
+import { openAccount } from "../issue-1140/occurrences-harness";
 import { source } from "../issue-1144/support-sources-harness";
 import { ZONE } from "../issue-1184/expense-claim-harness";
 import { environment } from "../issue-1184/expense-program-harness";
@@ -32,6 +33,7 @@ import {
   FIRST_DAY,
   FIRST_INSTANT,
   LAST_SECOND_BEFORE,
+  faults,
   givingOrg,
   link,
   look,
@@ -39,6 +41,7 @@ import {
   oldPayment,
   oneWorld,
   posted,
+  prepared,
   startAt,
   tellAt,
 } from "./opening-harness";
@@ -314,6 +317,54 @@ describe.skipIf(!ADMIN_URL)("AL-1218 what Core holds from before", () => {
           );
         }
       }
+    }));
+
+  it("tells nobody which equal gift went to which stopped-link general fund, while still noticing a moved line", () =>
+    inWorld(async ({ early: org }) => {
+      const ben = await openAccount(db, org, "Ben", { first: false });
+      const one = await addFund(db, org.side, "First general");
+      const two = await addFund(db, org.side, "Second general");
+
+      await link(db, org, org.x, source("fund", one));
+      await link(db, org, ben, source("fund", two));
+      await link(db, org, null, source("fund", one, 1));
+      await link(db, org, null, source("fund", two, 1));
+
+      const ids = [randomUUID(), randomUUID(), randomUUID()];
+
+      const reviewWith = async (funds: readonly [string, string, string]) => {
+        await role(db, null);
+        await db.query("SAVEPOINT stopped_general");
+
+        for (const [index, fund] of funds.entries()) {
+          await posted(db, org, [{ id: ids[index], fund, amount: 500 }]);
+        }
+
+        const answer = await look(db, org);
+        await role(db, null);
+        await db.query("ROLLBACK TO SAVEPOINT stopped_general");
+
+        return answer;
+      };
+
+      const baseline = await reviewWith([one, two, one]);
+      expect(baseline).toMatchObject({ outcome: "reviewed" });
+
+      await expect(reviewWith([two, one, one])).resolves.toEqual(baseline);
+      await expect(reviewWith([one, one, two])).resolves.toEqual(baseline);
+
+      const neverLinked = await addFund(db, org.side, "Never linked general");
+
+      const movable = await posted(db, org, [
+        { fund: neverLinked, amount: 500 },
+      ]);
+
+      const manifest = await prepared(db, org);
+      await expect(faults(db, org, manifest)).resolves.toEqual([]);
+      await moveTo(db, org, movable, one);
+      await expect(faults(db, org, manifest)).resolves.toEqual([
+        "manifest_differs",
+      ]);
     }));
 
   it("leaves out money that was paid back before anyone posted it", () =>
