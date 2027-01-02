@@ -346,8 +346,13 @@ levels. Other resources and full lease lifecycle qualification remain open.
       the versioned limits, including the complete folder tree budget, the
       three sizes and every required result. Publication attempts record the
       serving build, application profile and database default, including
-      refusals and replays. Each release records the database version. Every production result still says "not
-      measured", so no size is supported and this task stays open.
+      refusals and replays. Each release records the database version.
+      Withdrawals, address repairs, large moves, uploads, folder changes, the
+      removal of old history, the picture purge and the protected health answer
+      also name their version (`docs/guides/operations/website-capacity.md`,
+      which lists what the three sizes still need and who can supply it). Every
+      production result still says "not measured", so no size is supported and
+      this task stays open.
 - [ ] 9.2 Add one exact Vercel Qualification Attachment covering public routes,
       staff/Preview functions, build/cache/transform behavior, Postgres
       connections, queues/retries, costs, overload and optional-work shedding.

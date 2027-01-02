@@ -31,6 +31,26 @@ describe("AL-2681 WP8d PR 1: host-resolved public organization-level funds reade
     ]);
   });
 
+  it("keeps every project in the public giving list while the limit for project names is broken", async () => {
+    const { listPublicOrganizationFundsForHost: list } = await loadWithLimits(
+      [["public.projectNameCharacters", 0]],
+      () =>
+        import("../../../../../packages/api/src/donate/public-organization-funds"),
+    );
+
+    const rpc = vi.fn<PublicOrganizationFundsRpc>(async () => ({
+      data: [
+        { id: FUND_1, name: "N".repeat(160), public_note: null },
+        { id: FUND_2, name: "N".repeat(161), public_note: null },
+      ],
+      error: null,
+    }));
+
+    await expect(list("give.example.test", () => rpc)).resolves.toEqual([
+      { id: FUND_1, name: "N".repeat(160), publicNote: null },
+    ]);
+  });
+
   it("returns only safe public display fields (id, name, publicNote) and strips unsafe control/bidi rows", async () => {
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () => ({
       data: [

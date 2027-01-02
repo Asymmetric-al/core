@@ -1,6 +1,6 @@
 import "server-only";
 
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { safeLimit } from "@asym/lib/cms/capacity-profile";
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import type { PublicSiteStanding } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
@@ -13,15 +13,15 @@ const destination = z.strictObject({
   generation: z.int().positive(),
   path: z
     .string()
-    .max(budgetLimit("page.addressCharacters") + 1)
+    .max(safeLimit("page.addressCharacters") + 1)
     .regex(/^\/[a-z0-9]+(?:[-/][a-z0-9]+)*$/)
     .refine((path) => {
       const parts = path.slice(1).split("/");
 
       return (
-        parts.length <= budgetLimit("page.addressParts") &&
+        parts.length <= safeLimit("page.addressParts") &&
         parts.every(
-          (part) => part.length <= budgetLimit("page.addressPartCharacters"),
+          (part) => part.length <= safeLimit("page.addressPartCharacters"),
         ) &&
         !isReservedPublicPageSlug(path)
       );

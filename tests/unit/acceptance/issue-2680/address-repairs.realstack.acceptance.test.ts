@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { Client } from "pg";
 import {
   afterAll,
@@ -1656,6 +1657,21 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
       await success(create());
       await success(withdraw(source, target.release));
       await expect(lookup("/source")).resolves.toEqual([{ path: "/target" }]);
+
+      const recorded = await db.query(
+        `select action, details->'database_profile' as profile from public.audit_logs
+          where tenant_id = $1 and action like any (array['site_address.%', 'site_release.withdrawn'])
+          order by action`,
+        [id.TA],
+      );
+
+      expect(recorded.rows).toEqual(
+        [
+          "site_address.repaired",
+          "site_address.replaced",
+          "site_release.withdrawn",
+        ].map((name) => ({ action: name, profile: CAPACITY_PROFILE.version })),
+      );
     },
   );
 

@@ -1,4 +1,8 @@
-import { budgetLimit, CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
+import {
+  budgetLimit,
+  CAPACITY_PROFILE,
+  safeLimit,
+} from "@asym/lib/cms/capacity-profile";
 import { createHash, randomUUID } from "node:crypto";
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { pictureRefusal } from "@asym/api/cms/media/picture-use";
@@ -208,7 +212,7 @@ const withdrawBodySchema = z
     docKind: z.enum(["page", "navigation"]),
     docId: uuid,
     locale: z.string().trim().min(1).max(32).optional(),
-    reason: z.string().min(1).max(budgetLimit("publish.reasonCharacters")),
+    reason: z.string().min(1).max(safeLimit("publish.reasonCharacters")),
     expectedReleaseId: uuid,
     replacementReleaseId: uuid.optional(),
   })

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -331,6 +332,7 @@ describe("migration health route", () => {
       expect(authed.status).toBe(200);
       expect(authed.body).toMatchObject({
         release: {
+          capacityProfile: CAPACITY_PROFILE.version,
           commit: "a".repeat(40),
           deploymentId: "dpl_runtime123",
           environment: "production",

@@ -534,20 +534,36 @@ INSERT INTO cms._pages_v (parent_id,version_tenant,version_site_id,version_famil
         `insert into cms.publish_capacity_audit (tenant,site_id,actor,attempt,page_id,phase,app_profile)
           values (gen_random_uuid()::text,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'started',1)`,
       ],
+      [
+        "library_folder_audit",
+        "20270102_000100_operation_capacity",
+        `with site as (
+          insert into cms.site_presentations (tenant) values (gen_random_uuid()::text) returning id, tenant
+        )
+        insert into cms.library_folder_audit (tenant,site_id,actor,command_key,action,app_profile)
+          select tenant, id, gen_random_uuid(), gen_random_uuid(), 'create', 4 from site`,
+      ],
+      [
+        "publish_capacity_audit",
+        "20270102_000100_operation_capacity",
+        `insert into cms.publish_capacity_audit (tenant,site_id,actor,attempt,page_id,phase,app_profile)
+          values (gen_random_uuid()::text,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'history_cleaned',4)`,
+      ],
     ] as const)(
-      "rolls back an unused migration and preserves evidence in %s after the first write",
+      "rolls back an unused migration and preserves evidence in %s after the first write of %s",
       async (table, migration, insert) => {
         const { migrations } =
           await import("../../../../apps/admin/src/migrations");
 
         const index = migrations.findIndex(({ name }) => name === migration);
         expect(index).toBeGreaterThan(0);
-        const db = clone(table);
+        const db = clone(`${table}_${index}`);
         expect(migratePayload(db.url, index).ok).toBe(true);
-        const before = catalog(db.url);
+        const before = captureFingerprint({ databaseUrl: db.url });
         expect(migratePayload(db.url, index + 1).ok).toBe(true);
         expect(migratePayload(db.url, "down").ok).toBe(true);
-        expect(catalog(db.url)).toEqual(before);
+        const after = captureFingerprint({ databaseUrl: db.url });
+        expect(diffFingerprints(before, after)).toMatchObject({ equal: true });
         expect(migratePayload(db.url, index + 1).ok).toBe(true);
         psql(db.url, insert, "cms_runtime");
         expect(migratePayload(db.url, "down").ok).toBe(false);

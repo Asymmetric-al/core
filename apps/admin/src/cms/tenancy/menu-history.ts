@@ -144,10 +144,16 @@ export const checkpointMenu: CollectionAfterChangeHook<{
       ]);
 
       if (releases && staff?.has(actor.userId)) {
-        await pruneMenuVersions(req.payload, scope, releases.protectedVersions);
+        await pruneMenuVersions(
+          req.payload,
+          scope,
+          releases.protectedVersions,
+          actor.userId,
+        );
       }
-    } catch {
+    } catch (error) {
       req.payload.logger.warn(
+        { err: error },
         "Menu history cleanup deferred until the next save.",
       );
     }

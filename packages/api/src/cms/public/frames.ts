@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { safeLimit } from "@asym/lib/cms/capacity-profile";
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { codePointCount } from "@asym/lib/cms/public-menu";
@@ -41,10 +41,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
 const DIRECTION = /\p{Bidi_Control}/gu;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
-const MAX_PARAGRAPHS = budgetLimit("public.updateParagraphs");
-const MAX_PARAGRAPH = budgetLimit("public.paragraphCharacters");
-const MAX_UPDATE_IMAGES = budgetLimit("public.updatePictures");
-const MAX_IMAGE_ALT = budgetLimit("public.pictureTextCharacters");
+const MAX_PARAGRAPHS = safeLimit("public.updateParagraphs");
+const MAX_PARAGRAPH = safeLimit("public.paragraphCharacters");
+const MAX_UPDATE_IMAGES = safeLimit("public.updatePictures");
+const MAX_IMAGE_ALT = safeLimit("public.pictureTextCharacters");
 
 const text = z.string().nullable();
 
@@ -54,7 +54,7 @@ const workerRow = z.object({
   name: text,
   tagline: text,
   story: text,
-  updates: z.array(z.json()).max(budgetLimit("public.workerUpdates")),
+  updates: z.array(z.json()).max(safeLimit("public.workerUpdates")),
 });
 
 const updateRow = z.object({
@@ -282,7 +282,7 @@ function updateOf(value: Json, position: number): PublicWorkerUpdate[] {
         position,
         title: shownText(
           update.data.title,
-          budgetLimit("public.updateTitleCharacters"),
+          safeLimit("public.updateTitleCharacters"),
         ),
         ...updateBody(update.data.content),
         createdAt: update.data.created_at,
@@ -352,8 +352,8 @@ export async function readPublicWorkerFrame(
     photoAssetId: isReleaseAssetId(row.photo_asset_id)
       ? row.photo_asset_id
       : null,
-    name: shownText(row.name, budgetLimit("public.workerNameCharacters")),
-    tagline: shownText(row.tagline, budgetLimit("public.taglineCharacters")),
+    name: shownText(row.name, safeLimit("public.workerNameCharacters")),
+    tagline: shownText(row.tagline, safeLimit("public.taglineCharacters")),
     story: row.story === null ? [] : paragraphsOf(row.story),
     updates: row.updates.flatMap(updateOf),
   };
@@ -378,7 +378,7 @@ export async function readPublicProjectFrame(
     return null;
   }
 
-  const name = shownText(row.name, budgetLimit("public.projectNameCharacters"));
+  const name = shownText(row.name, safeLimit("public.projectNameCharacters"));
 
   if (name === null) {
     return null;
@@ -389,7 +389,7 @@ export async function readPublicProjectFrame(
     name,
     publicNote: shownText(
       row.public_note,
-      budgetLimit("public.projectNoteCharacters"),
+      safeLimit("public.projectNoteCharacters"),
     ),
   };
 }

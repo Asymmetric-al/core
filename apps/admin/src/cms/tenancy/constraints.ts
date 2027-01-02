@@ -814,7 +814,7 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
       ),
       check(
         "publish_capacity_audit_phase_check",
-        sql`phase IN ('started', 'intent', 'published', 'replay', 'refused', 'unknown')`,
+        sql`phase IN ('started', 'intent', 'published', 'replay', 'refused', 'unknown', 'history_cleaned')`,
       ),
       check(
         "publish_capacity_audit_build_check",
@@ -854,6 +854,7 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
       consequenceDigest: text("consequence_digest"),
       revision: integer("revision"),
       position: bigserial("position", { mode: "bigint" }),
+      appProfile: integer("app_profile"),
       createdAt: timestamp("created_at", { withTimezone: true })
         .notNull()
         .defaultNow(),
@@ -887,6 +888,7 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
         "library_folder_audit_counts_check",
         sql`item_count >= 0 and child_folder_count >= 0`,
       ),
+      check("library_folder_audit_app_profile_check", sql`app_profile > 0`),
     ],
   );
 

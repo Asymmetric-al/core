@@ -589,3 +589,21 @@ test("applies each public text limit independently and counts whole characters",
   });
   await expect(showProject("Library!", "New site")).resolves.toBeNull();
 });
+
+test("keeps a live project page with its name while the limit for project names is broken", async () => {
+  const { readPublicProjectFrame: project } = await loadWithLimits(
+    [["public.projectNameCharacters", 0]],
+    () => import("../../src/cms/public/frames"),
+  );
+
+  const show = (name: string) => {
+    state.answer.data = [{ ...PROJECT_ROW, name }];
+
+    return project(HOST, "/p-ok", R1);
+  };
+
+  await expect(show("N".repeat(160))).resolves.toMatchObject({
+    name: "N".repeat(160),
+  });
+  await expect(show("N".repeat(161))).resolves.toBeNull();
+});

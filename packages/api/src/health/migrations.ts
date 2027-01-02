@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { resolveDeploymentEnvironment } from "@asym/env/target-env";
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { connection } from "next/server";
 import { z } from "zod";
 
@@ -82,6 +83,7 @@ export interface MigrationHealthDeps {
     environment: string;
     deploymentId?: string | null;
     serveUnderPaths?: boolean;
+    capacityProfile?: number;
   };
   /** The deployment's Protection Bypass for Automation secret, if any. */
   readBypassSecret: () => string | undefined;
@@ -167,6 +169,7 @@ const defaultDeps: Omit<MigrationHealthDeps, "getClient"> = {
     commit: process.env.VERCEL_GIT_COMMIT_SHA?.trim() || "unknown",
     serveUnderPaths: process.env.CORE_SERVE_UNDER_PATHS === "1",
     deploymentId: process.env.VERCEL_DEPLOYMENT_ID?.trim() || null,
+    capacityProfile: CAPACITY_PROFILE.version,
     environment: resolveDeploymentEnvironment({
       VERCEL_ENV: process.env.VERCEL_ENV,
       VERCEL_TARGET_ENV: process.env.VERCEL_TARGET_ENV,

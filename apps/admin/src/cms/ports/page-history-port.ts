@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { budgetLimit, CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
 import { z } from "zod";
 
@@ -139,6 +139,7 @@ export async function prunePageHistory(
   pool: PgQueryPool,
   scope: PageScope,
   protectedVersions: ReadonlySet<string>,
+  actorId: string,
 ) {
   await pool.query(
     `with ordinary as (
@@ -151,13 +152,19 @@ export async function prunePageHistory(
       ) ranked
       where (hidden or position>$7) and exists(select from ordinary where not hidden offset $6)
       order by hidden,position desc limit $8
+    ), removed as (
+      delete from cms._pages_v v using discard d where v.id=d.id and v.parent_id=$1
+        and v.version_tenant=$2 and v.version_site_id=$3 and v.latest is not true
+      returning v.id
     )
-    delete from cms._pages_v v using discard d where v.id=d.id and v.parent_id=$1
-      and v.version_tenant=$2 and v.version_site_id=$3 and v.latest is not true`,
+    insert into cms.publish_capacity_audit (tenant,site_id,actor,attempt,page_id,phase,app_profile)
+    select $2,$3,$9::uuid,gen_random_uuid(),$1,'history_cleaned',$10::integer where exists(select from removed)`,
     [
       ...pruningArgs(scope, protectedVersions),
       pruningLimit.parse(SERVICE_LIMITS.keepVersions),
       pruningLimit.parse(SERVICE_LIMITS.pruneVersions),
+      actorId,
+      CAPACITY_PROFILE.version,
     ],
   );
 }
@@ -424,6 +431,7 @@ export async function pruneMenuHistory(
   pool: PgQueryPool,
   scope: MenuScope,
   protectedSaves: ReadonlySet<string>,
+  actorId: string,
 ) {
   await pool.query(
     `with ordinary as (
@@ -437,9 +445,13 @@ export async function pruneMenuHistory(
     order by saved_at desc offset $7 limit $8
   ), counted as (
     select saved_at,events,sum(events) over(order by saved_at desc) as total from candidates
+  ), removed as (
+    delete from cms.menu_checkpoints c using counted d where c.menu_id=$1 and c.tenant=$2 and c.site_id=$3
+      and c.locale='en' and c.saved_at=d.saved_at and (d.total<=$8 or d.total=d.events)
+    returning c.id
   )
-  delete from cms.menu_checkpoints c using counted d where c.menu_id=$1 and c.tenant=$2 and c.site_id=$3
-    and c.locale='en' and c.saved_at=d.saved_at and (d.total<=$8 or d.total=d.events)`,
+  insert into cms.publish_capacity_audit (tenant,site_id,actor,attempt,navigation_id,phase,app_profile)
+  select $2,$3,$9::uuid,gen_random_uuid(),$1,'history_cleaned',$10::integer where exists(select from removed)`,
     [
       scope.menuId,
       scope.tenantId,
@@ -449,6 +461,8 @@ export async function pruneMenuHistory(
       pruningLimit.parse(SERVICE_LIMITS.pruneThreshold),
       pruningLimit.parse(SERVICE_LIMITS.keepVersions),
       pruningLimit.parse(SERVICE_LIMITS.pruneVersions),
+      actorId,
+      CAPACITY_PROFILE.version,
     ],
   );
 }

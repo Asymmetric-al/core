@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import type { JsonBodyObject } from "../../../apps/admin/lib/value-guards";
+import { loadWithLimits } from "../../fixtures/cms-capacity";
 import { pageVideo, prose } from "../../fixtures/existing-page-text";
 import {
   BasePayload,
@@ -2695,6 +2696,67 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       p_expected_release_id: PAGE_REL,
     });
   });
+
+  it.each(["page", "navigation"])(
+    "takes a %s offline with a reason of up to 500 characters while the limit for reasons is broken",
+    async (docKind) => {
+      const { createPublishEndpoints: create } = await loadWithLimits(
+        [["publish.reasonCharacters", 0]],
+        () => import("../../../apps/admin/src/cms/publish-endpoints"),
+      );
+
+      const { webStudioWithdrawEndpoint: withdraw } = create({
+        audit: mocks.audit,
+        open: mocks.open,
+        read: mocks.readPublishDocuments,
+        fulfil: mocks.fulfilSitePublish,
+        find: mocks.actorFind,
+      });
+
+      const send = async (reason: string) =>
+        await withdraw.handler(
+          await makeReq(
+            "https://admin.test/web-studio/api/web-studio/withdraw",
+            "POST",
+            {
+              siteId: SITE,
+              docKind,
+              docId: PAGE_DOC,
+              reason,
+              expectedReleaseId: PAGE_REL,
+            },
+          ),
+        );
+
+      await expect(send("r".repeat(501))).resolves.toHaveProperty(
+        "status",
+        400,
+      );
+      expect(mocks.rpc).not.toHaveBeenCalled();
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          head_id: randomUUID(),
+          withdrawn_release_id: PAGE_REL,
+          head_revision: 2,
+          status: "withdrawn",
+        },
+        error: null,
+      });
+
+      await expect(send("r".repeat(500))).resolves.toHaveProperty(
+        "status",
+        200,
+      );
+      expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+        "withdraw_site_release",
+        expect.objectContaining({
+          p_doc_kind: docKind,
+          p_reason: "r".repeat(500),
+        }),
+      );
+    },
+  );
 
   it("3b item 11: withdraw requires the live release the person confirmed, passes only that value to the command, and answers a newer release with 409", async () => {
     const send = async (body: {

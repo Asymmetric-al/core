@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { safeLimit } from "@asym/lib/cms/capacity-profile";
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { publicPageAncestorPaths } from "@asym/lib/cms/public-page";
@@ -20,7 +20,7 @@ const trailRowSchema = z.strictObject({
 
 const trailResultSchema = z
   .array(trailRowSchema)
-  .max(budgetLimit("page.addressParts") - 1);
+  .max(safeLimit("page.addressParts") - 1);
 
 export async function readPublicPageTrail(
   host: string,

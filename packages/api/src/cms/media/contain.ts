@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { safeLimit } from "@asym/lib/cms/capacity-profile";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -14,7 +14,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 const containMediaAssetBodySchema = z
   .object({
     assetId: z.guid().transform((value) => value.toLowerCase()),
-    reason: z.string().min(1).max(budgetLimit("picture.reasonCharacters")),
+    reason: z.string().min(1).max(safeLimit("picture.reasonCharacters")),
   })
   .strict();
 

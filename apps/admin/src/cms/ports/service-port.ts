@@ -1,4 +1,8 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import {
+  budgetLimit,
+  CAPACITY_PROFILE,
+  requireLimit,
+} from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
 import { APIError, Locked, NotFound } from "payload";
 import { z } from "zod";
@@ -1077,11 +1081,12 @@ export async function insertFolderAudit(
     insert into cms.library_folder_audit (
       tenant, site_id, locale, actor, command_key, action,
       folder_id, from_parent_id, to_parent_id,
-      item_count, child_folder_count, consequence_digest, revision
+      item_count, child_folder_count, consequence_digest, revision, app_profile
     ) values (
       ${entry.tenant}, ${entry.site}, 'en', ${entry.actor}, ${entry.commandKey}, ${entry.action},
       ${entry.folderId}, ${entry.fromParentId}, ${entry.toParentId},
-      ${entry.itemCount}, ${entry.childFolderCount}, ${entry.consequenceDigest}, ${entry.revision}
+      ${entry.itemCount}, ${entry.childFolderCount}, ${entry.consequenceDigest}, ${entry.revision},
+      ${CAPACITY_PROFILE.version}
     )`);
 }
 
@@ -1509,12 +1514,14 @@ export async function lockEditorDeparture(
   const key = leftEditorKey(req.user, document, call);
 
   if (leaving) {
-    const now = Date.now();
-    await req.payload.db.pool.query(
-      `DELETE FROM cms.payload_kv
-        WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
-      [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
-    );
+    if (LEFT_EDITOR_KEPT_MS > 0) {
+      await req.payload.db.pool.query(
+        `DELETE FROM cms.payload_kv
+          WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
+        [`${LEFT_EDITOR}%`, Date.now() - LEFT_EDITOR_KEPT_MS],
+      );
+    }
+
     await recordEditorCall(req, key, call, false);
   }
 
@@ -1899,6 +1906,7 @@ export async function lockDeletedDocument(
   req: PayloadRequest,
   document: EditedDraft,
 ) {
+  requireLimit("save.editLockSeconds");
   const { db } = await saveTransaction(req);
   await lockEditingRows(db, document);
 
@@ -1918,6 +1926,7 @@ export async function checkEditorLease(
   document: EditedDraft,
   savedAt: number,
 ) {
+  requireLimit("save.editLockSeconds");
   const { db } = await saveTransaction(req);
 
   if (!keepsTurns(document)) {
@@ -2024,12 +2033,13 @@ export async function prunePageVersions(
   payload: PublishPayloadStore,
   scope: PageScope,
   protectedVersions: ReadonlySet<string>,
+  actorId: string,
 ) {
   protectionCount.parse(protectedVersions.size);
   const pool = readPayloadPgPool(payload);
 
   if (pool) {
-    await prunePageHistory(pool, scope, protectedVersions);
+    await prunePageHistory(pool, scope, protectedVersions, actorId);
   }
 }
 
@@ -2061,12 +2071,13 @@ export async function pruneMenuVersions(
   payload: PublishPayloadStore,
   scope: MenuScope,
   protectedSaves: ReadonlySet<string>,
+  actorId: string,
 ) {
   protectionCount.parse(protectedSaves.size);
   const pool = readPayloadPgPool(payload);
 
   if (pool) {
-    await pruneMenuHistory(pool, scope, protectedSaves);
+    await pruneMenuHistory(pool, scope, protectedSaves, actorId);
   }
 }
 

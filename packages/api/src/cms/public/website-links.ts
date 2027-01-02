@@ -1,6 +1,6 @@
 import "server-only";
 
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { safeLimit } from "@asym/lib/cms/capacity-profile";
 import {
   coreHostText,
   isCoreDevelopmentHost,
@@ -19,7 +19,7 @@ import {
 } from "@asym/lib/cms/public-page";
 import { z } from "zod";
 
-const MAX_RETURN_LENGTH = budgetLimit("public.returnAddressCharacters");
+const MAX_RETURN_LENGTH = safeLimit("public.returnAddressCharacters");
 
 export const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

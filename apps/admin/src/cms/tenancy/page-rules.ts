@@ -1,4 +1,4 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { requireLimit } from "@asym/lib/cms/capacity-profile";
 import { Forbidden, Locked } from "payload";
 import { z } from "zod";
 
@@ -150,8 +150,6 @@ export const coerceRestoreAsDraft: CollectionBeforeValidateHook = ({
   return data;
 };
 
-const LOCK_SECONDS_DEFAULT = budgetLimit("save.editLockSeconds");
-
 function lockSeconds(req: PayloadRequest): number {
   const setting = req.payload.collections.pages?.config.lockDocuments;
 
@@ -163,7 +161,7 @@ function lockSeconds(req: PayloadRequest): number {
     return setting.duration;
   }
 
-  return LOCK_SECONDS_DEFAULT;
+  return requireLimit("save.editLockSeconds");
 }
 
 async function versionParent(

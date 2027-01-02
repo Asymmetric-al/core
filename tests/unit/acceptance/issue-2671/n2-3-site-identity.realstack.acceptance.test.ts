@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { Client } from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -926,6 +927,7 @@ describe.skipIf(!ADMIN_URL)(
             assignment_id: id.memAdminA,
             from: { name: "Alpha Primary", footer_credit: false },
             to: { name: "Alpha Missions", footer_credit: true },
+            database_profile: CAPACITY_PROFILE.version,
           },
         });
 

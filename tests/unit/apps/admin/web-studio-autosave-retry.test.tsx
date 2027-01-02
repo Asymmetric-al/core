@@ -147,6 +147,31 @@ describe("FR-88: when a retry is sent", () => {
     expect(network.saves).toHaveLength(10);
   });
 
+  it("keeps the words and the unanswered save, and repeats it only five times, while every save meets a server error", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(500);
+    await typeAndWait("My words");
+    await pass(30 * MINUTES);
+
+    const [first, ...repeats] = network.saves;
+    expect(repeats).toHaveLength(5);
+
+    for (const repeat of repeats) {
+      expect(repeat.headers.get(KEY)).toBe(first?.headers.get(KEY));
+      expect(repeat.bytes).toBe(first?.bytes);
+    }
+
+    expect(field("title").value).toBe("My words");
+    expect(asksBeforeUnload()).toBe(true);
+
+    network.otherwise = saved;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass(1000);
+    expect(titles().at(-1)).toBe("My words");
+    expect(state().autosave[0]).toBe("Saved");
+    expect(asksBeforeUnload()).toBe(false);
+  });
+
   it("keeps the keyboard on Try again while it tries, and gives it back once the text is saved", async () => {
     await openStudioEditor();
     network.otherwise = failed(503);

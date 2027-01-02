@@ -676,7 +676,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
        cross join unnest(array['saved','conflict']) event where n.id=$1`,
       [menu.id],
     );
-    await s.service.pruneMenuVersions(s.payload, scope, new Set());
+    await s.service.pruneMenuVersions(s.payload, scope, new Set(), ana.id);
 
     const { rows } = await s.admin.query<{ id: string }>(
       "select id from cms.menu_checkpoints where menu_id=$1 and cause='saved' order by saved_at desc",
@@ -1098,7 +1098,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     };
 
     await expect(pageNeedsPruning(s.payload, scope)).resolves.toBe(true);
-    await prunePageVersions(s.payload, scope, new Set());
+    await prunePageVersions(s.payload, scope, new Set(), ana.id);
     await expect(kept()).resolves.toEqual([
       "Save 1",
       "Save 2",
@@ -1107,7 +1107,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
       "Save 5",
       "Save 9",
     ]);
-    await prunePageVersions(s.payload, scope, new Set());
+    await prunePageVersions(s.payload, scope, new Set(), ana.id);
     await expect(kept()).resolves.toEqual(["Save 1", "Save 2", "Save 9"]);
     await expect(pageNeedsPruning(s.payload, scope)).resolves.toBe(false);
   });
@@ -1153,7 +1153,7 @@ describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
     await expect(needsPruning(protectedIds)).resolves.toBe(false);
     await addVersions(1);
     await expect(needsPruning(protectedIds)).resolves.toBe(true);
-    await s.service.prunePageVersions(s.payload, scope, protectedIds);
+    await s.service.prunePageVersions(s.payload, scope, protectedIds, ana.id);
 
     const kept = await s.admin.query<{ id: string; title: string }>(
       "select id, version_title as title from cms._pages_v where parent_id=$1",

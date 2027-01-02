@@ -372,8 +372,8 @@ Missionary and project pages stay outside folders.
 
 - **Data model:** Two hidden `cms` tables (`cms.library_folders` and
   `cms.library_placements`), one append-only privacy-safe audit log
-  (`cms.library_folder_audit`, holding only IDs, counts, and action names—never
-  folder labels), and `cms.save_receipts.result` for idempotent command replay.
+  (`cms.library_folder_audit`, holding only IDs, counts, action names and the
+  version of the limits—never folder labels), and `cms.save_receipts.result` for idempotent command replay.
   Payload’s built-in folder feature stays disabled in `4.0.0-beta.9`.
 - **Command boundary:** Every create, rename, folder move, item/bulk move
   (up to `folder.moveItems` items, all-or-none), removal preview, and safe

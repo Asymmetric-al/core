@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { loadWithLimits } from "../../../../fixtures/cms-capacity";
+
 import {
   mediaPurge,
   mediaPurgeHandler,
@@ -38,5 +40,18 @@ describe("media-purge Inngest function (AL-2679)", () => {
     await expect(mediaPurgeHandler(failingRunner)).rejects.toThrow(
       "media_purge_failed",
     );
+  });
+
+  it("starts no clean-up while the number of runs at a time is broken, and still loads", async () => {
+    const { mediaPurgeHandler: handler } = await loadWithLimits(
+      [["purge.parallelRuns", 0]],
+      () =>
+        import("../../../../../packages/api/src/workflows/functions/media-purge"),
+    );
+
+    const runner = vi.fn();
+
+    await expect(handler(runner)).rejects.toThrow("purge.parallelRuns");
+    expect(runner).not.toHaveBeenCalled();
   });
 });

@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import sharp from "sharp";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { offlineFetch } from "./offline-supabase";
+import { BROKEN_LIMITS, loadWithEveryLimit } from "../fixtures/cms-capacity";
 import { strictTableClient } from "../fixtures/strict-table-client";
 import { defined, entryAt } from "../fixtures/defined";
 import {
@@ -93,6 +95,12 @@ type MinistryUpload = {
   created_by: string;
 };
 
+type DonorAvatarUpload = {
+  tenant_id: string;
+  asset_id: string;
+  user_id: string;
+};
+
 type StoredObject = {
   bytes: Buffer;
   contentType: string;
@@ -118,6 +126,7 @@ interface MediaState {
   nextUpdateError: null | { message: string; code?: string };
   nextStreamBody: ReadableStream<Uint8Array> | null;
   ministryUploads: Map<string, MinistryUpload>;
+  donorAvatarUploads: DonorAvatarUpload[];
   rpcCalls: { fn: string; params: RpcParams }[];
   existsCalls: string[];
   headStatuses: Map<string, number>;
@@ -148,6 +157,7 @@ const fakeState: MediaState = {
   nextUpdateError: null,
   nextStreamBody: null,
   ministryUploads: new Map(),
+  donorAvatarUploads: [],
   rpcCalls: [],
   existsCalls: [],
   headStatuses: new Map(),
@@ -516,10 +526,10 @@ async function mediaTable(url: URL, request: Request) {
     await fakeState.onBeforeCasUpdate?.(id);
   }
 
-  const db = strictTableClient<AssetRow | MinistryUpload>({
+  const db = strictTableClient<AssetRow | MinistryUpload | DonorAvatarUpload>({
     media_assets: [...fakeState.rows.values()],
     ministry_media_uploads: [...fakeState.ministryUploads.values()],
-    donor_avatar_uploads: [],
+    donor_avatar_uploads: fakeState.donorAvatarUploads,
   });
 
   const query = db
@@ -984,6 +994,11 @@ describe("media-store custody and Sharp sanitization", () => {
 
     expect(fakeState.streamDownloadCalls).toEqual([]);
     expect(fakeState.uploadCalls).toEqual([]);
+    expect(
+      fakeState.rpcCalls
+        .filter((c) => c.params.p_action === "begin")
+        .map((c) => c.params.p_payload),
+    ).toEqual([{ capacityProfile: CAPACITY_PROFILE.version }]);
   });
 
   it("leaves cleanup to the owner when the source check returns a newer rejection", async () => {
@@ -2901,6 +2916,87 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
     await expect(
       finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
     ).resolves.toMatchObject({ id: own, status: "ready" });
+  });
+});
+
+describe.each(BROKEN_LIMITS)("while every limit is %s", (limit) => {
+  it("prepares the picture that a donor sends and shows it to visitors", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+    const tenantId = randomUUID();
+    const assetId = randomUUID();
+    const assignmentId = randomUUID();
+    const auth = makeAuth(tenantId);
+
+    const donor: AuthenticatedContext = {
+      ...auth,
+      role: "donor",
+      memberships: [
+        {
+          tenantId,
+          role: "donor",
+          isActive: true,
+          staffRole: null,
+          isTenantAdmin: false,
+        },
+      ],
+      assignment: {
+        userId: auth.userId,
+        tenantId,
+        assignmentId,
+        membershipRole: "donor",
+        revision: "1",
+        staffRole: null,
+        isTenantAdmin: false,
+      },
+    };
+
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantId }));
+    fakeState.objects.set(buildMediaStagingKey(tenantId, assetId), {
+      bytes: await createDirtyJpeg(640, 480),
+      contentType: "image/jpeg",
+      version: 1,
+    });
+    fakeState.donorAvatarUploads = [
+      { tenant_id: tenantId, asset_id: assetId, user_id: auth.userId },
+    ];
+
+    const { finalizeMediaUpload: finalize, readPublicMediaVariant: read } =
+      await loadWithEveryLimit(
+        limit,
+        () => import("../../src/storage/media-store"),
+      );
+
+    await expect(
+      finalize(donor, {
+        assetId,
+        lane: "donor_avatar",
+        signal: AbortSignal.timeout(4000),
+        sessionClient: {
+          rpc: async () => ({
+            data: [
+              {
+                id: assignmentId,
+                user_id: auth.userId,
+                tenant_id: tenantId,
+                role: "donor",
+                staff_role: null,
+                is_tenant_admin: false,
+                updated_at: "2026-01-01T00:00:00.000Z",
+              },
+            ],
+            error: null,
+          }),
+        },
+      }),
+    ).resolves.toMatchObject({ id: assetId, status: "ready" });
+
+    const { stream } = streamedRead(
+      await read(tenantId, { assetId, variant: "w320" }),
+    );
+
+    await expect(
+      sharp(await new Response(stream).arrayBuffer()).metadata(),
+    ).resolves.toMatchObject({ width: 320 });
   });
 });
 

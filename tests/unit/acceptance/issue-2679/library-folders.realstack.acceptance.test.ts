@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -834,6 +835,10 @@ describe("AL-1376 Content Library folders (real database proofs)", () => {
           ).rows;
 
           expect(auditRows).toHaveLength(1);
+          expect(auditRows[0]).toMatchObject({
+            action: "create",
+            app_profile: CAPACITY_PROFILE.version,
+          });
           expect(JSON.stringify(auditRows)).not.toContain(secretName);
 
           const receiptRows = (

@@ -62,6 +62,10 @@ export async function fetchSitePages({
   siteId: string;
   signal?: AbortSignal;
 }): Promise<SitePageSummary[]> {
+  if (MAX_BATCHES === 0) {
+    throw new Error("Couldn’t load the website’s pages.");
+  }
+
   const collected: SitePageSummary[] = [];
   let page = 1;
 

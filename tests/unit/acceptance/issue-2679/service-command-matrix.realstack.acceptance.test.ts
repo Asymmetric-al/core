@@ -1,6 +1,7 @@
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { newPublicForm } from "@asym/lib/cms/public-form";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
@@ -827,7 +828,26 @@ async function history() {
   const before = await historyRows();
 
   const prune = (target: typeof scope) =>
-    s.service.prunePageVersions(s.payload, target, new Set());
+    s.service.prunePageVersions(s.payload, target, new Set(), editor.id);
+
+  const cleanups = (document: string) =>
+    rows(
+      `select tenant, site_id, page_id, navigation_id, actor, phase, app_profile, database_profile, build
+         from cms.publish_capacity_audit where $1 in (page_id, navigation_id)`,
+      document,
+    );
+
+  const cleanup = {
+    tenant,
+    site_id: site,
+    page_id: id,
+    navigation_id: null,
+    actor: editor.id,
+    phase: "history_cleaned",
+    app_profile: CAPACITY_PROFILE.version,
+    database_profile: null,
+    build: null,
+  };
 
   await expect(s.service.pageNeedsPruning(s.payload, other)).resolves.toBe(
     false,
@@ -887,6 +907,7 @@ async function history() {
     },
   );
   await expect(historyRows()).resolves.toEqual(before);
+  await expect(cleanups(id)).resolves.toEqual([]);
   await prune(scope);
   await expect(historyRows()).resolves.toHaveLength(151);
   await prune(scope);
@@ -895,6 +916,7 @@ async function history() {
   expect(kept).toContainEqual(before.find((row) => row.latest === true));
   await prune(scope);
   await expect(historyRows()).resolves.toEqual(kept);
+  await expect(cleanups(id)).resolves.toEqual([cleanup, cleanup]);
   const menuSite = randomUUID();
   await s.site(tenant, menuSite);
   const stored = await s.navigation(tenant, menuSite);
@@ -922,12 +944,13 @@ async function history() {
   const protect = new Set([published]);
 
   const pruneMenu = () =>
-    s.service.pruneMenuVersions(s.payload, menuScope, protect);
+    s.service.pruneMenuVersions(s.payload, menuScope, protect, editor.id);
 
   await s.service.pruneMenuVersions(
     s.payload,
     { ...menuScope, siteId: away },
     protect,
+    editor.id,
   );
   await expect(menuRows()).resolves.toEqual(initial);
   await interrupt(
@@ -937,6 +960,7 @@ async function history() {
     },
   );
   await expect(menuRows()).resolves.toEqual(initial);
+  await expect(cleanups(stored.id)).resolves.toEqual([]);
 
   for (const count of [855, 657, 459, 309, 309]) {
     await pruneMenu();
@@ -947,6 +971,15 @@ async function history() {
       ...initial.slice(303 - count),
     ]);
   }
+
+  await expect(cleanups(stored.id)).resolves.toEqual(
+    Array.from({ length: 4 }, () => ({
+      ...cleanup,
+      site_id: menuSite,
+      page_id: null,
+      navigation_id: stored.id,
+    })),
+  );
 
   await expect(
     s.service.readMenuHistory(s.payload, menuScope),
