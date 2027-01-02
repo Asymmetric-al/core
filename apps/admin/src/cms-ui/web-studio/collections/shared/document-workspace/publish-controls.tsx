@@ -412,6 +412,7 @@ function ScopedPublishControls({
   const priorQuestion = useRef<Question | null>(null);
   const receiptRead = useRef<AbortController | null>(null);
   const submitting = useRef(false);
+  const asksForPage = useRef(false);
   const lifetime = useRef<AbortController | null>(null);
   const menuRead = useRef<AbortController | null>(null);
   const announce = useStatusAnnouncer();
@@ -511,12 +512,13 @@ function ScopedPublishControls({
       return;
     }
 
-    if (
+    asksForPage.current =
       saved.withdrawal &&
-      saved.replacementReleaseId &&
+      Boolean(saved.replacementReleaseId) &&
       result.status === 409 &&
-      result.code === "destination_changed"
-    ) {
+      result.code === "destination_changed";
+
+    if (asksForPage.current) {
       setReplacement(undefined);
     } else if (
       denied ||
@@ -573,6 +575,12 @@ function ScopedPublishControls({
 
   const focusRefusal = useCallback((node: HTMLDivElement | null) => {
     node?.focus();
+  }, []);
+
+  const focusWithdrawalRefusal = useCallback((node: HTMLDivElement | null) => {
+    if (!asksForPage.current) {
+      node?.focus();
+    }
   }, []);
 
   const focusRetry = useCallback(
@@ -1764,7 +1772,11 @@ function ScopedPublishControls({
               ) : null}
               {withdrawOpen ? retryNotice : null}
               {withdrawError ? (
-                <Alert variant="destructive" tabIndex={-1} ref={focusRefusal}>
+                <Alert
+                  variant="destructive"
+                  tabIndex={-1}
+                  ref={focusWithdrawalRefusal}
+                >
                   <AlertTitle>Withdrawal could not finish</AlertTitle>
                   <AlertDescription>{withdrawError}</AlertDescription>
                 </Alert>
