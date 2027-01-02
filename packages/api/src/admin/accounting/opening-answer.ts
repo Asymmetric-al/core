@@ -95,6 +95,17 @@ const disputePartSchema = z.union([
   }),
 ]);
 
+const atTheProcessorSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("not_read") }),
+  z.object({
+    state: z.literal("read"),
+    amount: z.number().int(),
+    undecided: z.number().int(),
+    onItsWay: z.number().int(),
+    payouts: z.number().int().nonnegative(),
+  }),
+]);
+
 export const openingReviewSchema = z.object({
   legalEntityId: z.string(),
   preparation: z.number().int().positive(),
@@ -153,6 +164,7 @@ export const openingReviewSchema = z.object({
       parts: z.array(disputePartSchema),
     }),
   ),
+  atTheProcessor: atTheProcessorSchema.nullable().default(null),
   version: z.number().int().positive(),
   versions: z.array(
     z.object({

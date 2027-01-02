@@ -5,7 +5,8 @@ import {
   releaseReviewAnswerSchema,
 } from "@asym/api/admin/accounting/releases-answer";
 import { costReviewAnswerSchema } from "@asym/api/admin/accounting/cost-releases-answer";
-import type { CostTreatment } from "@asym/api/admin/accounting/cost-releases-answer";
+import type { MonthTreatment } from "@asym/api/admin/accounting/evidence-review-answer";
+import { payoutReviewAnswerSchema } from "@asym/api/admin/accounting/payout-releases-answer";
 import { refundReviewAnswerSchema } from "@asym/api/admin/accounting/refund-releases-answer";
 import type { RefundChoice } from "@asym/api/admin/accounting/refund-releases-answer";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -125,22 +126,23 @@ export const refundReviewQueryKey = ({
     refunds,
   ] as const;
 
-export interface CostPlace {
-  legalEntityId: string;
+export interface EvidencePlace {
   monthStart: string | null;
   after: string | null;
-  treatment: CostTreatment | null;
+  treatment: MonthTreatment | null;
 }
 
-export const costReviewQueryKey = ({
-  legalEntityId,
-  monthStart,
-  after,
-  treatment,
-}: CostPlace) =>
+export interface EvidenceOf extends EvidencePlace {
+  legalEntityId: string;
+}
+
+export const evidenceReviewQueryKey = (
+  what: "costs" | "payouts",
+  { legalEntityId, monthStart, after, treatment }: EvidenceOf,
+) =>
   [
     ...RELEASES_QUERY_KEY,
-    "costs",
+    what,
     legalEntityId,
     monthStart,
     after,
@@ -150,8 +152,13 @@ export const costReviewQueryKey = ({
 const sending = (
   body:
     | RefundPlace
-    | CostPlace
-    | ((ReleaseAsked | RefundReleaseAsked | CostReleaseAsked) & {
+    | EvidenceOf
+    | ((
+        | ReleaseAsked
+        | RefundReleaseAsked
+        | CostReleaseAsked
+        | PayoutReleaseAsked
+      ) & {
         commandId: string;
       }),
   signal?: AbortSignal,
@@ -173,13 +180,24 @@ export function loadRefundReview(place: RefundPlace, signal?: AbortSignal) {
   );
 }
 
-export function loadCostReview(place: CostPlace, signal?: AbortSignal) {
+export function loadCostReview(place: EvidenceOf, signal?: AbortSignal) {
   return readRoute(
     () => ownApiFetch(`${ROUTE}/costs/review`, sending(place, signal)),
     costReviewAnswerSchema,
     {
       refused: "The fees to release couldn’t be read.",
       unread: "The fees to release couldn’t be read.",
+    },
+  );
+}
+
+export function loadPayoutReview(place: EvidenceOf, signal?: AbortSignal) {
+  return readRoute(
+    () => ownApiFetch(`${ROUTE}/payouts/review`, sending(place, signal)),
+    payoutReviewAnswerSchema,
+    {
+      refused: "The payouts to release couldn’t be read.",
+      unread: "The payouts to release couldn’t be read.",
     },
   );
 }
@@ -200,7 +218,27 @@ export interface RefundReleaseAsked extends Reviewed {
 
 export interface CostReleaseAsked extends Reviewed {
   costIds: string[];
-  treatment: CostTreatment | null;
+  treatment: MonthTreatment | null;
+}
+
+export interface PayoutReleaseAsked extends Reviewed {
+  factIds: string[];
+  treatment: MonthTreatment | null;
+}
+
+export async function createPayoutRelease(
+  body: PayoutReleaseAsked,
+  commandId: string,
+) {
+  await writeRoute(
+    () => ownApiFetch(`${ROUTE}/payouts`, sending({ ...body, commandId })),
+    releaseCreatedSchema,
+    {
+      refused: "Nothing was released or posted.",
+      unknown:
+        "We couldn’t tell whether the payouts were released and posted. You can try again: they won’t be posted twice.",
+    },
+  );
 }
 
 export async function createCostRelease(

@@ -70,6 +70,7 @@ const ENTRY_DETAIL: EntryDetail = {
     returnsEntryId: null,
     dispute: null,
     cost: null,
+    payout: null,
     dates: null,
     contributionId: CONTRIBUTION,
     releaseId: "77777777-7777-4777-8777-777777777777",
@@ -689,7 +690,12 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
   });
 
   it("distinguishes an earlier report without a fee count from a report with no fees waiting", async () => {
-    const { feesNotReleased: _fees, ...earlier } = GAPS;
+    const {
+      feesNotReleased: _fees,
+      payoutsNotReleased: _payouts,
+      ...earlier
+    } = GAPS;
+
     answers.gaps = json({ gaps: earlier });
     const view = show();
     await view.findByText(
@@ -707,6 +713,24 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     ).toBeNull();
   });
 
+  it("distinguishes a missing payout count from a report with no payouts waiting", async () => {
+    const { payoutsNotReleased: _payouts, ...earlier } = GAPS;
+    answers.gaps = json({ gaps: earlier });
+    const view = show();
+    await view.findByText(
+      "This report doesn’t say how many payouts are waiting.",
+    );
+    expect(view.getByText(/^2 processing fees aren’t released/u)).toBeTruthy();
+
+    cleanup();
+    client.clear();
+    answers.gaps = json({ gaps: { ...GAPS, payoutsNotReleased: 0 } });
+    const current = show();
+    await current.findByText(/^3 gifts aren’t released/u);
+    expect(current.queryByText(/how many payouts are waiting/u)).toBeNull();
+    expect(current.queryByText(/payouts aren’t fully released/u)).toBeNull();
+  });
+
   it("lists what Asym knows to be missing, and never claims to be complete", async () => {
     const view = show();
 
@@ -721,6 +745,7 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
       /^1 gift can’t be decided under “Donor terms”\. Your staff changed how it is split, or Asym can’t tell which terms it was given under/u,
       /^Shared costs of 1 month aren’t divided yet/u,
       /^2 processing fees aren’t released to these books yet/u,
+      /^3 payouts aren’t fully released to these books yet/u,
       /which place counts for activity abroad/u,
       /can’t know about anything nobody recorded/u,
     ]) {
