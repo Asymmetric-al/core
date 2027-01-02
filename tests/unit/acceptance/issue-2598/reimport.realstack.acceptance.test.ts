@@ -730,6 +730,37 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("names for somebody whom the file leaves archived only what the row asks for that staff matched to them", async () => {
+        const world = await makeWorld();
+        const { s, file } = await importsAgain(world);
+        const own = world.assignmentOf(world.A);
+        const email = "ana@example.org";
+        const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);
+        await file.alsoBind({ sourceId: "D-9" });
+        await file.alsoBind({
+          sourceId: "D-9",
+          bindingRole: "contact",
+          target: { kind: "person", id: ben },
+        });
+        s.crm.archive(ana, "import_reversal");
+
+        const { id } = await file.plan([
+          ANA,
+          { ...ANA, email, donor: "D-9", no_mail: "yes" },
+          { first_name: ANA.first_name, email, no_contact: "yes" },
+        ]);
+
+        await file.decide(id, "leave_out");
+        saved(await file.decideOne(id, 3, "use_match", ana));
+
+        await expect(ask(own, id, [ana], 1, [3, 4])).resolves.toMatchObject({
+          data: {
+            rows: [{ row: 4, restrictions: ["no_contact", "no_mail"] }],
+            people: [{ record_id: ana, restrictions: ["no_mail"] }],
+          },
+        });
+      });
+
       it("names nobody for a row that adds somebody instead", async () => {
         const { file } = await importsAgain(await makeWorld());
         const dora = file.inAsym.know("Dora");
