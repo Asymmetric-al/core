@@ -118,8 +118,8 @@ import {
 } from "../../../shell/web-studio-document-create";
 import {
   loadedSaveKey,
+  useIsDocumentHeld,
   useLoadedSave,
-  useLoadedSaveOf,
   useStaleDocument,
 } from "../../../shell/web-studio-loaded-save";
 import {
@@ -1316,12 +1316,12 @@ function NativeCollectionEditor({
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
 
-  const isHeld =
-    useLoadedSaveOf(
-      documentId && isSaveCheckedCollection(studioCollection)
-        ? loadedSaveKey(studioCollection, documentId)
-        : null,
-    )?.isHeld ?? otherEditor !== null;
+  const isHeld = useIsDocumentHeld(
+    documentId && isSaveCheckedCollection(studioCollection)
+      ? loadedSaveKey(studioCollection, documentId)
+      : null,
+    otherEditor,
+  );
 
   useLayoutEffect(() => {
     if (studioCollection !== "media" && isCreateForm(id) && documentId) {

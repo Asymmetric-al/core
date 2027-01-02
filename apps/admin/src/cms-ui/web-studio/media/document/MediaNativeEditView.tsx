@@ -14,6 +14,10 @@ import { NativeCollectionEditView } from "../../collections/shared/document-work
 import { PicturePanel } from "../PicturePanel";
 import { useRouter } from "../../routing";
 import {
+  loadedSaveKey,
+  useIsDocumentHeld,
+} from "../../shell/web-studio-loaded-save";
+import {
   MediaContainButton,
   MediaDeleteButton,
 } from "../media-library-controls";
@@ -35,6 +39,11 @@ export function MediaNativeEditView({
   const { user } = useAuth();
   const { id, data, docPermissions } = useDocumentInfo();
   const router = useRouter();
+
+  const isHeld = useIsDocumentHeld(
+    isString(id) ? loadedSaveKey("media", id) : null,
+    props.otherEditor,
+  );
 
   const alt =
     isPlainObject(data) && "alt" in data && isString(data.alt)
@@ -86,6 +95,7 @@ export function MediaNativeEditView({
               id={id}
               label={label}
               fileDeleted={deleted}
+              isHeld={isHeld}
               onFileDeleted={() => setConfirmed({ id, status: "deleted" })}
               onDeleted={() =>
                 router.push(getWebStudioCollectionConfig("media").listPath)

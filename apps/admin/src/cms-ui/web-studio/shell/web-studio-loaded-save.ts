@@ -471,6 +471,13 @@ export function useLoadedSaveOf(key: string | null): LoadedSave | null {
   );
 }
 
+export function useIsDocumentHeld(
+  key: string | null,
+  otherEditor: Editing | null = null,
+): boolean {
+  return useLoadedSaveOf(key)?.isHeld ?? otherEditor !== null;
+}
+
 export function useLoadedSave(
   collection: SaveCheckedCollection | null,
   id: string | null,

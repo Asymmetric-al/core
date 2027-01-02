@@ -40,13 +40,14 @@ import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/we
 import { EDITING_PATH } from "../../../../apps/admin/src/cms/editor-calls";
 import { withOwnEditor } from "../../../../apps/admin/src/cms/own-editor";
 import { CreateRetryEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/CreateRetryEditView";
-import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
+import { MediaNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView";
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
 import { VersionsLoadedSave } from "../../../../apps/admin/src/cms-ui/web-studio/shell/versions-loaded-save";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
 import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   PathnameContext,
   SearchParamsContext,
@@ -306,6 +307,7 @@ export const savedAs =
     saved({ ...save, body: change(save.body) });
 
 const preferenceSchema = z.object({ value: z.json() });
+const askedPictures = z.object({ assetIds: z.array(z.string()) });
 
 type StoredValue = z.infer<typeof preferenceSchema>["value"];
 
@@ -431,6 +433,29 @@ function studioNetwork() {
         }
 
         return Response.json({ value: preferences.get(preference) ?? null });
+      }
+
+      if (pathname.endsWith("/web-studio/media/answers")) {
+        const { assetIds } = askedPictures.parse(
+          await new Request(
+            request ?? new URL(pathname, window.location.href),
+            init,
+          ).json(),
+        );
+
+        return Response.json(
+          assetIds.map((assetId) => ({
+            assetId,
+            lastDay: null,
+            reason: "unanswered",
+            revision: 0,
+            safety: null,
+            siteId: SITE,
+            source: null,
+            state: "needs_review",
+            website: "Harbor Light",
+          })),
+        );
       }
 
       if (pathname.endsWith("/web-studio/heads")) {
@@ -567,6 +592,13 @@ export const router = {
   replace: vi.fn(),
 };
 
+const appRouter = {
+  ...router,
+  bfcacheId: "studio",
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+};
+
 function StudioLink({
   children,
   href,
@@ -590,7 +622,11 @@ function Adapter({ children }: { children: ReactNode }) {
         searchParams,
       }}
     >
-      <SearchParamsContext value={searchParams}>{children}</SearchParamsContext>
+      <AppRouterContext value={appRouter}>
+        <SearchParamsContext value={searchParams}>
+          {children}
+        </SearchParamsContext>
+      </AppRouterContext>
     </RouterAdapterContext>
   );
 }
@@ -695,17 +731,13 @@ export function sessionDeadlines() {
   };
 }
 
-function MediaEditView(props: ComponentProps<typeof PagesNativeEditView>) {
-  return <NativeCollectionEditView {...props} studioCollection="media" />;
-}
-
 function FormEditView(props: ComponentProps<typeof PagesNativeEditView>) {
   return <CreateRetryEditView {...props} collection="forms" />;
 }
 
 const EDIT_VIEWS = {
   forms: FormEditView,
-  media: MediaEditView,
+  media: MediaNativeEditView,
   navigation: NavigationNativeEditView,
   pages: PagesNativeEditView,
 } as const;

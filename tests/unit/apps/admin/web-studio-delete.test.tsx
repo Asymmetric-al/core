@@ -46,11 +46,12 @@ const NEWER =
   "A newer version was saved. Compare or copy your changes, then reload.";
 
 let editing: EditingServer;
+let network: ReturnType<typeof connectEditing>["network"];
 
 beforeAll(installPopovers);
 
 beforeEach(() => {
-  ({ editing } = connectEditing());
+  ({ editing, network } = connectEditing());
   router.push.mockClear();
 });
 
@@ -297,5 +298,63 @@ describe("Delete while I can only read", () => {
     expect(deletes("pages").map(({ url }) => url)).toEqual([
       `/web-studio/api/pages/${OTHER}`,
     ]);
+  });
+});
+
+const imageDelete = () =>
+  screen.getByRole("button", { hidden: true, name: "Delete image" });
+
+const imageWindow = () =>
+  screen.queryByRole("alertdialog", { name: "Delete this image?" });
+
+describe("the image's own way to delete it", () => {
+  it("is off while I can only read, from the first moment", async () => {
+    await openDocument("media", { before: () => river("media").types() });
+    expect(imageDelete().getAttribute("aria-disabled")).toBe("true");
+    await press(imageDelete());
+    await pass(1000);
+    expect(imageWindow()).toBeNull();
+    expect(imageDelete().getAttribute("aria-disabled")).toBe("true");
+
+    await press(button("Take over editing"));
+    await pass(2000);
+    expect(notices()).toEqual([]);
+    expect(imageDelete().getAttribute("aria-disabled")).not.toBe("true");
+    await press(imageDelete());
+    expect(imageWindow()).not.toBeNull();
+  });
+
+  it("closes its window for good when somebody takes the image over", async () => {
+    await typeWords("media");
+    await press(imageDelete());
+    expect(imageWindow()).not.toBeNull();
+    river("media").takesOver();
+    comeBackToTab();
+    await pass(1500);
+    expect(imageWindow()).toBeNull();
+    expect(noticeText()).toContain(KEPT);
+
+    await press(button("Take over editing"));
+    await pass(2000);
+    expect(notices()).toEqual([]);
+    expect(imageWindow()).toBeNull();
+    expect(asksBeforeUnload()).toBe(true);
+  });
+
+  it("leaves my words unsaved when it fails", async () => {
+    network.session = (pathname) =>
+      pathname.endsWith("/api/cms/media/delete") ? serverError() : null;
+    await typeWords("media");
+    await press(imageDelete());
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(1000);
+    expect(imageWindow()?.textContent).toContain(
+      "Image deletion could not finish",
+    );
+    await press(screen.getByRole("button", { name: "Cancel" }));
+    await pass(500);
+    expect(asksBeforeUnload()).toBe(true);
+    await save("media");
+    expect(stored("media")).toBe("My words");
   });
 });

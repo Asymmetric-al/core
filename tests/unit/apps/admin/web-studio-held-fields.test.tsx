@@ -361,7 +361,7 @@ const STILL_USABLE: Record<EditedCollection, string[]> = {
     "Copy Field",
     "Toggle block",
     "Collapse",
-    "Try again",
+    "Answer the questions",
     "Collapse All: Images",
     "Show All: Images",
     "Collapse All: Cards",

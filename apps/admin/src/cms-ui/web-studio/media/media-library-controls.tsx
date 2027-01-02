@@ -846,6 +846,7 @@ export function MediaDeleteButton({
   onDeleted,
   onFileDeleted,
   fileDeleted = false,
+  isHeld = false,
   remove = deleteMediaFile,
 }: {
   remove?: typeof deleteMediaFile;
@@ -854,11 +855,16 @@ export function MediaDeleteButton({
   onDeleted: () => void;
   onFileDeleted?: () => void;
   fileDeleted?: boolean;
+  isHeld?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const refusal = useRefusalFocus<HTMLDivElement>(failure, busy);
+
+  if (isHeld && open && !busy && !failure) {
+    setOpen(false);
+  }
 
   const confirm = async () => {
     setBusy(true);
@@ -902,7 +908,12 @@ export function MediaDeleteButton({
     >
       <AlertDialogTrigger
         render={
-          <Button variant="destructive" size="sm">
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={isHeld}
+            focusableWhenDisabled
+          >
             <Trash2 aria-hidden="true" />
             {fileDeleted ? "Finish deletion" : "Delete image"}
           </Button>
@@ -929,7 +940,7 @@ export function MediaDeleteButton({
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <Button
             variant="destructive"
-            disabled={busy}
+            disabled={busy || isHeld}
             onClick={() => {
               runDetached(confirm());
             }}

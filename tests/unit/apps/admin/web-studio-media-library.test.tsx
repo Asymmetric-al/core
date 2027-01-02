@@ -25,6 +25,7 @@ import type {
   registerUploadedMedia,
   deleteMediaFile,
   readUploads,
+  MediaDeleteOutcome,
   RecoveryEntry,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
 
@@ -1351,6 +1352,41 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
       expect.stringContaining("Forbidden"),
     );
     expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it("still says why a delete failed when somebody has taken the image over since", async () => {
+    const answer = Promise.withResolvers<MediaDeleteOutcome>();
+    adapter.remove.mockReturnValueOnce(answer.promise);
+
+    const control = (isHeld: boolean) => (
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        isHeld={isHeld}
+        label="A new well"
+        onDeleted={vi.fn<() => void>()}
+      />
+    );
+
+    const { rerender } = render(control(false));
+    fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    rerender(control(true));
+    answer.resolve({ ok: false, message: "Forbidden" });
+    await expect(
+      within(screen.getByRole("alertdialog")).findByRole("alert"),
+    ).resolves.toHaveProperty(
+      "textContent",
+      expect.stringContaining("Forbidden"),
+    );
+    expect(
+      screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled"),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(adapter.remove).toHaveBeenCalledOnce();
   });
 });
 

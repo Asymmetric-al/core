@@ -91,7 +91,9 @@ describe("opening what somebody else is editing", () => {
     heard.disconnect();
     expect(noticeText()).toBe(`${sentence(collection)}Take over editing`);
     expect(
-      heard.messages.filter((message) => !message.startsWith("Folders")),
+      heard.messages.filter(
+        (message) => !/^(Folders|Checking this picture)/.test(message),
+      ),
     ).toEqual([spoken(collection)]);
     expect(field(KIND[collection].text).value).toBe(
       `The ${KIND[collection].text}`,
