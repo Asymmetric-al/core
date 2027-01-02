@@ -9,11 +9,13 @@ import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import {
-  costReviewQueryKey,
   createCostRelease,
+  createPayoutRelease,
   createRefundRelease,
   createRelease,
+  evidenceReviewQueryKey,
   loadCostReview,
+  loadPayoutReview,
   loadRefundReview,
   loadReleaseReview,
   loadReleases,
@@ -28,7 +30,7 @@ import type {
   ReleaseSummary,
 } from "@asym/api/admin/accounting/releases-answer";
 import type {
-  CostPlace,
+  EvidenceOf,
   RefundPlace,
   Reviewed,
   ReviewPlace,
@@ -107,10 +109,23 @@ export function useRefundReview(place: RefundPlace) {
   );
 }
 
-export function useCostReview(place: CostPlace) {
+export function useCostReview(place: EvidenceOf) {
   const reading = useQuery({
-    queryKey: costReviewQueryKey(place),
+    queryKey: evidenceReviewQueryKey("costs", place),
     queryFn: ({ signal }) => loadCostReview(place, signal),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  return useCheckedAnswer(place.legalEntityId, reading, () =>
+    runDetached(reading.refetch()),
+  );
+}
+
+export function usePayoutReview(place: EvidenceOf) {
+  const reading = useQuery({
+    queryKey: evidenceReviewQueryKey("payouts", place),
+    queryFn: ({ signal }) => loadPayoutReview(place, signal),
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -150,7 +165,7 @@ export function useReleaseList(legalEntityId: string) {
 
 const rulesFor = <Asked extends Reviewed>(
   legalEntityId: string,
-  what: "gifts" | "refunds and disputes" | "fees",
+  what: "gifts" | "refunds and disputes" | "fees" | "payouts",
   send: (change: Asked, commandId: string) => Promise<void>,
 ): ChangeRules<Asked, readonly ReleaseSummary[]> => ({
   send,
@@ -237,6 +252,19 @@ export const useCostRelease = (
 ) =>
   useReleaseOf(
     rulesFor(legalEntityId, "fees", createCostRelease),
+    releases,
+    heading,
+    close,
+  );
+
+export const usePayoutRelease = (
+  legalEntityId: string,
+  releases: readonly ReleaseSummary[],
+  heading: RefObject<HTMLHeadingElement | null>,
+  close: () => void,
+) =>
+  useReleaseOf(
+    rulesFor(legalEntityId, "payouts", createPayoutRelease),
     releases,
     heading,
     close,

@@ -594,7 +594,7 @@ describe.skipIf(!ADMIN_URL)("Large page moves", () => {
 
       const migration = (prefix: string) =>
         readFileSync(
-          `supabase/migrations/${prefix}20270357366917_al1354_large_moves.sql`,
+          `supabase/migrations/${prefix}20270357366923_al1354_large_moves.sql`,
           "utf-8",
         ).replaceAll(/^(BEGIN|COMMIT);$/gm, "");
 
