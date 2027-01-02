@@ -36,7 +36,7 @@ Follow this order. Each step is a POST from an authenticated operations session 
 3. Detach the name from **all** Core Vercel projects (donor, admin and missionary), not only the project that served it. A future provider read-back port must confirm that the name is absent from every Core project.
 4. Release the fenced claim with `/api/operator/domains/release`. Core reads DNS again and refuses if any name or address in the chain belongs to Core or Vercel, if the CNAME records loop or run past ten hops, or if a lookup fails.
 
-Step 4 always answers `HOSTING_REMOVAL_UNCONFIRMED` today, because Core has no provider read-back port and an operator's own record is not proof. Leave the name fenced. A DNS proxy can hide Vercel behind its own addresses, so confirm the proxy's origin in step 2.
+Step 4 never succeeds today. The DNS refusals come first. When DNS passes, the hosting check answers `HOSTING_REMOVAL_UNCONFIRMED`, because Core has no provider read-back port and an operator's own record is not proof. Leave the name fenced. A DNS proxy can hide Vercel behind its own addresses, so confirm the proxy's origin in step 2.
 
 The networks that step 4 checks are in `packages/api/src/domains/release-dns-check.ts`. They are every block that ARIN registered to Vercel (`VERCEL-01` to `VERCEL-14`, organization `ZEITI`) on 2 January 2027, and `76.223.126.88`, which `vercel-dns-0.com` names answered with that day. Compare them with [the ARIN list](https://whois.arin.net/rest/org/ZEITI/nets) before you release a name, and add any new block to the file first.
 

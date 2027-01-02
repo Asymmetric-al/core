@@ -225,6 +225,44 @@ test.each([
   expect(rpc).not.toHaveBeenCalled();
 });
 
+test("holds a name when only the second of two aliases leads to the provider", async () => {
+  const { answer, rpc } = release(
+    { ...NONE, cname: ["neutral.example.net", "alias.example.net"] },
+    {
+      names: {
+        "neutral.example.net": { ...NONE, a: ["203.0.113.10"] },
+        "alias.example.net": cname("core-donor.vercel.app"),
+      },
+    },
+  );
+
+  await expect(answer).resolves.toMatchObject({
+    status: 409,
+    code: "DNS_STILL_POINTING",
+  });
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test("reads an alias to a neutral host with no records as not pointing", async () => {
+  const { answer, rpc } = release(cname("gone.example.net"));
+
+  await expect(answer).resolves.toMatchObject({ ok: true });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith(
+    "release_fenced_site_domain",
+    expect.objectContaining({
+      p_evidence: {
+        dns: {
+          result: "not_pointing",
+          a: [],
+          aaaa: [],
+          cname: ["gone.example.net"],
+        },
+        hosting: { kind: "not_attached", expected_project: "donor" },
+      },
+    }),
+  );
+});
+
 const longChain = (hops: number) =>
   Object.fromEntries(
     Array.from({ length: hops }, (_, index) => [
@@ -309,6 +347,64 @@ test.each(["ESERVFAIL", "ETIMEOUT", "EREFUSED"])(
             return name === "alias.example.org"
               ? await Promise.reject(Object.assign(new Error(code), { code }))
               : await missing();
+          },
+        }),
+        projectReadback: {
+          readAttachment: async () => ({ kind: "not_attached" }),
+        },
+      },
+    });
+
+    await expect(answer).resolves.toMatchObject({
+      status: 503,
+      code: "DNS_LOOKUP_FAILED",
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["A", "AAAA"])(
+  "holds a name when the %s lookup of an alias in the middle of the chain fails",
+  async (failing) => {
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+
+    const missing = async () => {
+      throw Object.assign(new Error("ENODATA"), { code: "ENODATA" });
+    };
+
+    const lookup = (type: string) => async (name: string) => {
+      if (name === "middle.example.org" && type === failing) {
+        throw Object.assign(new Error("ESERVFAIL"), { code: "ESERVFAIL" });
+      }
+
+      return name === "cname.vercel-dns.com" && type === "A"
+        ? ["76.76.21.21"]
+        : await missing();
+    };
+
+    const aliases = new Map([
+      ["site.example.org", "middle.example.org"],
+      ["middle.example.org", "end.example.org"],
+    ]);
+
+    const answer = releaseFencedDomain({
+      client: { rpc },
+      tenantId: "00000000-0000-4000-8000-0000000000a1",
+      domain: {
+        host: "site.example.org",
+        generation: 4,
+        expected_project: "donor",
+        state: "fenced",
+      },
+      reason: "Gone",
+      ports: {
+        dns: createNodeDnsPort({
+          resolve4: lookup("A"),
+          resolve6: lookup("AAAA"),
+          resolveCname: async (name) => {
+            const target = aliases.get(name);
+
+            return target ? [target] : await missing();
           },
         }),
         projectReadback: {

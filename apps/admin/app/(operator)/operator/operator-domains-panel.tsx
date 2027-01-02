@@ -22,6 +22,14 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import {
+  Select,
+  SelectContent,
+  SelectControlLabel,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@asym/ui/components/shadcn/select";
 import { useId, useRef, useState } from "react";
 
 import {
@@ -45,7 +53,8 @@ import {
 } from "@/features/mission-control/use-reread-after-unknown";
 import { runDetached } from "@/lib/detached";
 
-const START = "start";
+const START_FIRST = "start";
+const START_SUCCESSOR = "start:successor";
 
 const INCOMPLETE_ID = "Enter the complete organization ID.";
 
@@ -66,7 +75,32 @@ function unknownTitle(thing: string) {
     return "The check may have been recorded";
   }
 
-  return "The first challenge may have been started";
+  return thing === START_SUCCESSOR
+    ? "The challenge may have been started"
+    : "The first challenge may have been started";
+}
+
+function readStartableSites(state: OperatorDomains) {
+  if (state.home_primary_domain !== null || state.omitted_rows.domains > 0) {
+    return [];
+  }
+
+  const live = state.domains.filter((name) => name.state !== "fenced");
+  const liveSites = new Set(live.map((name) => name.site_id));
+  const namedSites = new Set(state.domains.map((name) => name.site_id));
+
+  const sites = state.sites
+    .filter((site) => site.status === "active" && !liveSites.has(site.id))
+    .map((site) => ({
+      id: site.id,
+      name: site.name,
+      lost: namedSites.has(site.id),
+    }));
+
+  return [
+    ...sites.filter((site) => site.lost),
+    ...sites.filter((site) => !site.lost && live.length === 0),
+  ];
 }
 
 interface ActOutcome {
@@ -95,6 +129,7 @@ export function OperatorDomainsPanel() {
   const [loadedTenantId, setLoadedTenantId] = useState<string | null>(null);
   const [state, setState] = useState<OperatorDomains | null>(null);
   const [firstHost, setFirstHost] = useState("");
+  const [startSiteId, setStartSiteId] = useState<string | null>(null);
   const [startReason, setStartReason] = useState("");
   const [attachReason, setAttachReason] = useState("");
   const [acting, setActing] = useState(false);
@@ -208,19 +243,12 @@ export function OperatorDomainsPanel() {
     }
   }
 
-  const defaultSiteId =
-    state?.sites.find((s) => s.is_default)?.id ?? state?.sites[0]?.id ?? null;
+  const startableSites = state ? readStartableSites(state) : [];
 
-  const lostSite = state?.sites.find((site) => {
-    const names = state.domains.filter((name) => name.site_id === site.id);
+  const startSite =
+    startableSites.find((site) => site.id === startSiteId) ?? startableSites[0];
 
-    return names.length > 0 && names.every((name) => name.state === "fenced");
-  });
-
-  const canStart =
-    state?.home_primary_domain === null &&
-    (lostSite !== undefined ||
-      state.domains.every((name) => name.state === "fenced"));
+  const startHeld = reread.held(START_FIRST) || reread.held(START_SUCCESSOR);
 
   return (
     <Card>
@@ -343,20 +371,47 @@ export function OperatorDomainsPanel() {
                 <AlertDescription>
                   Unrecognized stored domain or attempt records were omitted
                   from this list.
+                  {state.omitted_rows.domains > 0
+                    ? " Core can’t tell which Sites need a new name, so no challenge can start here."
+                    : null}
                 </AlertDescription>
               </Alert>
             ) : null}
 
-            {canStart ? (
+            {startSite ? (
               <div className="flex flex-col gap-3 rounded-lg border p-3">
                 <p className="text-sm font-medium">
-                  {lostSite
-                    ? `Start successor domain verification for ${lostSite.name}`
+                  {startSite.lost
+                    ? `Start successor domain verification for ${startSite.name}`
                     : "Start first domain verification"}
                 </p>
+                {startableSites.length > 1 ? (
+                  <Field>
+                    <Select
+                      items={startableSites.map((site) => ({
+                        value: site.id,
+                        label: site.name,
+                      }))}
+                      value={startSite.id}
+                      onValueChange={setStartSiteId}
+                    >
+                      <SelectControlLabel>Site</SelectControlLabel>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {startableSites.map((site) => (
+                          <SelectItem key={site.id} value={site.id}>
+                            {site.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                ) : null}
                 <Field>
                   <FieldLabel htmlFor={hostInputId}>
-                    {lostSite ? "Successor host" : "First host"}
+                    {startSite.lost ? "Successor host" : "First host"}
                   </FieldLabel>
                   <Input
                     id={hostInputId}
@@ -379,31 +434,34 @@ export function OperatorDomainsPanel() {
                     size="sm"
                     disabled={
                       busy ||
-                      reread.held(START) ||
+                      startHeld ||
                       firstHost.trim().length === 0 ||
                       startReason.trim().length === 0
                     }
                     onClick={() => {
                       runDetached(
-                        act(START, async (tenant) => {
-                          const started = await startFirstChallenge({
-                            tenantId: tenant,
-                            host: firstHost.trim(),
-                            siteId: lostSite?.id ?? defaultSiteId,
-                            reason: startReason,
-                          });
+                        act(
+                          startSite.lost ? START_SUCCESSOR : START_FIRST,
+                          async (tenant) => {
+                            const started = await startFirstChallenge({
+                              tenantId: tenant,
+                              host: firstHost.trim(),
+                              siteId: startSite.id,
+                              reason: startReason,
+                            });
 
-                          return {
-                            passed: true,
-                            said: started.resumed
-                              ? `Resumed the pending ${lostSite ? "successor" : "first"} domain verification.`
-                              : `Started ${lostSite ? "successor" : "first"} domain verification.`,
-                          };
-                        }),
+                            return {
+                              passed: true,
+                              said: started.resumed
+                                ? `Resumed the pending ${startSite.lost ? "successor" : "first"} domain verification.`
+                                : `Started ${startSite.lost ? "successor" : "first"} domain verification.`,
+                            };
+                          },
+                        ),
                       );
                     }}
                   >
-                    {lostSite
+                    {startSite.lost
                       ? "Start successor challenge"
                       : "Start first challenge"}
                   </Button>

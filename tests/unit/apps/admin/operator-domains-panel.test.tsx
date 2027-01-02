@@ -471,7 +471,15 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           onboarding_enabled: true,
           tenant_status: "active",
           home_primary_domain: null,
-          sites: [],
+          sites: [
+            {
+              id: "00000000-0000-4000-8000-00000000c0c2",
+              name: "Org B Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ],
           attempts: [],
           domains: [],
           omitted_rows: { domains: 0, attempts: 0 },
@@ -642,7 +650,29 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     reviewUrl: null,
   });
 
-  async function loadDomains(domains: ReturnType<typeof named>[]) {
+  const pendingFor = (host: string, siteId: string) => ({
+    id: ATTEMPT_A,
+    environment: "production",
+    host,
+    site_id: siteId,
+    surfaces: ["website"],
+    expected_project: "donor",
+    challenge_record_name: `_asym-verify.${host}`,
+    challenge_token: `asym-verify=${"a".repeat(64)}`,
+    attempt_status: "pending",
+    last_checked_at: null,
+    expires_at: "2099-01-01T00:00:00Z",
+    created_at: "2026-12-01T00:00:00Z",
+  });
+
+  async function loadDomains(
+    domains: ReturnType<typeof named>[],
+    options: {
+      sites?: ReturnType<typeof site>[];
+      attempts?: ReturnType<typeof pendingFor>[];
+      omittedDomains?: number;
+    } = {},
+  ) {
     send.mockImplementation(async (_url, init) =>
       init.method === "POST"
         ? jsonResponse({}, 500)
@@ -650,13 +680,16 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
             onboarding_enabled: true,
             tenant_status: "active",
             home_primary_domain: null,
-            sites: [
+            sites: options.sites ?? [
               site(SITE_A, "Main Site", true),
               site(SITE_B, "Second Site", false),
             ],
-            attempts: [],
+            attempts: options.attempts ?? [],
             domains,
-            omitted_rows: { domains: 0, attempts: 0 },
+            omitted_rows: {
+              domains: options.omittedDomains ?? 0,
+              attempts: 0,
+            },
           }),
     );
 
@@ -720,6 +753,89 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
       ).toBeNull();
     },
   );
+
+  it("N7: lets the operator recover a second lost Site while the first has a pending successor", async () => {
+    const SITE_C = "00000000-0000-4000-8000-00000000c0c3";
+
+    const view = await loadDomains(
+      [
+        named("lost-a.hope-missions.org", SITE_A, "fenced"),
+        named("lost-b.hope-missions.org", SITE_B, "fenced"),
+        named("lost-c.hope-missions.org", SITE_C, "fenced"),
+      ],
+      {
+        sites: [
+          site(SITE_A, "Main Site", true),
+          site(SITE_B, "Second Site", false),
+          { ...site(SITE_C, "Closed Site", false), status: "inactive" },
+        ],
+        attempts: [pendingFor("next-a.hope-missions.org", SITE_A)],
+      },
+    );
+
+    view.getByText("Start successor domain verification for Main Site");
+    fireEvent.click(view.getByRole("combobox", { name: "Site" }));
+    expect(
+      view.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["Main Site", "Second Site"]);
+
+    const second = view.getByRole("option", { name: "Second Site" });
+    fireEvent.pointerDown(second, { pointerType: "mouse" });
+    fireEvent.click(second);
+
+    await view.findByText(
+      "Start successor domain verification for Second Site",
+    );
+    fireEvent.change(view.getByLabelText(/successor host/i), {
+      target: { value: "next-b.hope-missions.org" },
+    });
+    fireEvent.change(view.getByLabelText(/^reason$/i), {
+      target: { value: "The old name lapsed" },
+    });
+    send.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.click(
+      view.getByRole("button", { name: /start successor challenge/i }),
+    );
+
+    await view.findByText("The challenge may have been started");
+    const post = send.mock.calls.find(([, init]) => init.method === "POST");
+    assert(post);
+    expect(JSON.parse(z.string().parse(post[1].body))).toMatchObject({
+      host: "next-b.hope-missions.org",
+      siteId: SITE_B,
+    });
+  });
+
+  it("N7: offers no Site whose lost name belongs to an inactive Site", async () => {
+    const view = await loadDomains(
+      [
+        named("live.hope-missions.org", SITE_A, "active"),
+        named("lost.hope-missions.org", SITE_B, "fenced"),
+      ],
+      {
+        sites: [
+          site(SITE_A, "Main Site", true),
+          { ...site(SITE_B, "Closed Site", false), status: "inactive" },
+        ],
+      },
+    );
+
+    expect(
+      view.queryByRole("button", { name: /start .* challenge/i }),
+    ).toBeNull();
+  });
+
+  it("N7: offers no Site as lost while an omitted record could be its live name", async () => {
+    const view = await loadDomains(
+      [named("lost.hope-missions.org", SITE_A, "fenced")],
+      { omittedDomains: 1 },
+    );
+
+    view.getByText(/can.t tell which Sites need a new name/i);
+    expect(
+      view.queryByRole("button", { name: /start .* challenge/i }),
+    ).toBeNull();
+  });
 
   it("G4: renders valid admin and missionary project domains read-only without operator action buttons", async () => {
     send.mockImplementation(async (url: string, init?: RequestInit) => {
