@@ -1,7 +1,11 @@
 export const RECONCILIATION_MIGRATION =
   "20270357366803_al3702_bank_reconciliation.sql";
 
-export const NAMES_MIGRATION = "20270357366942_al2687_accounting_names.sql";
+export const NAMES_MIGRATIONS = [
+  "20270357366942_al2687_accounting_names.sql",
+  "20270357366956_al2687_erased_staff_names.sql",
+  "20270357366957_al2687_retained_author_names.sql",
+] as const;
 
 export const CLEARER_DOORWAY_MIGRATION =
   "20270357366920_al3702_clearer_doorway.sql";
@@ -33,7 +37,7 @@ const FILES = [
   "20270357366937_al3702_money_at_the_processor.sql",
   "20270357366938_al3702_payout_own_costs.sql",
   "20270357366939_al3702_gift_terms_and_kinds.sql",
-  NAMES_MIGRATION,
+  ...NAMES_MIGRATIONS,
 ] as const;
 
 export type BooksFile = (typeof FILES)[number];

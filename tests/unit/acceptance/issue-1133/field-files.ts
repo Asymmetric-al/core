@@ -57,6 +57,8 @@ const BOOKS_FILES = [
   "20270357366938_al3702_payout_own_costs.sql",
   "20270357366939_al3702_gift_terms_and_kinds.sql",
   "20270357366942_al2687_accounting_names.sql",
+  "20270357366956_al2687_erased_staff_names.sql",
+  "20270357366957_al2687_retained_author_names.sql",
 ] as const;
 
 const ALL_FILES = [

@@ -18,6 +18,10 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import { readText } from "../issue-2681/postgres-result";
 import type { readRow } from "../issue-2681/postgres-result";
 import { ACCOUNTING_NAME_LOOKUPS } from "./accounting-names-harness";
+import {
+  runRetainedAuthorNames,
+  runWithheldLogins,
+} from "./retained-author-names-harness";
 
 const DIRECTORY = "supabase/migrations";
 
@@ -52,6 +56,8 @@ describe.skipIf(!ADMIN_URL)("AL-2687 FR-124: accounting names go back", () => {
 
   beforeEach(async () => {
     await db.query("begin");
+    await runRetainedAuthorNames(db, true);
+    await runWithheldLogins(db, true);
   });
 
   afterEach(() => db.query("rollback"));
