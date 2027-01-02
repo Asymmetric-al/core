@@ -1,7 +1,7 @@
 {
   "reasons": [
     "AL-1144: after entering the stored tenant and locking the gift and its work row, the guard can ask the postgres-owned definer to retry that due gift. It checks the entered tenant and stored anchor again. The guard cannot read or write the money tables or call the append.",
-    "AL-1144: the triggers on Giving's posted tables ask, as the role that posts, whether the gift's entity has started its Field Accounts. The answer is yes or no."
+    "AL-1144: the triggers on Giving's posted tables ask, as the role that posts, whether the gift's entity has started its Field Accounts. The answer is yes or no, and yes while a start is open. The question takes a shared transaction lock on that scope, only ever by trying, and changes no row."
   ],
   "entries": [
     "private.field_accounts_have_started(uuid,uuid,text) EXECUTE",

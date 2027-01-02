@@ -283,6 +283,19 @@ export function show() {
       return await answers.books();
     }
 
+    if (url === `${URL}/terms/placed`) {
+      return Response.json({
+        state: "found",
+        found: {
+          legalEntityId: ENTITY,
+          waitingSince: null,
+          funds: [],
+          more: false,
+          lines: [],
+        },
+      });
+    }
+
     if (url === `${URL}/terms`) {
       return await answers.terms();
     }

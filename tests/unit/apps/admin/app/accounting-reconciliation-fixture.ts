@@ -1,4 +1,5 @@
 import type {
+  BankEvidence,
   BankMatch,
   BankSide,
   BookSide,
@@ -183,6 +184,7 @@ export const WORKING: Reconciliation = {
       date: "2026-01-25",
       reference: "Check 502",
       amountCents: -20_000,
+      missingFrom: null,
     },
   ],
   events: [],
@@ -253,6 +255,7 @@ export const ALL: Reconciliations = {
       number: "1000",
       name: "Bank account",
       isRetired: false,
+      hasLines: true,
       openingBookCents: 1_030_000,
     },
     {
@@ -260,6 +263,7 @@ export const ALL: Reconciliations = {
       number: "1010",
       name: "Savings",
       isRetired: false,
+      hasLines: false,
       openingBookCents: 0,
     },
   ],
@@ -274,4 +278,26 @@ export const ALL: Reconciliations = {
       reconciliations: [],
     },
   ],
+};
+
+export const EVIDENCE: BankEvidence = {
+  legalEntityId: ENTITY,
+  reconciliationId: WORK,
+  revision: 4,
+  state: "finished",
+  closedMonth: null,
+  mayAccept: false,
+  isAccepted: false,
+  changesSha256: "c".repeat(64),
+  items: [
+    {
+      observationId: DEPOSIT,
+      change: "gone",
+      date: "2026-02-05",
+      amountCents: 35_050,
+      description: "Deposit",
+    },
+  ],
+  found: 1,
+  exceptions: [],
 };

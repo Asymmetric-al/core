@@ -34,7 +34,7 @@ import {
   sampleBook,
 } from "./accounting-reports-book";
 import { callReports } from "./accounting-reports-harness";
-import { filesFrom, undoing } from "./books-files";
+import { CLEARER_DOORWAY_MIGRATION, filesFrom, undoing } from "./books-files";
 import { addDonor, postGift } from "./native-books-harness";
 
 const FILE = "20270357366410_al2898_report_split.sql";
@@ -86,8 +86,10 @@ const GAP_MONTHS = [
 ] as const;
 
 const comparable = (data: unknown) => {
-  const { fees_not_released: _countedLater, ...answer } =
-    data === null ? {} : readRow(data);
+  const answer = data === null ? {} : { ...readRow(data) };
+  delete answer.fees_not_released;
+  delete answer.payouts_not_released;
+  delete answer.period_revision;
 
   return Array.isArray(answer.figures)
     ? {
@@ -174,14 +176,19 @@ describe.skipIf(!ADMIN_URL)(
       return { book, org, north, south, onlySouth, both, none };
     }
 
-    const withoutAssignment = async (who: Staff) =>
-      await asCaller(
+    const withoutAssignment = async (who: Staff) => {
+      const answer = await asCaller(
         db,
         who,
         "SELECT public.read_accounting_report($1, NULL, NULL, NULL) AS r",
         [who.tenant],
         { "x-asym-tenant": who.tenant },
       );
+
+      return answer.ok
+        ? { ...answer, rows: answer.rows.map(({ r }) => comparable(r)) }
+        : answer;
+    };
 
     it("answers every person as before the split", async () => {
       await inTx(db, async () => {
@@ -240,6 +247,8 @@ describe.skipIf(!ADMIN_URL)(
           return answers;
         };
 
+        await role(db, null);
+        await db.query(migration(`rollback_${CLEARER_DOORWAY_MIGRATION}`));
         const split = await everyAnswer();
         await role(db, null);
         await db.query(migration(`rollback_${FILE}`));
@@ -461,8 +470,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-        for (const file of undoing(filesFrom(FEES_MIGRATION))) {
-          await db.query(migration(file));
+        const whole = await textOf();
+
+        for (const name of undoing(filesFrom(FEES_MIGRATION))) {
+          await db.query(migration(name));
         }
 
         const marks = await marksOf(REPLACED);
@@ -477,6 +488,12 @@ describe.skipIf(!ADMIN_URL)(
         await expect(marksOf(REPLACED)).resolves.toEqual(marks);
         await expect(marksOf(INNER)).resolves.toEqual(inner);
         await expect(textOf()).resolves.toEqual(text);
+
+        for (const name of filesFrom(FEES_MIGRATION)) {
+          await db.query(migration(name));
+        }
+
+        await expect(textOf()).resolves.toEqual(whole);
       });
     });
   },

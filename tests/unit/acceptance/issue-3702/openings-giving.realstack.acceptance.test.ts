@@ -22,6 +22,7 @@ import { BOOKS_TIME_ZONE } from "./native-books-answers";
 import { setTaxTimeZone, startedSide } from "./native-books-harness";
 import {
   FIRST_MOMENT,
+  INCOMPLETE,
   LAST_MOMENT_BEFORE,
   LATER,
 } from "./openings-disputes-harness";
@@ -183,7 +184,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it.each([
         ["before the opening", LAST_MOMENT_BEFORE, [9000], APPLIED],
-        ["since the opening", FIRST_MOMENT, [10_000], CHANGED],
+        ["since the opening", FIRST_MOMENT, [10_000], INCOMPLETE],
       ])(
         "takes a dispute lost %s at the day it was lost",
         async (_name, at, left, answer) => {
@@ -229,16 +230,16 @@ describe.skipIf(!ADMIN_URL)(
             at: FIRST_MOMENT,
           });
           await expect(giftsBefore(books)).resolves.toEqual([9000]);
-          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+          await expect(opening(org)).resolves.toMatchObject(APPLIED);
         });
       });
 
       it.each([
-        ["needs_response", { reason: "package_unfinished" }],
+        ["needs_response", INCOMPLETE],
         ["lost", APPLIED],
         ["won", APPLIED],
       ])(
-        "refuses while a dispute that is %s came up since the opening, and never says so for one from before",
+        "leaves a dispute that is %s and came up since the opening to the new books, and asks only for one that was open before",
         async (status, before) => {
           await inTx(db, async () => {
             const { org, stage } = await withGift();
@@ -248,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
               cents: 1000,
               at: FIRST_MOMENT,
             });
-            await expect(opening(org)).resolves.toMatchObject(CHANGED);
+            await expect(opening(org)).resolves.toMatchObject(APPLIED);
             await db.query("ROLLBACK TO SAVEPOINT undisputed");
             await giving.dispute(org, stage, {
               status,

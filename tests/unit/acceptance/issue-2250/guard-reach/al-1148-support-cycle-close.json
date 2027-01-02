@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1148 and AL-1149: a close reads gifts, the provider's settlement records and the entries of every field account of one Legal Entity, and writes what no role may change. The guard gets none of those tables. Three postgres-owned functions do that work and take the tenant from the guard's own setting: one writes a close, one reads the cycles, one reads the statements of a closed cycle. The four commands decide first who asks and for which Legal Entities."
+  ],
+  "entries": [
+    "private.record_field_account_close(uuid,uuid,text,bigint,text,uuid,uuid,uuid,uuid) EXECUTE",
+    "private.staff_field_account_cycles(uuid,uuid[],uuid,text,bigint) EXECUTE",
+    "private.staff_field_account_statements(uuid,uuid,text,bigint,uuid) EXECUTE"
+  ]
+}

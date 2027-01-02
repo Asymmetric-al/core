@@ -61,6 +61,7 @@ export const reconciliationsSchema = z.object({
       number: z.string().nullable(),
       name: z.string(),
       isRetired: z.boolean(),
+      hasLines: z.boolean().optional(),
       openingBookCents: cents,
     }),
   ),
@@ -80,6 +81,7 @@ export const reconciliationsSchema = z.object({
           closingCents: cents,
           state: reconciliationStateSchema,
           evidenceChanged: z.boolean(),
+          evidenceAccepted: z.boolean().optional(),
           earlierChangedTo: z.iso.date().nullable(),
           changedAt: z.string(),
           changedByName: z.string().nullable(),
@@ -99,6 +101,7 @@ const finishRefusals = [
   "earlier_changed",
   "account_not_bank",
   "opening_unexplained",
+  "opening_item_not_entered",
   "evidence_changed",
   "bank_off",
   "rows_open",
@@ -145,11 +148,16 @@ export const reconciliationFiguresSchema = z.object({
 
 export type ReconciliationFigures = z.infer<typeof reconciliationFiguresSchema>;
 
+const missingFromSchema = z.enum(["bank", "books"]).nullable();
+
+export type MissingFrom = z.infer<typeof missingFromSchema>;
+
 const openingItemSchema = z.object({
   openItemId: z.string(),
   date: z.iso.date(),
   reference: z.string(),
   amountCents: cents,
+  missingFrom: missingFromSchema.default(null),
 });
 
 export type OpeningItem = z.infer<typeof openingItemSchema>;
@@ -359,6 +367,36 @@ export const finishedReconciliationAnswerSchema = z.discriminatedUnion(
   ],
 );
 
+export const bankEvidenceSchema = z.object({
+  legalEntityId: z.string(),
+  reconciliationId: z.string(),
+  revision: z.number().int().positive(),
+  state: reconciliationStateSchema,
+  closedMonth: z.iso.date().nullable(),
+  mayAccept: z.boolean(),
+  isAccepted: z.boolean(),
+  changesSha256: z.string(),
+  items: reconciliationSchema.shape.evidenceChanges,
+  found: count,
+  exceptions: z.array(
+    z.object({
+      sequence: z.number().int().positive(),
+      reason: z.string(),
+      acceptedAt: z.string(),
+      acceptedByName: z.string().nullable(),
+      commandId: z.string(),
+      countsNow: z.boolean(),
+    }),
+  ),
+});
+
+export type BankEvidence = z.infer<typeof bankEvidenceSchema>;
+
+export const bankEvidenceAnswerSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("found"), found: bankEvidenceSchema }),
+  blocked,
+]);
+
 const settled = { outcome: z.enum(["applied", "exact_replay"]) };
 
 export const bankLedgerLinkedSchema = z.object({
@@ -395,6 +433,8 @@ export const reconciliationRefusalSchema = z.enum([
   "open_item_too_late",
   "open_item_unknown",
   "open_item_is_matched",
+  "open_item_kind_missing",
+  "open_item_is_at_bank",
   "is_finished",
   "match_unknown",
   "match_member_unknown",
@@ -403,6 +443,9 @@ export const reconciliationRefusalSchema = z.enum([
   "is_not_finished",
   "later_is_finished",
   "period_hard_closed",
+  "nothing_changed",
+  "month_not_closed",
+  "already_accepted",
   "reason_missing",
   "reason_too_long",
 ]);
@@ -413,12 +456,13 @@ export const RECONCILIATION_REFUSED: Record<ReconciliationRefusal, string> = {
   ...BOOKS_HELD,
   books_not_started: RECONCILIATION_BLOCKED.books_not_started,
   currency_not_supported:
-    "This bank account isn’t in US dollars. Books in Asym are kept in US dollars.",
+    "This bank account isn’t in US dollars, and books in Asym are kept in US dollars. So it can’t be one of their bank accounts. Enter the money you send to it as an advance or a cost, in the dollars that left your own bank account.",
   link_is_used:
     "A finished reconciliation uses this choice. Reopen every finished reconciliation of this bank account before you change it.",
   account_not_bank:
     "This account of your books isn’t a bank account. Choose another one, or change its kind in the chart of accounts.",
-  account_retired: "This account of your books is retired. Choose another one.",
+  account_retired:
+    "This account of your books is retired, and nothing was ever entered in it. Choose another one.",
   account_taken:
     "Another bank account already belongs to this account of your books.",
   account_not_linked:
@@ -431,14 +475,20 @@ export const RECONCILIATION_REFUSED: Record<ReconciliationRefusal, string> = {
   end_date_after_next:
     "A later reconciliation has already begun. This end date must be earlier than that one’s.",
   opening_balance_missing:
-    "Your books began with balances from before. Enter the bank’s balance at the end of the day before they began.",
+    "Enter the bank’s balance at the end of the day before your books began.",
   opening_not_asked:
-    "Your books began from nothing, so there is no earlier balance to explain.",
+    "This statement begins where the one before it ended, so it takes no other balance and no items from before your books began.",
   open_item_too_late:
     "An item that was still open when your books began must be from before that day.",
   open_item_unknown: "One of these open items isn’t here any more.",
   open_item_is_matched:
     "This open item is already matched. Take the match apart before you change or remove it.",
+  open_item_kind_missing:
+    "Say for each item whether it wasn’t at the bank yet when your books began, or was already there and is missing in your books.",
+  open_item_is_at_bank:
+    "The bank showed a row of this amount before your books began. So one item of this amount was already at the bank. Mark it as “Already at the bank, missing in your books”.",
+  opening_item_not_entered:
+    "An item from before your books began was already at the bank, but your books don’t have it. Enter it in your books first, then match it here with that entry.",
   opening_unexplained:
     "The bank’s balance when your books began and the items still open then don’t add up to your books.",
   is_finished:
@@ -463,12 +513,19 @@ export const RECONCILIATION_REFUSED: Record<ReconciliationRefusal, string> = {
     "A later reconciliation is finished. Reopen that one first.",
   period_hard_closed:
     "A month it covers is hard closed. Reopen that month first under “Periods”, then this reconciliation.",
+  nothing_changed: "The bank evidence is what this one was finished with.",
+  month_not_closed:
+    "No month it covers is closed for good. Reopen this reconciliation and put it right.",
+  already_accepted: "Somebody already accepted this change.",
   reason_missing: "Give a reason.",
   reason_too_long: `Keep the reason to ${RECONCILIATION_REASON_LIMIT} characters or fewer.`,
 };
 
 export const RECONCILIATION_CHANGED =
   "Somebody else changed this reconciliation, so nothing was saved. Check what it says now.";
+
+export const EVIDENCE_CHANGED_AGAIN =
+  "The bank evidence or this reconciliation changed in the meantime, so nothing was accepted. Check what changed and accept it again.";
 
 export const openingItemInputSchema = z.strictObject({
   openItemId: z.guid().nullable(),
@@ -481,6 +538,7 @@ export const openingItemInputSchema = z.strictObject({
     .min(-RECONCILIATION_CENTS_LIMIT)
     .max(RECONCILIATION_CENTS_LIMIT)
     .refine((amount) => amount !== 0),
+  missingFrom: missingFromSchema.optional(),
 });
 
 export type OpeningItemInput = z.infer<typeof openingItemInputSchema>;

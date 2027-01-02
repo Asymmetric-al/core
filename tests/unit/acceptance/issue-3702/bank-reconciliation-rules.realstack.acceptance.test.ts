@@ -448,7 +448,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the rules of a reconciliation", () => {
       });
     });
 
-    it("asks books that started from nothing for no opening, and books with one for it", async () => {
+    it("lets books that started from nothing name an opening, and asks books with one for it", async () => {
       await atDesk(async (books) => {
         await expect(
           save(books, {
@@ -456,7 +456,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the rules of a reconciliation", () => {
             closing_balance: 0,
             opening_balance: 0,
           }),
-        ).resolves.toEqual(refused("opening_not_asked"));
+        ).resolves.toMatchObject(APPLIED);
       });
       await inTx(db, async () => {
         const { books } = await sample(db);

@@ -22,7 +22,20 @@ const OUTSIDE_BOOKS =
 const OWN_BOOKS =
   /accounting_(?:account|board|books|chart|designations|entr|native|period|report)|(?:^|_)native_|board_designation/u;
 
-const MAY_DEPEND = {};
+const CLOSED_CYCLE_KEEPS =
+  "A closed Support Cycle keeps which record of the payment provider showed the money of an item, so that record has to stay.";
+
+const MAY_DEPEND = {
+  "constraint field_account_close_items_component_fk on table private.field_account_close_items uses table private.settlement_components":
+    CLOSED_CYCLE_KEEPS,
+};
+
+const MAY_NAME = {
+  "constraint field_account_close_items_component_fk on private.field_account_close_items names settlement_components":
+    CLOSED_CYCLE_KEEPS,
+  "function private.field_account_settlement(uuid,uuid[],timestamp with time zone) names settlement_accounts, settlement_component_class, settlement_components":
+    "Finance sees beside a Support Cycle what the payment provider showed of each item. Core keeps that for every entity with a payment account, whoever keeps its books. No gift and no balance asks for it, and a cycle closes without it.",
+};
 
 const PLANTS = [
   [
@@ -121,9 +134,9 @@ describe.runIf(enabled)(
       ).resolves.toStrictEqual([]);
     });
 
-    it("finds no function, trigger, view, policy, constraint, default or index outside accounting that names one of them", async () => {
+    it("finds no function, trigger, view, policy, constraint, default or index outside accounting that names one of them, besides what is listed with its reason", async () => {
       await expect(reachingAccounting(db), WHAT_TO_DO).resolves.toStrictEqual(
-        [],
+        Object.keys(MAY_NAME),
       );
     });
 
@@ -134,8 +147,30 @@ describe.runIf(enabled)(
         const name = await plantTrigger(db, "public.posted_gifts");
 
         await expect(reachingAccounting(db)).resolves.toStrictEqual([
+          ...Object.keys(MAY_NAME),
           `function private.${name}() names accounting_roots`,
         ]);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
+    it("finds a planted Field Accounts function that reads the accounting root", async () => {
+      const name = "field_account_cycle_planted";
+
+      await db.query("BEGIN");
+
+      try {
+        await db.query(`
+          CREATE FUNCTION private.${name}() RETURNS bigint LANGUAGE sql AS
+            'SELECT count(*) FROM public.accounting_roots'`);
+
+        await expect(reachingAccounting(db)).resolves.toStrictEqual(
+          [
+            ...Object.keys(MAY_NAME),
+            `function private.${name}() names accounting_roots`,
+          ].toSorted(),
+        );
       } finally {
         await db.query("ROLLBACK");
       }
@@ -181,6 +216,7 @@ describe.runIf(enabled)(
           $planted$`);
 
         await expect(reachingAccounting(db)).resolves.toStrictEqual([
+          ...Object.keys(MAY_NAME),
           `function private.${name}(uuid) names accounting_books`,
         ]);
       } finally {

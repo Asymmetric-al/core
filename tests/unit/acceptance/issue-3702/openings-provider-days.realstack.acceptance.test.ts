@@ -21,7 +21,7 @@ import {
   outcomeOf,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { OPENING } from "./native-books-answers";
+import { BOOKS_TIME_ZONE, OPENING } from "./native-books-answers";
 import {
   APPLIED,
   CHANGED,
@@ -55,6 +55,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-3702: an opening goes by the day the provider's money moved",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
+
     const { giving, ready, opening, withoutGift, abandoned } = disputesKit(db);
 
     beforeAll(() => db.connect());
@@ -318,7 +319,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("a dispute", () => {
       it.each([
-        ["since the opening", FIRST_MOMENT, CHANGED],
+        ["since the opening", FIRST_MOMENT, INCOMPLETE],
         ["before it", LAST_MOMENT_BEFORE, APPLIED],
       ] as const)(
         "that the provider called off %s gave its money back on that day",
@@ -382,10 +383,30 @@ describe.skipIf(!ADMIN_URL)(
               },
             ]);
             expect(applied.event).not.toBe(earlier.event);
+
+            const held = await db.query(
+              `SELECT EXISTS (
+                        SELECT 1 FROM private.gift_dispute_open_at(d, $3, $4, e.updated_at)
+                      ) AS before_reduction,
+                      EXISTS (
+                        SELECT 1 FROM private.gift_dispute_open_at(
+                          d, $3, $4, e.updated_at + interval '1 microsecond')
+                      ) AS after_reduction
+                 FROM public.gift_disputes d
+                 JOIN public.stripe_connect_events e ON e.tenant_id = d.tenant_id
+                WHERE d.tenant_id = $1 AND e.id = $2`,
+              [org.tenant, earlier.event, OPENING, BOOKS_TIME_ZONE],
+            );
+
+            expect(held.rows).toEqual([
+              { before_reduction: true, after_reduction: false },
+            ]);
             await expect(giftsBefore()).resolves.toEqual([
               status === "lost" ? 9000 : 10_000,
             ]);
-            await expect(opening(org)).resolves.toMatchObject(APPLIED);
+            await expect(opening(org)).resolves.toMatchObject(
+              status === "lost" ? CHANGED : APPLIED,
+            );
           });
         },
       );

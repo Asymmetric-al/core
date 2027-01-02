@@ -16,22 +16,25 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@asym/ui/components/shadcn/alert-dialog";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Item } from "@asym/ui/components/shadcn/item";
 import { Label } from "@asym/ui/components/shadcn/label";
+import { cn } from "@asym/ui/lib/utils";
 import {
   useAllFormFields,
   useAuth,
   useDocumentInfo,
   useForm,
   useFormInitializing,
+  useFormModified,
   useFormProcessing,
 } from "@payloadcms/ui";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   CornerDownRight,
   CornerUpLeft,
@@ -41,6 +44,7 @@ import {
 import {
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -61,12 +65,12 @@ import {
   rowsFromFields,
   updateRow,
 } from "./menu-editor";
-import { MenuDestination, useSitePages } from "./MenuDestination";
-import { useMenuPlacements } from "./menu-placements";
+import { MenuDestination, useMenuPages } from "./MenuDestination";
+import { FROM_MENU, useMenuPlacements } from "./menu-placements";
 import { UndoRemoval } from "../../collections/shared/document-workspace/UndoRemoval";
 
 import type { MenuAction, MenuGroup, MenuRow } from "./menu-editor";
-import { useSearchParams } from "../../routing";
+import { Link, useSearchParams } from "../../routing";
 import type { ReactNode } from "react";
 import type { ArrayFieldClientProps } from "payload";
 
@@ -158,46 +162,104 @@ function labelField(key: string) {
   );
 }
 
+type Arrival = { notice: string; refused: boolean };
+
+const refuse = (notice: string): Arrival => ({ notice, refused: true });
+
+const unchecked = refuse(
+  "We couldn’t check this page and menu. Return to the page and try again.",
+);
+
+function PageArrival({
+  href,
+  title,
+  arrival,
+}: {
+  href: string;
+  title: string | undefined;
+  arrival: Arrival | null;
+}) {
+  const back = useRef<HTMLAnchorElement>(null);
+  const noticeId = useId();
+  const announce = useStatusAnnouncer();
+  const { notice = "", refused = false } = arrival ?? {};
+
+  useEffect(() => {
+    if (refused && document.activeElement === document.body) {
+      back.current?.focus();
+    } else {
+      announce(notice);
+    }
+  }, [announce, notice, refused]);
+
+  return (
+    <div className="grid justify-items-start gap-2">
+      {notice && (
+        <p id={noticeId} className="text-sm">
+          {notice}
+        </p>
+      )}
+      <Link
+        ref={back}
+        href={href}
+        aria-describedby={refused ? noticeId : undefined}
+        className={cn(
+          buttonVariants({ size: "sm", variant: "outline" }),
+          "h-auto max-w-full py-1.5 text-left whitespace-normal wrap-anywhere",
+        )}
+      >
+        <ArrowLeft aria-hidden />
+        {title ? `Back to “${title}”` : "Back to the page"}
+      </Link>
+    </div>
+  );
+}
+
+function clearRequest() {
+  const url = new URL(window.location.href);
+
+  url.searchParams.delete("addPage");
+  url.searchParams.delete("showPage");
+  url.searchParams.delete("showLink");
+  window.history.replaceState(null, "", url);
+}
+
+type PageRequest = { pageId: string; linkId: string | null; add: boolean };
+
 function usePageShortcut(
   menuId: string | undefined,
   siteId: string | null,
-  ready: boolean,
+  { ready, locked }: { ready: boolean; locked: boolean },
   onReady: (
     target: NonNullable<ReturnType<typeof useMenuPlacements>["data"]>,
-    add: boolean,
-  ) => string,
+    request: PageRequest,
+  ) => Arrival,
 ) {
   const params = useSearchParams();
 
-  const [request] = useState(() => {
+  const [request] = useState<PageRequest | null>(() => {
     const add = params.has("addPage");
     const pageId = params.get(add ? "addPage" : "showPage");
 
-    return menuId && pageId ? { pageId, add } : null;
+    return menuId && pageId
+      ? { pageId, linkId: params.get("showLink"), add }
+      : null;
   });
 
-  const [notice, setNotice] = useState("");
+  const [arrival, setArrival] = useState<Arrival | null>(null);
   const consumed = useRef(false);
-
-  useEffect(() => {
-    if (!request) {
-      return;
-    }
-
-    const url = new URL(window.location.href);
-
-    url.searchParams.delete("addPage");
-    url.searchParams.delete("showPage");
-    window.history.replaceState(window.history.state, "", url);
-  }, [request]);
 
   const result = useMenuPlacements(siteId, request?.pageId ?? null, menuId);
 
-  const apply = useEffectEvent(
-    (target: Parameters<typeof onReady>[0], add: boolean) => {
-      setNotice(onReady(target, add));
-    },
-  );
+  const apply = useEffectEvent((...arrived: Parameters<typeof onReady>) => {
+    const answer = onReady(...arrived);
+
+    setArrival(answer);
+
+    if (!answer.refused) {
+      clearRequest();
+    }
+  });
 
   useEffect(() => {
     const target = result.data;
@@ -213,7 +275,7 @@ function usePageShortcut(
     ) {
       frame = requestAnimationFrame(() => {
         consumed.current = true;
-        apply(target, request.add);
+        apply(target, request);
       });
     }
 
@@ -224,11 +286,25 @@ function usePageShortcut(
     };
   }, [request, ready, result.data, result.isFetching, result.isError]);
 
-  if (request && result.isError) {
-    return "We couldn’t check this page and menu. Return to the page and try again.";
+  if (!request || !menuId) {
+    return null;
   }
 
-  return notice;
+  const waiting =
+    locked && request.add
+      ? refuse(
+          "Somebody else is editing this menu, so this page isn’t in it yet.",
+        )
+      : null;
+
+  const failed = result.isError ? unchecked : waiting;
+
+  return {
+    arrival: arrival ?? failed,
+    pageId: request.pageId,
+    title: result.data?.page.title,
+    href: `/web-studio/collections/pages/${request.pageId}?${FROM_MENU}=${menuId}`,
+  };
 }
 
 function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
@@ -240,6 +316,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
 
   const { user } = useAuth();
   const initializing = useFormInitializing();
+  const modified = useFormModified();
   const processing = useFormProcessing();
 
   const locked = isLockedByAnotherEditor({
@@ -269,10 +346,7 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   const groups = items.filter((item) => item.kind === "group");
   const button = items.find((item) => item.kind === "link" && item.prominent);
 
-  const pages = useSitePages(
-    site,
-    links.flatMap((item) => (item.page ? [item.page] : [])),
-  );
+  const pages = useMenuPages(site);
 
   const publication = usePagePublication(
     links.flatMap((item) =>
@@ -328,11 +402,11 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
     setUndo(undefined);
   }
 
-  const notice = usePageShortcut(
+  const shortcut = usePageShortcut(
     isString(id) ? id : undefined,
     site,
-    !disabled,
-    (target, append) => {
+    { ready: !disabled, locked },
+    (target, { linkId, add: append }) => {
       const chosen = target.menus[0];
 
       const updatedAt: unknown = data?.updatedAt;
@@ -342,23 +416,37 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
         !isString(updatedAt) ||
         !sameInstant(chosen.updatedAt, updatedAt)
       ) {
-        return "This menu changed. Reload before adding the page.";
+        return refuse("This menu changed. Reload before adding the page.");
       }
 
-      const existing = links.find((item) => item.page === target.page.id);
+      const found = links.filter(
+        (item) =>
+          item.page === target.page.id ||
+          chosen.draftPlaces.some((place) => place.id === item.id),
+      );
+
+      const existing = found.find((item) => item.id === linkId) ?? found[0];
 
       if (existing) {
         labelField(existing.id)?.focus();
 
-        return "";
+        return { notice: "", refused: false };
+      }
+
+      if (chosen.draft === null) {
+        return unchecked;
       }
 
       if (!append || chosen.draft) {
-        return "This page is no longer in the open draft. Check the menu before adding it.";
+        return refuse(
+          "This page is no longer in the open draft. Check the menu before adding it.",
+        );
       }
 
       if (full || linkLimit) {
-        return "This menu is full. Make room for a link before adding this page.";
+        return refuse(
+          "This menu is full. Make room for a link before adding this page.",
+        );
       }
 
       add(
@@ -367,9 +455,15 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
         }),
       );
 
-      return "Page added to this draft. Save the menu to keep the link.";
+      return {
+        notice: "Page added to this draft. Save the menu to keep the link.",
+        refused: false,
+      };
     },
   );
+
+  const unsaved =
+    modified && links.some((item) => item.page === shortcut?.pageId);
 
   function confirm(change: Confirmation) {
     origin.current =
@@ -483,7 +577,9 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
                   publication={publication}
                   site={site}
                   disabled={disabled}
-                  change={(link) => write(updateRow(items, link))}
+                  change={(link, focusId) =>
+                    write(updateRow(items, link), focusId)
+                  }
                 />
                 {!parent && (purpose === "primary" || row.prominent) && (
                   <Label>
@@ -586,7 +682,15 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
         {items.length} of {limit} top-level items · {links.length} of{" "}
         {LINK_LIMIT} links · Up to {MAX_LABEL} characters per label
       </p>
-      {notice && <p className="text-sm">{notice}</p>}
+      {shortcut && (
+        <PageArrival
+          href={shortcut.href}
+          title={shortcut.title}
+          arrival={
+            shortcut.arrival?.refused || unsaved ? shortcut.arrival : null
+          }
+        />
+      )}
       {problems
         .filter((problem) => !problem.path.includes("."))
         .map((problem) => (

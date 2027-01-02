@@ -111,6 +111,7 @@ const KINDS = [
     "Restricted net assets",
   ),
   kind("contribution_income", "revenue", "4000", "Contributions"),
+  kind("other_asset", "asset", "1400", "Other assets"),
 ];
 
 const CHART: ChartEntry[] = KINDS.map(
@@ -282,10 +283,10 @@ const NAMES = new Map([
 ]);
 
 const reviewNow = (now: Kept): OpeningReview => {
-  const { openingPackage, outsideBooks } = now.answers;
+  const { chart, openingPackage, outsideBooks } = now.answers;
 
   const lines = openingPackage.lines.map((one, index) => {
-    const entry = CHART.find(({ number }) => number === one.account);
+    const entry = chart.find(({ number }) => number === one.account);
 
     return {
       ...one,
@@ -343,6 +344,7 @@ const reviewNow = (now: Kept): OpeningReview => {
     filesCanBeAdded: true,
     giftsBefore: [],
     openDisputes: [],
+    atTheProcessor: null,
     version: now.preparation,
     versions,
     ...world.review,
@@ -671,6 +673,8 @@ const givenFile = (field: HTMLElement, file: File) =>
 const spreadsheet = (...rows: string[]) =>
   new File([rows.join("\r\n")], "balances.csv", { type: "text/csv" });
 
+const NOBODY_OWES = "Why does nobody owe you this?";
+
 const COMPLETE = { lines: [BANK, RESERVES] };
 
 const reload = () =>
@@ -882,6 +886,7 @@ describe("AL-3702: the lines of an opening", () => {
       "2300 Conditional gifts",
       "3000 Net assets",
       "3100 Restricted net assets",
+      "1400 Other assets",
     ]);
   });
 
@@ -1002,6 +1007,64 @@ describe("AL-3702: the lines of an opening", () => {
     expect(lastSent().answers.openingPackage.lines).toEqual([
       { ...UNTIL, dateAlone: true },
     ]);
+  });
+
+  it("takes what a dispute took above its gift on a line for other assets, and asks why for one of 0.00", async () => {
+    keep();
+    const view = await opening();
+    click(view, "Add a line");
+    await pick(view, "Account", "1400 Other assets");
+    await pick(view, "Fund", "Wells");
+    amount(view, OPENS, "Debit", "0");
+    expect(view.queryByRole("textbox", { name: NOBODY_OWES })).toBeNull();
+    choose(
+      view,
+      "Is this what a dispute took above its gift?",
+      "Yes, and the gift is in Contributions",
+    );
+    type(
+      view.getByRole("textbox", { name: "Address of the gift’s page" }),
+      `https://asym.example.test/contributions/${GIFT}`,
+    );
+    type(view.getByRole("textbox", { name: NOBODY_OWES }), "We paid it.");
+    click(view, "Save line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(lastSent().answers.openingPackage.lines[0]).toMatchObject({
+      account: "1400",
+      balance: 0,
+      reason: "We paid it.",
+      giftId: GIFT,
+      giftReference: null,
+    });
+    await expect(
+      view.findByText("Why nothing is owed: We paid it."),
+    ).resolves.toBeTruthy();
+  });
+
+  it("asks no gift and no reason of another asset that has nothing to do with a dispute", async () => {
+    keep({
+      lines: [
+        line({
+          account: "1400",
+          balance: 0,
+          giftId: GIFT,
+          reason: "We paid it.",
+        }),
+      ],
+    });
+    const view = await opening();
+    click(view, "Change line 1");
+    choose(view, "Is this what a dispute took above its gift?", "No");
+    expect(view.queryByRole("textbox", { name: NOBODY_OWES })).toBeNull();
+    amount(view, OPENS, "Debit", "12");
+    click(view, "Save line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(lastSent().answers.openingPackage.lines[0]).toMatchObject({
+      balance: 1200,
+      reason: null,
+      giftId: null,
+      giftReference: null,
+    });
   });
 
   it("forgets what the last day does when the restriction has none", async () => {
@@ -1239,6 +1302,146 @@ describe("AL-3702: what an opening still misses", () => {
     expect(
       view.getByText(/Asym doesn’t add these gifts for you/u),
     ).toBeTruthy();
+  });
+
+  describe("what the payment provider held", () => {
+    const PROVIDER = "What your payment provider held";
+
+    const CLEARING = {
+      accountRole: "processor_clearing",
+      number: "1100",
+      name: "Payment processor",
+    } as const;
+
+    const TRANSIT = {
+      accountRole: "payout_in_transit",
+      number: "1110",
+      name: "Payouts on their way",
+    } as const;
+
+    const chart = [...CHART, CLEARING, TRANSIT];
+
+    const HELD = {
+      state: "read",
+      amount: 4700,
+      undecided: 0,
+      onItsWay: 3000,
+      payouts: 1,
+    } as const;
+
+    const shown = async () => {
+      const view = await opening();
+      const provider = view.getByRole("region", { name: PROVIDER });
+
+      return {
+        items: within(provider)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+        text: provider.textContent,
+      };
+    };
+
+    it("compares the provider’s records with the lines, and changes nothing", async () => {
+      keep(
+        {
+          lines: [
+            BANK,
+            line({ account: "1100", balance: 4000 }),
+            line({ account: "1110", balance: 1000 }),
+            line({ account: "1110", fundId: WELLS, balance: 2000 }),
+          ],
+        },
+        { chart },
+      );
+      world.review = { atTheProcessor: HELD };
+      const { items, text } = await shown();
+      expect(items).toEqual([
+        "Not paid out yet$47.00Your lines on 1100 Payment processor add up to $40.00 debit.",
+        "On its way to your bank, 1 payout$30.00Your lines on 1110 Payouts on their way say the same.",
+      ]);
+      expect(text).toContain("Asym doesn’t change your lines.");
+      expect(text).not.toContain("still being decided");
+    });
+
+    it("doesn’t confirm a matching balance while a line has no amount", async () => {
+      keep(
+        {
+          lines: [
+            line({ account: "1100", balance: 4700 }),
+            line({ account: "1100", fundId: WELLS, balance: null }),
+          ],
+        },
+        { chart },
+      );
+      world.review = { atTheProcessor: HELD };
+      const { text } = await shown();
+      expect(text).toContain(
+        "A line on 1100 Payment processor has no amount yet.",
+      );
+      expect(text).not.toContain("say the same");
+    });
+
+    it("shows no provider figures for an earlier review without that evidence", async () => {
+      keep(COMPLETE, { chart });
+      world.review = { atTheProcessor: undefined };
+      const view = await opening();
+      expect(view.queryByRole("region", { name: PROVIDER })).toBeNull();
+    });
+
+    it("says when a line is missing, and what to leave out", async () => {
+      keep(COMPLETE, { chart });
+      world.review = {
+        atTheProcessor: { ...HELD, undecided: 4920, onItsWay: 0, payouts: 0 },
+      };
+      const { items, text } = await shown();
+      expect(items).toEqual([
+        "Not paid out yet$47.00No line uses 1100 Payment processor yet.",
+        "On its way to your bank, 0 payouts$0.00No line uses 1110 Payouts on their way, and none is needed.",
+      ]);
+      expect(text).toContain(
+        "Another $49.20 was still being decided, such as a bank debit. It counts as a gift on the day it succeeds, so leave it out.",
+      );
+    });
+
+    it("keeps the known amount when the bank date of one payout is unclear", async () => {
+      keep(COMPLETE, { chart });
+      world.review = {
+        atTheProcessor: {
+          state: "payout_arrival_unclear",
+          amount: 4700,
+          undecided: 0,
+          unclearPayouts: 1,
+        },
+      };
+      const { items, text } = await shown();
+      expect(items).toEqual([
+        "Not paid out yet$47.00No line uses 1100 Payment processor yet.",
+      ]);
+      expect(text).toContain(
+        "Asym can’t tell whether 1 payout reached your bank before your books opened.",
+      );
+      expect(text).toContain(
+        "Check the deposit date on your bank statement against your opening balances.",
+      );
+      expect(text).not.toContain("hasn’t read");
+    });
+
+    it("says that it hasn’t read the provider’s records so far, and shows no amount", async () => {
+      keep(COMPLETE, { chart });
+      world.review = { atTheProcessor: { state: "not_read" } };
+      const view = await opening();
+      const provider = view.getByRole("region", { name: PROVIDER });
+      expect(provider.textContent).toContain(
+        "Asym hasn’t read the provider’s records up to the opening date yet.",
+      );
+      expect(within(provider).queryByRole("list")).toBeNull();
+    });
+
+    it("shows nothing without an account at a payment provider", async () => {
+      keep(COMPLETE, { chart });
+      const view = await opening();
+      expect(view.queryByRole("region", { name: PROVIDER })).toBeNull();
+    });
   });
 
   it("asks whether the old books hold anything after the opening, and stands by a yes", async () => {
@@ -2611,6 +2814,41 @@ describe("AL-3702: what the page says about an opening", () => {
         .getAttribute("href"),
     ).toBe(`/contributions/${GIFT}`);
   });
+
+  it.each([
+    [4000, "$40.00 is missing."],
+    [-500, "It is $5.00 too much."],
+  ])(
+    "asks for what a dispute took above its gift (%s)",
+    async (missing, words) => {
+      keep(COMPLETE);
+      world.review = {
+        findings: [
+          finding("dispute_above_the_gift", {
+            amount: missing,
+            reference: LETTER,
+          }),
+        ],
+        openDisputes: [
+          disputeOn({
+            beyond: 4000,
+            parts: [partOf({ amount: 6000, carried: 6000 })],
+          }),
+        ],
+      };
+      const view = await opening();
+      expect(
+        view.getByRole("link", {
+          name: `Gift of November 3, 2025. The payment provider keeps back more than was left of the gift. Put that part on a line for other assets that names the gift, or say on a line of 0.00 why nobody owes it to you. ${words}`,
+        }),
+      ).toBeTruthy();
+      expect(
+        view.getByText(
+          "$40.00 is more than what was left of this gift. Leave that part off the lines for disputed gifts. If somebody owes it to you, put it on a line for other assets that names the gift. If nobody does, make that line 0.00 and say why.",
+        ),
+      ).toBeTruthy();
+    },
+  );
 
   it("says that too much stands on the lines", async () => {
     keep(COMPLETE);

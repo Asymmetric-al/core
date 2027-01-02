@@ -1609,12 +1609,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
+          "private.accounting_close_content",
           "private.accounting_gift_admission",
           "private.accounting_gift_kind",
           "private.accounting_mapping_complete",
           "private.accounting_mapping_coverage",
           "private.accounting_mapping_in_force",
           "private.accounting_mapping_resolution",
+          "private.accounting_opening_dispute_funds",
           "private.accounting_program_fund",
           "private.accounting_refund_candidate",
           "private.accounting_release_candidate",
@@ -1625,8 +1627,10 @@ describe.skipIf(!ADMIN_URL)(
           "public.read_accounting_fund_mapping",
           "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.create_accounting_release",
+          "tenant_guard.hard_close_accounting_period",
           "tenant_guard.read_accounting_donor_terms",
           "tenant_guard.read_accounting_fund_mapping",
+          "tenant_guard.read_accounting_placed_gifts",
           "tenant_guard.read_accounting_release_review",
         ]);
       });

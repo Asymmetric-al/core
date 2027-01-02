@@ -59,6 +59,30 @@ const costOfEntryRow = z
     whole: row.whole,
   }));
 
+const payoutOfEntryRow = z
+  .object({
+    payout_id: z.string(),
+    amount: z.number(),
+    left_entry_id: z.string().nullable(),
+    by_hand: z.boolean(),
+    because: z.string().nullable(),
+    undoes_entry_id: z.string().nullable(),
+    taken_back_entry_id: z.string().nullable(),
+    take_back: z.string().nullable(),
+    take_back_problem: z.string().nullable(),
+  })
+  .transform((row) => ({
+    payoutId: row.payout_id,
+    amount: row.amount,
+    leftEntryId: row.left_entry_id,
+    byHand: row.by_hand,
+    because: row.because,
+    undoesEntryId: row.undoes_entry_id,
+    takenBackEntryId: row.taken_back_entry_id,
+    takeBack: row.take_back,
+    takeBackProblem: row.take_back_problem,
+  }));
+
 const releasedGiftRow = z.strictObject({
   contribution_id: z.string().nullable(),
   release_id: z.string(),
@@ -78,6 +102,7 @@ const entrySourceRow = z
     gift_entry_id: z.string().nullish(),
     returns_entry_id: z.string().nullish(),
     cost: costOfEntryRow.nullish(),
+    payout: payoutOfEntryRow.nullish(),
     dates: refundDatesRow.nullish(),
     dispute: z
       .object({
@@ -98,6 +123,7 @@ const entrySourceRow = z
     giftEntryId: row.gift_entry_id ?? null,
     returnsEntryId: row.returns_entry_id ?? null,
     cost: row.cost ?? null,
+    payout: row.payout ?? null,
     dates: row.dates ?? null,
     dispute: row.dispute ?? null,
   }))
@@ -275,6 +301,8 @@ export const entryPreviewRow = z
           fund_id: z.string().optional(),
           entry_id: z.string().optional(),
           amount: z.number().nullish(),
+          bank_account: z.string().optional(),
+          end_date: z.string().optional(),
         })
         .transform((row) => ({
           reason: row.reason,
@@ -282,6 +310,12 @@ export const entryPreviewRow = z
           fundId: row.fund_id ?? null,
           entryId: row.entry_id ?? null,
           ...(row.amount !== undefined && { amountCents: row.amount }),
+          ...(row.bank_account !== undefined && {
+            reconciled:
+              row.end_date === undefined
+                ? null
+                : { bankAccount: row.bank_account, endDate: row.end_date },
+          }),
         })),
     ),
     ...shownColumns,

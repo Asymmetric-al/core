@@ -20,6 +20,7 @@ import { entryOf, line, posted, reversing } from "./accounting-entries-harness";
 import { act, hardClose, month, softClose } from "./accounting-periods-harness";
 import { accountFor } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
+import { NO_WORDS_TO_A_FUND, decided } from "./missionary-gifts-harness";
 import { rowsOf } from "./native-books-harness";
 import { released } from "./posted-gifts-harness";
 
@@ -374,6 +375,7 @@ export async function exampleBook(db: Client) {
   );
 
   const gift = await giftIn(db, org, -1);
+  await decided(db, org, fund, NO_WORDS_TO_A_FUND);
   const release = await released(db, org);
   await softClose(db, org, month(-3), month(-2));
   await act(db, org, "reopen_to_open", month(-3));

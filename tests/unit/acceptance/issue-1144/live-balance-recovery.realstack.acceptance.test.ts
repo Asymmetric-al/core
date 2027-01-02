@@ -1,3 +1,4 @@
+import { exceptions } from "../issue-2251/harness";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -5,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { readRequiredRow } from "../../../fixtures/pg-results";
 import { addFund } from "../issue-1055/fund-mapping-harness";
-import { filesFrom, undoing } from "../issue-1133/field-files";
+import { catalogOf } from "../issue-1133/support-assignment-harness";
+import { filesFrom, redoing, undoing } from "../issue-1133/field-files";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { readRow } from "../issue-2681/postgres-result";
 import {
@@ -547,21 +549,21 @@ describe.skipIf(!ADMIN_URL)(
         await start();
 
         const { rows: origRows } = await db.query<{ body: string }>(
-          "SELECT pg_get_functiondef('private.process_field_account_gift(uuid,uuid,boolean)'::regprocedure) AS body",
+          "SELECT pg_get_functiondef('private.process_field_account_gift(uuid,uuid,boolean,uuid)'::regprocedure) AS body",
         );
 
         const originalBody = readRequiredRow(origRows[0]).body;
 
         await db.query(
           originalBody.replace(
-            "BEGIN\n  BEGIN",
+            "BEGIN\n  SELECT g.legal_entity_id",
             `BEGIN
   PERFORM pg_catalog.set_config(
     'asym.test_process_calls',
     (COALESCE(NULLIF(pg_catalog.current_setting('asym.test_process_calls', true), ''), '0')::INTEGER + 1)::TEXT,
     true
   );
-  BEGIN`,
+  SELECT g.legal_entity_id`,
           ),
         );
 
@@ -698,13 +700,74 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(inside(`rollback_${migration}`));
       }));
 
-    it("runs its down file on an unused installation and can reapply it", () =>
-      inTx(db, async () => {
-        const files = filesFrom(migration);
+    it("lists the private readers and writers that settle gifts and show the balance", async () => {
+      const listed = new Map(
+        exceptions().map((entry) => [entry.table, entry.code_paths]),
+      );
 
-        for (const name of undoing(files)) {
+      const { rows } = await db.query<{
+        relation: string;
+        access_path: string;
+      }>(
+        `WITH records(relation) AS (
+         VALUES ('private.field_account_coverage'), ('private.field_account_entries'),
+                ('private.field_account_occurrences'), ('private.field_account_provider_dates')
+       )
+       SELECT relation, format('private.%s (SECURITY %s, owner %s)', p.proname,
+                               CASE WHEN p.prosecdef THEN 'DEFINER' ELSE 'INVOKER' END,
+                               pg_get_userbyid(p.proowner)) AS access_path
+         FROM records CROSS JOIN pg_proc AS p
+        WHERE p.pronamespace='private'::regnamespace
+          AND strpos(p.prosrc, relation)>0
+       UNION
+       SELECT relation, format('private.%s (view, owner %s)',
+                               v.relname, pg_get_userbyid(v.relowner))
+         FROM records JOIN pg_depend AS d ON d.refclassid='pg_class'::regclass
+                                          AND d.refobjid=relation::regclass
+         JOIN pg_rewrite AS r ON d.classid='pg_rewrite'::regclass AND d.objid=r.oid
+         JOIN pg_class AS v ON v.oid=r.ev_class
+        WHERE v.oid='private.field_account_provider_date_conflicts'::regclass
+          AND 'security_invoker=true'=ANY(v.reloptions)`,
+      );
+
+      expect(
+        rows.filter((row) => row.access_path.includes("(view,")),
+      ).toHaveLength(2);
+      expect(
+        rows.filter(
+          (row) => !listed.get(row.relation)?.includes(row.access_path),
+        ),
+      ).toEqual([]);
+    });
+
+    it("keeps provider dates and their conflicts private even from the worker and the guard", async () => {
+      const { rows } = await db.query(
+        `SELECT caller, relation
+         FROM unnest(ARRAY['anon','authenticated','service_role','tenant_guard']) AS roles(caller)
+         CROSS JOIN unnest(ARRAY['private.field_account_provider_dates'::regclass,
+                                 'private.field_account_provider_date_conflicts'::regclass]) AS tables(relation)
+        WHERE has_table_privilege(caller, relation, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+           OR has_any_column_privilege(caller, relation, 'SELECT,INSERT,UPDATE,REFERENCES')`,
+      );
+
+      expect(rows).toEqual([]);
+    });
+
+    it("runs its down files on an unused installation, which leave only the marks of late facts, and can reapply them", () =>
+      inTx(db, async () => {
+        await db.query("SET LOCAL search_path = ''");
+        const latest = await catalogOf(db);
+        const later = filesFrom(migration).slice(1);
+
+        for (const name of undoing(later)) {
           await db.query(inside(name));
         }
+
+        await db.query(
+          "ALTER TABLE private.field_account_gift_work DROP COLUMN late_sources",
+        );
+        const first = await catalogOf(db);
+        await db.query(inside(`rollback_${migration}`));
 
         expect(
           (
@@ -714,10 +777,14 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ t: null }]);
 
-        for (const name of files) {
+        await db.query(inside(migration));
+        await expect(catalogOf(db)).resolves.toEqual(first);
+
+        for (const name of redoing(later)) {
           await db.query(inside(name));
         }
 
+        await expect(catalogOf(db)).resolves.toEqual(latest);
         await role(db, "authenticated");
         expect(
           (

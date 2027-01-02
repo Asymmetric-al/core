@@ -1035,6 +1035,18 @@ describe.skipIf(!ADMIN_URL)(
           org.tenant,
         ]);
         await db.query("SET LOCAL enable_seqscan = off");
+        await db.query(
+          `WITH relations AS (
+             SELECT 'private.field_account_occurrences'::regclass AS id
+             UNION ALL
+             SELECT indexrelid FROM pg_index
+              WHERE indrelid = 'private.field_account_occurrences'::regclass
+           ), gone AS (
+             DELETE FROM pg_statistic WHERE starelid IN (SELECT id FROM relations)
+           )
+           UPDATE pg_class SET reltuples = -1, relpages = 0, relallvisible = 0
+            WHERE oid IN (SELECT id FROM relations)`,
+        );
 
         const plan = await db.query(
           `EXPLAIN SELECT 1 FROM private.field_account_occurrences AS o
@@ -1853,32 +1865,52 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_books_line",
           "private.accounting_books_position",
           "private.accounting_books_state",
+          "private.accounting_close_chain",
+          "private.accounting_close_findings",
+          "private.accounting_close_view",
           "private.accounting_cost_candidate",
           "private.accounting_cost_complete",
           "private.accounting_dispute_complete",
+          "private.accounting_dispute_steps_not_booked",
           "private.accounting_earlier_activity",
           "private.accounting_entry_complete",
           "private.accounting_entry_restrictions_complete",
           "private.accounting_gift_admission",
+          "private.accounting_gift_changes_not_booked",
           "private.accounting_gift_kind",
           "private.accounting_gift_standing",
           "private.accounting_mapping_books",
           "private.accounting_mapping_waiting",
+          "private.accounting_movements_undone",
+          "private.accounting_opening_carries_gift",
           "private.accounting_opening_complete",
+          "private.accounting_opening_disputes",
           "private.accounting_opening_zone",
+          "private.accounting_payout_by_hand",
+          "private.accounting_payout_candidate",
+          "private.accounting_payout_complete",
+          "private.accounting_payout_in_books",
+          "private.accounting_payout_window",
           "private.accounting_posted_gifts_changed",
           "private.accounting_refund_candidate",
           "private.accounting_refund_complete",
           "private.accounting_report",
           "private.accounting_report_gaps",
           "private.accounting_terms_sets",
+          "private.bank_opening_items_open",
           "private.bank_reconciliation_proposals",
           "private.bank_reconciliation_scope",
           "private.bank_reconciliation_start",
           "private.books_change_earliest_day",
+          "private.close_bank_account_states",
+          "private.close_bank_unexplained",
+          "private.close_gift_changes",
+          "private.close_gifts",
+          "private.close_payouts",
           "private.correction_answer",
           "private.correction_policy_evaluation",
           "private.correction_preview",
+          "private.guard_accounting_account",
           "private.guard_accounting_period_change",
           "private.hold_native_books",
           "private.keep_reconciled_balance",
@@ -1888,6 +1920,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.native_books_path_refusal",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
+          "private.native_dispute_intent_holds",
           "private.native_entry_check",
           "private.native_entry_faults",
           "private.native_line_restrictions",
@@ -1901,6 +1934,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.outside_books_refusal",
           "private.post_native_entry",
           "tenant_guard.abandon_native_books",
+          "tenant_guard.accept_bank_evidence_change",
           "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.approve_native_books",
           "tenant_guard.begin_accounting_connection",
@@ -1912,8 +1946,10 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.confirm_accounting_connection",
           "tenant_guard.consume_accounting_connection",
           "tenant_guard.create_accounting_release",
+          "tenant_guard.hard_close_accounting_period",
           "tenant_guard.keep_opening_file",
           "tenant_guard.link_bank_ledger",
+          "tenant_guard.link_payout_destination",
           "tenant_guard.place_accounting_login",
           "tenant_guard.post_accounting_entry",
           "tenant_guard.post_fund_transfer",
@@ -1923,6 +1959,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.read_accounting_book_check",
           "tenant_guard.read_accounting_books",
           "tenant_guard.read_accounting_chart",
+          "tenant_guard.read_accounting_close",
           "tenant_guard.read_accounting_entries",
           "tenant_guard.read_accounting_periods",
           "tenant_guard.read_accounting_release_review",
@@ -1934,6 +1971,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.review_restriction_evidence",
           "tenant_guard.save_bank_reconciliation",
           "tenant_guard.settle_bank_reconciliation",
+          "tenant_guard.settle_payout",
           "tenant_guard.stage_accounting_connection",
         ]);
       });

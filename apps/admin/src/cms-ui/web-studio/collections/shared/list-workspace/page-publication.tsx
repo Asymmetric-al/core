@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useConfig, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
@@ -20,8 +21,6 @@ export const PAGE_PUBLICATION_QUERY_KEY = [
   "web-studio",
   "page-publication",
 ] as const;
-
-const PAGE_PUBLICATION_BATCH = 100;
 
 const PAGE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -161,16 +160,15 @@ export function usePagePublication(
     refetchOnWindowFocus: true,
     retry: false,
     queryFn: async ({ signal }) => {
+      const batchSize = budgetLimit("publish.standingRows");
+
       const batches = await Promise.all(
         Array.from(
-          { length: Math.ceil(pageIds.length / PAGE_PUBLICATION_BATCH) },
+          { length: Math.ceil(pageIds.length / batchSize) },
           async (_, index) => {
             const params = new URLSearchParams({
               ids: pageIds
-                .slice(
-                  index * PAGE_PUBLICATION_BATCH,
-                  (index + 1) * PAGE_PUBLICATION_BATCH,
-                )
+                .slice(index * batchSize, (index + 1) * batchSize)
                 .join(","),
               locale,
             });

@@ -34,6 +34,7 @@ import type {
   EntryPreview,
   ListedEntry,
 } from "../../../../../packages/api/src/admin/accounting/entries-answer";
+import { reconciledWords } from "../../../../../packages/api/src/admin/accounting/reconciled-balance";
 import { NOT_ALLOWED } from "../../../../../apps/admin/app/(app)/accounting/books-words";
 import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 
@@ -473,7 +474,11 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await choose(view, "Month", "All months");
     await choose(view, "Fund", "All funds");
     await choose(view, "Account", "All accounts");
-    await choose(view, "Where from", "From gifts, refunds, disputes and fees");
+    await choose(
+      view,
+      "Where from",
+      "From gifts, refunds, disputes, fees and payouts",
+    );
     await waitFor(() => {
       expect(read).toHaveBeenLastCalledWith(`${LIST}&origin=source_fact`);
     });
@@ -761,6 +766,7 @@ describe("AL-3702: an entry by hand", () => {
           fundId: null,
           entryId: null,
           amountCents: null,
+          reconciled: null,
         },
         {
           reason: "account_retired",
@@ -768,6 +774,7 @@ describe("AL-3702: an entry by hand", () => {
           fundId: null,
           entryId: null,
           amountCents: null,
+          reconciled: null,
         },
         {
           reason: "fund_unbalanced",
@@ -775,6 +782,7 @@ describe("AL-3702: an entry by hand", () => {
           fundId: FUND,
           entryId: null,
           amountCents: null,
+          reconciled: null,
         },
       ],
     });
@@ -798,6 +806,43 @@ describe("AL-3702: an entry by hand", () => {
       "Rent for\nthe office.",
     );
     expect(view.getAllByLabelText("Debit")[0]).toHaveProperty("value", "125");
+  });
+
+  it("says before posting that a finished statement protects the date, in the words of the refusal", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "balance_is_reconciled",
+          line: null,
+          fundId: null,
+          entryId: null,
+          amountCents: null,
+          reconciled: {
+            bankAccount: "Operating account",
+            endDate: "2026-04-30",
+          },
+        },
+      ],
+    });
+    const view = await checking();
+
+    const saved = reconciledWords({
+      code: "23R01",
+      details: JSON.stringify({
+        bank_account: "Operating account",
+        end_date: "2026-04-30",
+      }),
+    });
+
+    expect(saved).toBe(
+      "“Operating account” is reconciled to April 30, 2026, so nothing dated on or before that day can change its balance. Reopen that reconciliation first, or use a later date.",
+    );
+    expect(
+      within(view.getByRole("alert"))
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent),
+    ).toEqual([saved]);
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
   });
 
   it("says that the check failed, and keeps the form", async () => {
@@ -848,7 +893,7 @@ describe("AL-3702: an entry by hand", () => {
     expect(second).toEqual(first);
   });
 
-  it("still says that a lost posting isn’t confirmed when the next answer refuses, and offers a new check", async () => {
+  it("stops saying a lost posting isn’t confirmed after a definite refusal, and sends a new command after checking again", async () => {
     const view = await checking();
     answers.post = lost;
     click(view, "Post entry");
@@ -858,14 +903,20 @@ describe("AL-3702: an entry by hand", () => {
       { status: 409 },
     );
     click(view, "Post entry");
-    await view.findByText(ENTRY_CHANGED);
-    expect(view.getByText("The entry isn’t confirmed")).toBeTruthy();
+    await view.findByText("The entry wasn’t posted");
+    expect(view.getByText(ENTRY_CHANGED)).toBeTruthy();
+    expect(view.queryByText("The entry isn’t confirmed")).toBeNull();
+    expect(
+      view.queryByText("An earlier try may still have gone through."),
+    ).toBeNull();
     expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
     answers.post = applied;
     click(view, "Check again");
     fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
     await view.findByText("The entry was posted");
-    expect(new Set(posts().map(({ commandId }) => commandId)).size).toBe(1);
+    const [first, second, third] = posts();
+    expect(second?.commandId).toBe(first?.commandId);
+    expect(third?.commandId).not.toBe(first?.commandId);
   });
 
   const NEWER = "b".repeat(64);
@@ -883,6 +934,59 @@ describe("AL-3702: an entry by hand", () => {
     fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
     await view.findByText("The entry was posted");
   };
+
+  it("shows why the new check refuses an unconfirmed entry", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    answers.check = checked({
+      previewSha256: null,
+      refusals: [
+        {
+          reason: "account_retired",
+          line: 1,
+          fundId: null,
+          entryId: null,
+          amountCents: null,
+          reconciled: null,
+        },
+      ],
+    });
+    click(view, "Check entry");
+    await view.findByText("An earlier posting isn’t confirmed");
+    expect(
+      view.getByText("This check says the entry can’t be posted"),
+    ).toBeTruthy();
+    expect(
+      view.getByText(`Line 1: ${ENTRY_REFUSED.account_retired}`),
+    ).toBeTruthy();
+    expect(view.queryByText(/Asym couldn’t check this again/)).toBeNull();
+  });
+
+  it("focuses the posting refusal when it replaces the original retry", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    answers.check = failed;
+    click(view, "Check entry");
+
+    const retry = await view.findByRole("button", {
+      name: "Try the original posting again",
+    });
+
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    retry.focus();
+    fireEvent.click(retry);
+    await view.findByText(ENTRY_CHANGED);
+    expect(document.activeElement?.textContent).toBe(
+      `The entry wasn’t posted${ENTRY_CHANGED}`,
+    );
+  });
 
   it("sends a lost entry under its first command after a newer check", async () => {
     const view = await checking();
@@ -931,7 +1035,7 @@ describe("AL-3702: an entry by hand", () => {
     answers.post = applied;
   };
 
-  it.each([401, 403, 429])(
+  it.each([401, 403, 404, 429])(
     "keeps the first command of a lost entry when the next try is turned away with %i",
     async (status) => {
       const view = await checking();
@@ -963,6 +1067,23 @@ describe("AL-3702: an entry by hand", () => {
     const [first, , other, last] = posts();
     expect(other?.commandId).not.toBe(first?.commandId);
     expect(last).toEqual({ ...first, previewSha256: NEWER });
+  });
+
+  it("says when the entry was already posted after losing its answer", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    answers.post = json({
+      outcome: "exact_replay",
+      legalEntityId: ENTITY,
+      entryId: SECOND,
+    });
+    click(view, "Check entry");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was already posted");
+    expect(view.queryByText("The entry was posted")).toBeNull();
+    expect(posts()[1]).toEqual({ ...posts()[0], previewSha256: NEWER });
   });
 
   it.each([
@@ -1096,6 +1217,33 @@ describe("AL-3702: one entry and its correction", () => {
     expect(table.textContent?.match(/Toward a missionary/gu)).toHaveLength(1);
   });
 
+  it("names the gift that the team placed by the same mark as the list of restrictions", async () => {
+    answers.entry = entry({
+      origin: "source_fact",
+      entryKind: "release",
+      lines: [
+        {
+          ...NO_EXPENSE,
+          ordinal: 1,
+          accountNumber: "4000",
+          accountName: "Contributions",
+          fundId: FUND,
+          restrictionKey: "line:1a2b3c4d-0000-4000-8000-000000000000",
+          donorRestriction: "with_donor_restrictions",
+          towardMissionary: false,
+          evidence: null,
+          debitCents: null,
+          creditCents: 12_500,
+        },
+      ],
+    });
+    const view = await opening();
+    const table = await view.findByRole("table");
+    expect(table.textContent).toContain(
+      "With donor restrictions · A gift your team placed (1a2b3c4d)",
+    );
+  });
+
   it("reverses an entry with a date from the original on, and asks for no lines", async () => {
     const view = await opening();
     fireEvent.click(await view.findByRole("button", { name: "Reverse entry" }));
@@ -1189,6 +1337,7 @@ describe("AL-3702: one entry and its correction", () => {
       returnsEntryId: null,
       dispute: null,
       cost: null,
+      payout: null,
       dates: null,
       contributionId: "gift-one",
       releaseId: "release-one",
@@ -1402,6 +1551,93 @@ describe("AL-3702: one entry and its correction", () => {
     );
   });
 
+  const fromPayout = (
+    event: "payout_left" | "payout_arrived" | "payout_returned",
+    leftEntryId: string | null,
+  ) => ({
+    ...FROM_GIFT,
+    source: {
+      ...FROM_REFUND.source,
+      event,
+      giftEntryId: null,
+      returnsEntryId: null,
+      contributionId: null,
+      payout: {
+        payoutId: "po_one",
+        amount: 16_702,
+        leftEntryId,
+        byHand: false,
+        because: null,
+        undoesEntryId: null,
+        takenBackEntryId: null,
+        takeBack: null,
+        takeBackProblem: null,
+      },
+    },
+  });
+
+  it.each([
+    [
+      "payout_left",
+      "payout that left your payment processor",
+      "Left your payment processor",
+    ],
+    [
+      "payout_arrived",
+      "payout that arrived at your bank",
+      "Arrived, says your payment processor",
+    ],
+    ["payout_returned", "payout that came back", "Came back"],
+  ] as const)(
+    "shows the entry of a step of a payout with its day, and leads to the payout (%s)",
+    async (event, name, day) => {
+      const posted = fromPayout(event, null);
+      answers.list = found({
+        entries: [{ ...listed, ...posted, entryId: SECOND }],
+      });
+      answers.entry = entry(posted);
+      const view = mount();
+      await view.findByText(new RegExp(`From a ${name} in release 3`, "u"));
+      fireEvent.click(
+        view.getByRole("button", { name: /^Open the entry of/u }),
+      );
+
+      const link = await view.findByRole("link", {
+        name: `A ${name} of $167.02`,
+      });
+
+      expect(link.getAttribute("href")).toContain("payout=po_one");
+      expect(link.parentElement?.textContent).toContain("posted by release 3");
+      expect(view.getByText(day).nextElementSibling?.textContent).toBe(
+        "January 20, 2026",
+      );
+      expect(view.queryByText("Money moved")).toBeNull();
+      expect(
+        view.queryByText(
+          "Its gift is from before your books opened, so it has no entry here.",
+        ),
+      ).toBeNull();
+      expect(view.getByText(ENTRY_REFUSED.entry_from_source)).toBeTruthy();
+      expect(
+        view.queryByRole("button", { name: "Open the entry of when it left" }),
+      ).toBeNull();
+    },
+  );
+
+  it("leads from the arrival of a payout to the entry of when it left", async () => {
+    answers.entry = entry(fromPayout("payout_arrived", SECOND));
+    const view = await opening();
+    await view.findByRole("button", { name: "Open the entry of when it left" });
+    answers.entry = entry({
+      ...fromPayout("payout_left", null),
+      entryId: SECOND,
+    });
+    click(view, "Open the entry of when it left");
+    await expect(
+      view.findByText("Left your payment processor"),
+    ).resolves.toBeTruthy();
+  });
+
   it("says that the entry could not load, and loads it again on request", async () => {
     answers.entry = failed;
     const view = await opening();
@@ -1571,6 +1807,7 @@ describe("AL-3702: what an expense was for, and where", () => {
           fundId: null,
           entryId: null,
           amountCents: null,
+          reconciled: null,
         },
       ],
     });

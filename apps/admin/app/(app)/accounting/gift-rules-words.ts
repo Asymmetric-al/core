@@ -89,12 +89,18 @@ const FIFTH_RULES =
 const SIXTH_RULES =
   "Disputes now go into your books. While one is open, they show the money as owed by your payment processor. If you lose it, the gift gets smaller. Before, disputes weren’t recorded.";
 
+const SEVENTH_RULES =
+  "Payouts from your payment processor to your bank now go into your books, each one divided by fund. Before, they waited.";
+
 type Rules = Pick<PolicyRules, "choices" | "rulesVersion">;
 
 const recordsCosts = ({ choices, rulesVersion }: Rules) =>
   rulesVersion >= 5 &&
   Boolean(choices.nativeBooks?.processor_costs) &&
   choices.nativeBooks?.processor_fee_fund !== "fund_of_the_gift";
+
+const recordsPayouts = (rules: Rules) =>
+  rules.rulesVersion >= 7 && recordsCosts(rules);
 
 export function newerRulesInWords(inForce: Rules, proposed: Rules) {
   const isNew = (version: number) =>
@@ -109,6 +115,10 @@ export function newerRulesInWords(inForce: Rules, proposed: Rules) {
       words: FIFTH_RULES,
     },
     { added: isNew(6), words: SIXTH_RULES },
+    {
+      added: recordsPayouts(proposed) && !recordsPayouts(inForce),
+      words: SEVENTH_RULES,
+    },
   ].flatMap(({ added, words }) => (added ? [words] : []));
 }
 
@@ -134,6 +144,12 @@ const PROCESSING_FEES = {
   title: "Processing fees",
   description:
     "What your payment processor charges is a cost of your organization, in the fund you chose. It never lowers the income from a gift. Fees for disputes go to an account of their own. If your payment processor gives a fee back, the cost goes down again.",
+};
+
+const PAYOUTS = {
+  title: "Payouts to your bank",
+  description:
+    "A payout moves money you already have. Any fee is recorded separately. After an instant payout, the next automatic payout takes only what’s available. When it leaves your payment processor, each fund’s part of it counts as on its way. When the payment processor says it arrived, it counts as in your bank account. If it comes back, each fund gets its part back at the payment processor.",
 };
 
 const OPEN_DISPUTES = {
@@ -184,6 +200,7 @@ export function rulesInWords(rules: Rules) {
       description: `A refund or a lost dispute first lowers what you still owe on that gift, then income, and last a promise it had paid, which the donor then owes again. ${recordedThisWay(rulesVersion)}`,
     },
     ...(recordsCosts(rules) ? [PROCESSING_FEES] : []),
+    ...(recordsPayouts(rules) ? [PAYOUTS] : []),
     {
       title: "Donor restrictions",
       description:

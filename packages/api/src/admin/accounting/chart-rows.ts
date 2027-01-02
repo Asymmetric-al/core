@@ -89,6 +89,14 @@ const fundRow = z
     isActive: row.is_active,
   }));
 
+const feeCoverRow = z
+  .object({ fund_id: z.string(), name: z.string(), is_active: z.boolean() })
+  .transform((row) => ({
+    fundId: row.fund_id,
+    name: row.name,
+    isActive: row.is_active,
+  }));
+
 const policyRow = z
   .object({ confirmed: z.boolean(), not_decided: z.array(z.string()) })
   .transform((row) => ({
@@ -107,6 +115,7 @@ export const accountingChartRow = z
     designations: z.array(designationRow),
     designated_cents: z.string(),
     funds: z.array(fundRow),
+    fee_cover_fund: feeCoverRow.nullish(),
     policy: policyRow.nullable(),
   })
   .transform((row) => ({
@@ -118,6 +127,7 @@ export const accountingChartRow = z
     designations: row.designations,
     designatedCents: row.designated_cents,
     funds: row.funds,
+    feeCoverFund: row.fee_cover_fund ?? null,
     policy: row.policy,
   }))
   .pipe(accountingChartSchema);

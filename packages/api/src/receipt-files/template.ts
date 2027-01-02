@@ -6,7 +6,7 @@ import {
   receiptLineStatementSchema,
   receiptStatementSentences,
 } from "./disclosure-wording";
-import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
+import { WITHHELD_WORKER_FUND_NAME } from "../projection/public-firewall";
 import { SHARED_NO_FUND_LABEL } from "../admin/contribution-shared/fund-display";
 import { PROCESSING_FEE_NAME } from "../donate/fee-policy";
 import { formatMoney } from "../money";
@@ -175,7 +175,7 @@ export function receiptFileLineName(line: ReceiptFileLine): string {
   const name = line.name?.trim() ? line.name.trim() : null;
 
   if (line.kind === "worker") {
-    return name ?? HIDDEN_WORKER_FUND_NAME;
+    return name ?? WITHHELD_WORKER_FUND_NAME;
   }
 
   if (line.kind === "fee") {

@@ -31,7 +31,7 @@ import {
   source,
 } from "../issue-1144/support-sources-harness";
 import { postingKit } from "../issue-2681/donor-giving-posting-harness";
-import { readRowId } from "../issue-2681/postgres-result";
+import { readRow, readRowId, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   asCaller,
@@ -454,6 +454,85 @@ describe.skipIf(!ADMIN_URL)(
               ],
             },
           });
+        }
+      }));
+
+    it("shows a late refund of a gift from before the start only as pending beside a published balance", () =>
+      inTx(db, async () => {
+        const { A, admin, first, second, x, publish, read } = await setup();
+
+        const startAt = (instant: string) =>
+          db.query(`CREATE OR REPLACE FUNCTION private.field_accounts_started_at(
+      p_tenant_id uuid, p_legal_entity_id uuid, p_currency text,
+      OUT started_at timestamptz, OUT cutover_zone text)
+      RETURNS record LANGUAGE sql STABLE SET search_path='' AS $$
+      SELECT ${instant}::timestamptz, 'UTC'::text $$`);
+
+        await startAt("NULL");
+
+        const staged = await kit.stage(A, admin, {
+          lines: [{ amount: 10_000, missionary: first.worker }],
+        });
+
+        const gift = (await kit.approve(staged)).posted_gift_id;
+        await flush();
+
+        const { rows } = await db.query(
+          "SELECT quote_literal(clock_timestamp()) AS now",
+        );
+
+        await startAt(readText(readRow(rows[0]).now));
+        await kit.event(staged, "refund", "succeeded", 2500);
+        await flush();
+
+        for (const viewer of [first, second]) {
+          await expect(read(viewer)).resolves.toEqual(NOTHING);
+        }
+
+        await role(db, null);
+        await publish("activity_only");
+        const activity = await read();
+        expect(activity).toMatchObject({
+          answer: { accounts: [{ status: "published", activity: [] }] },
+        });
+        expect(JSON.stringify(activity)).not.toMatch(/balance|pending|total/iu);
+        await role(db, null);
+        await publish("balance_and_activity", 1);
+
+        for (const viewer of [first, second]) {
+          await role(db, null);
+
+          const raw = await callFieldAccounts(
+            db,
+            viewer,
+            "read_own_support_accounts",
+            { p_tenant_id: A.tenant },
+          );
+
+          expect(raw.data).toMatchObject({
+            accounts: [
+              {
+                status: "published",
+                balance: { amountMinor: "0", pendingCount: "1" },
+                activity: [],
+              },
+            ],
+          });
+
+          const told = JSON.stringify(raw.data);
+          expect(told).not.toMatch(
+            /refund|reversal|opening|2500|10000|7500|reason/iu,
+          );
+
+          for (const hidden of [
+            gift,
+            staged.giver.id,
+            staged.giver.last,
+            first.worker,
+            x,
+          ]) {
+            expect(told).not.toContain(hidden);
+          }
         }
       }));
 

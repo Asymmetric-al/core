@@ -9,18 +9,14 @@ import {
   isLoopbackDatabaseUrl,
   libpqQueryEntries,
 } from "../../../packages/env/src/database-url.mjs";
+import { isProjectRef } from "../../lib/database-project-ref.mjs";
 
-/**
- * Hosted projects named in docs/ops/environments.md. There are two and no
- * third: the production-named project is the disposable `preview` project
- * until WP11 decides production's database.
- */
-export const KNOWN_PROJECT_REFS = Object.freeze({
-  development: "pnmlrbgjiqzzsthsoikm",
-  preview: "btewedpsxwsjczvmegby",
-});
+export {
+  KNOWN_PROJECT_REFS,
+  databaseProjectRef,
+  isProjectRef,
+} from "../../lib/database-project-ref.mjs";
 
-const REF = /^[a-z0-9]{20}$/;
 const ROLE = /^[a-z_][a-z0-9_]{0,62}$/;
 
 function parse(databaseUrl) {
@@ -46,7 +42,7 @@ export function assertDatabaseTarget({
   forbiddenRefs = /** @type {readonly string[]} */ ([]),
   allowLoopback = false,
 }) {
-  if (!REF.test(projectRef ?? "")) {
+  if (!isProjectRef(projectRef)) {
     throw new Error(
       "The release environment names no valid Supabase project ref.",
     );

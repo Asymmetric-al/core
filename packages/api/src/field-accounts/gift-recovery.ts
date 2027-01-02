@@ -3,9 +3,12 @@ import { z } from "zod";
 
 export type FieldAccountWorkerCommand =
   | "due_field_account_gifts"
-  | "settle_due_field_account_gift";
+  | "settle_due_field_account_gift"
+  | "due_field_account_integrity_checks"
+  | "check_field_account_integrity"
+  | "repair_due_field_account_integrity_case";
 
-type WorkerCall<Name extends FieldAccountWorkerCommand> = (
+export type WorkerCall<Name extends FieldAccountWorkerCommand> = (
   name: Name,
   args: Database["public"]["Functions"][Name]["Args"],
 ) => Promise<{ data: unknown; error: object | null }>;

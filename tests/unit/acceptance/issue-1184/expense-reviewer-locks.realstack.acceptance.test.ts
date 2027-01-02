@@ -373,6 +373,8 @@ describe.skipIf(!ADMIN_URL)(
           [org.tenant],
         );
 
+        await db.query("ANALYZE auth.users");
+
         for (const { login, party } of people) {
           await linkLogin(db, org.tenant, login, party);
         }
@@ -385,6 +387,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SAVEPOINT scans");
         await db.query(
           "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off; DISCARD PLANS",
+        );
+        await db.query(
+          `UPDATE pg_catalog.pg_class SET reltuples = -1, relpages = 0
+            WHERE oid = 'public.account_links'::regclass`,
         );
         await checkLookups("sequential scans before ANALYZE", cursor);
         await db.query(

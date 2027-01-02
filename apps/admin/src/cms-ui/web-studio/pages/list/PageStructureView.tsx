@@ -801,6 +801,9 @@ export function PageStructureWorkspace() {
       return () => undefined;
     }
 
+    const settle = () =>
+      setPendingFocus((current) => (current === pendingFocus ? null : current));
+
     const frame = requestAnimationFrame(() => {
       if (
         movingPage !== null ||
@@ -808,7 +811,7 @@ export function PageStructureWorkspace() {
           '[data-open]:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])',
         )
       ) {
-        setPendingFocus(null);
+        settle();
 
         return;
       }
@@ -823,10 +826,10 @@ export function PageStructureWorkspace() {
           (loadErrorRef.current ?? target ?? reorderErrorRef.current)?.focus();
         }
 
-        setPendingFocus(null);
+        settle();
       } else if (target) {
         target.focus();
-        setPendingFocus(null);
+        settle();
       }
     });
 

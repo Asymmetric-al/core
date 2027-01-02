@@ -1,3 +1,4 @@
+import { lostPosting } from "./lost-posting-harness";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -19,10 +20,16 @@ import {
   previewed,
   readEntry,
   reversing,
+  stored,
 } from "./accounting-entries-harness";
 import type { PlantedLine } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
-import { accountFor, addFund } from "./chart-of-accounts-harness";
+import {
+  accountFor,
+  addFund,
+  change,
+  changing,
+} from "./chart-of-accounts-harness";
 import {
   free,
   moved,
@@ -444,6 +451,19 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("its reversal", () => {
+      it("refuses the old preview after the move went through and was reversed", () =>
+        withWells(async ({ books, wells, other }) => {
+          const { org } = books;
+          const request = transferOf(books, wells, other, 40_000);
+          const before = await transferring(db, org, request);
+          const id = await moved(db, org, request);
+          await posted(db, org, reversing(id, { entry_date: TODAY }));
+          await expect(sendTransfer(db, org, before)).resolves.toMatchObject({
+            outcome: "stale",
+          });
+          await moved(db, org, request);
+        }));
+
       it("brings the money and the restriction back, once, and is itself a move", () =>
         withWells(async ({ books, wells, other, there }) => {
           const { org } = books;
@@ -619,6 +639,27 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("one command", () => {
+      it("keeps one move if the form is filled in again after the bank was renamed", () =>
+        withWells(async ({ books, wells, other }) => {
+          const { org, bank } = books;
+          const move = transferOf(books, wells, other, 1050);
+          const command = await transferring(db, org, move);
+          const lost = lostPosting(command);
+          const first = await sendTransfer(db, org, lost.first);
+          expect(first).toMatchObject(APPLIED);
+          await settleAll(db);
+          const once = await stored(db, org);
+          await expect(
+            change(db, org, changing(org, bank, { p_name: "Main bank" })),
+          ).resolves.toMatchObject(APPLIED);
+          const newer = await transferring(db, org, move);
+          expect(newer.p_preview_sha256).not.toBe(command.p_preview_sha256);
+          await expect(
+            sendTransfer(db, org, lost.retry(newer)),
+          ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+          await expect(stored(db, org)).resolves.toEqual(once);
+        }));
+
       it("posts once, and not when what was checked has changed", () =>
         withWells(async ({ books, wells, other }) => {
           const { org } = books;

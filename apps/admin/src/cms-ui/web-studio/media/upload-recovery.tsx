@@ -1,11 +1,17 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
-import { imageSize, MEDIA_UPLOAD_TYPES, preparingSince } from "./media-upload";
+import {
+  imageSize,
+  MEDIA_UPLOAD_MAX_MEGAPIXELS,
+  MEDIA_UPLOAD_TYPES,
+  preparingSince,
+} from "./media-upload";
 
 import type { MediaDetails, RecoveryEntry } from "./media-upload";
 
@@ -21,7 +27,7 @@ const states = {
   conflict: "The library has different details",
   contained: "This image is unavailable",
   deleted: "This upload was stopped",
-  expired: "The 24 hours for sending this image have passed",
+  expired: `The ${budgetLimit("picture.resumeHours")} hours for sending this image have passed`,
   unknown: "We can’t check this upload right now.",
   failed: "We couldn’t use this image",
 };
@@ -34,7 +40,7 @@ const reasons = {
   source: "We received a different file.",
   invalid: "The file may be incomplete or damaged.",
   unsupported: "We can only use JPEG, PNG or WebP pictures.",
-  pixels: "This picture has more than 25 million pixels.",
+  pixels: `This picture has more than ${MEDIA_UPLOAD_MAX_MEGAPIXELS} million pixels.`,
   animated: "We can’t use moving pictures. Choose a still picture.",
   service: null,
   abandoned: "The image won’t be added.",
@@ -209,7 +215,7 @@ export function UploadRecovery({
             ref={input}
             disabled={busy}
             value={alt}
-            maxLength={500}
+            maxLength={budgetLimit("picture.textCharacters")}
             onChange={(event) => setAlt(event.currentTarget.value)}
           />
         </>

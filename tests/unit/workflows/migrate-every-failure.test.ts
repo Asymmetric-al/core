@@ -24,6 +24,11 @@ const ids = [
 
 const condition = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
 
+const rehearsalName =
+  "Rehearse a seed-free production bootstrap and roll it back";
+
+const seedCondition = `\${{ !cancelled() && (steps.bootstrap.outcome == 'success' || steps.bootstrap.outcome == 'failure') }}`;
+
 test("requires every database job to succeed before e2e-smoke-gate can pass", () => {
   const gate = jobs["e2e-smoke-gate"];
   assert.isDefined(gate);
@@ -50,8 +55,20 @@ describe.each(ids)("%s", (id) => {
     const step1 = steps[seed];
     assert.isDefined(step1);
     expect(step1.id).toBe("seed");
-    expect(steps.slice(0, seed + 1)).toEqual(
-      migrateJob.steps.slice(0, seed + 1),
+    const rehearsals = steps.filter((step) => step.name === rehearsalName);
+    expect(rehearsals).toHaveLength(id === "migrate-release" ? 1 : 0);
+    expect(step1.if).toBe(rehearsals.length > 0 ? seedCondition : undefined);
+
+    expect(
+      steps
+        .slice(0, seed + 1)
+        .filter((step) => !rehearsals.includes(step))
+        .map((step) => (step === step1 ? { ...step, if: undefined } : step)),
+    ).toEqual(
+      migrateJob.steps.slice(
+        0,
+        migrateJob.steps.findIndex((step) => step.id === "seed") + 1,
+      ),
     );
     const proofs = steps.slice(seed + 1);
     expect(proofs.length).toBeGreaterThan(0);
@@ -71,10 +88,28 @@ describe.each(ids)("%s", (id) => {
       );
     }
 
-    for (const failed of steps.slice(1, seed + 1)) {
+    for (const rehearsal of rehearsals) {
+      expect(steps.indexOf(rehearsal)).toBe(seed - 1);
+      expect(rehearsal.if).toBeUndefined();
+      expect(rehearsal["continue-on-error"]).toBeUndefined();
+      const run = runJobSteps(steps, { failing: [rehearsal] });
+      expect(run.result).toBe("failure");
+      expect(
+        [step1, ...proofs].every((s) => run.outcomes.get(s) === "success"),
+      ).toBe(true);
+    }
+
+    const setup = steps
+      .slice(1, seed + 1)
+      .filter((step) => !rehearsals.includes(step));
+
+    for (const failed of setup) {
       const run = runJobSteps(steps, { failing: [failed] });
       expect(run.result).toBe("failure");
       expect(proofs.every((s) => run.outcomes.get(s) === "skipped")).toBe(true);
+      expect(run.outcomes.get(step1)).toBe(
+        failed === step1 ? "failure" : "skipped",
+      );
     }
 
     const cancelled = runJobSteps(steps, { cancelled: true });
@@ -97,13 +132,17 @@ test.each(ids)(
     assert.isDefined(rawJob);
     const raw = rawJob.steps;
     assert.isDefined(raw);
-    expect(raw.slice(0, 4).map((s) => s.uses ?? s.name)).toEqual([
+    const rehearsal = id === "migrate-release" ? [rehearsalName] : [];
+    expect(
+      raw.slice(0, 4 + rehearsal.length).map((s) => s.uses ?? s.name),
+    ).toEqual([
       "Reject fork pull requests",
       expect.stringMatching(/^actions\/checkout@/),
       action,
+      ...rehearsal,
       "Apply demo seed",
     ]);
-    const raw1 = raw[3];
+    const raw1 = raw[3 + rehearsal.length];
     assert.isDefined(raw1);
     expect(raw1.id).toBe("seed");
   },

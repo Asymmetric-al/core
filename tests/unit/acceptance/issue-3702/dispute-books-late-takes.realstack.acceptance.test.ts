@@ -334,7 +334,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(stateOf(db, org)).resolves.toStrictEqual([
           ...waitsFor("returned_after_the_opening", "refund_returned"),
           ...waitsFor("another_refund_first", "dispute_lost_more"),
-          ...waitsFor("dispute_open_at_the_opening", "dispute_won_after_loss"),
+          ...waitsFor("dispute_step_first", "dispute_won_after_loss"),
         ]);
       }));
 

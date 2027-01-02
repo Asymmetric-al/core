@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setLimitForTest } from "../../../fixtures/cms-capacity";
 import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import {
   createRequests,
@@ -656,6 +657,34 @@ describe("Web Studio create requests", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect((await pending).status).toBe(503);
     expect(calls).toHaveLength(1);
+  });
+
+  it("uses the profile to time out a creation and to stop starting retries", async () => {
+    setLimitForTest("save.createRequestTime", 100);
+    setLimitForTest("save.createRetryTime", 650);
+    const { submit, answer, calls } = editor();
+    answer.mockImplementation(async () => await Promise.race<Response>([]));
+    const pending = submit();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(calls.map(({ at }) => at)).toEqual([0, 600]);
+    await vi.runAllTimersAsync();
+    expect((await pending).status).toBe(503);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("stops retrying a correction at its own deadline after recovering a creation", async () => {
+    const { submit, answer, calls, loseAll } = editor();
+    await loseAll();
+    setLimitForTest("save.correctionRetryTime", 400);
+    const before = calls.length;
+    answer.mockResolvedValueOnce(success());
+    const pending = submit("Two");
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect((await pending).status).toBe(503);
+    expect(calls.slice(before).map(({ method }) => method)).toEqual([
+      "POST",
+      "PATCH",
+    ]);
   });
 
   it("gives the correction and deletion check their own time after a slow confirmation", async () => {

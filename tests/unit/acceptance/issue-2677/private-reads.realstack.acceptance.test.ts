@@ -33,7 +33,7 @@ const MONEY_OR_MEDIA_COLUMN =
   "(amount|cents|currency|storage_(bucket|path|key)|master_key|stripe|provider_account|payment|receipt|tax_id|goal|funding|url|image|photo|avatar|media|attachment)";
 
 const MONEY_OR_MEDIA_WORD =
-  "(donation|donor|gift|giving|pledge|receipt|contribution|recurring|payment|fund|legal_entit|media|asset|image|photo|avatar|attachment|artifact|upload)";
+  "(donation|donor|gift|giving|pledge|receipt|contribution|recurring|payment|fund|legal_entit|field_account_integrity|media|asset|image|photo|avatar|attachment|artifact|upload)";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -167,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("names every public function a person or a visitor may call whose name, arguments, answer or body speaks of a gift, a giver, a fund, a payment, an image or a file (taken from the catalog)", async () => {
+    it("names every public function a person or a visitor may call whose name, arguments, answer or body speaks of a gift, a giver, a fund, a payment, a Field Account integrity check, an image or a file (taken from the catalog)", async () => {
       const found = await names(
         `select distinct p.proname::text as name from pg_proc p
           where p.pronamespace = 'public'::regnamespace

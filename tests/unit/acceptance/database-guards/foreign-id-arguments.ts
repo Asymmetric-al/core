@@ -178,6 +178,13 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
+    "close_field_account_cycle.reviewed_sha256":
+      "private.field_account_closes:reviewed_sha256",
+    "read_field_account_integrity.before":
+      "private.field_account_integrity_cases",
+    "repair_field_account_integrity_case.case_id":
+      "private.field_account_integrity_cases",
+    "read_field_account_close.after": "private.field_accounts",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
     "read_field_support_people.before":
@@ -301,6 +308,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
     "read_public_old_address.path": "former address:path",
     "read_public_page_trail.path": "nested page:path",
+    "web_studio_links_to_page.hrefs": "former address:path",
     "web_studio_page_links.paths": "former address:path",
     "read_public_project_frame.path": "project page:path",
     "read_public_project_frame.release_id": "project page",
@@ -373,9 +381,21 @@ const NAMED_ROW = new Map<string, string | null>(
     "sealed_care_case_files.before_id": "private.sealed_care_files:file_id",
     "pending_bank_statement_file.file_id": "bank file to import",
     "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "accept_bank_evidence_change.reconciliation_id":
+      "private.bank_reconciliations",
+    "accept_bank_evidence_change.changes_sha256":
+      "private.accounting_closes:content_sha256",
+    "read_bank_evidence_changes.reconciliation_id":
+      "private.bank_reconciliations",
     "change_bank_matches.reconciliation_id": "private.bank_reconciliations",
     "change_bank_matches.undo": "private.bank_reconciliation_members:group_id",
     "link_bank_ledger.bank_account_id": "private.tenant_bank_accounts:id",
+    "link_payout_destination.bank_account_id":
+      "private.tenant_bank_accounts:id",
+    "link_payout_destination.destination_id":
+      "private.payout_destination_links:destination_id",
+    "link_payout_destination.settlement_account_id":
+      "private.settlement_accounts:id",
     "link_bank_ledger.chart_entry_id": "private.accounting_accounts:account_id",
     "read_bank_reconciliation.reconciliation_id":
       "private.bank_reconciliations",
@@ -404,13 +424,21 @@ const NAMED_ROW = new Map<string, string | null>(
     "check_accounting_books.after_entry_id": "private.accounting_entries",
     "confirm_accounting_book_check.result_sha256":
       "private.accounting_book_checks:content_sha256",
+    "hard_close_accounting_period.period_start":
+      "private.accounting_period_changes:period_start",
+    "hard_close_accounting_period.view_sha256":
+      "private.accounting_closes:content_sha256",
+    "read_accounting_close.period_start":
+      "private.accounting_period_changes:period_start",
     "create_accounting_release.review_sha256":
       "private.accounting_releases:review_sha256",
     "read_accounting_cost_review.after_cost_id": "cost of the processor",
+    "read_accounting_payout_review.after_fact_id": "payout that left",
     "read_accounting_refund_review.after_refund_id": "recorded refund",
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
       "public.posted_gifts",
+    "settle_payout.review_sha256": "private.accounting_releases:review_sha256",
     "read_accounting_entries.after_entry_id": "private.accounting_entries",
     "read_accounting_entries.chart_entry_id":
       "private.accounting_accounts:account_id",
@@ -489,8 +517,12 @@ const NEW_ROW_ID = new Map(
     "confirm_bank_evidence.command_id":
       "private.bank_evidence_observations:observation_id",
     "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "accept_bank_evidence_change.command_id":
+      "private.bank_evidence_exceptions:command_id",
     "change_bank_matches.command_id": "private.bank_reconciliations:command_id",
     "link_bank_ledger.command_id": "private.bank_ledger_links:command_id",
+    "link_payout_destination.command_id":
+      "private.payout_destination_links:command_id",
     "save_bank_reconciliation.command_id":
       "private.bank_reconciliations:command_id",
     "settle_bank_reconciliation.command_id":
@@ -505,6 +537,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_book_check_parts:command_id",
     "confirm_accounting_book_check.command_id":
       "private.accounting_book_checks:command_id",
+    "hard_close_accounting_period.command_id":
+      "private.accounting_period_changes:command_id",
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
     "post_accounting_entry.command_id": "private.accounting_entries:command_id",
@@ -518,6 +552,7 @@ const NEW_ROW_ID = new Map(
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
     "create_accounting_release.command_id":
       "private.accounting_releases:command_id",
+    "settle_payout.command_id": "private.accounting_releases:command_id",
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "set_field_support_source.command_id":
@@ -526,6 +561,8 @@ const NEW_ROW_ID = new Map(
     "create_ministry_update.create_key":
       "private.ministry_update_create_keys:create_key",
     "decide_accounting_donor_terms.command_id":
+      "private.accounting_terms_decisions:command_id",
+    "decide_accounting_placed_gifts.command_id":
       "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
     "disable_workspace_guide.command_id":
@@ -582,6 +619,12 @@ const NEW_ROW_ID = new Map(
     "save_expense_claim.command_id":
       "private.expense_claim_versions:command_id",
     "submit_expense_claim.command_id": "private.expense_submissions:command_id",
+    "close_field_account_cycle.command_id":
+      "private.field_account_closes:command_id",
+    "choose_field_account_cadence.command_id":
+      "private.field_account_cadences:command_id",
+    "repair_field_account_integrity_case.command_id":
+      "repaired integrity case:command_id",
     "save_field_account_publication.command_id":
       "private.field_account_publications:command_id",
     "save_field_support_person.command_id":
@@ -610,6 +653,8 @@ const NEW_ROW_ID = new Map(
     "record_data_import_file.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "record_data_import_columns.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "set_data_import_column_clear.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "set_data_import_column_mode.operation_id":
       "public.imports_migration_import_steps:operation_id",
@@ -887,6 +932,7 @@ const VALUES = new Map<string, Json>(
     "read_finished_bank_reconciliation.limit": 50,
     "read_finished_bank_reconciliation.offset": 0,
     "read_finished_bank_reconciliation.sequence": 1,
+    "accept_bank_evidence_change.expected_revision": 1,
     "save_bank_reconciliation.expected_revision": 1,
     "settle_bank_reconciliation.action": "finish",
     "settle_bank_reconciliation.expected_revision": 1,
@@ -900,6 +946,7 @@ const VALUES = new Map<string, Json>(
     "confirm_accounting_book_check.expected_sequence": 1,
     "confirm_accounting_book_check.looked_at_months": true,
     "confirm_accounting_book_check.settled": false,
+    "hard_close_accounting_period.expected_revision": 1,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
     "post_fund_transfer.preview_sha256": "a".repeat(64),
     "post_restriction_release.preview_sha256": "a".repeat(64),
@@ -933,6 +980,7 @@ const VALUES = new Map<string, Json>(
       "authenticated_admin",
     "read_accounting_entries.origin": null,
     "read_accounting_cost_review.treatment": null,
+    "read_accounting_payout_review.treatment": null,
     "read_accounting_refund_review.period_start": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,
@@ -960,6 +1008,12 @@ const VALUES = new Map<string, Json>(
     "decide_accounting_donor_terms.terms_key": "no_words_saved",
     "crm_search_ids.term": "Donor",
     "search_crm_records.term": "Donor",
+    "decide_accounting_placed_gifts.donor_restriction":
+      "with_donor_restrictions",
+    "decide_accounting_placed_gifts.ends_by": "purpose",
+    "decide_accounting_placed_gifts.ends_on": null,
+    "decide_accounting_placed_gifts.held_as": "own",
+    "decide_accounting_placed_gifts.support_condition": "unconditional",
     "crm_donor_giving_keys.after_value": "9000000000000000",
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",
@@ -1079,6 +1133,16 @@ const VALUES = new Map<string, Json>(
     "submit_expense_claim.expected_version": 1,
     "save_expense_program.expected_version": 1,
     "save_expense_program.state": "on",
+    "choose_field_account_cadence.cadence": "biweekly",
+    "choose_field_account_cadence.expected_version": 1,
+    "close_field_account_cycle.currency": "usd",
+    "close_field_account_cycle.number": 1,
+    "read_field_account_close.currency": "usd",
+    "read_field_account_close.number": 1,
+    "read_field_account_cycles.before": null,
+    "read_field_account_integrity.list": "open",
+    "repair_field_account_integrity_case.expected_version": 2,
+    "read_field_account_cycles.currency": "usd",
     "save_field_account_publication.expected_version": 0,
     "save_field_account_publication.profile": "activity_only",
     "save_field_support_updates.expected_version": 1,
@@ -1105,6 +1169,9 @@ const VALUES = new Map<string, Json>(
     "set_card_fee_setting.choice": "off",
     "set_card_fee_setting.rate_bps": 220,
     "set_contribution_approval_policy.mode": "separation_of_duties",
+    "set_data_import_column_clear.action": "take_back",
+    "set_data_import_column_clear.column": 1,
+    "set_data_import_column_clear.values": null,
     "set_data_import_column_mode.column": 1,
     "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",

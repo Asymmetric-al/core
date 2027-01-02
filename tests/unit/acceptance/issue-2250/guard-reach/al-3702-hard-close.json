@@ -1,0 +1,36 @@
+{
+  "reasons": [
+    "AL-3702: the read of what a month still needs and the command that closes it for good ask one postgres-owned private function for each reason, one for the view that both compare, and a few helpers. All but four run as their caller, so the guard sees only what its own rights show. private.close_gifts, private.close_gift_changes, private.accounting_gifts_in_intake and, since 20270357366772, private.close_ended_disputes are definers, because the guard may not read the entries, the lines or the state of a posted gift; each refuses any organization but the entered one and answers IDs, dates, amounts and kinds, never a donor. None of them writes. The guard adds the rows of private.accounting_closes and reads them; nobody can change or remove one."
+  ],
+  "entries": [
+    "private.accounting_close_card_statement(jsonb,uuid[]) EXECUTE",
+    "private.accounting_close_chain(uuid,uuid,bigint,date,bigint) EXECUTE",
+    "private.accounting_close_content(uuid,uuid,bigint,jsonb,uuid[]) EXECUTE",
+    "private.accounting_close_findings(uuid,uuid,bigint,date) EXECUTE",
+    "private.accounting_close_money(numeric) EXECUTE",
+    "private.accounting_close_reasons() EXECUTE",
+    "private.accounting_close_second_person(uuid,uuid,bigint,date,bigint,uuid) EXECUTE",
+    "private.accounting_close_view(uuid,uuid,bigint,date) EXECUTE",
+    "private.accounting_closes_unproven(uuid,uuid,bigint) EXECUTE",
+    "private.accounting_gifts_in_intake(uuid,uuid,date) EXECUTE",
+    "private.close_bank_accounts(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_books_check(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_designations(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_due_releases(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_earlier_periods(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_ended_disputes(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_errors(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_expenses(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_gift_changes(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_gifts(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_outside_record(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_period(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_provider_messages(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_release_evidence(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_released_too_much(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_releases_due(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_restrictions_short(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_shared_costs(uuid,uuid,bigint,date) EXECUTE",
+    "private.close_subledgers(uuid,uuid,bigint,date) EXECUTE"
+  ]
+}
