@@ -112,14 +112,16 @@ function requestUrl(input: RequestInfo | URL): string {
   return input.url;
 }
 
-/** The same refusal, with an empty error list Payload's forms show nothing for. */
-function withoutMessage(response: Response): Response {
+function withoutMessage(
+  response: Response,
+  errors: readonly unknown[] = [],
+): Response {
   const headers = new Headers(response.headers);
   headers.delete("content-length");
   headers.set("content-type", "application/json");
 
   return Response.json(
-    { errors: [] },
+    { errors },
     {
       status: response.status,
       statusText: response.statusText,
@@ -314,6 +316,7 @@ export function installWebStudioDocumentFetch(
     const call = followCall({
       fetch: original,
       provesChoice: !ANSWERS_ANYBODY.test(pathname),
+      restore: Boolean(save && method === "POST"),
       savedKey: save?.key ?? (isCreate ? endpoint(url) : undefined),
       isSaveAnswer: isCreate ? isCreateAnswer : undefined,
     });
@@ -409,9 +412,6 @@ export function installWebStudioDocumentFetch(
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = call.refused(refusal);
 
-      // Payload toasts a refused autosave on every pause; the document's
-      // notice already says nothing is saved, so later ones reach Payload
-      // with no message (council r2 CR5). An explicit save keeps its own.
       if (refusal && !first && url.searchParams.get("autosave") === "true") {
         return withoutMessage(response);
       }

@@ -3,6 +3,8 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
+import { WEB_STUDIO_SAVE_KEY_HEADER } from "../../../../apps/admin/src/cms/save-key";
 import {
   DatePicker,
   ReactSelect,
@@ -11,7 +13,9 @@ import {
   closeStudio,
   connectStudio,
   disconnected,
+  DOC,
   failed,
+  field as editorField,
   formStatePace,
   formStateServer,
   held,
@@ -19,6 +23,7 @@ import {
   PageLink,
   pass,
   payloadForm,
+  router,
   saved,
   type,
 } from "./web-studio-payload-editor";
@@ -303,6 +308,40 @@ function ownQuestion(input: HTMLElement) {
 }
 
 describe("closing a drawer", () => {
+  it("confirms each page save once even after discarding a drawer edit", async () => {
+    await openStudioEditor({
+      summaryField: <PageLink id={original} name="Open page" />,
+    });
+
+    const heard = observeAnnouncements();
+    const savedMessage = "Your changes are saved.";
+
+    const confirmations = () =>
+      heard.messages.filter((message) => message === savedMessage);
+
+    const savePage = async (text: string) => {
+      type("title", text);
+      fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+      await pass(1500);
+    };
+
+    await savePage("First");
+    expect(confirmations()).toEqual([savedMessage]);
+    fireEvent.click(screen.getByRole("button", { name: "Open page" }));
+    await pass(500);
+    const input = title(within(screen.getByRole("dialog")));
+    input.focus();
+    fireEvent.change(input, { target: { value: "Discard this" } });
+    await attemptClose(input, "Escape");
+    fireEvent.click(question("Leave anyway"));
+    await pass(1500);
+    expect(input.isConnected).toBe(false);
+    expect(confirmations()).toEqual([savedMessage]);
+    await savePage("Second");
+    heard.disconnect();
+    expect(confirmations()).toEqual([savedMessage, savedMessage]);
+  });
+
   it("treats Escape from the body during the question as Stay and retries", async () => {
     const drawer = await pendingAutosave();
     const input = title(drawer);
@@ -533,6 +572,227 @@ describe("closing a drawer", () => {
       await pass(300);
       expect(input.isConnected).toBe(true);
       expect(screen.queryByRole("alertdialog")).toBeNull();
+    },
+  );
+});
+
+async function saveAgain(button: HTMLElement) {
+  for (const mac of [false, true]) {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      mac ? "Mac OS X" : "Linux",
+    );
+
+    const modifier = mac
+      ? { key: "Meta", code: "MetaLeft" }
+      : { key: "Control", code: "ControlLeft" };
+
+    const key = { key: "s", code: "KeyS", ctrlKey: !mac, metaKey: mac };
+    fireEvent.keyDown(document, modifier);
+    expect(fireEvent.keyDown(document, key)).toBe(false);
+    fireEvent.keyUp(document, key);
+    fireEvent.keyUp(document, modifier);
+    await pass(500);
+  }
+
+  fireEvent.click(button);
+  await pass(500);
+  await act(async () => {
+    await payloadForm().submit();
+  });
+  await pass(500);
+}
+
+describe("opening the first save", () => {
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+    ["forms", "title", "Save"],
+  ] as const)(
+    "starts another %s create after hiding a completed visit",
+    async (collection, name, action) => {
+      const view = await openStudioEditor({ collection, isNew: true });
+
+      const create = async (value: string) => {
+        expect(editorField(name).value).toBe("");
+        expect(editorField(name).closest("[inert]")).toBeNull();
+        type(name, value);
+        await pass(500);
+        fireEvent.click(screen.getByRole("button", { name: action }));
+        await pass(1500);
+      };
+
+      await create("First");
+      expect(network.saves).toHaveLength(1);
+      await view.leave();
+      await view.returnTo();
+      await create("Second");
+      expect(
+        network.saves.map(({ method, body }) => [method, body[name]]),
+      ).toEqual([
+        ["POST", "First"],
+        ["POST", "Second"],
+      ]);
+
+      const keys = network.saves.map(({ headers }) =>
+        headers.get(WEB_STUDIO_SAVE_KEY_HEADER),
+      );
+
+      expect(keys).not.toContain(null);
+      expect(new Set(keys).size).toBe(2);
+    },
+  );
+
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+    ["forms", "title", "Save"],
+  ] as const)(
+    "holds the new %s form until the new editor arrives",
+    async (collection, field, button) => {
+      await openStudioEditor({ collection, isNew: true });
+      type(field, "Keep these words");
+      await pass(3000);
+      expect(network.saves).toHaveLength(0);
+
+      const name = screen.getByRole("textbox", {
+        name: field === "title" ? /^Title/ : /^Label/,
+      });
+
+      const save = screen.getByRole("button", { name: button });
+      fireEvent.click(save);
+      await pass(1500);
+      expect(network.saves).toHaveLength(1);
+      expect(name.closest("[inert]")).not.toBeNull();
+      await saveAgain(save);
+      expect(network.saves).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["pages", /^Title/, "Save Draft"],
+    ["navigation", /^Label/, "Save"],
+    ["forms", /^Title/, "Save"],
+  ] as const)(
+    "holds a new %s drawer until its saved editor opens",
+    async (collection, field, action) => {
+      await openStudioEditor({
+        summaryField: <PageLink name="Add a page" collection={collection} />,
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
+      await pass(500);
+      const drawer = within(screen.getByRole("dialog"));
+      const before = drawer.getByRole("textbox", { name: field });
+      fireEvent.change(before, { target: { value: "Keep these words" } });
+      await pass(500);
+      formStatePace.ms = 4000;
+      network.answers.push((save) => saved({ ...save, url: `/pages/${copy}` }));
+      const save = drawer.getByRole("button", { name: action });
+      fireEvent.click(save);
+      await pass(500);
+      expect(network.saves).toHaveLength(1);
+      expect(before.closest("[inert]")).not.toBeNull();
+      await saveAgain(save);
+      expect(before.isConnected).toBe(true);
+      expect(network.saves).toHaveLength(1);
+      await pass(2500);
+      const opened = drawer.getByRole("textbox", { name: field });
+      expect(opened.closest("[inert]")).toBeNull();
+      expect(document.activeElement).toBe(opened);
+    },
+  );
+
+  it("opens the saved ID with full storage and leaves navigation and a direct link available", async () => {
+    await openStudioEditor({ collection: "navigation", isNew: true });
+    type("label", "Footer");
+    await pass(500);
+    const heard = observeAnnouncements();
+
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Full", "QuotaExceededError");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await pass(1500);
+    const path = `/web-studio/collections/navigation/${DOC}`;
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(path);
+    const link = screen.getByRole("link", { name: "Open saved draft" });
+    expect(link.getAttribute("href")).toBe(path);
+    expect(heard.messages).toEqual(["Saved. Opening your draft."]);
+    expect(document.activeElement).not.toBe(link);
+    await pass(30_000);
+    expect(document.activeElement).toBe(link);
+    heard.disconnect();
+    expect(heard.messages).toEqual(["Saved. Opening your draft."]);
+    expect(link.closest("[inert]")).toBeNull();
+    expect(
+      screen.getAllByRole("navigation").every((nav) => !nav.closest("[inert]")),
+    ).toBe(true);
+    expect(network.saves).toHaveLength(1);
+  });
+
+  it.each([
+    { from: "nothing", ends: "moves to the direct link" },
+    { from: "the held form", ends: "moves to the direct link" },
+    { from: "a link the person chose", ends: "stays there" },
+  ])(
+    "when opening stalls, the keyboard on $from $ends",
+    async ({ from, ends }) => {
+      await openStudioEditor({ collection: "navigation", isNew: true });
+      type("label", "Footer");
+      await pass(500);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await pass(1500);
+
+      if (from === "the held form") {
+        editorField("label").focus();
+      } else if (from === "a link the person chose") {
+        screen.getByRole("link", { name: "Media" }).focus();
+      }
+
+      const holder = document.activeElement;
+      const link = screen.getByRole("link", { name: "Open saved draft" });
+      await pass(30_000);
+      expect(document.activeElement).toBe(
+        ends === "stays there" ? holder : link,
+      );
+    },
+  );
+
+  it.each(["failed", "stalled"])(
+    "opens a saved drawer again without repeating the create after a %s read",
+    async (failure) => {
+      await openStudioEditor({ summaryField: <PageLink name="Add a page" /> });
+      fireEvent.click(screen.getByRole("button", { name: "Add a page" }));
+      await pass(500);
+      const drawer = within(screen.getByRole("dialog"));
+      fireEvent.change(title(drawer), { target: { value: "Saved once" } });
+      await pass(500);
+      formStatePace.failNextDrawer = failure === "failed";
+      formStatePace.ms = failure === "stalled" ? 90_000 : 0;
+      network.answers.push((save) => saved({ ...save, url: `/pages/${copy}` }));
+      fireEvent.click(drawer.getByRole("button", { name: "Save Draft" }));
+      await pass(failure === "stalled" ? 31_000 : 1500);
+      const retry = drawer.getByRole("button", { name: "Open saved draft" });
+      expect(document.activeElement).toBe(retry);
+
+      if (failure === "stalled") {
+        fireEvent.click(retry);
+        await pass(31_000);
+        formStatePace.ms = 0;
+      }
+
+      expect(retry).toHaveProperty("disabled", false);
+      fireEvent.click(retry);
+      await pass(1000);
+
+      expect(title(drawer).closest("[inert]")).toBeNull();
+      expect(document.activeElement).toBe(title(drawer));
+      fireEvent.change(title(drawer), { target: { value: "More words" } });
+      await pass(3000);
+      expect(network.saves.map(({ method }) => method)).toEqual([
+        "POST",
+        "PATCH",
+      ]);
+      expect(network.saves.at(-1)?.url).toContain(copy);
     },
   );
 });

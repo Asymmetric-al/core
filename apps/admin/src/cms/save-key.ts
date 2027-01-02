@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const WEB_STUDIO_SAVE_KEY_HEADER = "x-asym-web-studio-save-key";
 
+export const WEB_STUDIO_RECEIPT_CHECKED_HEADER =
+  "x-asym-web-studio-receipt-checked";
+
 export const WEB_STUDIO_ACKNOWLEDGED_AT_HEADER =
   "x-asym-web-studio-acknowledged-at";
 

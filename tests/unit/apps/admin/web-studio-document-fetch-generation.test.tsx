@@ -12,6 +12,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000c1";
@@ -193,7 +194,7 @@ describe("on: the Web Studio document sends the name's generation", () => {
             body: await request.text(),
           });
 
-          return new Response(null, { status: 401 });
+          return webStudioRefusalResponse("no_session");
         },
         refused: () => new Response(null, { status: 409 }),
       });

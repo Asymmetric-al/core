@@ -12,7 +12,15 @@ import {
 import NextLink from "next/link";
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import type { SubmitEvent } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   ConfigProvider,
@@ -23,6 +31,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { isPlainObject } from "../../../../apps/admin/lib/value-guards";
 import { PageMenus } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/MenuPositions";
 import { dashboardRequest } from "./web-studio-dashboard-payload";
 
@@ -554,6 +563,35 @@ describe("keyboard focus between the page and its menus", () => {
       ),
     );
     expect(window.location.search).toBe("?locale=en");
+  });
+
+  it("takes the menu out of the address that Next remembers, so a later update can’t bring it back", async () => {
+    const replaceState = window.history.replaceState.bind(window.history);
+    const nextRouter = { search: "" };
+
+    const patched = vi
+      .spyOn(window.history, "replaceState")
+      .mockImplementation((state: unknown, unused, url) => {
+        const own = isPlainObject(state) ? state : {};
+
+        if (!("__NA" in own)) {
+          nextRouter.search = new URL(
+            url ?? window.location.href,
+            window.location.href,
+          ).search;
+        }
+
+        replaceState({ ...own, __NA: true }, unused, url);
+      });
+
+    onTestFinished(() => patched.mockRestore());
+    openPage(() =>
+      window.history.replaceState(null, "", `${ADDRESS}?fromMenu=${FOOTER}`),
+    );
+    expect(nextRouter.search).toBe(`?fromMenu=${FOOTER}`);
+
+    await waitFor(() => expect(window.location.search).toBe(""));
+    expect(nextRouter.search).toBe("");
   });
 
   it("never takes focus from something the person already chose", async () => {

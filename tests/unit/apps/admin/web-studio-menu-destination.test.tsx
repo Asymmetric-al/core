@@ -18,10 +18,8 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { createLink } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/menu-editor";
-import {
-  MenuDestination,
-  useMenuPages,
-} from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/MenuDestination";
+import { MenuDestination } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/MenuDestination";
+import { useMenuPages } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/use-menu-pages";
 import { fetchSitePages } from "../../../../apps/admin/src/cms-ui/web-studio/pages/shared/use-site-pages";
 import { dashboardRequest } from "./web-studio-dashboard-payload";
 
@@ -99,7 +97,11 @@ function Destination({
   publication: PagePublication;
 }) {
   const [link, setLink] = useState(first);
-  const pages = useMenuPages(SITE);
+
+  const pages = useMenuPages(SITE, link.page ? [link.page] : [], {
+    savedAt: null,
+    refusedPage: undefined,
+  });
 
   return (
     <>
