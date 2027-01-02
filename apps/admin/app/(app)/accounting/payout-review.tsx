@@ -123,7 +123,16 @@ function PayoutItem({
         <p className="tabular-nums">{inDollars(amount)}</p>
       </div>
       <p className="text-muted-foreground wrap-anywhere">
+        {payout.event === "payout_arrived" ? "Expected " : null}
         <Day on={happenedOn} />
+        {payout.event === "payout_arrived" &&
+        payout.accountingDate !== null &&
+        payout.accountingDate !== happenedOn ? (
+          <>
+            {". In your books "}
+            <Day on={payout.accountingDate} />
+          </>
+        ) : null}
         {bank ? `, ${bankName(bank)}` : null}
         {". "}
         <Link

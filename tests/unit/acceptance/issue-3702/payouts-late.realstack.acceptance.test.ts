@@ -1,5 +1,11 @@
 import { Client } from "pg";
+import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { itemWords } from "../../../../apps/admin/app/(app)/accounting/close-words";
+import { accountingCloseRow } from "../../../../packages/api/src/admin/accounting/close-rows";
+import { openingReviewRow } from "../../../../packages/api/src/admin/accounting/opening-rows";
+import { picker, readClose } from "./hard-close-harness";
+import { packageAt } from "./openings-harness";
 import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { accountId, readAll } from "../issue-1080/settlement-kit";
@@ -72,6 +78,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       due = DUE,
       status = "in_transit",
       transit = true,
+      over: Parameters<typeof paidOn>[3] = {},
     ) {
       const { org } = await booksOpenedWith(db, {
         transit: transit ? { water: 5000 } : {},
@@ -86,7 +93,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
 
       const processor = processorFor(db, org);
-      const payout = paidOn(LEFT, due, 5000, { status });
+      const payout = paidOn(LEFT, due, 5000, { status, ...over });
       const charge = chargeOn(dayIn(-4, 19), 5000, 0);
       const debit = await processor.pays(payout, [charge]);
 
@@ -285,6 +292,304 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await linkedChecking(db, org);
         await releaseAll(db, org);
         await expect(money(db, org)).resolves.toStrictEqual([{}, {}, WATER]);
+      }));
+
+    async function pass(
+      { org, payout, debit, charge }: Awaited<ReturnType<typeof sent>>,
+      action: "read_failed" | "missing" | "paid" | "in_transit",
+    ) {
+      const { answer } = await readAll(
+        db,
+        await accountId(db, org.account),
+        org.account,
+        {
+          components: [charge, debit],
+          payouts:
+            action === "missing"
+              ? []
+              : [
+                  {
+                    ...payout,
+                    status: action === "paid" ? "paid" : "in_transit",
+                  },
+                ],
+          members: { [payout.id]: [debit, charge] },
+          unread: action === "read_failed" ? [payout.id] : [],
+        },
+      );
+
+      await role(db, null);
+      expect(answer.outcome).toBe("kept");
+    }
+
+    it.each([1, 3])(
+      "keeps the last good read through %i failed reads and payment",
+      (failures) =>
+        inTx(db, async () => {
+          const story = await sent("America/New_York");
+          const { org } = story;
+          await observed(org, 1, -4320);
+          await pass(story, "in_transit");
+          await expect(figures(org)).resolves.toMatchObject(onItsWay);
+
+          for (let i = 0; i < failures; ++i) {
+            await pass(story, "read_failed");
+            await expect(figures(org)).resolves.toMatchObject(onItsWay);
+          }
+
+          await pass(story, "paid");
+          await expect(figures(org)).resolves.toMatchObject(onItsWay);
+          await linkedChecking(db, org);
+          await releaseAll(db, org);
+          await expect(bookedSteps(db, org)).resolves.toMatchObject([
+            { date: OPENS, event: "payout_arrived" },
+          ]);
+          await expect(money(db, org)).resolves.toStrictEqual([{}, {}, WATER]);
+          await expect(atTheEndOf(db, org, month(-3))).resolves.toMatchObject({
+            state: "clear",
+          });
+        }),
+    );
+
+    async function gap(
+      story: Awaited<ReturnType<typeof sent>>,
+      kind: "read_failed" | "missing",
+      minutes: number,
+    ) {
+      const { org, payout } = story;
+      await role(db, null);
+      await db.query(
+        `UPDATE private.settlement_accounts AS a
+           SET unread_payouts=private.settlement_unread_payouts(a.id, a.unread_payouts,
+             CASE WHEN $4='read_failed' THEN jsonb_build_array(jsonb_build_object('id',$5::text,'unread',$4::text)) ELSE '[]'::jsonb END,
+             CASE WHEN $4='missing' THEN jsonb_build_array($5::text) ELSE '[]'::jsonb END,
+             ($2::date::timestamp AT TIME ZONE private.accounting_opening_zone($1,$3,$2)) + $6::int * interval '1 minute')
+         WHERE a.tenant_id=$1`,
+        [org.tenant, OPENS, org.entity, kind, payout.id, minutes],
+      );
+
+      if (kind === "missing") {
+        await readThrough(org, minutes - 5);
+      }
+    }
+
+    it.each(["read_failed", "missing"] as const)(
+      "stops coverage where %s begins before the opening, even if a later pass completes",
+      (kind) =>
+        inTx(db, async () => {
+          const story = await sent("Pacific/Auckland");
+          const { org } = story;
+          await observed(org, 1, -4320);
+          await readThrough(org, -70);
+          await gap(story, kind, -59);
+          await gap(story, "missing", 60);
+          await expect(figures(org)).resolves.toMatchObject({
+            arrived_before: null,
+            opening: { read: false, on_its_way: null },
+          });
+          await gap(story, "read_failed", 120);
+          await pass(story, "paid");
+          await expect(figures(org)).resolves.toMatchObject({
+            arrived_before: null,
+          });
+          expect(stepsIn(await payoutReview(db, org))[0]?.[3]).toBe(
+            "payout_arrival_unclear",
+          );
+        }),
+    );
+
+    it("caps an older missing record at the first unanswered request while open and when paid", () =>
+      inTx(db, async () => {
+        const story = await sent("America/New_York");
+        const { org, payout } = story;
+        await observed(org, 1, -4320);
+        await gap(story, "missing", -59);
+        await db.query(
+          "UPDATE private.settlement_accounts SET unread_payouts = unread_payouts #- ARRAY[$2::text, 'open_until'] WHERE tenant_id = $1",
+          [org.tenant, payout.id],
+        );
+        await readThrough(org, 60);
+        await expect(figures(org)).resolves.toMatchObject({
+          arrived_before: null,
+        });
+        await pass(story, "paid");
+        await expect(figures(org)).resolves.toMatchObject({
+          arrived_before: null,
+        });
+      }));
+
+    it("uses the first paid report when a later revision gives another expected day", () =>
+      inTx(db, async () => {
+        const { org, payout, processor } = await sent(
+          "Pacific/Auckland",
+          DUE,
+          "paid",
+          false,
+        );
+
+        await expect(figures(org)).resolves.toMatchObject(arrived);
+        await processor.says(payout, {
+          arrival_date: paidOn(LEFT, OPENS, 5000).arrival_date,
+        });
+        await expect(figures(org)).resolves.toMatchObject({
+          ...arrived,
+          revision: 2,
+        });
+      }));
+
+    it.each(["standard", "instant"])(
+      "a payout by %s reported paid before midnight is in the bank at the opening even if expected later",
+      (method) =>
+        inTx(db, async () => {
+          const { org } = await sent(
+            "America/New_York",
+            dayIn(-3, 2),
+            "paid",
+            false,
+            { method },
+          );
+
+          await observed(org, 1, -1);
+          await expect(figures(org)).resolves.toMatchObject(arrived);
+          await expect(bookedSteps(db, org)).resolves.toStrictEqual([]);
+        }),
+    );
+
+    it.each([
+      { zone: "America/New_York", start: -180, due: -160, before: true },
+      { zone: "Pacific/Auckland", start: -15, due: 20, before: false },
+    ])(
+      "uses the local instant payout time on the two sides of midnight in $zone",
+      ({ zone, start, due, before }) =>
+        inTx(db, async () => {
+          const { rows } = await db.query(
+            "SELECT EXTRACT(EPOCH FROM $1::date::timestamp AT TIME ZONE $2)::bigint AS opens",
+            [OPENS, zone],
+          );
+
+          const opens = Number(readRow(rows[0]).opens);
+
+          const { org } = await sent(zone, OPENS, "paid", !before, {
+            created: opens + start * 60,
+            arrival_date: opens + due * 60,
+            method: "instant",
+            automatic: false,
+            reconciliation_status: "not_applicable",
+          });
+
+          await observed(org, 1, 43);
+          await expect(figures(org)).resolves.toMatchObject(
+            before ? arrived : onItsWay,
+          );
+          await linkedChecking(db, org);
+          await releaseAll(db, org);
+          await expect(bookedSteps(db, org)).resolves.toMatchObject(
+            before ? [] : [{ date: OPENS, event: "payout_arrived" }],
+          );
+          await expect(money(db, org)).resolves.toStrictEqual([{}, {}, WATER]);
+          await expect(faultsIn(db, org, 2)).resolves.toStrictEqual([]);
+          await expect(atTheEndOf(db, org, month(-3))).resolves.toMatchObject({
+            state: "clear",
+          });
+        }),
+    );
+
+    it.each(Array.from({ length: 12 }, (_, i) => 3061 + i))(
+      "never changes a known side of the opening through a random order of reads, seed %i",
+      (seed) =>
+        inTx(db, async () => {
+          const pick = picker(seed);
+
+          const story = await sent(
+            pick(2) ? "America/New_York" : "Pacific/Auckland",
+          );
+
+          const { org } = story;
+          await observed(org, 1, -4320);
+          await readThrough(org, -240);
+          let known: boolean | null = null;
+
+          const check = async () => {
+            const side = z
+              .boolean()
+              .nullable()
+              .parse((await figures(org)).arrived_before);
+
+            expect(side).toBe(known ?? side);
+            known ??= side;
+          };
+
+          const paidEarly = seed % 3 === 0;
+
+          if (paidEarly) {
+            await pass(story, "paid");
+            await observed(org, 2, -210);
+            known = true;
+            await check();
+          }
+
+          for (let minute = -180; minute <= 180; minute += 60) {
+            const action = pick(3);
+
+            if (action === 0) {
+              await pass(story, paidEarly ? "paid" : "in_transit");
+              await readThrough(org, minute - 5);
+            } else {
+              await gap(
+                story,
+                action === 1 ? "missing" : "read_failed",
+                minute,
+              );
+            }
+
+            await check();
+          }
+
+          await pass(story, "paid");
+          await check();
+          await story.processor.takesBack(
+            { ...story.payout, status: "paid" },
+            dayIn(-3, 4),
+          );
+          await check();
+        }),
+    );
+
+    it("carries an uncertain arrival and the known processor amount into the opening and the words at month end", () =>
+      inTx(db, async () => {
+        const { org, payout, processor } = await sent("America/New_York");
+        await processor.counts(chargeOn(dayIn(-4, 25), 4700, 0));
+        await observed(org, 1, -120);
+        await readThrough(org, -59);
+        await processor.says(payout, { status: "paid" });
+        await observed(org, 2, 1);
+        expect(stepsIn(await payoutReview(db, org))[0]?.[3]).toBe(
+          "payout_arrival_unclear",
+        );
+        const shown = openingReviewRow.parse(await packageAt(db, org, 2));
+        expect(shown.atTheProcessor).toStrictEqual({
+          state: "payout_arrival_unclear",
+          amount: 4700,
+          undecided: 0,
+          unclearPayouts: 1,
+        });
+
+        const close = accountingCloseRow.parse(
+          await readClose(db, org, month(-3)),
+        );
+
+        const payments = close.findings.find(({ code }) => code === "payouts");
+        expect(payments?.state).toBe("open");
+
+        const words = payments?.items.map((item) =>
+          itemWords("payouts", item).rest.join(" · "),
+        );
+
+        expect(words).toContain(
+          "$47.00 · At your payment processor when your books opened · Asym can’t tell whether 1 payout reached your bank before your books opened. Check the deposit date on your bank statement against your opening balances. Contact support to reconcile the payout.",
+        );
+        expect(words?.join(" ")).not.toContain("hasn’t read what");
+        await expect(bookedSteps(db, org)).resolves.toStrictEqual([]);
       }));
 
     it.each([65, 66])(

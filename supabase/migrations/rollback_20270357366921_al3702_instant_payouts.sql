@@ -1,5 +1,5 @@
 -- Rollback of 20270357366921_al3702_instant_payouts.sql. Operator use only, after rolling
--- back the application and before undoing 895. Refuse if a release needs the new rule.
+-- back the application and before undoing 909. Refuse if a release needs the new rule.
 -- Unexpected function text or a lock timeout aborts the entire transaction.
 
 BEGIN;
@@ -353,7 +353,7 @@ $$;
 DROP FUNCTION private.accounting_payout_goes_by_balance(UUID, TEXT, TEXT, INTEGER, JSONB);
 DROP FUNCTION private.accounting_before_payout(TIMESTAMPTZ, TEXT, TEXT, TIMESTAMPTZ, TEXT);
 DROP FUNCTION private.accounting_balance_shares(JSONB, BIGINT, BOOLEAN, BIGINT, JSONB);
-DROP DOMAIN private.undo_20270357366921_before_20270357366895;
+DROP DOMAIN private.undo_20270357366921_before_20270357366909;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

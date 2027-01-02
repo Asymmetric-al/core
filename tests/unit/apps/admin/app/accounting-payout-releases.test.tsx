@@ -246,7 +246,7 @@ describe("AL-3702: the review of the payouts", () => {
       "Payout left your payment processor$167.02February 14, 2026. See this payout",
     );
     expect(there).toContain(
-      "Payout arrived at your bank$167.02February 16, 2026, Checking (ends in 4242). See this payout",
+      "Payout arrived at your bank$167.02Expected February 16, 2026, Checking (ends in 4242). See this payout",
     );
 
     for (const part of [
@@ -334,6 +334,38 @@ describe("AL-3702: the review of the payouts", () => {
       "This payout takes everything your payment processor held for you in your books then, so each fund gives exactly what it had there.",
     );
     expect(withAList).not.toContain("held");
+  });
+
+  it("distinguishes the expected day from the day in the books", async () => {
+    answers.destinations = destined({ destinations: [LINKED] });
+    answers.review = reviewed({
+      openingDate: "2026-02-01",
+      months: [{ monthStart: "2026-02-01", state: "open", payouts: 1 }],
+      payouts: [
+        arrived(1, 16_702, {
+          happenedOn: "2026-01-31",
+          accountingDate: "2026-02-01",
+          fromTheOpening: 16_702,
+        }),
+      ],
+    });
+    const [payout] = wordsOf(await show());
+    expect(payout).toContain(
+      "Expected January 31, 2026. In your books February 1, 2026",
+    );
+  });
+
+  it("reports what the processor said without assuming the bank received the payout", async () => {
+    answers.review = reviewed({
+      ...NOTHING_IN,
+      payouts: [
+        waiting(1, "payout_crosses_the_opening", { event: "payout_returned" }),
+      ],
+    });
+    const [payout] = wordsOf(await show(), "Payouts that wait");
+    expect(payout).toContain(
+      "Your payment processor reported this payout as paid before your books opened and as failed after they opened",
+    );
   });
 
   it("asks for the bank statement when an arrival could be on either side of the opening", async () => {
@@ -963,7 +995,7 @@ describe("AL-3702: a release of payouts in the list", () => {
       "Payout left your payment processor: $167.02, January 31, 2026, in the books February 1, 2026",
     );
     expect(says(view)).toContain(
-      "Payout arrived at your bank: $167.02, February 2, 2026",
+      "Payout arrived at your bank: $167.02, expected February 2, 2026",
     );
     expect(
       view.getByText("Rules and funds:").nextElementSibling?.textContent,

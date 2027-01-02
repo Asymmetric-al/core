@@ -13,6 +13,7 @@ import type {
 import type { RecordedLine } from "@asym/api/admin/accounting/releases-answer";
 
 import { inDollars } from "./amounts";
+import { counted } from "./bank-words";
 import {
   DATE_TO_COME,
   NEEDS_SUPPORT,
@@ -102,6 +103,18 @@ export function payoutsInWords(steps: readonly Moved[]) {
   });
 }
 
+const CHECK_DEPOSIT =
+  "Check the deposit date on your bank statement against your opening balances. Contact support to reconcile the payout.";
+
+export function unclearArrival(count: number) {
+  const advice =
+    count === 1
+      ? CHECK_DEPOSIT
+      : "Check the deposit dates on your bank statement against your opening balances. Contact support to reconcile the payouts.";
+
+  return `Asym can’t tell whether ${counted(count, "payout")} reached your bank before your books opened. ${advice}`;
+}
+
 export const PAYOUT_WAITS: Record<
   Exclude<PayoutWait, "bank_balance_reconciled">,
   LeftOutWords
@@ -151,11 +164,11 @@ export const PAYOUT_WAITS: Record<
   payout_arrival_unclear: {
     title:
       "Asym can’t tell whether this payout reached your bank before your books opened",
-    who: "Check the deposit date on your bank statement against your opening balances. Contact support to reconcile the payout.",
+    who: CHECK_DEPOSIT,
   },
   payout_crosses_the_opening: {
     title:
-      "It had arrived at your bank before your books opened, and came back after that",
+      "Your payment processor reported this payout as paid before your books opened and as failed after they opened",
     who: NOT_RECORDED_YET,
   },
   payout_not_left: {

@@ -9,16 +9,16 @@
 --
 -- Recovery. A failure rolls back this transaction. To see whether it committed:
 -- SELECT to_regprocedure('private.accounting_balance_shares(jsonb,bigint,boolean,bigint,jsonb)');
--- A second run fails on the existing domain (42710). Undo before 895 with
+-- A second run fails on the existing domain (42710). Undo before 909 with
 -- rollback_20270357366921_al3702_instant_payouts.sql. After using the new rule repair forward.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- 895 already has its undo. Its DROP TABLE must refuse while this migration stands.
+-- 909 already has its undo. Its DROP TABLE must refuse while this migration stands.
 -- This dependency on the row type holds no data and gives no access to the table.
-CREATE DOMAIN private.undo_20270357366921_before_20270357366895 AS private.bank_evidence_exceptions;
-REVOKE ALL ON DOMAIN private.undo_20270357366921_before_20270357366895 FROM PUBLIC;
+CREATE DOMAIN private.undo_20270357366921_before_20270357366909 AS private.bank_evidence_exceptions;
+REVOKE ALL ON DOMAIN private.undo_20270357366921_before_20270357366909 FROM PUBLIC;
 
 -- A whole balance always sweeps. Otherwise an automatic payout must leave the exact
 -- signed movements that are not yet available, including their own Funds' costs.

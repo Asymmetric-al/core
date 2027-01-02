@@ -4643,8 +4643,16 @@ time of the debit. For example, if an instant payout took $90 against $96.80
 due later, $6.80 is still unavailable. With $200 more available, a payout of
 $200 clears and one of $200.01 waits. The released payout records the $6.80
 as `unavailable` in cents. A list of new gifts alone still goes by its own
-movements. Undo 896 before 895. Once a payout has used the new rule, repair
-forward.
+movements.
+
+From `20270357366922`, an overdue payout can still be on its way when the
+books open. Check the bank statement against the expected day and the date in
+the books. If the provider's records leave the arrival unclear, ask support
+to compare the statement with the opening balances. When the first report
+says the payout failed, it cannot prove whether the bank received it first.
+
+Undo 922, then 921, then 909 if you also undo the year close. Once a payout
+needs the new evidence or a release has used the new rule, repair forward.
 
 From `20270357366724`, a verified balance pass or a separate retrieval of the named
 balance transaction can prove a payout's debit. The payout list may repeat
