@@ -428,7 +428,7 @@ describe("the image's own way to delete it", () => {
       editing.meet("PATCH", "/api/media/", async (serve) => {
         await wait(3000);
 
-        return answer(serve);
+        return await answer(serve);
       });
       fireEvent.click(saveButton());
       await pass(100);
