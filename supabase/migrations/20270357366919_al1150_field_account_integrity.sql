@@ -402,7 +402,9 @@ BEGIN
 
   -- Without a trusted mark every placement needs proof. Otherwise
   -- compare new occurrences and accounts whose earlier sums changed.
-  -- The open cycle has already compared its own gifts, including its cutoff.
+  -- Every item of a gift is compared, whatever its day: a gift and its refund on the same
+  -- wrong account leave every total right. The review of the open cycle has compared its
+  -- gifts from its own first day on. That is all there is of a gift with one item only.
   -- Two mistakes can restore the same totals. An open case needs
   -- fresh evidence about the gifts themselves before it can clear.
   v_recheck := p_through IS NULL OR (p_complete AND EXISTS (
@@ -411,14 +413,22 @@ BEGIN
        AND s.cause = 'entries_changed' AND s.standing <> 'cleared'));
   v_moved := v_moved || ARRAY(
     SELECT g.id FROM private.field_account_misplaced_gifts(p_tenant_id, ARRAY(
-      SELECT o.posted_gift_id FROM private.field_account_occurrences AS o
-       WHERE o.tenant_id = p_tenant_id AND o.legal_entity_id = p_legal_entity_id AND o.currency = p_currency
-         AND o.posted_gift_id IS NOT NULL AND (v_recheck OR o.written_in >= p_through OR
-           (v_changed <> '{}' AND o.id IN (
-             SELECT e.occurrence_id FROM private.field_account_entries AS e
-              WHERE e.tenant_id = p_tenant_id AND e.field_account_id = ANY (v_changed))))
-      EXCEPT SELECT pg_catalog.unnest(v_compared)
-    ), v_pending) AS g(id)
+      WITH placed AS MATERIALIZED (
+        SELECT o.posted_gift_id AS gift, pg_catalog.count(*) AS items,
+               pg_catalog.bool_or(v_recheck OR o.written_in >= p_through OR
+                 (v_changed <> '{}' AND o.id IN (
+                   SELECT e.occurrence_id FROM private.field_account_entries AS e
+                    WHERE e.tenant_id = p_tenant_id AND e.field_account_id = ANY (v_changed)))) AS due
+          FROM private.field_account_occurrences AS o
+         WHERE o.tenant_id = p_tenant_id AND o.legal_entity_id = p_legal_entity_id AND o.currency = p_currency
+           AND o.posted_gift_id IS NOT NULL
+         GROUP BY o.posted_gift_id
+      )
+      SELECT p.gift FROM placed AS p WHERE p.due AND p.items > 1
+      UNION ALL
+      (SELECT p.gift FROM placed AS p WHERE p.due AND p.items = 1
+       EXCEPT SELECT pg_catalog.unnest(v_compared))
+    ), v_pending, '-infinity') AS g(id)
     WHERE NOT EXISTS (
       SELECT 1 FROM private.field_account_occurrences AS o
        WHERE o.tenant_id = p_tenant_id AND o.id = ANY (v_damaged) AND o.posted_gift_id = g.id));

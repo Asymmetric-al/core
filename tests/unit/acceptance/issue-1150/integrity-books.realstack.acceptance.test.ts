@@ -5,7 +5,7 @@ import {
   addEntity,
   grantAllEntities,
 } from "../issue-1041/accounting-doorway-harness";
-import { addFund } from "../issue-1055/fund-mapping-harness";
+import { addFund, addMissionary } from "../issue-1055/fund-mapping-harness";
 import { effectsKit } from "../issue-1041/accounting-effects-harness";
 import {
   setDirectly,
@@ -686,45 +686,81 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("uses the fund link on the gift day after a December transfer", () =>
-      inTx(db, async () => {
-        const { org, ana, water, cycles } = await startedOrg(db, "2026-11-01");
-        await giveLines(
-          db,
-          org,
-          "2026-11-05",
-          [{ fund: ana.fund, amount: 10_000 }],
-          "2026-11-05T12:00:00Z",
-        );
-        await flush(db);
-        await setDirectly(
-          db,
-          org.finance,
-          settingArguments(org, water.assignment, [
-            source("fund", ana.fund, 1),
-          ]),
-        );
-        const sources = "private.field_support_sources";
-        await behindTheGuards(
-          db,
-          [sources],
-          `UPDATE ${sources} SET effective_from='2026-12-01T05:00:00Z',recorded_at='2026-12-01T05:00:00Z' WHERE fund_id=$1 AND version=2`,
-          [ana.fund],
-        );
-        await expect(
-          db.query(
-            `SELECT support_assignment_id FROM ${sources} WHERE fund_id=$1 AND version=2`,
-            [ana.fund],
-          ),
-        ).resolves.toMatchObject({
-          rows: [{ support_assignment_id: water.assignment }],
-        });
-        await cycles.closeNext();
-        await expect(lineRows(db, org.tenant, 1)).resolves.toMatchObject([
-          { account: ana.account, closing: "10000" },
-          { account: water.account, closing: "0" },
-        ]);
-      }));
+    it.each([
+      { to: "fund", refund: false },
+      { to: "fund", refund: true },
+      { to: "worker", refund: true },
+    ])(
+      "uses the link of the $to on the gift day after a December transfer, with a refund: $refund",
+      ({ to, refund }) =>
+        inTx(db, async () => {
+          const { org, ana, water, cycles } = await startedOrg(
+            db,
+            "2026-11-01",
+          );
+
+          const kind = to === "fund" ? "fund" : "missionary";
+
+          const target =
+            to === "fund" ? ana.fund : await addMissionary(db, org, "Ana");
+
+          if (to === "worker") {
+            await link(db, org, ana.assignment, kind, target);
+          }
+
+          const { gift, lines } = await giveLines(
+            db,
+            org,
+            "2026-11-05",
+            [
+              to === "fund"
+                ? { fund: target, amount: 10_000 }
+                : { fund: null, missionary: target, amount: 10_000 },
+            ],
+            "2026-11-05T12:00:00Z",
+          );
+
+          await flush(db);
+          await setDirectly(
+            db,
+            org.finance,
+            settingArguments(org, water.assignment, [source(kind, target, 1)]),
+          );
+          const sources = "private.field_support_sources";
+          await behindTheGuards(
+            db,
+            [sources],
+            `UPDATE ${sources} SET effective_from='2026-12-01T05:00:00Z',recorded_at='2026-12-01T05:00:00Z' WHERE ${kind}_id=$1 AND version=2`,
+            [target],
+          );
+          await expect(
+            db.query(
+              `SELECT support_assignment_id FROM ${sources} WHERE ${kind}_id=$1 AND version=2`,
+              [target],
+            ),
+          ).resolves.toMatchObject({
+            rows: [{ support_assignment_id: water.assignment }],
+          });
+
+          if (refund) {
+            await change(
+              db,
+              org,
+              { gift, line: readText(lines[0]) },
+              -2500,
+              "2026-11-20",
+            );
+            await flush(db);
+          }
+
+          await expect(check(db, org)).resolves.toMatchObject({ opened: [] });
+          await cycles.closeNext();
+          await expect(lineRows(db, org.tenant, 1)).resolves.toMatchObject([
+            { account: ana.account, closing: refund ? "7500" : "10000" },
+            { account: water.account, closing: "0" },
+          ]);
+        }),
+    );
 
     it.each(["first", "light", "restored"])(
       "checks a misplaced December gift outside November on the %s check",
@@ -820,8 +856,139 @@ describe.skipIf(!ADMIN_URL)(
           await expect(check(db, org)).resolves.toMatchObject({
             opened: ["gift_not_counted"],
           });
+          await expect(checkpointOf(db, org.tenant)).resolves.toMatchObject([
+            { checked: true, proved: false },
+          ]);
         }),
     );
+
+    it.each([
+      { mode: "light", given: "2026-10-05", back: "2026-11-10" },
+      { mode: "light", given: "2026-11-05", back: "2026-12-10" },
+      { mode: "light", given: "2026-10-05", back: "2026-10-10" },
+      { mode: "daily", given: "2026-11-05", back: "2026-12-10" },
+      { mode: "first", given: "2026-11-05", back: "2026-12-10" },
+      { mode: "first", given: "2026-10-05", back: "2026-10-10" },
+    ])(
+      "finds a gift of $given and its refund of $back on the same wrong account at the $mode check",
+      ({ mode, given, back }) =>
+        inTx(db, async () => {
+          const { org, ana, water, cycles } = await startedOrg(
+            db,
+            "2026-10-01",
+          );
+
+          await give(db, org, ana.fund, 5000, "2026-10-03");
+
+          if (mode !== "first") {
+            await check(db, org);
+          }
+
+          const gift = await give(db, org, ana.fund, 10_000, given);
+          await flush(db);
+          await change(db, org, gift, -10_000, back);
+          await flush(db);
+          const before = await cycles.review();
+
+          const place = async (account: string) =>
+            await damage(
+              db,
+              `UPDATE ${ENTRIES} SET field_account_id=$2 WHERE posted_gift_id=$1 AND side='account'`,
+              [gift.gift, account],
+            );
+
+          await place(water.account);
+
+          if (mode === "daily") {
+            await dayLater(db, org.tenant);
+          }
+
+          await expect(check(db, org)).resolves.toMatchObject({
+            opened: ["entries_changed"],
+          });
+          await expect(check(db, org)).resolves.toMatchObject({ cleared: 0 });
+          await expect(checkpointOf(db, org.tenant)).resolves.toMatchObject([
+            { proved: false },
+          ]);
+
+          const closed = await cycles.close(before);
+          expect(closed.outcome === "applied").toBe(given > "2026-10-31");
+
+          await expect(cycles.review()).resolves.toMatchObject({
+            state: "blocked_by_integrity",
+            holds: [{ code: "gift_on_wrong_account", count: 1 }],
+          });
+
+          await place(ana.account);
+          await expect(check(db, org)).resolves.toMatchObject({ cleared: 1 });
+          await expect(checkpointOf(db, org.tenant)).resolves.toMatchObject([
+            { proved: true },
+          ]);
+          await cycles.closeNext();
+        }),
+    );
+
+    it("keeps the case of two wrong entries that cancel while the review stops before its gifts", () =>
+      inTx(db, async () => {
+        const { org, ana, water } = await startedOrg(db, "2026-10-01");
+        const gift = await give(db, org, ana.fund, 10_000, "2026-10-05");
+        await flush(db);
+        await change(db, org, gift, -10_000, "2026-11-10");
+        await flush(db);
+        await damage(
+          db,
+          `UPDATE ${ENTRIES} SET field_account_id=$2 WHERE posted_gift_id=$1 AND side='account'`,
+          [gift.gift, water.account],
+        );
+        await expect(check(db, org)).resolves.toMatchObject({
+          opened: ["entries_changed"],
+        });
+        await db.query(`ALTER FUNCTION private.field_account_opening_faults(uuid,uuid,text,boolean) RENAME TO saved_faults;
+          CREATE FUNCTION private.field_account_opening_faults(uuid,uuid,text,boolean)
+          RETURNS text[] LANGUAGE sql STABLE SET search_path='' AS $$ SELECT ARRAY['opening_missing'] $$`);
+        await expect(check(db, org)).resolves.toMatchObject({
+          opened: ["opening_differs"],
+          cleared: 0,
+        });
+      }));
+
+    it("keeps the case of a wrong account while the changes of another gift can't be read", () =>
+      inTx(db, async () => {
+        const { org, ana, water } = await startedOrg(db, "2026-10-01");
+        const wrong = await give(db, org, ana.fund, 7000, "2026-10-05");
+        const other = await give(db, org, ana.fund, 10_000, "2026-10-06");
+
+        const place = async (account: string) =>
+          await damage(
+            db,
+            `UPDATE ${ENTRIES} SET field_account_id=$2 WHERE posted_gift_id=$1 AND side='account'`,
+            [wrong.gift, account],
+          );
+
+        await place(water.account);
+        await expect(check(db, org)).resolves.toMatchObject({
+          opened: ["entries_changed"],
+        });
+
+        await db.query(
+          "ALTER TABLE private.field_account_occurrences ADD CONSTRAINT refuse_new CHECK (kind='gift') NOT VALID",
+        );
+        await change(db, org, other, -2000, "2026-10-10");
+        await flush(db);
+        await db.query(`ALTER FUNCTION private.field_account_line_changes(uuid,uuid) RENAME TO saved_changes;
+          CREATE FUNCTION private.field_account_line_changes(p_tenant_id uuid,p_gift_id uuid)
+          RETURNS TABLE (ordinal BIGINT, kind TEXT, happened TIMESTAMPTZ, line_id UUID, account_id UUID, minor BIGINT, coverage JSONB, provider_kind TEXT, provider_source TEXT)
+          LANGUAGE plpgsql STABLE SET search_path='' AS $$ BEGIN RAISE EXCEPTION 'unreadable' USING ERRCODE='22003'; END $$`);
+        await place(ana.account);
+        await expect(check(db, org)).resolves.toMatchObject({
+          opened: ["gift_not_counted"],
+          cleared: 0,
+        });
+
+        await db.query(`DROP FUNCTION private.field_account_line_changes(uuid,uuid);
+          ALTER FUNCTION private.saved_changes(uuid,uuid) RENAME TO field_account_line_changes`);
+        await expect(check(db, org)).resolves.toMatchObject({ cleared: 1 });
+      }));
 
     it.each(["refund", "move"])(
       "holds a misplaced November gift even when a December %s cancels it",
