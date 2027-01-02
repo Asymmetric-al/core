@@ -47,10 +47,10 @@ const DONOR_MOVES_NEWEST_FIRST = [
 ];
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
-  "20270357366959_al2579_bring_held_rows_in.sql",
-  "20270357366958_al2575_clear_values.sql",
-  "20270357366957_al2569_same_file.sql",
-  "20270357366956_al2584_results.sql",
+  "20270357366907_al2579_bring_held_rows_in.sql",
+  "20270357366906_al2575_clear_values.sql",
+  "20270357366905_al2569_same_file.sql",
+  "20270357366904_al2584_results.sql",
   ...DONOR_MOVES_NEWEST_FIRST,
   "20270357366752_al2575_replace_values.sql",
   "20270357366753_al2579_held_review.sql",
