@@ -372,18 +372,19 @@ export function useDecisions({
     await refresh();
   };
 
-  const countThenGoOn = async (control: Element) => {
+  const countThenGoOn = async (from: Place) => {
     await countAgain();
-    goOn({ group: "needs_decision", control });
+    goOn(from);
   };
 
-  const decideReason = (question: Question, control: Element) => {
+  const decideReason = (question: Question, from: Place) => {
     if (change.isPending) {
       return;
     }
 
     const { reason, choice, seenRevision } = question;
-    begin({ group: "needs_decision", reason });
+    const { group } = from;
+    begin({ group, reason });
     change.mutate({
       same: `reason/${question.planRevision}/${reason}/${choice}/${seenRevision}`,
       carryOut: async (operationId) => {
@@ -394,15 +395,17 @@ export function useDecisions({
 
         await takeOut(
           (each) =>
-            each.group === "needs_decision" &&
+            each.group === group &&
             each.reason?.code === reason &&
-            each.choices?.some((offered) => offered.choice === choice) === true,
+            (each.choices?.length === 0 ||
+              each.choices?.some((offered) => offered.choice === choice) ===
+                true),
         );
 
         const said = reasonDecided(saved);
-        setLast({ group: "needs_decision", said });
+        setLast({ group, said });
         say(said);
-        runDetached(countThenGoOn(control));
+        runDetached(countThenGoOn(from));
 
         return saved;
       },

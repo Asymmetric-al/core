@@ -65,6 +65,10 @@ const HOLD_REPORT_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
   [`${DOMAIN}outcome-codes.ts`, ["import_already_deleted"]],
 ]);
 
+const LED_TO_THEIR_OWNER: ReadonlyMap<string, readonly string[]> = new Map([
+  [`${DOMAIN}reversal-families.ts`, ["gift_batches"]],
+]);
+
 function commandsIn(file: string, text: string): readonly string[] {
   const found: string[] = [];
 
@@ -117,7 +121,8 @@ const refusedIn = (file: string, text: string) =>
     (name) =>
       REFUSED.test(name) &&
       !KNOWN.has(name) &&
-      DELETES_ONLY_STAGING.get(file)?.includes(name) !== true,
+      DELETES_ONLY_STAGING.get(file)?.includes(name) !== true &&
+      LED_TO_THEIR_OWNER.get(file)?.includes(name) !== true,
   );
 
 const callersOf = (name: string) =>
@@ -166,6 +171,12 @@ describe("#2569 what an import can't do", () => {
         "const config = {enableRowDelete:true}",
       ),
     ).toEqual(["enableRowDelete"]);
+    expect(
+      refusedIn(
+        `${DOMAIN}reversal-families.ts`,
+        "const rows = { gift_batches: 1 }; owners.changeGift(gift);",
+      ),
+    ).toEqual(["changeGift"]);
     expect(modules).toContain(`${DOMAIN}import-owners.ts`);
     expect(
       modules.flatMap((file) =>
@@ -209,11 +220,11 @@ describe("#2569 what an import can't do", () => {
 });
 
 describe("#2569 one place for each question", () => {
-  it("asks the owners about a person in the matcher, and files in the import job", () => {
+  it("asks the owners about a person in the matcher, adds them in the row writer, and files in the import job", () => {
     for (const [port, file] of [
       ["findPeople", "import-matcher.ts"],
       ["revisionsOf", "import-matcher.ts"],
-      ["addPerson", "people-import-job.ts"],
+      ["addPerson", "row-writer.ts"],
       ["fileDuplicates", "people-import-job.ts"],
       ["duplicateLinks", "record-sight.ts"],
     ] as const) {

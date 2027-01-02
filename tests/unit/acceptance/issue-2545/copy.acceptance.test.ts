@@ -78,7 +78,7 @@ describe("#2545 Data Tools copy check", () => {
     "Your Practice runs stay on the Switch tab.",
     "People imports and Gift files are listed here.",
     "2 Waiting rows",
-    "Prepare reversal is the way to take them back.",
+    "Prepare reversal",
     "Open Data Tools.",
     "Remembered mappings",
   ])("passes %j", (text) => {

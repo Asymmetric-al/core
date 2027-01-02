@@ -86,7 +86,7 @@ import { restrictionsOf } from "./row-writes";
 import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
 import { editedStoredPlan, storedPlan } from "./stored-plan";
-import { checkTarget, jobSwitchReader } from "./switch-state";
+import { checkTarget, isPassing, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
@@ -131,6 +131,7 @@ const matchAnswers = z.array(
       record: recordSchema.optional(),
       fitted: z.array(recordSchema).optional(),
     }),
+    z.object({ match: z.literal("archived"), record: recordSchema }),
     z.object({ match: z.literal("left_out") }),
   ]),
 );
@@ -262,6 +263,7 @@ async function groupRows(
     { effects }: ChunkRow,
     match: MatchAnswer,
   ): Pick<PersonToValidate, "emailMatch"> =>
+    match.match === "archived" ||
     ("by" in match && match.by === "source_id") ||
     !hasEmail(source.use, effects)
       ? {}
@@ -296,6 +298,7 @@ async function groupRows(
   const candidates = free.map(({ staged, match }) => ({
     staged,
     records: fittedBy(match),
+    restores: match.match === "archived",
     emailMatch: mailboxMatchOf(staged, match),
   }));
 
@@ -305,22 +308,25 @@ async function groupRows(
   >();
 
   for (let index = 0; ; index += 1) {
-    const batch = candidates.flatMap(({ staged, records, emailMatch }) => {
-      const record = records[index];
+    const batch = candidates.flatMap(
+      ({ staged, records, restores, emailMatch }) => {
+        const record = records[index];
 
-      return record === undefined
-        ? []
-        : [
-            {
-              row: staged.row,
-              values: valuesOf(staged.effects),
-              record,
-              ...(replace.length > 0 && { replace }),
-              ...(clear.length > 0 && { clear }),
-              ...emailMatch,
-            },
-          ];
-    });
+        return record === undefined
+          ? []
+          : [
+              {
+                row: staged.row,
+                values: valuesOf(staged.effects),
+                record,
+                ...(restores && { restores }),
+                ...(replace.length > 0 && { replace }),
+                ...(clear.length > 0 && { clear }),
+                ...emailMatch,
+              },
+            ];
+      },
+    );
 
     if (batch.length === 0) {
       break;
@@ -766,7 +772,7 @@ export function createImportPlanJob({
       );
 
       const boundary =
-        kind.on || kind.code === "switch_unreadable"
+        kind.on || isPassing(kind)
           ? undefined
           : ({ proceed: false, reason: kind.code } as const);
 

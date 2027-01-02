@@ -50,11 +50,22 @@ import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
 import type { EditResult } from "./plan-edits";
 import type { ResultsExport } from "./results-download";
+import type {
+  ChangedReversalAnswer,
+  PreparedReversalAnswer,
+  ReversalAnswer,
+  ReversalItemsAnswer,
+} from "./reversal-answers";
+import { createReversalCommands } from "./reversal-commands";
+import type { ChangedReversal, PreparedReversal } from "./reversal-commands";
+import { createReversalQueries } from "./reversal-queries";
+import type { ReversalQueryPorts } from "./reversal-queries";
 import type { Refused } from "./source-binding-ports";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { sendJob } from "./telemetry";
 
-export interface ImportHandlerPorts extends ImportCommandPorts {
+export interface ImportHandlerPorts
+  extends ImportCommandPorts, ReversalQueryPorts {
   readonly hidesValues: (
     request: NextRequest,
     subject: AccessSubject,
@@ -131,6 +142,8 @@ type Refusable =
   | ImportView
   | FileStart
   | HeldRowsView
+  | PreparedReversal
+  | ChangedReversal
   | ProblemView
   | RowsView
   | OutcomeView;
@@ -481,6 +494,8 @@ export function createImportHandlers({
   const commands = createImportCommands(ports);
   const queries = createImportQueries(ports);
   const review = createHeldReview(ports);
+  const reversals = createReversalCommands(ports);
+  const reversalQueries = createReversalQueries(ports);
 
   const sendLater = ({ job }: Pick<Exclude<JobResult, Refused>, "job">) => {
     if (job !== undefined) {
@@ -520,6 +535,28 @@ export function createImportHandlers({
     result: CommandResult,
   ): Promise<NextResponse> =>
     answerWith(savedImport(await requireCurrent(asked, target, result)));
+
+  const changeReversal =
+    (press: (caller: ReviewCaller, given: Json) => Promise<ChangedReversal>) =>
+    async (asked: ReviewRequest): Promise<NextResponse> => {
+      const importId = foundImport(asked.request);
+
+      const changed = await press(asked, {
+        ...(await givenIn(asked.request)),
+        importId,
+      });
+
+      requireAccepted(changed);
+      sendLater(changed);
+
+      const { outcome, reversalId, version } = changed;
+
+      return answerWith({
+        outcome,
+        reversalId,
+        version,
+      } satisfies ChangedReversalAnswer);
+    };
 
   const uploadedAs = async (
     asked: ImportRequest,
@@ -614,7 +651,11 @@ export function createImportHandlers({
       const view = await queries.readImport(asked, importId, { hidden });
       requireAccepted(view);
 
-      return answerWith(shownImport(view, hidden));
+      return answerWith({
+        ...shownImport(view, hidden),
+        ...(reversalQueries.isConnected &&
+          view.reversalDeadline !== null && { reversal: true as const }),
+      } satisfies ImportAnswer);
     },
 
     async startUpload(asked: ImportRequest): Promise<NextResponse> {
@@ -1040,6 +1081,72 @@ export function createImportHandlers({
           async (given) => await commands.end(asked, given),
         ),
       );
+    },
+
+    async prepareReversal(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      const prepared = await reversals.prepare(asked, {
+        ...(await givenIn(asked.request)),
+        importId,
+      });
+
+      requireAccepted(prepared);
+      sendLater(prepared);
+
+      const { reversalId, version, state } = prepared;
+
+      return answerWith({
+        reversalId,
+        version,
+        state,
+      } satisfies PreparedReversalAnswer);
+    },
+
+    confirmReversal: changeReversal(reversals.confirm),
+    stopReversal: changeReversal(reversals.stop),
+    resumeReversal: changeReversal(reversals.resume),
+
+    async reversal(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+      const hidden = await hidesValues(asked.request, asked.subject);
+
+      const summary = await reversalQueries.summary(asked, importId, {
+        hidden,
+      });
+
+      if (summary.outcome === "refused") {
+        throw refusal(summary.code);
+      }
+
+      return answerWith({
+        ...hiddenFlag(hidden),
+        ...summary.shown,
+      } satisfies ReversalAnswer);
+    },
+
+    async reversalItems(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+      const hidden = await hidesValues(asked.request, asked.subject);
+
+      const page = await reversalQueries.items(
+        asked,
+        {
+          ...Object.fromEntries(asked.request.nextUrl.searchParams),
+          importId,
+        },
+        { hidden },
+      );
+
+      if (page.outcome === "refused") {
+        throw refusal(page.code);
+      }
+
+      return answerWith({
+        ...hiddenFlag(hidden),
+        rows: page.items.map((item) => ({ ...item })),
+        nextAfterRow: page.next,
+      } satisfies ReversalItemsAnswer);
     },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {

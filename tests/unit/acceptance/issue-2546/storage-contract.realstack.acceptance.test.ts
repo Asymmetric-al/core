@@ -331,6 +331,14 @@ const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
       "does not run as tenant_guard",
     ],
     [
+      "the statistics routine reading stored effects",
+      "private.analyze_import_effects_once()",
+      `create or replace function private.analyze_import_effects_once() returns void
+         language plpgsql security definer set search_path = '' as
+         $$ begin perform 1 from public.imports_migration_import_effects; end $$;`,
+      "does not run as tenant_guard",
+    ],
+    [
       "a function outside the guard",
       "public.acc2546_bypass()",
       `create function public.acc2546_bypass() returns bigint
@@ -513,6 +521,13 @@ const GLOBAL_FIXTURES: readonly GlobalScopeTable[] = [
   table: `${PHASE_30_TABLE_PREFIX}${entry.table}`,
 }));
 
+const rowsOfImports = (name: string) => `
+  alter table ${table(name)} add column import_id uuid not null, add column row_number integer not null,
+    drop constraint ${PHASE_30_TABLE_PREFIX}${name}_pkey,
+    add primary key (tenant_id, environment, import_id, row_number),
+    add unique (tenant_id, environment, import_id, id),
+    add foreign key (tenant_id, environment, import_id, row_number) references ${table(name)};`;
+
 const BROKEN: readonly (readonly [string, string, string])[] = [
   [
     "no_tenant",
@@ -646,6 +661,11 @@ const BROKEN: readonly (readonly [string, string, string])[] = [
     `alter table ${table("fx_open_stage")} add column stage text not null default 'preparing' check (stage in ('preparing', 'closed'));`,
     "stage has no forward-only guard",
   ],
+  [
+    "uncounted_rows",
+    rowsOfImports("fx_uncounted_rows"),
+    "has no statistics about the columns of an import together",
+  ],
 ];
 
 const HIDDEN = `${PHASE_30_TABLE_PREFIX}fx_hidden`;
@@ -656,6 +676,11 @@ const FIXTURES = [
   tenantTable(
     "fx_child",
     `alter table ${table("fx_child")} add foreign key (tenant_id, environment, parent_id) references ${table("fx_good")} (tenant_id, environment, id);`,
+  ),
+  tenantTable(
+    "fx_counted_rows",
+    `${rowsOfImports("fx_counted_rows")}
+     create statistics public.fx_counted_rows (dependencies) on tenant_id, environment, import_id from ${table("fx_counted_rows")};`,
   ),
   ...BROKEN.map(([name, change]) => tenantTable(`fx_${name}`, change)),
   globalTable("fx_global"),
@@ -833,12 +858,15 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       ).toEqual([]);
     }, 120_000);
 
-    it.each(["fx_good", "fx_moved", "fx_child", "fx_global"])(
-      "%s passes every check",
-      (name) => {
-        expect(problemsOf(`${PHASE_30_TABLE_PREFIX}${name}`)).toBe("");
-      },
-    );
+    it.each([
+      "fx_good",
+      "fx_moved",
+      "fx_child",
+      "fx_counted_rows",
+      "fx_global",
+    ])("%s passes every check", (name) => {
+      expect(problemsOf(`${PHASE_30_TABLE_PREFIX}${name}`)).toBe("");
+    });
 
     it.each(BROKEN)("a table with %s fails", (name, _change, problem) => {
       expect(problemsOf(`${PHASE_30_TABLE_PREFIX}fx_${name}`)).toContain(

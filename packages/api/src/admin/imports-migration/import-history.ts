@@ -30,6 +30,11 @@ const HISTORY_KINDS = [
   "held_rows_brought_in",
   "rows_downloaded",
   "results_downloaded",
+  "reversal_prepare",
+  "reversal_confirm",
+  "reversal_stop",
+  "reversal_resume",
+  "reversal_finish",
   "changed",
 ] as const;
 
@@ -62,6 +67,11 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   held_rows_brought_in: "Brought in held rows",
   rows_downloaded: "Downloaded rows of the file",
   results_downloaded: "Downloaded the results",
+  reversal_prepare: "Started to prepare an import reversal",
+  reversal_confirm: "Confirmed the import reversal",
+  reversal_stop: "Stopped the import reversal",
+  reversal_resume: "Resumed the import reversal",
+  reversal_finish: "Finished the import reversal",
   changed: "Changed this import",
 };
 
@@ -200,6 +210,11 @@ const KEEP_THE_REVISION: ReadonlySet<HistoryKind> = new Set([
   "held_rows_brought_in",
   "rows_downloaded",
   "results_downloaded",
+  "reversal_prepare",
+  "reversal_confirm",
+  "reversal_stop",
+  "reversal_resume",
+  "reversal_finish",
 ]);
 
 export function latestChangeIn(

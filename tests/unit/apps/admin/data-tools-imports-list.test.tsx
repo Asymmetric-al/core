@@ -40,7 +40,8 @@ const ROW: ListAnswer["imports"][number] = {
     { code: "added", label: "Added", count: 1197 },
     { code: "not_added", label: "Not added", count: 3 },
   ],
-  reversalDeadline: "4 Dec 2026, 10:42 Indochina Time",
+  reversalDeadline: "4 December 2026, 10:42 AM Indochina Time",
+  reversalHint: "in 30 days",
 };
 
 const LIST: ListAnswer = {
@@ -175,6 +176,63 @@ afterEach(async () => {
 });
 
 describe("the Imports list page", () => {
+  it.each([false, true])(
+    "#2589 puts Reversal prepared beside the status, only where one is prepared (phone: %s)",
+    async (isPhone) => {
+      narrow(isPhone);
+      reply = () =>
+        Response.json({
+          ...LIST,
+          total: 2,
+          imports: [
+            {
+              ...ROW,
+              reversalLabel: { code: "prepared", label: "Reversal prepared" },
+            },
+            { ...ROW, id: "11111111-1111-4111-8111-111111111111" },
+          ],
+        });
+      await open();
+
+      expect(document.querySelectorAll("[data-status]")).toHaveLength(2);
+      expect(
+        screen.getByText("Reversal prepared").previousElementSibling
+          ?.textContent,
+      ).toBe("Needs attention");
+    },
+  );
+
+  it.each(
+    [
+      ["prepared", "Reversal prepared", "outline"],
+      ["reversing", "Reversing", "info"],
+      ["reversed", "Reversed", "success"],
+      ["partly_reversed", "Partly reversed", "warning"],
+    ].flatMap(([code = "", label = "", variant = ""]) =>
+      [false, true].map((isPhone) => [code, label, variant, isPhone] as const),
+    ),
+  )(
+    "#2607 shows the second label %s (%s) with its look %s beside the status (phone: %s)",
+    async (code, label, variant, isPhone) => {
+      narrow(isPhone);
+      reply = () =>
+        Response.json({
+          ...LIST,
+          imports: [{ ...ROW, reversalLabel: { code, label } }],
+        });
+      await open();
+
+      const badge = document.querySelector(`[data-reversal="${code}"]`);
+
+      expect(badge?.textContent).toBe(label);
+      expect(badge?.getAttribute("data-variant")).toBe(variant);
+      expect(badge?.querySelector("svg")).not.toBeNull();
+      expect(badge?.previousElementSibling?.getAttribute("data-status")).toBe(
+        "needs_attention",
+      );
+    },
+  );
+
   it("shows every column of an import, with the way back to it", async () => {
     await open();
 
@@ -192,7 +250,6 @@ describe("the Imports list page", () => {
       "When",
       "Rows",
       "Outcome counts",
-      "Reversal deadline",
     ]);
     expect(
       within(table).getByRole("link", { name: NAME }).getAttribute("href"),
@@ -206,28 +263,111 @@ describe("the Imports list page", () => {
       "1,200",
       "Added: 1,197",
       "Not added: 3",
-      ROW.reversalDeadline ?? "",
     ]) {
       expect(within(table).getByText(words)).toBeTruthy();
     }
   });
 
   it.each([
-    [null, "Not set yet"],
-    ["2026-11-04T03:42:00Z", "Does not apply"],
+    ["wide", false],
+    ["narrow", true],
   ])(
-    "says why there is no reversal deadline, finished at %s",
-    async (finishedAt, words) => {
+    "says nothing about taking an import back before that is possible, on a %s screen",
+    async (_width, isNarrow) => {
+      narrow(isNarrow);
       reply = () =>
         Response.json({
           ...LIST,
-          imports: [{ ...ROW, finishedAt, reversalDeadline: null }],
+          total: 2,
+          imports: [
+            { ...ROW, finishedAt: "2026-11-04T03:42:00Z" },
+            {
+              ...ROW,
+              id: PERSON,
+              name: "Summer letter",
+              finishedAt: null,
+              reversalDeadline: null,
+              reversalHint: null,
+            },
+          ],
         });
       await open();
 
+      expect(screen.getByRole("link", { name: "Summer letter" })).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(
+        /revers|4 December 2026|in 30 days|Not set yet|Does not apply/iu,
+      );
+    },
+  );
+
+  it.each([
+    ["wide", false],
+    ["narrow", true],
+  ])(
+    "#2601 shows until when each import can be reversed, once that is possible, on a %s screen",
+    async (_width, isNarrow) => {
+      narrow(isNarrow);
+
+      const rows = [
+        ["Open", { finishedAt: "2026-11-04T03:42:00Z" }],
+        [
+          "Over or confirmed",
+          { finishedAt: "2026-11-04T03:42:00Z", reversalHint: null },
+        ],
+        [
+          "Nothing saved",
+          {
+            finishedAt: "2026-11-04T03:42:00Z",
+            reversalDeadline: null,
+            reversalHint: null,
+          },
+        ],
+        [
+          "Discarded",
+          {
+            status: { code: "discarded", label: "Discarded" },
+            reversalDeadline: null,
+            reversalHint: null,
+          },
+        ],
+        ["Not finished", { reversalDeadline: null, reversalHint: null }],
+      ] as const;
+
+      reply = () =>
+        Response.json({
+          ...LIST,
+          reversal: true,
+          total: rows.length,
+          imports: rows.map(([name, changes], index) => ({
+            ...ROW,
+            id: `11111111-1111-4111-8111-11111111111${index}`,
+            name,
+            finishedAt: null,
+            ...changes,
+          })),
+        });
+      await open();
+
+      const until = (name: string) => {
+        const link = screen.getByRole("link", { name });
+        const row = link.closest(isNarrow ? "article" : "tr");
+        const cells = [...(row?.querySelectorAll("dd, td") ?? [])];
+
+        return cells.at(-1)?.textContent;
+      };
+
+      expect(rows.map(([name]) => until(name))).toEqual([
+        "4 December 2026, 10:42 AM Indochina Timein 30 days",
+        "4 December 2026, 10:42 AM Indochina Time",
+        "Does not apply",
+        "Does not apply",
+        "Not set yet",
+      ]);
       expect(
-        within(screen.getByRole("table", { name: "Imports" })).getByText(words),
-      ).toBeTruthy();
+        screen
+          .getAllByRole(isNarrow ? "term" : "columnheader")
+          .map(({ textContent }) => textContent),
+      ).toContain("Import reversal deadline");
     },
   );
 
@@ -247,7 +387,6 @@ describe("the Imports list page", () => {
       "When",
       "Rows",
       "Outcome counts",
-      "Reversal deadline",
     ]);
   });
 
@@ -288,6 +427,32 @@ describe("the Imports list page", () => {
 
       expect(place?.contains(said ?? null)).toBe(true);
       expect(screen.getAllByText("Ana Reyes").length).toBeGreaterThan(1);
+    },
+  );
+
+  it.each([false, true])(
+    "says what a waiting import waits for, also on a narrow screen (%s)",
+    async (isNarrow) => {
+      const waiting = "Waiting to start, after an import reversal.";
+
+      narrow(isNarrow);
+      reply = () =>
+        Response.json({
+          ...LIST,
+          total: 2,
+          imports: [
+            {
+              ...ROW,
+              status: { code: "waiting_to_start", label: "Waiting to start" },
+              waiting,
+            },
+            { ...ROW, id: PERSON, waiting: null },
+          ],
+        });
+      await open();
+
+      expect(screen.getAllByText(waiting)).toHaveLength(1);
+      expect(screen.getAllByText("Waiting to start")).toHaveLength(1);
     },
   );
 

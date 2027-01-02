@@ -110,7 +110,7 @@ describe("#2579 the held review job", () => {
 
     expect(job).toMatchObject({
       sendsWaiting: true,
-      waitingSubject: { type: "import" },
+      waitingSubjects: [{ type: "import" }, { type: "import_reversal" }],
     });
     expect(DEFERRED_ACTIONS).toContainEqual({
       name: "workflows/chunk.requested/import_review",
@@ -181,6 +181,7 @@ describe("#2579 the held review job", () => {
           changed: false,
           added_record_id: null,
           reason_code: null,
+          effects: [],
           ...(outcome === "kept" && { saved_with_kept: false }),
         },
       ]);
@@ -918,6 +919,19 @@ describe("#2579 the held review job", () => {
     await expect(active.run(4)).resolves.toMatchObject({ outcome: "paused" });
     expect(active.settlements).toEqual([]);
     expectUnpublished(active);
+  });
+
+  it("waits while nobody could correct a person, and goes on once somebody can", async () => {
+    const s = await withSource();
+    s.state.isCorrectable = false;
+    await expect(s.run(4)).resolves.toMatchObject({ outcome: "paused" });
+    expect(s.state.handedOut).toBe(false);
+    expect(s.settlements).toEqual([]);
+    expect(s.owner.locks).toEqual([]);
+
+    s.state.isCorrectable = true;
+    await expect(s.run()).resolves.toMatchObject({ outcome: "completed" });
+    expect(s.lines).toHaveLength(1);
   });
 
   it("rejects missing required fields already left out of the file", async () => {

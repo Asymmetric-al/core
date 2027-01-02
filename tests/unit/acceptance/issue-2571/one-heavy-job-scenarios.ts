@@ -806,9 +806,14 @@ export function describeOneHeavyJob(
     });
 
     it("queues a fresh staff Confirm behind the first importer", async () => {
-      const { all, two } = await nextIsAsked();
-      const { id } = await toReview(all.s);
+      const all = setting();
+      await begin(all, 1);
+      await expect(runNext(all)).resolves.toMatchObject({
+        outcome: "completed",
+      });
       await world.startFirstImporter(world.A);
+      const { one: two } = await begin(all, 1);
+      const { id } = await toReview(all.s);
 
       await expect(pressConfirm(all.s, id)).resolves.toMatchObject({
         outcome: "recorded",
@@ -821,6 +826,7 @@ export function describeOneHeavyJob(
           /^Waiting to start, after another import\./u,
         ) as unknown,
       });
+      await takeUpAgain(all);
       await expect(runNext(all)).resolves.toEqual({ outcome: "paused" });
       expect(all.s.asked).toHaveLength(PEOPLE);
 
@@ -847,11 +853,12 @@ export function describeOneHeavyJob(
 
     it("asks for the next one also while the first importer runs", async () => {
       const all = setting();
-      const { two, three } = await begin(all, 3);
-
+      await begin(all, 1);
       await runNext(all);
       await world.startFirstImporter(world.A);
+      const { one: two, two: three } = await begin(all, 2);
       await world.agePlan(two, 25);
+      await takeUpAgain(all);
       await expect(runNext(all)).resolves.toMatchObject({
         outcome: "stopped",
         reason: "check_out_of_date",

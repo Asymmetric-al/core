@@ -340,6 +340,66 @@ export const end = withImportsOperation(
     }),
 );
 
+export const prepareReversal = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().prepareReversal({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const confirmReversal = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().confirmReversal({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const stopReversal = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().stopReversal({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const resumeReversal = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().resumeReversal({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const reversal = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().reversal({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const reversalItems = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().reversalItems({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const outcomes = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().outcomes({

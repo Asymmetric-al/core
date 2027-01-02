@@ -24,6 +24,7 @@ import {
   uploadWorkbook,
 } from "../issue-2564/harness";
 import { FIELDS, idOf, SINGLE_FIELDS } from "../issue-2568/known-people";
+import { filledOrReplaced } from "../issue-2586/receipts";
 import {
   columnsOf,
   fileOf,
@@ -1612,6 +1613,11 @@ export function describeReplace(
                   outcome: "written",
                   personId: idOf("Ana"),
                   ...receipt,
+                  effects: filledOrReplaced(
+                    idOf("Ana"),
+                    receipt.did,
+                    () => "employer",
+                  ),
                 }
               : undefined;
           await recoverImport(r.world, r.s.planBox);

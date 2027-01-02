@@ -3,6 +3,7 @@ import type {
   MatchAnswer,
   PeopleField,
   PeopleFieldKind,
+  PersonFound,
   PersonValue,
   RecordSight,
   ValidationAnswer,
@@ -37,6 +38,7 @@ export const FIELDS: readonly PeopleField[] = [
   field("postcode", "Postal code", "postal_code"),
   field("current", "Current address", "makes_current", "address"),
   field("tag", "Tag", "tag"),
+  field("interest", "Interest", "tag"),
   field("list", "List", "list"),
   field("household", "Household ID", "household_id"),
   field("second", "Person 2", "household_person"),
@@ -54,6 +56,7 @@ const single = (
 
 export const SINGLE_FIELDS: readonly PeopleField[] = [
   single("job", "Job title", "text"),
+  single("custom_note", "Note", "text"),
   {
     ...single("region", "Region", "option"),
     options: {
@@ -120,6 +123,7 @@ export function knownPeople(
   answers.validate = ({
     values,
     record,
+    restores,
     replace = [],
     clear = [],
   }): ValidationAnswer => {
@@ -128,6 +132,7 @@ export function knownPeople(
     }
 
     const person = crm.personOf(record.id);
+    const isInAsym = restores === true || !crm.archived.has(record.id);
 
     const has = (key: string, value: string) =>
       person.fields.get(key)?.value === value ||
@@ -160,7 +165,7 @@ export function knownPeople(
             ? [{ field: key, kept: false, clears: true, result: "" }]
             : [],
         ),
-      ],
+      ].filter(({ kept }) => kept || isInAsym),
     };
   };
 
@@ -212,6 +217,31 @@ export function knownPeople(
     askNoContact: (name: string) => {
       restricted.add(idOf(name));
     },
+  };
+}
+
+export function findKnownPeople(
+  { answers, crm }: Pick<Stage, "answers" | "crm">,
+  { knows }: Pick<ReturnType<typeof knownPeople>, "knows">,
+  isUncertain: (name: string) => boolean = () => false,
+) {
+  const revisionOf = (id: string) => `r${crm.personOf(id).version}`;
+  answers.revision = revisionOf;
+
+  answers.find = ({ values }): PersonFound => {
+    const name = nameOf(values);
+    const id = idOf(name);
+
+    return knows(name)
+      ? {
+          found: "one_person",
+          record: {
+            id,
+            revision: revisionOf(id),
+            firstName: isUncertain(name) ? "differs" : "agrees",
+          },
+        }
+      : { found: "nobody" };
   };
 }
 

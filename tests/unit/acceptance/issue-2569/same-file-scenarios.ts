@@ -714,45 +714,98 @@ export function describeSameFile(
       },
     );
 
-    it("reopens the set when another row decision changes who comes in", async () => {
-      const found = await prepared([...address, "Cia,Li,x@e.org,3"], (s) => {
-        const record = randomUUID();
-        s.answers.find = ({ row }) =>
-          row === 4
-            ? {
-                found: "one_person",
-                record: { id: record, revision: "r1", firstName: "differs" },
-              }
-            : { found: "nobody" };
-      });
+    const withAnotherFirstName = (wanted: number) => (s: Opened["s"]) => {
+      const record = randomUUID();
+      s.answers.find = ({ row }) =>
+        row === wanted
+          ? {
+              found: "one_person",
+              record: { id: record, revision: "r1", firstName: "differs" },
+            }
+          : { found: "nobody" };
+    };
+
+    it.each([
+      ["with a source ID", "3", 2],
+      ["without a source ID", "", 2],
+      ["that keeps the address", "3", 4],
+    ])(
+      "reopens the set when the decision on a row %s changes who comes in",
+      async (_, sourceId, holder) => {
+        const found = await prepared(
+          [...address, `Cia,Li,x@e.org,${sourceId}`],
+          withAnotherFirstName(4),
+        );
+
+        const { s, request } = found;
+        expect(found.plan?.groups.needs_decision).toBe(1);
+
+        const decide = async (choice: string, seenDecision: number | null) =>
+          await s.commands.decideRow(s.caller(), {
+            ...request,
+            operationId: randomUUID(),
+            row: 4,
+            choice,
+            seenDecision,
+          });
+
+        const first = saved(await decide("add_as_new", null));
+        expect(first.plan?.groups.needs_decision).toBe(3);
+        const settled = saved(await choose(found, holder));
+        expect(settled.plan?.new).toBe(3);
+        const changed = saved(await decide("leave_out", first.revision));
+        expect(changed.plan?.groups).toMatchObject({
+          needs_decision: 2,
+          left_out: 1,
+        });
+        await expect(pressConfirm(s, found.id)).resolves.toMatchObject({
+          outcome: "refused",
+        });
+        await expect(choose(found, 3)).resolves.toMatchObject({
+          outcome: "recorded",
+        });
+      },
+    );
+
+    it("asks about the other address of a person whose first row is left out", async () => {
+      const found = await prepared(
+        ["Ana,Reyes,x@e.org,1", "Ana,Reyes,y@e.org,1", "Ben,Liu,y@e.org,2"],
+        withAnotherFirstName(2),
+      );
 
       const { s, request } = found;
       expect(found.plan?.groups.needs_decision).toBe(1);
 
       const decide = async (choice: string, seenDecision: number | null) =>
-        await s.commands.decideRow(s.caller(), {
-          ...request,
-          operationId: randomUUID(),
-          row: 4,
-          choice,
-          seenDecision,
-        });
+        saved(
+          await s.commands.decideRow(s.caller(), {
+            ...request,
+            operationId: randomUUID(),
+            row: 2,
+            choice,
+            seenDecision,
+          }),
+        );
 
-      const first = saved(await decide("add_as_new", null));
-      expect(first.plan?.groups.needs_decision).toBe(3);
-      const settled = saved(await choose(found, 2));
-      expect(settled.plan?.new).toBe(3);
-      const changed = saved(await decide("leave_out", first.revision));
-      expect(changed.plan?.groups).toMatchObject({
-        needs_decision: 2,
-        left_out: 1,
+      const leftOut = await decide("leave_out", null);
+
+      await expect(
+        s.queries.readRows(s.caller(), {
+          ...request,
+          group: "needs_decision",
+        }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 3, sharedAddress: { state: "open" } },
+          { row: 4, sharedAddress: { state: "open" } },
+        ],
       });
       await expect(pressConfirm(s, found.id)).resolves.toMatchObject({
         outcome: "refused",
       });
-      await expect(choose(found, 3)).resolves.toMatchObject({
-        outcome: "recorded",
-      });
+
+      const added = await decide("add_as_new", leftOut.revision);
+      expect(added.plan?.groups.needs_decision).toBe(0);
     });
 
     it("names likely spouses only for a shared household ID", async () => {

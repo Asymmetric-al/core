@@ -23,7 +23,7 @@ const LAST_DAY = "9999-12-31";
 
 type Options = ListAnswer["filters"]["kinds"];
 
-function ChoiceFilter({
+export function ChoiceFilter({
   label,
   every,
   options,

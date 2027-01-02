@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { toJson, toJsonObject } from "@asym/database/types";
 import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { createHeldReview } from "../../../../packages/api/src/admin/imports-migration/held-review";
@@ -16,10 +16,11 @@ import { createImportHandlers } from "../../../../packages/api/src/admin/imports
 
 import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
 import { clientOf } from "../issue-2547/harness";
-import { change } from "../issue-2552/harness";
+import { change, REGISTRY } from "../issue-2552/harness";
 import { turnOn } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
 import { FIELDS, knownPeople, SINGLE_FIELDS } from "../issue-2568/known-people";
+import { routesWith } from "../issue-2589/owners";
 import { finishedWithHeld } from "./expiry-scenarios";
 import { giveLevel, listHeld } from "./held-review";
 
@@ -715,6 +716,31 @@ test("a paused or disabled kind, unknown Replace authority or lost audit never a
 
   expect(s.calls.map((args) => args.p_probe)).toEqual([true, true, true]);
   expect(s.later).toEqual([]);
+});
+
+test("no row is brought in while nobody could correct a person", async () => {
+  const s = await reviewer();
+  const body = await bringingIn(s);
+  const works = vi.fn(async () => await Promise.resolve(false));
+
+  const review = createHeldReview({
+    ...s.ports,
+    registry: { ...REGISTRY, families: routesWith({ people: { works } }) },
+  });
+
+  const bring = async () =>
+    await review.bringIn(s.caller(), { ...body, importId: s.id });
+
+  await expect(bring()).resolves.toEqual({
+    outcome: "refused",
+    code: "correction_path_missing",
+  });
+  expect(works).toHaveBeenCalledExactlyOnceWith({ tenantId: s.world.A });
+  expect(s.calls.map((args) => args.p_probe)).toEqual([true]);
+  expect(s.later).toEqual([]);
+
+  works.mockResolvedValue(true);
+  await expect(bring()).resolves.toMatchObject({ outcome: "recorded" });
 });
 
 test("without Replace, a refused replacement stays separate from a permitted fill and a replay only names requested rows", async () => {

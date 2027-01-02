@@ -25,6 +25,8 @@ import {
   isUploadCommand,
   memoryFiles,
 } from "../issue-2558/memory-files";
+import { capturedIn } from "./memory-effects";
+import type { Captured } from "./memory-effects";
 import { hasManage, heldIn, isOpen, memoryReviews } from "./memory-reviews";
 import { FOLLOWED_IMPORT } from "./harness";
 import type { StoredActivity, StoredAudit, World } from "./harness";
@@ -45,10 +47,12 @@ import {
   replacedIn,
   planGone,
   recordsOf,
+  restores,
   rowsOf,
   clearTargets,
   writesToMatch,
 } from "./memory-plan";
+import { askedOfNew, askedOfPeople } from "./memory-wishes";
 import { linkRows, decideHolder } from "./memory-addresses";
 import {
   choicesUpTo,
@@ -105,6 +109,7 @@ const heldSchema = z.object({
         added_record_id: text.nullable(),
         saved_with_kept: z.boolean().optional(),
         changed: z.boolean().default(false),
+        effects: z.json().optional(),
         left_out_fields: z
           .array(text)
           .nullish()
@@ -114,11 +119,45 @@ const heldSchema = z.object({
     .default([]),
 });
 
+type LeavesOut = (field: string) => boolean;
+
+const samePersonAs = (item: StagedRow | undefined) =>
+  item?.relation === "same_source_id" || item?.relation === "same_person"
+    ? item.related
+    : undefined;
+
+const linkIn = (plan: Plan, leavesOut: LeavesOut) => {
+  const source = sourceFieldsIn(plan.content).some(leavesOut);
+  const email = leavesOut("email");
+
+  return (item: StagedRow | undefined) =>
+    (item?.relation === "same_source_id" && source) ||
+    (item?.relation === "same_person" && email)
+      ? undefined
+      : samePersonAs(item);
+};
+
+const askedIn = (plan: Plan) => {
+  const ofPeople = askedOfPeople(plan);
+  const ofNew = askedOfNew(plan);
+
+  return (staged: StagedRow) =>
+    restores(staged) && staged.record_id !== null
+      ? (ofPeople.get(staged.record_id) ?? [])
+      : ofNew(staged);
+};
+
 const writableIn = (plan: Plan, keys: readonly string[]) => {
   const leftOut = new Set(keys);
+  const askedFor = askedIn(plan);
 
   const mayWrite = (staged: StagedRow) =>
-    isWritable(plan.content, leftOut, staged, householdRows(plan, staged));
+    isWritable(
+      plan.content,
+      leftOut,
+      { ...staged, restores: restores(staged), asked: askedFor(staged) },
+      householdRows(plan, staged),
+    );
 
   return {
     ...peopleIn(
@@ -467,6 +506,7 @@ const REVIEW_COMMANDS = new Set([
   "read_import_file_values",
   "read_import_duplicates",
   "read_import_people",
+  "read_import_people_restrictions",
   "read_import_review_records",
   "read_import_option_values",
   "read_import_review_rows",
@@ -503,7 +543,7 @@ const claimed = ({ p_tenant_id: tenant }: Arguments): Answer => ({
 
 type GivenOutcome = z.output<typeof heldSchema>["p_outcomes"][number];
 
-type RowOutcome = Omit<GivenOutcome, "changed"> & {
+type RowOutcome = Omit<GivenOutcome, "changed" | "effects"> & {
   readonly changed_record_id: string | null;
 };
 
@@ -669,8 +709,55 @@ const reviewOf = (stored: Stored) => {
     : { review_deadline: null, review_ended: false };
 };
 
+const reversalEndsAt = (from: string) =>
+  new Date(Date.parse(from) + REVIEW_TIME_MS).toISOString();
+
+const reversalDeadlineOf = (stored: Stored) => {
+  const { row, reviewSavedAt } = stored;
+
+  const wrote =
+    row.part_saved ||
+    savedPart(stored) ||
+    row.written_count + row.filled_in_count + row.kept_saved_count > 0;
+
+  const ended =
+    row.status === "done" || (row.status === "needs_attention" && wrote)
+      ? row.finished_at
+      : null;
+
+  const from = reviewSavedAt ?? ended;
+
+  return from === null ? undefined : reversalEndsAt(from);
+};
+
+const datedOnce = (stored: Stored): Stored => {
+  let { row } = stored;
+
+  return Object.defineProperty(stored, "row", {
+    get: () => row,
+    set: (next: Row) => {
+      row = next;
+      stored.reversalDeadline ??= reversalDeadlineOf(stored);
+    },
+  });
+};
+
+const endedAt = (stored: Stored, moment: string) => {
+  const { row, firstFinishedAt, reversalDeadline } = stored;
+
+  if (
+    row.finished_at !== null &&
+    firstFinishedAt === undefined &&
+    reversalDeadline === reversalEndsAt(row.finished_at)
+  ) {
+    stored.reversalDeadline = reversalEndsAt(moment);
+  }
+
+  stored.row = { ...row, finished_at: moment };
+};
+
 const summaryOf = (stored: Stored) => {
-  const { row } = stored;
+  const { row, reversalDeadline } = stored;
 
   const open =
     (row.new_count ?? 0) +
@@ -683,22 +770,10 @@ const summaryOf = (stored: Stored) => {
 
   const finished = row.finished_at !== null;
 
-  const saved =
-    row.part_saved ||
-    savedPart(stored) ||
-    row.written_count + row.filled_in_count + row.kept_saved_count > 0;
-
-  const reversalFrom =
-    saved && row.finished_at
-      ? (stored.firstFinishedAt ?? row.finished_at)
-      : stored.reviewSavedAt;
-
   return {
     ...reviewOf(stored),
     finished_at: row.finished_at,
-    reversal_deadline: reversalFrom
-      ? new Date(Date.parse(reversalFrom) + REVIEW_TIME_MS).toISOString()
-      : null,
+    reversal_deadline: reversalDeadline ?? null,
     outcomes:
       row.confirmed_at === null
         ? null
@@ -761,6 +836,66 @@ const peoplePage = (stored: Stored, args: Arguments): Json => {
     tenant_id: stored.row.tenant_id,
     people: people.slice(0, limit),
     next_after: people.length > limit ? (people[limit - 1] ?? null) : null,
+  };
+};
+
+const askedAbout = z.object({
+  p_people: z.array(z.guid()).max(1000),
+  p_row_numbers: z.array(whole).max(1000),
+});
+
+const peopleRestrictions = (
+  { row, plans, captured }: Stored,
+  args: Arguments,
+): Answer => {
+  const asked = askedAbout.safeParse(args).data;
+  const plan = plans.get(row.plan_revision ?? 0);
+
+  if (asked === undefined) {
+    return { code: "22023", message: "refused" };
+  }
+
+  if (plan === undefined || row.plan_revision !== args.p_plan_revision) {
+    return { data: { outcome: "changed_elsewhere" } };
+  }
+
+  const restrictions = askedOfPeople(plan);
+  const ofNew = askedOfNew(plan);
+
+  const restoredIn = (person: string) =>
+    captured
+      .flatMap(({ effects }) =>
+        effects.flatMap(({ kind, record_id: id, row_number: number }) =>
+          kind === "person_unarchived" && id === person ? [number] : [],
+        ),
+      )
+      .toSorted((one, other) => one - other);
+
+  return {
+    data: {
+      outcome: "found",
+      tenant_id: row.tenant_id,
+      rows: [...new Set(asked.p_row_numbers)]
+        .toSorted((one, other) => one - other)
+        .flatMap((number) => {
+          const wanted = ofNew(plan.rows.get(number));
+
+          return wanted.length === 0
+            ? []
+            : [{ row: number, restrictions: [...wanted] }];
+        }),
+      people: [...new Set(asked.p_people)].toSorted().flatMap((person) => {
+        const told = {
+          record_id: person,
+          restrictions: [...(restrictions.get(person) ?? [])],
+          restored_in: restoredIn(person),
+        };
+
+        return told.restrictions.length + told.restored_in.length === 0
+          ? []
+          : [told];
+      }),
+    },
   };
 };
 
@@ -856,6 +991,7 @@ const NOT_MAPPED = { confirmed: false, columns: [] };
 export interface Stored extends Reviewed {
   reviewSavedAt?: string;
   firstFinishedAt?: string;
+  reversalDeadline?: string | undefined;
   resumeFirst?: number;
   resumePartRows?: number;
   resumeShift?: number;
@@ -872,6 +1008,7 @@ export interface Stored extends Reviewed {
   readonly lastClearChange: Map<string, number>;
   readonly mappings: JsonObject[];
   readonly outcomes: Map<number, RowOutcome>;
+  readonly captured: Captured[];
   readonly recordedIn: Map<number, number>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
   leftOut: Map<string, LeftOutField>;
@@ -966,11 +1103,7 @@ function jobLinks({ leftOut, outcomes }: Stored, plan: Plan, number: number) {
         }
       : null;
 
-  const repeatOf = (item: StagedRow | undefined) =>
-    (item?.relation === "same_source_id" && !source) ||
-    (item?.relation === "same_person" && !email)
-      ? item.related
-      : undefined;
+  const repeatOf = linkIn(plan, (key) => leftOut.has(key));
 
   const repeat = repeatOf(r);
   const links = address ? { address } : {};
@@ -1175,6 +1308,7 @@ export function memoryWorld(
   const audits: (StoredAudit & { readonly importId: string })[] = [];
   const columnVersions = new Map<string, number>();
   const steps = new Map<string, string>();
+  let effectsFail = false;
 
   const remembered = new Map<string, RememberedMapping>();
 
@@ -1486,6 +1620,7 @@ export function memoryWorld(
     if (running !== undefined) {
       return {
         job: "import",
+        in_front: "import",
         kind: running.kind,
         started_at: running.started_at,
         started_by: GRACE,
@@ -1494,14 +1629,17 @@ export function memoryWorld(
 
     const none = { kind: null, started_at: null, started_by: null };
 
-    if (firstImporter.has(row.tenant_id)) {
-      return { job: "first_importer", ...none };
+    if (heldReviews.active(row.tenant_id)) {
+      return { job: "older_import", in_front: "review", ...none };
     }
 
-    return !heldReviews.active(row.tenant_id) &&
-      oldestWaiting(row.tenant_id)?.row.id === row.id
+    if (firstImporter.has(row.tenant_id)) {
+      return { job: "first_importer", in_front: "first_importer", ...none };
+    }
+
+    return oldestWaiting(row.tenant_id)?.row.id === row.id
       ? null
-      : { job: "older_import", ...none };
+      : { job: "older_import", in_front: "older_job", ...none };
   };
 
   const requestNext = async (
@@ -1622,7 +1760,7 @@ export function memoryWorld(
       handed_out_to: handedOutTo,
       no_result_count: unsureRows,
       partly_saved_count: openParts,
-      finished_at: new Date().toISOString(),
+      finished_at: staffTime().toISOString(),
       revision: stored.row.revision + 1,
     };
 
@@ -1948,6 +2086,7 @@ export function memoryWorld(
     next: requestNext,
     file: files.describe,
     namespace: (id) => namespaces.get(id) ?? null,
+    effectsFail: () => effectsFail,
     busy: async (tenant) =>
       isBusy(tenant) ||
       oldestWaiting(tenant) !== undefined ||
@@ -2140,6 +2279,10 @@ export function memoryWorld(
 
     if (name === "read_import_people") {
       return { data: peoplePage(stored, args) };
+    }
+
+    if (name === "read_import_people_restrictions") {
+      return peopleRestrictions(stored, args);
     }
 
     if (name === "read_import_review_rows") {
@@ -3464,6 +3607,8 @@ export function memoryWorld(
         stored.row = { ...stored.row, handed_out_to: from + size };
       }
 
+      const askedFor = askedIn(plan);
+
       return {
         data: {
           outcome: "found",
@@ -3511,7 +3656,12 @@ export function memoryWorld(
 
             const handed = {
               ordinal: staged.content.ordinal,
-              ...strippedRow(plan.content, stored.leftOut, staged.content),
+              ...strippedRow(
+                plan.content,
+                stored.leftOut,
+                staged.content,
+                askedFor(staged),
+              ),
               has_source_id: staged.source_id !== null,
               planned: staged.planned,
               household_rows: householdRows(plan, staged),
@@ -3527,6 +3677,7 @@ export function memoryWorld(
                       record_revision: staged.record_revision,
                       fitted_record_ids: staged.fitted_record_ids,
                       ...strippedChanges(stored.leftOut, staged.changes ?? []),
+                      restores: restores(staged),
                     },
               ),
             ];
@@ -3586,22 +3737,46 @@ export function memoryWorld(
     const isLost = stored.row.importing_stopped === "authority_lost";
     const before = outcomes.size;
 
-    for (const each of held.p_outcomes) {
-      if (
-        !outcomes.has(each.row_number) &&
-        (!isLost || !NOTHING_WRITTEN.has(each.outcome))
-      ) {
-        const { changed, ...recorded } = each;
+    const fresh = held.p_outcomes.filter(
+      ({ row_number: number, outcome: happened }) =>
+        !outcomes.has(number) && (!isLost || !NOTHING_WRITTEN.has(happened)),
+    );
 
-        outcomes.set(each.row_number, {
-          ...recorded,
-          changed_record_id:
-            changed || each.outcome === "filled_in"
-              ? matchOf(each.row_number)
-              : null,
-        });
-        stored.recordedIn.set(each.row_number, lease.chunk_key);
-      }
+    const captures = fresh.map((each) => {
+      const staged = plan.rows.get(each.row_number);
+
+      return capturedIn(
+        {
+          ...each,
+          record_id: each.added_record_id ?? matchOf(each.row_number),
+          changes: staged?.changes ?? [],
+          restores: staged !== undefined && restores(staged),
+        },
+        "import",
+        stored.row.confirmed_by ?? "",
+      );
+    });
+
+    if (captures.includes(null)) {
+      return { code: "22023", message: "refused" };
+    }
+
+    if (effectsFail && fresh.length > 0) {
+      return { code: "XX000", message: "effects" };
+    }
+
+    stored.captured.push(...captures.filter((each) => each !== null));
+
+    for (const { changed, effects: _, ...recorded } of fresh) {
+      const { row_number: number, outcome: happened } = recorded;
+
+      outcomes.set(number, {
+        ...recorded,
+        changed_record_id:
+          changed || happened === "filled_in" ? matchOf(number) : null,
+      });
+
+      stored.recordedIn.set(number, lease.chunk_key);
     }
 
     if (!isLost && name === "record_import_lost_fields") {
@@ -3642,7 +3817,7 @@ export function memoryWorld(
         ...counts,
         revision: stored.row.revision + 1,
         status: isFinished ? ended : stored.row.status,
-        finished_at: isFinished ? new Date().toISOString() : null,
+        finished_at: isFinished ? staffTime().toISOString() : null,
         importing_stopped: isFinished ? null : stored.row.importing_stopped,
       };
 
@@ -4616,6 +4791,7 @@ export function memoryWorld(
           started_by_name: names.get(entry.startedBy) ?? null,
           ...discardDates(entry),
           last_rename: lastRenameOf(entry),
+          waits_for: waitsFor(entry),
           created_at: "2026-11-04T03:42:00Z",
           row_count: entry.row.row_count,
           ...summaryOf(entry),
@@ -4636,7 +4812,7 @@ export function memoryWorld(
         return answer("existing", known);
       }
 
-      const stored: Stored = {
+      const stored = datedOnce({
         row: {
           tenant_id: tenant,
           id: operation,
@@ -4695,12 +4871,13 @@ export function memoryWorld(
         lastClearChange: new Map(),
         reviews: [],
         outcomes: new Map(),
+        captured: [],
         recordedIn: new Map(),
         duplicates: new Map(),
         leftOut: new Map(),
         earlierLosses: [],
         omittedRows: new Set(),
-      };
+      });
 
       imports.set(`${tenant}/${operation}`, stored);
       recordStep(stored, operation, "draft_started");
@@ -5110,6 +5287,25 @@ export function memoryWorld(
           .flatMap(({ outcomes }) => [...outcomes.values()])
           .toSorted((first, second) => first.row_number - second.row_number),
       ),
+    captured: async (importId) => {
+      const rows = [...imports.values()]
+        .filter(({ row }) => row.id === importId)
+        .flatMap(({ captured }) => captured);
+
+      return await Promise.resolve({
+        counts: rows
+          .map(({ row_number, captured_effects }) => ({
+            row_number,
+            captured_effects,
+          }))
+          .toSorted((first, second) => first.row_number - second.row_number),
+        effects: rows.flatMap(({ effects }) => effects),
+      });
+    },
+    failEffects: async (fails) => {
+      effectsFail = fails;
+      await Promise.resolve();
+    },
     receiving: async ({ tenantId, importId, fileId, from }) => {
       const draft = imports.get(`${tenantId}/${importId}`)?.row;
 
@@ -5175,7 +5371,7 @@ export function memoryWorld(
     finishAt: async (importId, moment) => {
       for (const stored of imports.values()) {
         if (stored.row.id === importId && stored.row.finished_at !== null) {
-          stored.row = { ...stored.row, finished_at: moment.toISOString() };
+          endedAt(stored, moment.toISOString());
         }
       }
 
@@ -5273,7 +5469,7 @@ export function memoryWorld(
           ]),
       ),
     startFirstImporter: async (tenant) => {
-      if (heldReviews.active(tenant)) {
+      if (heldReviews.active(tenant) || oldestWaiting(tenant) !== undefined) {
         throw new Error("people_import_running");
       }
 

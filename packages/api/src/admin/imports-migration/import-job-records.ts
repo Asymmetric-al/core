@@ -4,12 +4,14 @@ import { z } from "zod";
 
 import { columnUseSchema } from "./column-use";
 import type { JobAuthority } from "./acting-person";
+import { storedEffect } from "./import-effects";
 import { DUPLICATE_KINDS, MATCH_REASONS } from "./import-owners";
-import type { DuplicateAnswer, RowReason } from "./import-owners";
+import type { DuplicateAnswer, RowEffect, RowReason } from "./import-owners";
 import { clearsConfirmedSchema, needSchema } from "./import-records";
 import { namespaceOf, namespaceSchema } from "./source-namespaces";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
+import { LeaseLostError } from "./job-step";
 import { fileSchema } from "./stored-file";
 import type { StoredFile } from "./stored-file";
 import { identifier, importFailure } from "./telemetry";
@@ -133,6 +135,7 @@ export const matchedRowSchema = contentSchema.extend({
   changes: changesSchema,
   withheld_changes: z.array(z.string()),
   withheld_replacements: z.array(z.string()).default([]),
+  restores: z.boolean().default(false),
 });
 
 const chunkSchema = z.object({
@@ -293,21 +296,25 @@ const endedSchema = z.object({ outcome: z.literal("ended") });
 
 const pausedSchema = z.object({ outcome: z.literal("paused") });
 
-export type MatchedResult = { readonly changed: boolean } & (
-  | { readonly matched: "filled_in" | "not_filled_in" }
-  | { readonly matched: "kept"; readonly savedWithKept: boolean }
-);
+interface Captured {
+  readonly effects: readonly RowEffect[];
+}
+
+export type MatchedResult = Captured & { readonly changed: boolean } & (
+    | { readonly matched: "filled_in" | "not_filled_in" }
+    | { readonly matched: "kept"; readonly savedWithKept: boolean }
+  );
 
 export type MatchedOutcome = MatchedResult["matched"];
 
 export type RowOutcome =
-  | {
+  | (Captured & {
       readonly row: number;
       readonly addedRecordId: string;
       readonly leftOut?: readonly string[] | undefined;
       readonly reasonCode?: RowReason | undefined;
-    }
-  | { readonly row: number; readonly reasonCode: RowReason }
+    })
+  | (Captured & { readonly row: number; readonly reasonCode: RowReason })
   | (MatchedResult & {
       readonly leftOut?: readonly string[] | undefined;
       readonly row: number;
@@ -319,6 +326,7 @@ export const storedOutcome = (outcome: RowOutcome) => {
     row_number: outcome.row,
     reason_code: outcome.reasonCode ?? null,
     added_record_id: null,
+    effects: outcome.effects.map(storedEffect),
   };
 
   if ("matched" in outcome) {
@@ -430,6 +438,29 @@ const isUnavailable = (
 export interface Anchor {
   readonly tenantId: string;
   readonly dispatchRequestId: string;
+}
+
+export const anchorOf = ({ tenantId, dispatchRequestId }: Anchor) => ({
+  p_expected_tenant_id: tenantId,
+  p_dispatch_request_id: dispatchRequestId,
+});
+
+export function checked<Answer extends { readonly tenant_id: string }>(
+  schema: z.ZodType<Answer>,
+  reply: Reply,
+  anchor: Anchor,
+): Answer | undefined {
+  const result = answered(schema, reply, anchor.tenantId);
+
+  if (result === "lease_lost") {
+    throw new LeaseLostError("lease_lost");
+  }
+
+  if (result === "authority_lost" || result === "refused") {
+    return undefined;
+  }
+
+  return result;
 }
 
 export interface WaitingImport {

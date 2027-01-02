@@ -24,6 +24,7 @@ import {
   uploadWorkbook,
 } from "../issue-2564/harness";
 import { FIELDS, idOf, SINGLE_FIELDS } from "../issue-2568/known-people";
+import { fieldCleared } from "../issue-2586/receipts";
 import { CLEAR, clearStage, EVERY_RIGHT, ORDINARY } from "./clear-stage";
 import type { ClearStage } from "./clear-stage";
 import { columnsOf, fileOf, REPLACE } from "./replace-stage";
@@ -1821,10 +1822,18 @@ export function describeClear(
           ).rejects.toThrow("unexpected_failure");
 
           const lost = r.clearedAsked()[0]?.identity;
+          const personId = idOf("Ana");
           r.s.answers.mayEdit = (field) => field !== "employer";
           r.s.answers.wrote = (identity) =>
             identity === lost
-              ? { outcome: "written", personId: idOf("Ana"), ...receipt }
+              ? {
+                  outcome: "written",
+                  personId,
+                  ...receipt,
+                  effects: receipt.did.flatMap((did) =>
+                    did === "kept" ? [] : [fieldCleared(personId, "employer")],
+                  ),
+                }
               : undefined;
           await recoverImport(r.world, r.s.planBox);
           const again = r.work();
@@ -1859,6 +1868,7 @@ export function describeClear(
                 requested: 1,
                 fieldKeys: ["job"],
                 did: ["cleared"],
+                effects: [fieldCleared(idOf("Ana"), "job")],
               }
             : undefined;
         await recoverImport(r.world, r.s.planBox);

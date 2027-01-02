@@ -16,12 +16,26 @@ interface LostChange {
   readonly isConfirm: boolean;
 }
 
+interface Origin {
+  readonly at: string;
+  readonly run: string | null;
+}
+
+export interface OwnPress extends Origin {
+  readonly id: string;
+  readonly outcome: "accepted" | "sent" | Error;
+  readonly toldAt?: string;
+  readonly hasLostButton: boolean;
+  readonly isPast: boolean;
+}
+
 type Access = "open" | "refused" | "signed_out";
 
 interface OwnChanges {
   readonly savedIn: number;
   readonly lost: readonly LostChange[];
   readonly access: Access;
+  readonly press?: OwnPress | undefined;
 }
 
 const NONE: OwnChanges = { savedIn: 0, lost: [], access: "open" };
@@ -51,6 +65,41 @@ export const keepSavedIn = (
   const { savedIn } = known(client, importId);
 
   keep(client, importId, { savedIn: Math.max(savedIn, revision) });
+};
+
+export const startPress = (
+  client: QueryClient,
+  importId: string,
+  origin: Origin,
+): string => {
+  const id = crypto.randomUUID();
+
+  keep(client, importId, {
+    press: {
+      ...origin,
+      id,
+      outcome: "sent",
+      hasLostButton: false,
+      isPast: false,
+    },
+  });
+
+  return id;
+};
+
+export const changePress = (
+  client: QueryClient,
+  importId: string,
+  id: string,
+  changed:
+    | Partial<Pick<OwnPress, "hasLostButton" | "isPast" | "outcome" | "toldAt">>
+    | undefined,
+) => {
+  const { press } = known(client, importId);
+
+  if (press?.id === id) {
+    keep(client, importId, { press: changed && { ...press, ...changed } });
+  }
 };
 
 const accessAfter = (ended: Error | null): Access => {
@@ -243,17 +292,25 @@ export const showsOwnChanges = (
 export const useIsChanging = (importId: string): boolean =>
   useIsMutating(changesOf(importId)) > 0;
 
+function useKnown(importId: string): OwnChanges {
+  const { data = NONE } = useQuery<OwnChanges>({
+    queryKey: keyOf(importId),
+    queryFn: skipToken,
+    gcTime: Number.POSITIVE_INFINITY,
+  });
+
+  return data;
+}
+
+export const useOwnPress = (importId: string): OwnPress | undefined =>
+  useKnown(importId).press;
+
 export function useOwnChanges({
   id,
   confirmed,
 }: Pick<ImportAnswer, "confirmed" | "id">) {
   const isChanging = useIsChanging(id);
-
-  const { data = NONE } = useQuery<OwnChanges>({
-    queryKey: keyOf(id),
-    queryFn: skipToken,
-    gcTime: Number.POSITIVE_INFINITY,
-  });
+  const data = useKnown(id);
 
   const lost = data.lost.filter(({ isConfirm }) => !(isConfirm && confirmed));
 

@@ -1,6 +1,6 @@
 import type { ReadImportStatus } from "@asym/api/admin/imports-migration/signed-in-import-status";
 
-import { StatusBadge } from "./status-badge";
+import { ReversalBadge, StatusBadge } from "./status-badge";
 
 export async function StreamedStatus({
   read,
@@ -13,11 +13,14 @@ export async function StreamedStatus({
     return null;
   }
 
-  const { status, progress } = found;
+  const { status, progress, reversalLabel } = found;
 
   return (
     <div className="flex min-h-12 flex-col items-start gap-2">
-      <StatusBadge status={status} />
+      <div className="flex flex-wrap gap-2">
+        <StatusBadge status={status} />
+        <ReversalBadge label={reversalLabel} />
+      </div>
       {progress === undefined ? null : <p className="text-sm">{progress}</p>}
     </div>
   );

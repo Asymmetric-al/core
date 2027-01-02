@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2586 gives tenant_guard one helper that stores what a row of an import changed. Only the command that records a chunk and the one that stores a review call it. The postgres-owned function runs with the caller's rights, so the tenant policies of both new tables hold for all it writes."
+  ],
+  "entries": [
+    "tenant_guard.store_import_effects(public.imports_migration_imports,jsonb,text,uuid) EXECUTE"
+  ]
+}

@@ -22,6 +22,30 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
     "What was filed for an added row. It refers to the row's outcome, which stays with its import.",
   ],
   [
+    "imports_migration_import_effects",
+    "Only a confirmed import has effects, and the row of a confirmed import is never deleted. Their earlier values have a source of their own.",
+  ],
+  [
+    "imports_migration_import_reversals",
+    "Only a confirmed import has reversals, and the row of a confirmed import is never deleted.",
+  ],
+  [
+    "imports_migration_reversal_items",
+    "The corrections of a reversal. They hold no value and stay with the reversal of a confirmed import.",
+  ],
+  [
+    "imports_migration_reversal_outcomes",
+    "What became of a correction. It stays with the reversal of a confirmed import.",
+  ],
+  [
+    "imports_migration_reversal_steps",
+    "Who prepared, confirmed or stopped a reversal and when. It stays with the reversal of a confirmed import.",
+  ],
+  [
+    "imports_migration_job_turns",
+    "When a long job of a confirmed import waited, ran and ended. The row of a confirmed import is never deleted.",
+  ],
+  [
     "imports_migration_left_out_fields",
     "Only a confirmed import has them, and the row of a confirmed import is never deleted.",
   ],
@@ -75,6 +99,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 15,
-  digest: "20a9091c1e2352e7db70534cfa9e0b24ad35a0b1ddc6e334992a7251e40b1b74",
+  version: 17,
+  digest: "a4e83ea1326fa12aa7ed8bed94b9ad6e966dd9589cf554c207034773317c2084",
 } as const;

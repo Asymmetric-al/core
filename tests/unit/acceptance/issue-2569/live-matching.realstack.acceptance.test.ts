@@ -30,9 +30,22 @@ import {
 } from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
-import { codeOf } from "../issue-2557/real-world";
+import { codeOf, realWorld } from "../issue-2557/real-world";
+import {
+  ANA,
+  ARCHIVED,
+  BEN,
+  importsAgain,
+} from "../issue-2598/importing-again";
 import { household, setKind } from "../issue-570/harness";
-import { addPerson, countOf, liveWorld, mergeInto, row } from "./live-people";
+import {
+  addPerson,
+  countOf,
+  liveWorld,
+  mergeInto,
+  ownerWithin,
+  row,
+} from "./live-people";
 import type { LiveWorld, NewPerson } from "./live-people";
 import {
   asItIsNow,
@@ -136,7 +149,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       .slice(0, 16);
 
     expect({ [CRM_PEOPLE_RULES]: digest }).toEqual({
-      "crm-people-rules-6": "9d52017dd853108e",
+      "crm-people-rules-7": "e6ceea8963c64f50",
     });
   });
 
@@ -173,6 +186,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       values: Values,
       recordId?: string,
       separateFrom?: readonly string[],
+      restores?: true,
     ) => {
       const [answer] = await live.owner.validate({
         actingPerson: live.acting,
@@ -185,6 +199,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
               recordId === undefined
                 ? undefined
                 : await asItIsNow(live.owner, live.tenant, recordId),
+            restores,
             separateFrom,
           },
         ],
@@ -1155,7 +1170,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       ["in the CRM", "archived", false],
       ["by an import", "active", true],
     ])(
-      "fills in nothing for a person who was archived %s",
+      "fills in nothing for a person who was archived %s, unless the row restores them",
       async (_, status, byImport) => {
         const id = await add({ name: "Mary Smith", status });
         await add({ name: "John Smith", email: "b@example.org" });
@@ -1164,23 +1179,35 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
           await live.archive(id);
         }
 
+        const given = (email: string) => ({
+          first_name: "Mary",
+          last_name: "Jones",
+          email,
+          phone: "1",
+          address_street: "Main 1",
+        });
+
         for (const email of ["a@example.org", "b@example.org"]) {
-          await expect(
-            check(
-              {
-                first_name: "Mary",
-                last_name: "Jones",
-                email,
-                phone: "1",
-                address_street: "Main 1",
-              },
-              id,
-            ),
-          ).resolves.toEqual({
+          await expect(check(given(email), id)).resolves.toEqual({
             outcome: "accepted",
             changes: [{ field: "last_name", kept: true }],
           });
         }
+
+        await expect(
+          check(given("a@example.org"), id, undefined, true),
+        ).resolves.toEqual({
+          outcome: "accepted",
+          changes: [
+            { field: "last_name", kept: true },
+            { field: "email", kept: false, result: "a@example.org" },
+            { field: "phone", kept: false, result: "1" },
+            { field: "address_street", kept: false, result: "Main 1" },
+          ],
+        });
+        await expect(
+          check(given("b@example.org"), id, undefined, true),
+        ).resolves.toEqual({ outcome: "refused", fields: ["email"] });
       },
     );
 
@@ -1784,6 +1811,48 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
       await expect(planned(id)).resolves.toMatchObject([
         { planned: "no_change", record_id: mary, changes: [] },
+      ]);
+    });
+
+    it("asks about an archived person found by their source ID, though nobody searched for the new address", async () => {
+      const world = await realWorld(db);
+      const owner = ownerWithin(db, world);
+      const { s, file } = await importsAgain(world);
+      await file.importedBefore([BEN]);
+      const ana = await add({ name: "Ana" }, world.A);
+      await live.archive(ana);
+
+      await file.alsoBind({
+        sourceId: ANA.donor,
+        target: { kind: "person", id: ana },
+      });
+
+      const { peopleFields } = s.owners;
+
+      Object.assign(s.owners, owner, {
+        peopleFields,
+        restorableAmong: async ({ people }: { people: readonly string[] }) =>
+          await owner.revisionsOf({ tenantId: world.A, recordIds: people }),
+        validate: async (question: Parameters<typeof owner.validate>[0]) =>
+          await owner.validate({
+            ...question,
+            people: question.people.map((person) => ({
+              ...person,
+              values: person.values.filter(({ field }) => field !== "donor"),
+            })),
+          }),
+      });
+
+      const { id } = await file.plan([
+        { first_name: "Ana", donor: ANA.donor, email: "new@example.org" },
+      ]);
+
+      expect((await file.rowsIn(id, "needs_decision")).rows).toMatchObject([
+        {
+          row: 2,
+          reason: { code: ARCHIVED },
+          changes: [{ label: "Email", result: "new@example.org" }],
+        },
       ]);
     });
 

@@ -26,7 +26,11 @@ import {
 } from "../issue-2569/people";
 import { exhaustPauses } from "./waiting-deliveries";
 
-const setup = async (world: World, count = 1, bothFile = false) => {
+export const filingImport = async (
+  world: World,
+  count = 1,
+  bothFile = false,
+) => {
   await turnOn(world);
   const bindings = boundSources();
   const s = stage(world, undefined, bindings);
@@ -146,7 +150,7 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
         const world = await makeWorld();
 
         const { s, box, run, oneRow, confirm, status, second } =
-          await setup(world);
+          await filingImport(world);
 
         const file = s.owners.fileDuplicates;
         const observed: string[] = [];
@@ -208,7 +212,12 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
       async (why) => {
         const world = await makeWorld();
         const lost = why === "a lost assignment";
-        const { s, first, run, confirm } = await setup(world, lost ? 1 : 2);
+
+        const { s, first, run, confirm } = await filingImport(
+          world,
+          lost ? 1 : 2,
+        );
+
         const file = s.owners.fileDuplicates;
 
         vi.spyOn(s.owners, "fileDuplicates").mockImplementationOnce(
@@ -237,7 +246,12 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
 
     it("keeps staging and uploads in use while waiting, running and filing", async () => {
       const world = await makeWorld();
-      const { s, first, second, confirm, run } = await setup(world, 1, true);
+
+      const { s, first, second, confirm, run } = await filingImport(
+        world,
+        1,
+        true,
+      );
 
       const reasons = async (id: string) => {
         const { rows } = await db.query<{
@@ -283,7 +297,7 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
 
     it("looks up the environment once across the whole filing", async () => {
       const world = await makeWorld();
-      const { first, run } = await setup(world, 4);
+      const { first, run } = await filingImport(world, 4);
       await run();
       await expect(world.duplicates(first)).resolves.toHaveLength(4);
       await db.query("begin");
@@ -323,7 +337,7 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
         const count = scenario === "two chunks" ? 2 : 1;
 
         const { s, run, status, confirm, deliverFor, retry, first, second } =
-          await setup(world, count);
+          await filingImport(world, count);
 
         await expect(confirm()).resolves.toMatchObject({
           import: { status: "waiting_to_start" },
@@ -416,7 +430,7 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
 
     it("sends a new Confirm's own request without a recovery scan", async () => {
       const world = await makeWorld();
-      const { s, box, run, confirm, status } = await setup(world);
+      const { s, box, run, confirm, status } = await filingImport(world);
       const file = s.owners.fileDuplicates;
       const observed: string[] = [];
       vi.spyOn(s.owners, "fileDuplicates").mockImplementationOnce(
@@ -438,7 +452,7 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
 
     it("keeps the older importer out until the filing ends", async () => {
       const world = await makeWorld();
-      const { s, run } = await setup(world);
+      const { s, run } = await filingImport(world);
       const file = s.owners.fileDuplicates;
 
       const started = vi.fn(

@@ -23,7 +23,7 @@ import type { CustodyVerdict, ImportOwners } from "./import-owners";
 import { endedPart, isOver, leaseKeeper, usable } from "./import-plan-job";
 import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
-import { checkTarget, jobSwitchReader } from "./switch-state";
+import { checkTarget, isPassing, jobSwitchReader } from "./switch-state";
 import { identifier } from "./telemetry";
 import type { TelemetryPorts } from "./telemetry";
 
@@ -133,10 +133,9 @@ export function createImportFileJob({
     }
 
     return {
-      held:
-        kind.code === "switch_unreadable"
-          ? PAUSED
-          : await stopWith(ref, client, kind.code, heldToken),
+      held: isPassing(kind)
+        ? PAUSED
+        : await stopWith(ref, client, kind.code, heldToken),
     };
   };
 

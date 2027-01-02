@@ -481,6 +481,11 @@ function comparable(answer: string, passed: string[], seeded: Set<string>) {
     );
 }
 
+const wherePassed = (value: string) =>
+  /^\d+$/.test(value)
+    ? new RegExp(`(?<![\\w-])${value}(?![\\w-])`, "g")
+    : value;
+
 export function marksIn(
   answer: string,
   passed: string[],
@@ -490,7 +495,7 @@ export function marksIn(
   let text = answer.toLowerCase();
 
   for (const value of passed) {
-    text = text.replaceAll(value, "");
+    text = text.replaceAll(wherePassed(value), "");
   }
 
   const thousands = Math.trunc(cents / 1000);

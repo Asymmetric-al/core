@@ -7,6 +7,7 @@ import type { World as Workflow } from "../issue-2547/harness";
 import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { memoryWorld } from "../issue-2557/memory-world";
 import { FIELDS, SINGLE_FIELDS } from "../issue-2568/known-people";
+import { fieldFilled, fieldReplaced } from "../issue-2586/receipts";
 import { REPLACE, replaceStage } from "./replace-stage";
 
 const object = z.record(z.string(), z.json());
@@ -223,7 +224,7 @@ describe("#2575 applying a checked Replace column", () => {
     { current: "Old place", chosen: true, fieldKeys: ["phone", "employer"] },
     { current: "Old place", chosen: true, fieldKeys: ["employer", "employer"] },
     { current: "Old place", chosen: true, fieldKeys: ["employer", "unknown"] },
-  ])(
+  ] as const)(
     "rejects an incorrect recovery receipt for $fieldKeys (on Replace: $chosen)",
     async ({ fieldKeys, ...setup }) => {
       const { s, world, work, id, importId } = await confirmed(setup);
@@ -236,6 +237,10 @@ describe("#2575 applying a checked Replace column", () => {
         requested: 2,
         fieldKeys,
         did: ["replaced", "added"],
+        effects: [
+          fieldReplaced(id, fieldKeys[0]),
+          fieldFilled(id, fieldKeys[1]),
+        ],
       });
       s.take("imports.run");
       await recoverImport(s.world, s.planBox);
@@ -247,7 +252,7 @@ describe("#2575 applying a checked Replace column", () => {
   );
 
   it("refuses to record a response that says the contact was replaced", async () => {
-    const { s, world, work, importId } = await confirmed();
+    const { s, world, work, id, importId } = await confirmed();
 
     await expect(
       work(world.work, {
@@ -260,6 +265,7 @@ describe("#2575 applying a checked Replace column", () => {
               { field: "phone", did: "replaced" },
               { field: "employer", did: "added" },
             ],
+            effects: [fieldReplaced(id, "phone"), fieldFilled(id, "employer")],
           }),
       }),
     ).rejects.toThrow("unexpected_failure");

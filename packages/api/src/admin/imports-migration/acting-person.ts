@@ -7,6 +7,7 @@ import type {
   ChunkJobClient,
   ChunkRef,
   ChunkWork,
+  WaitingSubject,
 } from "../../workflows/chunk-job";
 import type { ChunkRequestRef } from "../../workflows/chunk-lease";
 import { createDataToolsAccess } from "./data-tools-access";
@@ -21,6 +22,11 @@ import { identifier, jobPayload } from "./telemetry";
 import type { Identifier, TelemetryPorts } from "./telemetry";
 
 const PRODUCT_AREA = "imports-migration";
+
+export const HEAVY_JOBS: readonly WaitingSubject[] = [
+  { type: "import" },
+  { type: "import_reversal" },
+];
 
 const AUTHORITY_LOST = "authority_lost" as const satisfies OutcomeCode;
 const REQUEST_REFUSED = "job_request_refused" as const satisfies OutcomeCode;
@@ -38,6 +44,8 @@ export interface JobAuthority {
   readonly actingPerson: AccessSubject;
   readonly needs: readonly [AccessNeed, ...AccessNeed[]];
   readonly isStopping?: boolean;
+  readonly settlesLoss?: boolean;
+  readonly settlesPause?: boolean;
 }
 
 export type AuthorityAnswer =
@@ -222,10 +230,12 @@ export function createActingPersonCarrier<Records>({
       const { authority } = await checkAuthority(ref.tenantId, recorded);
 
       if (authority === "unknown") {
-        return { proceed: false, paused: true };
+        return recorded.settlesPause === true
+          ? { proceed: true }
+          : { proceed: false, paused: true };
       }
 
-      return authority === "intact"
+      return authority === "intact" || recorded.settlesLoss === true
         ? { proceed: true }
         : {
             proceed: false,

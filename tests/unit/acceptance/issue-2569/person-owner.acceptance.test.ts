@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { prepareSourceBinding } from "../../../../packages/api/src/admin/imports-migration/source-bindings";
 import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { ownerDoubles } from "../issue-2557/harness";
+import { ownerDoubles, PEOPLE_FIELDS } from "../issue-2557/harness";
 import { boundSources, directory } from "./people";
 import {
   describePersonContract,
@@ -30,6 +30,25 @@ describePersonContract("#2569 the double of the People owner", () => {
     personId: identifier(randomUUID()),
   });
 
+  const stranger = memberOf(bindings.B);
+
+  doubles.offer([
+    ...PEOPLE_FIELDS,
+    {
+      key: "list",
+      label: "List",
+      cardinality: "multiple",
+      kind: "list",
+      required: false,
+    },
+  ]);
+
+  doubles.answers.mayRestore = (viewer) => viewer !== stranger.personId;
+  doubles.answers.sight = (_, viewer) =>
+    viewer === stranger.personId
+      ? { sight: "hidden" }
+      : { sight: "seen", label: "Ana", now: [] };
+
   const source = (sourceId: string, sourceSystem = SYSTEM) => ({
     namespace: { ...namespace, sourceSystem },
     recordFamily: "person",
@@ -39,7 +58,7 @@ describePersonContract("#2569 the double of the People owner", () => {
   return {
     owner: doubles.owners,
     subject: memberOf(bindings.A),
-    elsewhere: memberOf(bindings.B),
+    elsewhere: stranger,
     prepare: async (
       { tenantId, personId: actorId },
       sourceId,
@@ -140,6 +159,12 @@ describePersonContract("#2569 the double of the People owner", () => {
         doubles.answers[how] = isThem;
       }
     },
+    archive: async (personId, by) => {
+      await Promise.resolve();
+      doubles.crm.archive(personId, by);
+    },
+    isArchived: async (personId) =>
+      await Promise.resolve(doubles.crm.archived.has(personId)),
     eraseSource: async (sourceId) => {
       await Promise.resolve();
       bindings.erase(source(sourceId));
@@ -162,6 +187,7 @@ describePersonContract("#2569 the double of the People owner", () => {
       await Promise.resolve();
       const lost = () => ({ outcome: "authority_lost" }) as const;
       doubles.answers.next = lost;
+      doubles.answers.mayRestore = () => false;
       doubles.crm.hooks.answer = lost;
     },
   };

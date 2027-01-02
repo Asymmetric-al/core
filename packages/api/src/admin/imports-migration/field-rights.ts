@@ -15,8 +15,9 @@ import {
   seesMatch,
   seesPeers,
 } from "./record-sight";
-import { ROWS_AT_ONCE } from "./review-records";
+import { isDecidedTogether, ROWS_AT_ONCE } from "./review-records";
 import type {
+  AskedAbout,
   createReviewRecords,
   ReviewRow,
   RowsWanted,
@@ -33,6 +34,8 @@ import {
 import type { KnownWrites } from "./write-gate";
 
 export type FieldRights = Pick<ImportOwners, "mayEditFields">;
+
+type Review = ReturnType<typeof createReviewRecords>;
 
 export async function editableAmong(
   owners: FieldRights,
@@ -173,7 +176,7 @@ export function whyNotWritten(
       : "restriction_partly_saved";
   }
 
-  if (known.size > 0) {
+  if (known.size > 0 || (!isNew && row.restores)) {
     return undefined;
   }
 
@@ -191,15 +194,68 @@ export function whyNotWritten(
 
 const writeGroups = ["new", "fill_in", "kept"] as const;
 
-const proposesWrite = ({ group, changes }: ReviewRow) =>
-  group === "new" ||
-  ((group === "fill_in" || group === "kept") &&
-    changes?.some(({ kept }) => !kept) === true);
+const restoresPerson = (row: ReviewRow) =>
+  isDecidedTogether(row) && row.decision === "use_match";
+
+const proposesWrite = (row: ReviewRow) =>
+  row.group === "new" ||
+  restoresPerson(row) ||
+  ((row.group === "fill_in" || row.group === "kept") &&
+    row.changes?.some(({ kept }) => !kept) === true);
+
+export type LockedRestrictions = ReadonlyMap<
+  string | number | null,
+  readonly string[]
+>;
+
+export async function lockedRestrictions(
+  review: Review,
+  wanted: Pick<RowsWanted, "importId" | "planRevision">,
+  asked: AskedAbout,
+  fields: readonly PeopleField[],
+  locked: ReadonlySet<string>,
+): Promise<LockedRestrictions | Refused> {
+  const canLack = fields.some(
+    ({ key, kind }) => kind === "restriction" && locked.has(key),
+  );
+
+  if (!canLack) {
+    return new Map();
+  }
+
+  const found = await review.readRestrictions(wanted, asked);
+
+  if (found.outcome === "refused") {
+    return found;
+  }
+
+  return new Map(
+    [
+      ...found.people.map((person) => ({ ...person, of: person.record_id })),
+      ...found.rows.map((row) => ({ ...row, of: row.row })),
+    ].flatMap(({ of, restrictions }) => {
+      const lacking = restrictions.filter((key) => locked.has(key));
+
+      return lacking.length === 0 ? [] : [[of, lacking] as const];
+    }),
+  );
+}
+
+export const restoredPeople = (rows: readonly ReviewRow[]) =>
+  rows.flatMap((row) =>
+    restoresPerson(row) && row.record_id !== null ? [row.record_id] : [],
+  );
+
+export const askedAbout = (rows: readonly ReviewRow[]): AskedAbout => ({
+  people: restoredPeople(rows),
+  rows: rows.map(({ row }) => row),
+});
 
 export function blockingFields(
   row: ReviewRow,
   fields: readonly PeopleField[],
   locked: ReadonlySet<string>,
+  lacking: LockedRestrictions,
 ): readonly string[] {
   if (locked.size === 0 || !proposesWrite(row)) {
     return [];
@@ -219,6 +275,21 @@ export function blockingFields(
     field === null || value.trim() === "" ? [] : [{ field, value }],
   );
 
+  const use = { fields: [...fields] };
+
+  const ofOwnPerson = restoresPerson(row) ? row.record_id : null;
+
+  const restrictions = [
+    ...new Set([
+      ...restrictionsOf(use, values).filter((key) => locked.has(key)),
+      ...(lacking.get(row.group === "new" ? row.row : ofOwnPerson) ?? []),
+    ]),
+  ];
+
+  if (restrictions.length > 0 || restoresPerson(row)) {
+    return restrictions;
+  }
+
   const changes = row.changes ?? [];
   const lockedClears = fieldsToClear(changes).filter((key) => locked.has(key));
 
@@ -229,16 +300,6 @@ export function blockingFields(
 
   if (without.length === 0) {
     return [];
-  }
-
-  const use = { fields: [...fields] };
-
-  const restrictions = restrictionsOf(use, values).filter((key) =>
-    locked.has(key),
-  );
-
-  if (restrictions.length > 0) {
-    return restrictions;
   }
 
   const remains = hasSomethingToWrite(
@@ -262,8 +323,6 @@ export function blockingFields(
 
   return blocked.length === 0 ? without : blocked;
 }
-
-type Review = ReturnType<typeof createReviewRecords>;
 
 type Sight = Pick<ImportOwners, "sightOf"> | undefined;
 
@@ -442,6 +501,53 @@ export async function checkResume(
   };
 }
 
+interface Restoring {
+  readonly restored: number;
+}
+
+interface DecidedRows {
+  readonly group: (typeof writeGroups)[number];
+  readonly reason: string;
+}
+
+async function areFitsSeen(
+  review: Review,
+  owners: Sight,
+  subject: AccessSubject,
+  wanted: Pick<RowsWanted, "importId" | "planRevision">,
+  decided: readonly DecidedRows[],
+): Promise<boolean | Refused> {
+  for (const rows of decided) {
+    for await (const page of reviewPages(review, owners, subject, {
+      ...wanted,
+      ...rows,
+      afterRow: 0,
+    })) {
+      if (page.outcome === "refused") {
+        return page;
+      }
+
+      const fits = await visibleFits(
+        review,
+        owners,
+        subject,
+        wanted,
+        page.rows.flatMap((row) => (isDecidedWrite(row) ? [row.row] : [])),
+      );
+
+      if ("outcome" in fits) {
+        return fits;
+      }
+
+      if (page.rows.some((row) => isWriteWithheld(row, fits))) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 export async function visibleWrites(
   review: Review,
   owners: Sight,
@@ -451,17 +557,21 @@ export async function visibleWrites(
   locked: ReadonlySet<string>,
   purpose: "preview" | "confirm" = "preview",
 ): Promise<
-  | { readonly outcome: "all" | "none" }
-  | { readonly outcome: "some"; readonly omittedRows: readonly number[] }
+  | (Restoring & { readonly outcome: "all" | "none" })
+  | (Restoring & {
+      readonly outcome: "some";
+      readonly omittedRows: readonly number[];
+    })
   | Refused
 > {
   if (plan === undefined) {
-    return { outcome: "all" };
+    return { outcome: "all", restored: 0 };
   }
 
   const wanted = { importId, planRevision: plan.revision };
+  const people = new Set<string>();
+  const decided: DecidedRows[] = [];
   let hidden = false;
-  let decided = false;
 
   for (const group of writeGroups) {
     if (plan.groups[group] === 0 || (group !== "new" && plan.updates === 0)) {
@@ -477,18 +587,45 @@ export async function visibleWrites(
       return sight;
     }
 
-    if (sight.notListed > 0) {
-      hidden = true;
-      break;
+    hidden ||= sight.notListed > 0;
+
+    const reasons = new Set<string>();
+
+    for (const record of sight.visible) {
+      if (isDecidedTogether(record) && record.record_id !== null) {
+        people.add(record.record_id);
+      } else if (record.reason_code !== null) {
+        reasons.add(record.reason_code);
+      }
     }
 
-    decided ||= sight.visible.some(
-      ({ reason_code: reason }) => reason !== null,
-    );
+    decided.push(...[...reasons].map((reason) => ({ group, reason })));
   }
 
-  if (!hidden && !decided) {
-    return { outcome: "all" };
+  const lacking = await lockedRestrictions(
+    review,
+    wanted,
+    { people, rows: [] },
+    fields,
+    locked,
+  );
+
+  if ("outcome" in lacking) {
+    return lacking;
+  }
+
+  const restored = people.size - lacking.size;
+
+  if (!hidden) {
+    const seen = await areFitsSeen(review, owners, subject, wanted, decided);
+
+    if (seen === true) {
+      return { outcome: "all", restored };
+    }
+
+    if (seen !== false) {
+      return seen;
+    }
   }
 
   let writable = false;
@@ -520,6 +657,21 @@ export async function visibleWrites(
         return fits;
       }
 
+      const lackingHere =
+        group === "new"
+          ? await lockedRestrictions(
+              review,
+              wanted,
+              askedAbout(page.rows),
+              fields,
+              locked,
+            )
+          : lacking;
+
+      if ("outcome" in lackingHere) {
+        return lackingHere;
+      }
+
       for (const row of page.rows) {
         if (
           !seesMatch(row, page.sights) ||
@@ -533,19 +685,19 @@ export async function visibleWrites(
           }
         } else if (
           proposesWrite(row) &&
-          blockingFields(row, fields, locked).length === 0
+          blockingFields(row, fields, locked, lackingHere).length === 0
         ) {
           writable = true;
         }
 
         if (purpose === "preview" && hidden && writable) {
-          return { outcome: "some", omittedRows };
+          return { outcome: "some", omittedRows, restored };
         }
       }
     }
   }
 
   return hidden && writable
-    ? { outcome: "some", omittedRows }
-    : { outcome: hidden ? "none" : "all" };
+    ? { outcome: "some", omittedRows, restored }
+    : { outcome: hidden ? "none" : "all", restored };
 }

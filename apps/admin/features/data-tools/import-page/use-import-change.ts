@@ -47,8 +47,10 @@ interface Named {
   readonly content?: Content;
 }
 
+type Answered = SavedAnswer | undefined;
+
 export interface ImportChange<
-  Answer extends SavedAnswer = SavedAnswer,
+  Answer extends Answered = SavedAnswer,
 > extends Named {
   readonly resume?: boolean;
   readonly requestedRead?: {
@@ -63,9 +65,10 @@ export interface ImportChange<
   readonly onUnsaved?: (error: Error) => void;
   readonly keep?: (error: Error) => boolean;
   readonly losesNothing?: boolean;
+  readonly onEnded?: (error: Error | null) => void;
 }
 
-interface Sent<Answer extends SavedAnswer> {
+interface Sent<Answer extends Answered> {
   readonly request: ImportChange<Answer>;
   readonly ids: string[];
 }
@@ -94,7 +97,7 @@ const endsAccess = (
 export const changeProblem = (error: Error | null): string =>
   isUnknownOutcome(error) ? PAGE_WORDS.notKnown : PAGE_WORDS.notDone;
 
-export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
+export function useImportChange<Answer extends Answered = SavedAnswer>({
   importId,
   onSaved,
   onOutOfDate,
@@ -253,12 +256,14 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         onLetGo?.();
       }
     },
-    onSettled: (saved) => {
+    onSettled: (saved, error, asked) => {
       isOnItsWay.current = false;
 
       if (importId !== undefined && saved !== undefined) {
         keepSavedIn(client, importId, saved.revision);
       }
+
+      asked.onEnded?.(error);
     },
   });
 

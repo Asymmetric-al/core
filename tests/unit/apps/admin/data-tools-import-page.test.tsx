@@ -386,6 +386,22 @@ describe("#2557 an import that can no longer be read", () => {
     },
   );
 
+  it("keeps its last state after any other refusal, and asks again only when somebody wants it", async () => {
+    shows(importing(100));
+    await open();
+    replies.set("GET", () => refuse("request_refused"));
+    await pass(10_000);
+
+    expect(screen.getByText("Saving 100 of 150 rows")).toBeDefined();
+    const before = timesAsked("GET");
+    await pass(30_000);
+    expect(timesAsked("GET")).toBe(before);
+
+    shows(importing(150));
+    await press("Try again");
+    expect(screen.getByText("Saving 150 of 150 rows")).toBeDefined();
+  });
+
   it("shows the state after a change, also when a read was already on its way", async () => {
     const checking: ImportAnswer = {
       ...WITH_FILE,

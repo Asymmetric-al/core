@@ -318,6 +318,8 @@ export const importAnswer = z.object({
     .optional(),
   finishedAt: z.string().nullable().optional(),
   reversalDeadline: z.string().nullable().optional(),
+  reversalHint: z.string().nullable().optional(),
+  reversal: z.literal(true).optional(),
   reviewDeadline: z.string().nullable().optional(),
   reviewEnded: z.boolean().optional(),
   notReviewedInTime: count.optional(),
@@ -607,6 +609,7 @@ export const rowsAnswer = z.object({
       adviceSchema.extend({
         code: z.string(),
         rows: count,
+        decided: z.string().optional(),
         address: z.string().optional(),
         choices: z.array(offeredSchema.extend({ rows: count })).nullable(),
       }),

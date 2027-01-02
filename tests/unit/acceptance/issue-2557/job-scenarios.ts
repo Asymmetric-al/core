@@ -260,6 +260,16 @@ export function describeImportJob(
         ).id;
     };
 
+    const claimOf = async (request: string) =>
+      z.object({ fencing_token: z.number() }).parse(
+        dataOf(
+          await world.work.rpc("claim_workflow_chunk", {
+            ...claimArgs(world.A, request),
+            p_chunk_size: CHUNK_ROWS,
+          }),
+        ),
+      ).fencing_token;
+
     it("adds each person once through the owner, for the person who confirmed", async () => {
       const s = await confirmedImport(world);
 
@@ -730,15 +740,7 @@ export function describeImportJob(
       const s = await confirmedImport(world, peopleFile(CHUNK_ROWS + 1), 1);
 
       const request = await requestOf(s.id);
-
-      const token = z.object({ fencing_token: z.number() }).parse(
-        dataOf(
-          await world.work.rpc("claim_workflow_chunk", {
-            ...claimArgs(world.A, request),
-            p_chunk_size: CHUNK_ROWS,
-          }),
-        ),
-      ).fencing_token;
+      const token = await claimOf(request);
 
       const record = async (outcomes: readonly JsonObject[], fence = token) =>
         await world.work.rpc(
@@ -798,6 +800,50 @@ export function describeImportJob(
         ),
       );
       await expect(record([added(3)])).resolves.toMatchObject(LEASE_LOST);
+
+      const next = await requestOf(s.id, 2);
+
+      const given = dataOf(
+        await world.work.rpc("read_import_chunk", {
+          p_dispatch_request_id: next,
+          p_fencing_token: await claimOf(next),
+        }),
+      );
+
+      expect(given).toMatchObject({ rows: [{ ordinal: CHUNK_ROWS + 2 }] });
+    });
+
+    it("takes no outcome for a row of the chunk before its own", async () => {
+      const s = await confirmedImport(world, peopleFile(CHUNK_ROWS + 1), 1);
+      await s.start();
+      await s.run(nextEvent(s));
+
+      const request = await requestOf(s.id, 2);
+      const token = await claimOf(request);
+
+      dataOf(
+        await world.work.rpc("read_import_chunk", {
+          p_dispatch_request_id: request,
+          p_fencing_token: token,
+        }),
+      );
+
+      const before = await world.outcomes(s.id);
+      const own = added(CHUNK_ROWS + 2);
+
+      const record = async (outcomes: readonly JsonObject[]) =>
+        await world.work.rpc(
+          "record_import_outcomes",
+          recordArgs(request, token, outcomes),
+        );
+
+      await expect(record([own, added(2)])).resolves.toMatchObject({
+        code: "22023",
+      });
+      await expect(world.outcomes(s.id)).resolves.toEqual(before);
+      await expect(record([own])).resolves.toMatchObject({
+        data: { written_count: CHUNK_ROWS + 1 },
+      });
     });
 
     it("stops before the next chunk when the person may no longer import", async () => {

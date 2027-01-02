@@ -40,6 +40,13 @@ export const RECORDS = [
   "row_outcomes",
   "row_duplicates",
   "left_out_fields",
+  "import_effects",
+  "reversal_prior_values",
+  "import_reversals",
+  "reversal_items",
+  "reversal_outcomes",
+  "reversal_steps",
+  "job_turns",
 ].map((name) => `public.imports_migration_${name}`);
 
 const REVIEW_RECORDS = [
@@ -197,19 +204,21 @@ export async function callAs(
 
 export type Step = (client: Client) => Promise<Answer>;
 
-export async function inOrder(
+export async function inOrder<One, Other>(
   {
     first,
     second,
     watcher,
+    end = "commit",
   }: {
     readonly first: Client;
     readonly second: Client;
     readonly watcher: Client;
+    readonly end?: "commit" | "rollback";
   },
-  one: Step,
-  other: Step,
-): Promise<readonly [Answer, Answer]> {
+  one: (client: Client) => Promise<One>,
+  other: (client: Client) => Promise<Other>,
+): Promise<readonly [One, Other]> {
   const { rows } = await second.query("select pg_backend_pid() as pid");
   const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
 
@@ -229,7 +238,7 @@ export async function inOrder(
     })
     .toBeGreaterThan(0);
 
-  await first.query("commit");
+  await first.query(end);
   const late = await waiting;
   await second.query("commit");
 
@@ -345,6 +354,39 @@ const auditSchema = z.array(
   }),
 );
 
+const captureSchema = z.object({
+  counts: z.array(
+    z.object({
+      row_number: z.number(),
+      captured_effects: z.number().nullable(),
+    }),
+  ),
+  effects: z.array(
+    z.object({
+      row_number: z.number(),
+      ordinal: z.number(),
+      part: z.string(),
+      kind: z.string(),
+      stays: z.boolean(),
+      record_id: z.guid(),
+      write_id: z.guid().nullable(),
+      field_key: z.string().nullable(),
+      item_id: z.guid().nullable(),
+      parent_id: z.guid().nullable(),
+      written_in: z.string(),
+      written_by: z.guid(),
+      before: z
+        .object({
+          state: z.string(),
+          type: z.string().nullable(),
+          value: z.string().nullable(),
+          write_id: z.guid().nullable(),
+        })
+        .nullable(),
+    }),
+  ),
+});
+
 const outcomesSchema = z.array(
   z.object({
     row_number: z.number(),
@@ -390,6 +432,77 @@ export async function withoutTriggers(
       `alter table ${table} enable ${always ? "always " : ""}trigger ${name}`,
     );
   }
+}
+
+interface OtherImports {
+  readonly imports: number;
+  readonly organizations: number;
+  readonly rowsOfEach: number;
+}
+
+export async function besideImports(
+  db: Client,
+  table: string,
+  { imports, organizations, rowsOfEach }: OtherImports,
+) {
+  await withoutTriggers(db, [table], async () => {
+    await db.query("set local session_replication_role = replica");
+    await db.query(
+      `insert into ${table} overriding system value
+       select small.*
+         from (select t as line, to_jsonb(t) as facts from ${table} t limit 1) known
+        cross join generate_series(1, $1::int) import
+        cross join generate_series(1, $2::int) n
+        cross join lateral jsonb_populate_record(known.line, jsonb_build_object(
+                'tenant_id', md5('organization ' || import % $3::int)::uuid,
+                'import_id', md5('import ' || import)::uuid, 'row_number', n + 1, 'position', n)
+             || case when known.facts ? 'content'
+                     then jsonb_build_object('content', known.facts -> 'content' || jsonb_build_object('ordinal', n + 1))
+                     else '{}' end) as small`,
+      [imports, rowsOfEach, organizations],
+    );
+    await db.query("set local session_replication_role = origin");
+  });
+  await db.query(`analyze ${table}`);
+  await db.query(
+    "update pg_class set relallvisible = relpages where oid = $1::regclass",
+    [table],
+  );
+}
+
+export const besideManySmallImports = async (
+  db: Client,
+  table: string,
+  rowsOfEach = 15,
+) =>
+  await besideImports(db, table, {
+    imports: 600,
+    organizations: 200,
+    rowsOfEach,
+  });
+
+export const besideFewLargerImports = async (db: Client, table: string) =>
+  await besideImports(db, table, {
+    imports: 30,
+    organizations: 3,
+    rowsOfEach: 600,
+  });
+
+export const forgetColumnsTogether = async (db: Client, table: string) =>
+  await db.query(
+    `delete from pg_statistic_ext_data where stxoid in
+       (select oid from pg_statistic_ext where stxrelid = $1::regclass)`,
+    [table],
+  );
+
+export async function knowsColumnsTogether(db: Client, table: string) {
+  const { rows } = await db.query(
+    `select count(*)::int as n from pg_stats_ext
+      where format('%I.%I', schemaname, tablename)::regclass = $1::regclass and dependencies is not null`,
+    [table],
+  );
+
+  return z.object({ n: z.number() }).parse(rows[0]).n > 0;
 }
 
 export async function agePlan(db: Client, importId: string, hours: number) {
@@ -558,6 +671,43 @@ export async function realWorld(
       );
 
       return outcomesSchema.parse(rows);
+    },
+    captured: async (importId) => {
+      const { rows: counts } = await db.query(
+        `select row_number, captured_effects
+           from public.imports_migration_row_outcomes where import_id = $1
+         union all
+         select row_number, captured_effects
+           from public.imports_migration_held_reviews where import_id = $1
+          order by row_number`,
+        [importId],
+      );
+
+      const { rows: effects } = await db.query(
+        `select e.row_number, e.ordinal, e.part, e.kind, e.stays, e.record_id, e.write_id, e.field_key,
+                e.item_id, e.parent_id, e.written_in, e.written_by,
+                case when v.before_state is not null then jsonb_build_object(
+                  'state', v.before_state, 'type', v.value_type, 'value', v.before_value,
+                  'write_id', v.before_write_id) end as before
+           from public.imports_migration_import_effects e
+           left join public.imports_migration_reversal_prior_values v
+                using (tenant_id, environment, import_id, row_number, ordinal)
+          where e.import_id = $1 order by e.write_order`,
+        [importId],
+      );
+
+      return captureSchema.parse({ counts, effects });
+    },
+    failEffects: async (fails) => {
+      await db.query(
+        fails
+          ? `create function pg_temp.refuse_effects() returns trigger language plpgsql
+               as $$ begin raise exception 'effects'; end $$;
+             create trigger refuse_effects before insert on public.imports_migration_import_effects
+               for each statement execute function pg_temp.refuse_effects()`
+          : `drop trigger refuse_effects on public.imports_migration_import_effects;
+             drop function pg_temp.refuse_effects()`,
+      );
     },
     activity: async (importId) => {
       const { rows } = await db.query(
@@ -862,6 +1012,13 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
     [users],
   );
   await removeImportRights(db);
+
+  for (const table of ["public.account_links", "public.parties"]) {
+    await db.query(`delete from ${table} where tenant_id = any ($1::uuid[])`, [
+      tenants,
+    ]);
+  }
+
   await db.query("delete from auth.users where id = any ($1::uuid[])", [users]);
   await db.query("delete from public.tenants where id = any ($1::uuid[])", [
     tenants,

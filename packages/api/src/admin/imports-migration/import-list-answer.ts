@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { STATUS_WORDS } from "./import-words";
+import { secondLabelAnswer } from "./reversal-answers";
 
 export const LISTED_KINDS = [
   "people_import",
@@ -81,6 +82,7 @@ export const listAnswer = z.object({
       name: z.string().nullable(),
       kind: z.object({ code: z.enum(LISTED_KINDS), label: z.string() }),
       status: z.object({ code: z.string(), label: z.string() }),
+      waiting: z.string().nullable().optional(),
       startedBy: z.string(),
       discard: discardAnswer.optional(),
       renamed: renamedAnswer,
@@ -91,6 +93,8 @@ export const listAnswer = z.object({
       ),
       finishedAt: z.string().nullable().optional(),
       reversalDeadline: z.string().nullable(),
+      reversalHint: z.string().nullable().optional(),
+      reversalLabel: secondLabelAnswer.optional(),
     }),
   ),
   filters: z.object({
@@ -99,6 +103,7 @@ export const listAnswer = z.object({
     people: z.array(option),
   }),
   offered: z.array(z.object({ kind: z.string(), label: z.string() })),
+  reversal: z.literal(true).optional(),
 });
 
 export type ListAnswer = z.output<typeof listAnswer>;

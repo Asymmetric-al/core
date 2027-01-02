@@ -20,6 +20,7 @@ import type {
   ImportOwners,
   MatchAnswer,
   PersonAnswer,
+  PersonEffect,
   PersonFound,
   PersonToFind,
   PersonToMatch,
@@ -57,6 +58,8 @@ import {
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { createPeopleOwner } from "../issue-2568/people-owner";
+import { keepAll, keepMap, pendingWrites } from "../issue-2586/pending-writes";
+import type { Snapshot } from "../issue-2586/pending-writes";
 import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
 import type { World as SwitchWorld } from "../issue-2552/harness";
 import { memoryCustody } from "../issue-2558/memory-custody";
@@ -108,6 +111,37 @@ export interface StoredOutcome {
   readonly added_record_id: string | null;
   readonly changed_record_id: string | null;
   readonly left_out_fields: readonly string[] | null;
+}
+
+export interface StoredCount {
+  readonly row_number: number;
+  readonly captured_effects: number | null;
+}
+
+export interface StoredEffect {
+  readonly row_number: number;
+  readonly ordinal: number;
+  readonly part: string;
+  readonly kind: string;
+  readonly stays: boolean;
+  readonly record_id: string;
+  readonly write_id: string | null;
+  readonly field_key: string | null;
+  readonly item_id: string | null;
+  readonly parent_id: string | null;
+  readonly written_in: string;
+  readonly written_by: string;
+  readonly before: {
+    readonly state: string;
+    readonly type: string | null;
+    readonly value: string | null;
+    readonly write_id: string | null;
+  } | null;
+}
+
+export interface StoredCapture {
+  readonly counts: readonly StoredCount[];
+  readonly effects: readonly StoredEffect[];
 }
 
 export interface StoredHold {
@@ -209,6 +243,8 @@ export interface World extends SwitchWorld {
   readonly receiving: (part: FilePart) => Promise<boolean>;
   readonly needsOf: (importId: string) => Promise<readonly DataToolsKey[]>;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
+  readonly captured: (importId: string) => Promise<StoredCapture>;
+  readonly failEffects: (fails: boolean) => Promise<void>;
   readonly personOf: (tenantId: string) => string;
   readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
   readonly addColleague: (
@@ -273,6 +309,7 @@ interface OwnerAnswers {
   deceased?: ((recordId: string) => boolean) | undefined;
   audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
   mayEdit?: ((field: string, person: string) => boolean) | undefined;
+  mayRestore?: ((person: string) => boolean) | undefined;
   wrote?: ((identity: string) => FoundWrite | undefined) | undefined;
 }
 
@@ -298,6 +335,7 @@ export function ownerDoubles(
   const people = new Map<string, string>();
   const cameFrom = new Map<string, ImportedPerson>();
   const addedWithout = new Map<string, readonly string[]>();
+  const addedWith = new Map<string, readonly PersonEffect[]>();
   const broken: boolean[] = [];
   const unrestricted: boolean[] = [];
   const erased = new Set<string>();
@@ -312,16 +350,20 @@ export function ownerDoubles(
 
   const answers: OwnerAnswers = {};
 
-  const crm = createPeopleOwner(bound, ({ field, actingPerson }) => {
-    const current = fields.find(({ key }) => key === field);
+  const crm = createPeopleOwner(
+    bound,
+    ({ field, actingPerson }) => {
+      const current = fields.find(({ key }) => key === field);
 
-    return (
-      current !== undefined &&
-      !current.required &&
-      canReplace(current) &&
-      (answers.mayEdit?.(field, actingPerson.personId) ?? true)
-    );
-  });
+      return (
+        current !== undefined &&
+        !current.required &&
+        canReplace(current) &&
+        (answers.mayEdit?.(field, actingPerson.personId) ?? true)
+      );
+    },
+    (field) => fields.find(({ key }) => key === field)?.kind,
+  );
 
   crm.hooks.isProtected = (id, viewer) =>
     !cameFrom.has(id) &&
@@ -405,6 +447,7 @@ export function ownerDoubles(
       outcome: "added",
       personId,
       ...(leftOut !== undefined && { leftOut }),
+      effects: addedWith.get(personId) ?? [],
     };
   };
 
@@ -484,7 +527,7 @@ export function ownerDoubles(
 
     people.set(known, personId);
     cameFrom.set(personId, person);
-    crm.add(personId, person);
+    addedWith.set(personId, crm.add(personId, person));
 
     if ((!shared && holders.length > 0) || shared?.keeps === false) {
       addedWithout.set(personId, ["email"]);
@@ -521,6 +564,15 @@ export function ownerDoubles(
 
       return recordIds.map((id) =>
         answers.revision === undefined ? "r1" : answers.revision(id),
+      );
+    },
+    restorableAmong: async ({ actingPerson, people: wanted }) => {
+      await Promise.resolve();
+
+      return wanted.map((id) =>
+        answers.mayRestore?.(actingPerson.personId) === false
+          ? null
+          : crm.restorable(id),
       );
     },
     validate: async ({ people: wanted }) => {
@@ -643,6 +695,7 @@ export function ownerDoubles(
                 leftOut: addedWithout.get(added),
                 requested: 1,
                 did: ["added"],
+                effects: addedWith.get(added) ?? [],
               })
         );
       });
@@ -669,6 +722,13 @@ export function ownerDoubles(
     put,
     storeUnchecked,
     say,
+    snapshot: keepAll(
+      keepMap(people),
+      keepMap(cameFrom),
+      keepMap(addedWithout),
+      keepMap(addedWith),
+      crm.snapshot,
+    ),
     isErased: (personId: string) => erased.has(personId),
     living: () => [...people.values()].filter((id) => !erased.has(id)),
     erase(personId: string) {
@@ -700,13 +760,36 @@ const EVERY_KEY: readonly DataToolsKey[] = [
 ];
 
 export function stage(
-  world: World,
+  given: World,
   held: readonly DataToolsKey[] = EVERY_KEY,
-  bound?: { readonly sources: ImportSources; readonly owners: OwnerPorts },
+  bound?: {
+    readonly sources: ImportSources;
+    readonly owners: OwnerPorts;
+    readonly snapshot: Snapshot;
+  },
   storeOrigin?: string,
+  { transactional = false }: { readonly transactional?: boolean } = {},
 ) {
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
-  const doubles = ownerDoubles(bound?.owners, storeOrigin, world.receiving);
+  const doubles = ownerDoubles(bound?.owners, storeOrigin, given.receiving);
+
+  const pending = pendingWrites(
+    doubles.owners,
+    bound === undefined
+      ? doubles.snapshot
+      : keepAll(doubles.snapshot, bound.snapshot),
+    async (importId) =>
+      new Set(
+        (await given.outcomes(importId)).map(({ row_number: row }) => row),
+      ),
+  );
+
+  const { owners } = transactional ? pending : doubles;
+
+  const world = transactional
+    ? { ...given, work: pending.around(given.work) }
+    : given;
+
   const { A } = world;
   const rights = createDataToolsAccess({ ...module12.ports });
 
@@ -725,7 +808,7 @@ export function stage(
   });
 
   const ports: ImportCommandPorts = {
-    owners: doubles.owners,
+    owners,
     access: module12.ports,
     registry: REGISTRY,
     openReview: (person) => openImportReview(person, serviceClient(world.work)),
@@ -784,13 +867,13 @@ export function stage(
   const box = outbox();
 
   const fileJob = createImportFileJob({
-    owners: doubles.owners,
+    owners,
     access: module12.ports,
     registry: REGISTRY,
   });
 
   const planJob = createImportPlanJob({
-    owners: doubles.owners,
+    owners,
     ...(bound === undefined
       ? { match: doubles.match }
       : { sources: bound.sources }),
@@ -801,6 +884,8 @@ export function stage(
   return {
     world,
     ...doubles,
+    owners,
+    settle: pending.settle,
     ports,
     planBox: box,
     fileJob,

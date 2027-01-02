@@ -53,6 +53,7 @@ const summaryRowSchema = z.object({
 
 const SUBJECTS_WITH_A_RECORDED_OUTCOME = new Set([
   "import",
+  "import_reversal",
   "donation_saga_outbox",
   "stripe_raw_event",
   "email_inbound_message",

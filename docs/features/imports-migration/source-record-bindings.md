@@ -79,6 +79,8 @@ leaves the row out, and the page does not say why. Several people need a decisio
 and "Add as a new person" is not offered, because a bound ID can't get a second
 person. When the bound record no longer exists, the row needs fixing. An ID that no
 binding can take needs fixing in the file. A lookup that is refused stops the check.
+When an import reversal archived the one person whom the ID names, the row waits for a
+decision. See [Restoring a person](#restoring-a-person).
 
 Only a row without a binding is matched by its values. If the person who matches is
 already bound to another ID of the same system (`findBoundPeople`), the row needs a
@@ -156,6 +158,19 @@ of them fails, neither stays. Its other rules:
 - **Two people of one file.** Only the owner knows at that moment that such a pair exists,
   so filing it as a possible duplicate is the owner's work. Core files only rows that
   needed a decision.
+- **One new person with more than one row.** Rows with the same source ID stand for one
+  person, and so do rows with the same email and an agreeing first name when one of them
+  has no source ID. The first of these rows that can add the person does so, and the others
+  end as `same_person_in_file`. `restrictions` of that one request holds what all of these
+  rows ask for, so nobody comes in without a wish that only a later row names. For these
+  wishes Core follows the rows all the way: when row 2 belongs to row 1 and row 3 to row 2,
+  the wishes of all three hold for whoever comes in. The order of the rows makes no
+  difference. The rows of somebody who is in Asym already count too, also when they change
+  nothing there. If another row adds a second person beside them, for example when the
+  source ID can't be saved, that person comes in with the wishes of both. The person in Asym
+  gets only what their own rows ask for. A row that is left out asks for nothing, but it
+  still says which of the other rows belong together. When one of these restrictions can't be
+  saved, none of the rows adds the person, and the results say so for each of them.
 - **A person who lost the right.** The answer is `authority_lost`, and nothing is
   written.
 
@@ -198,8 +213,17 @@ in the same transaction as what they write. If one of them fails, neither stays.
 
 - `addPerson` saves the person and their `restrictions` in one transaction. If a
   restriction can't be saved, the answer is `restriction_not_saved` and nobody is added.
-- `restrictPerson` answers `added` whenever the restriction is in place, also when it was
-  there before.
+- The answer of `addPerson` names the person, each restriction and each list membership,
+  every one as an effect of its own. The import does not believe an answer in which a
+  restriction or a list of the row has none. A list that two columns name is one membership.
+  An import reversal ends such a membership also when the person stays. Their other values
+  go or stay with the person.
+- `restrictPerson` and `keepOptInEvidence` answer `added` only for what they saved, with
+  its effect. A restriction that was in place before, or evidence of the same opt-in, is
+  `already_there`, without an effect. Both answers let the row go on.
+- Every change of `fillInPerson` has its own effect. Only tags share one, because they
+  change as a set. The import does not believe an answer, or a receipt found later, in
+  which a change has none.
 - `fillInPerson` gives one answer for each field. An empty field that has a value by now,
   or that staff changed since the revision, is `kept`. A detail that is there already is
   `already_there`. A main detail or a current address that staff changed since stays, and
@@ -210,6 +234,7 @@ in the same transaction as what they write. If one of them fails, neither stays.
 - A record that was merged away or archived gets nothing, no value and no binding. For a
   merged record the owner either writes and binds everything on the last survivor, or
   answers `changed_since_check` and saves nothing. This holds without a source ID too.
+  One thing is saved for an archived person: a restriction by `restrictPerson`.
 - Somebody who became a member of staff, was marked deceased or is no longer visible to the
   acting person gets nothing, no value and no binding, and the answer is
   `changed_since_check`. The import asks who is protected once for each part, so only the
@@ -243,6 +268,46 @@ again. Review says that the email stays with the other person before anybody cho
 
 A file without source IDs and without emails has nothing to match. Imported twice, it
 adds its people twice.
+
+### Restoring a person
+
+An import reversal archives the people whom its import added. When the same file comes
+again, each source ID still names its person. The check asks one question for all of them:
+restore them, or leave their rows out. Nobody is restored without that decision, and "Add
+as a new person" is not offered. Each new check asks again. Both ports belong to the owner
+of People, and the real owner must pass their part of `describePersonContract`.
+
+- **Who can be restored** (`restorableAmong`). The check asks about every person whom a
+  source ID names. The owner answers with the person's revision only if an import
+  reversal archived them, they still exist and the acting person may restore them. For
+  everybody else the answer is `null`, also for a person whom somebody archived by hand.
+  Where the ID names nobody else, this answer counts, whatever `revisionsOf` says about an
+  archived person. The revision is the one that `validate` and `restorePerson` compare.
+- **What the row would fill in** (`validate`). For such a person the question carries
+  `restores: true`. The owner then answers as if the person were in Asym already. Without
+  the mark an archived person gets nothing.
+- **Restoring** (`restorePerson`). It comes after the row's restrictions and before every
+  value, so nobody is back in Asym without a wish not to be contacted. The answer is
+  `added` with one effect, `person_unarchived`. It is `already_there` when somebody else
+  restored the person by now. It is `changed_since_check` when the person has another
+  revision, was erased or became protected. Then the rest of the row is not written.
+- The rules above for `identity`, the right of the acting person and the organization hold
+  for both ports.
+
+A wish not to be contacted counts wherever it stands in the file. When several rows belong
+to one archived person, the import saves the restrictions of all of these rows before the
+first of them restores the person. Every row of the person that the import may write
+counts, also one that staff matched by hand and one that the person who pressed Confirm
+can't open. So does every other row that stands for the same person in the file, such as
+one with the same email and no source ID, whether it would add somebody or the check found
+somebody else for it. Only a row that staff matched to somebody else by hand doesn't count.
+A row that needs fixing, is held or is left out asks for nothing. When one of these
+restrictions can't be saved, the person stays archived. None of their rows is written, and
+the results say so for each of them.
+
+A held row restores nobody. While its person is archived, the reviewer sees no value to
+fill in. A reversal of the later import archives a restored person again if nothing else
+has changed.
 
 ## Source IDs the first importer saved
 

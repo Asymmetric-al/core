@@ -126,6 +126,16 @@ BEGIN
       acting_needs = '["import"]', file_sha256 = repeat('a',64), plan_sha256 = repeat('b',64),
       schema_version = 1, profile_id = 'people', profile_version = '1', mapped_fields = '[]'$set$;
   END IF;
+  IF target = 'public.imports_migration_import_reversals' THEN
+    IF field = 'prepared_by' THEN
+      RETURN 'prepared_by = $2, acting_user = $2';
+    END IF;
+    RETURN $set$generation = 2, prepared_at = requested_at, expires_at = requested_at + interval '1 day',
+        confirmed_at = requested_at, confirmed_by = $2, confirm_profile = $2, confirm_assignment = $2, $set$ ||
+      CASE WHEN field = 'stopped_by'
+        THEN $set$state = 'stopping', stopped_by = $2, stop_requested_at = requested_at, cause = 'asked'$set$
+        ELSE $set$state = 'running'$set$ END;
+  END IF;
   IF field IN ('resolved_by','resolved_assignment_id') THEN
     IF target IN ('public.payment_repair_cases','public.payment_event_cases','public.staged_gift_holds') THEN
       RETURN $set$resolved_at = now(), resolution_reason = 'reviewed', resolution_details = '{}',

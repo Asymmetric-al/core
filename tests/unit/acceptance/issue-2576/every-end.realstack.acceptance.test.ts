@@ -648,6 +648,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       await expect(requestsOf(three)).resolves.toEqual([]);
       await world.agePlan(two, 25);
       await suspend(world, false);
+      await world.finishAt(one, s.permissions.ports.now());
       await expect(
         s.queries.readImport(s.caller(), one),
       ).resolves.toMatchObject({

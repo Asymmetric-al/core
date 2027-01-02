@@ -110,6 +110,61 @@ export const OUTCOMES = {
     reason: "Import reversal isn't available for your ministry right now.",
     nextStep: "Ask Asym when it will be available again.",
   },
+  reversal_not_possible: {
+    status: 409,
+    reason: "Prepare reversal isn't available for this import.",
+    nextStep: "Go back to the Imports list.",
+  },
+  reversal_window_closed: {
+    status: 409,
+    reason: "The Import reversal window of this import is closed.",
+    nextStep: "Import a corrected file to correct these people.",
+  },
+  reversal_still_writing: {
+    status: 409,
+    reason: "This import is still saving rows.",
+    nextStep: "Try again when it has finished.",
+  },
+  reversal_evidence_missing: {
+    status: 409,
+    reason: "We can't show everything that this import changed.",
+    nextStep: "Ask Asym for help with this import.",
+  },
+  reversal_already_confirmed: {
+    status: 409,
+    reason: "Someone has already confirmed the Import reversal of this import.",
+    nextStep: "Refresh the page to follow its progress.",
+  },
+  reversal_out_of_date: {
+    status: 409,
+    reason: "This import has more changes.",
+    nextStep: "Check the new numbers before you continue.",
+  },
+  reversal_expired: {
+    status: 409,
+    reason: "This page expired.",
+    nextStep: "Prepare again.",
+  },
+  nothing_to_reverse: {
+    status: 409,
+    reason: "There is nothing to reverse.",
+    nextStep: "Go back to the Imports list.",
+  },
+  reversal_already_finished: {
+    status: 409,
+    reason: "This Import reversal has already finished.",
+    nextStep: "Refresh the page to see its results.",
+  },
+  reversal_already_stopped: {
+    status: 409,
+    reason: "This Import reversal has already stopped.",
+    nextStep: "Refresh the page to see its results.",
+  },
+  import_reversal_confirmed: {
+    status: 409,
+    reason: "Someone confirmed the Import reversal of this import.",
+    nextStep: "Start a fresh import for rows that weren't brought in.",
+  },
   gates_missing: {
     status: 409,
     reason: "Some gates have no recorded evidence.",
@@ -120,6 +175,11 @@ export const OUTCOMES = {
     reason:
       "No finished report-only sweep covers this class with the present rules.",
     nextStep: "Leave the class in report-only until a sweep has finished.",
+  },
+  correction_path_missing: {
+    status: 409,
+    reason: "Nobody could correct the results of this yet.",
+    nextStep: "Ask Asym when this will be ready.",
   },
   import_reversal_needed: {
     status: 409,

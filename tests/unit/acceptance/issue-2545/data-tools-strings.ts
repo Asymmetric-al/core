@@ -23,6 +23,7 @@ import {
   LIST_WORDS,
   LISTED_KIND_WORDS,
   momentIn,
+  relativeDue,
   startOf,
 } from "../../../../packages/api/src/admin/imports-migration/import-list-words";
 import {
@@ -162,6 +163,7 @@ import {
   rowNotWritten,
   rowsNotWritten,
   rowsFinished,
+  reversalMoment,
   reversalUntil,
   savingRows,
   savedChoiceIs,
@@ -186,6 +188,8 @@ import {
   valuesShown,
   valuesWillBeCleared,
   valuesWillChange,
+  WAITING_WORDS,
+  waitingFor,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   OUTCOMES,
@@ -193,6 +197,43 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
 import type { DataToolsString } from "./copy-rules";
+import { REVERSAL_REASONS } from "../../../../packages/api/src/admin/imports-migration/reversal-families";
+import { RECORD_FAMILIES } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
+import {
+  ALIAS_DONE,
+  ASK_TO_RESUME,
+  confirmLabel,
+  DONE_CODES,
+  NOT_FINISHED,
+  progressWords,
+  RESULT_WORDS as REVERSAL_RESULT_WORDS,
+  RESUME_IT,
+  SECOND_LABELS,
+  standingOfItem,
+  stepWords,
+  STOP_CAUSES,
+  stoppedWords,
+  waitingWords,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-run-words";
+import {
+  ALIAS_WORDS,
+  BECOMES_EMPTY,
+  BUCKET_WORDS,
+  CLOSED_CODES,
+  closedWords,
+  emptiesAgain,
+  familyWords,
+  happensWords,
+  itemsIn,
+  itemsShown,
+  nextStepPast,
+  ownerLinkWords,
+  pageExpires,
+  reasonWords,
+  REVERSAL_ACTIONS,
+  REVERSAL_WORDS,
+  TARGET_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/reversal-words";
 
 const fileTooLarge = importFileTooLargeText({
   ok: false,
@@ -259,7 +300,136 @@ const changesSeen = [
   }),
 );
 
+const BARRIERS = [
+  undefined,
+  "temporarily_unavailable",
+  "import_reversal_off",
+  "switch_unreadable",
+  "reversal_still_writing",
+  "right_missing",
+] as const;
+
+const REVERSAL_STRINGS: readonly string[] = [
+  ...[REVERSAL_WORDS, BUCKET_WORDS, TARGET_WORDS].flatMap((words) =>
+    Object.values(words),
+  ),
+  ...Object.values(ALIAS_WORDS).flatMap(({ happens, reason }) => [
+    happens,
+    reason,
+  ]),
+  ...RECORD_FAMILIES.flatMap((family) => [
+    familyWords(family),
+    ownerLinkWords(family),
+  ]),
+  ...[...REVERSAL_REASONS].map(reasonWords),
+  ...REVERSAL_ACTIONS.map((action) => happensWords("now", action, false)),
+  BECOMES_EMPTY,
+  ...[1, 12, 1200].flatMap((count) => [
+    emptiesAgain(count),
+    itemsIn(count),
+    itemsShown(count, true),
+  ]),
+  itemsShown(0, false),
+  pageExpires("4 December 2026, 10:42 AM Indochina Time"),
+  ...CLOSED_CODES.flatMap((code) =>
+    [true, false].flatMap((isSet) =>
+      [null, "4 December 2026, 10:42 AM Indochina Time"].flatMap((deadline) =>
+        BARRIERS.flatMap((barrier) => {
+          const { happened, nextStep } = closedWords(code, {
+            barrier,
+            wasPreparing: isSet,
+            isWriting: isSet,
+            deadline,
+          });
+
+          return [happened, nextStep];
+        }),
+      ),
+    ),
+  ),
+  ...BARRIERS.map((barrier) => nextStepPast(barrier, RESUME_IT, ASK_TO_RESUME)),
+  ...[
+    "prepare",
+    "prepared",
+    "abandoned",
+    "expired",
+    "confirm",
+    "start",
+    "pause",
+    "stop",
+    "resume",
+    "failed",
+    "finish",
+  ].flatMap((step) => stepWords(step) ?? []),
+  ...["superseded", "window_closed"].flatMap(
+    (cause) => stepWords("expired", cause) ?? [],
+  ),
+  ...[...STOP_CAUSES, "a later cause"].flatMap(
+    (cause) => stepWords("stopped", cause) ?? [],
+  ),
+  ...Object.values(SECOND_LABELS),
+  ...Object.values(REVERSAL_RESULT_WORDS),
+  ...DONE_CODES.flatMap((outcome) =>
+    [true, false].map(
+      (empties) =>
+        standingOfItem(
+          {
+            bucket: "now",
+            action: "restore",
+            empties,
+            reason: "last_write",
+            outcome_code: outcome,
+          },
+          true,
+        ).shown.happens,
+    ),
+  ),
+  ...Object.values(ALIAS_DONE),
+  ...[0, 1, 1200].flatMap((count) => {
+    const each = {
+      restores: count,
+      removals: count,
+      people: count,
+      households: count,
+      trashes: count,
+      revisions: count,
+    };
+
+    return [
+      confirmLabel({
+        ...each,
+        total: 6 * count + 1,
+        effects: 6 * count + 1,
+        ready: 6 * count,
+        owner: 1,
+        stays: 0,
+        empties: 0,
+      }),
+      progressWords({
+        examined: 2 * count,
+        applied: count,
+        skipped: count,
+        ready: 2 * count + 1,
+      }),
+    ];
+  }),
+  ...["import_reversal", "people_import", "review", null].flatMap(
+    (blocker) => waitingWords("waiting", blocker) ?? [],
+  ),
+  RESUME_IT,
+  ASK_TO_RESUME,
+  NOT_FINISHED,
+  ...STOP_CAUSES.flatMap((cause) =>
+    [
+      { isViewer: true, name: null },
+      { isViewer: false, name: null },
+      { isViewer: false, name: "Jo Rivers" },
+    ].map((person) => stoppedWords(cause, person)),
+  ),
+];
+
 export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
+  ...REVERSAL_STRINGS.map((text) => ({ text })),
   ...Object.values(OUTCOMES).flatMap(({ reason, nextStep }) => [
     { text: reason },
     { text: nextStep },
@@ -337,6 +507,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     DONE_WITH_CLEAR,
     DONE_WITH_REPLACE,
     REBUILT_WORDS,
+    WAITING_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
   ...[
     PROBLEM_WORDS,
@@ -404,6 +575,17 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     idsWithoutZeros({ count: 1, rows: [2], length: 5 }),
     idsWithoutZeros({ count: 1200, rows: [2, 3], length: 5 }),
     dateReadAs("03/04/2019", "3 April 2019"),
+    ...(["import", "import_reversal"] as const).map((inFront) =>
+      waitingFor(
+        {
+          in_front: inFront,
+          kind: inFront === "import" ? "people_import" : null,
+          started_at: "2027-05-01T14:00:00Z",
+          started_by: "Dana Reyes",
+        },
+        "America/New_York",
+      ),
+    ),
     datesNotRead(1, 4),
     datesNotRead(1200, 2400),
     blankTokensChosen(0),
@@ -466,7 +648,27 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     rowsFinished(100, 1200),
     savingRows(0, 1),
     savingRows(3000, 12_000),
-    reversalUntil("4 Dec 2026, 10:42 Indochina Time"),
+    ...["America/New_York", "Asia/Bangkok", "UTC"].map((zone) =>
+      reversalUntil(reversalMoment("2026-12-03T22:00:00.000Z", zone)),
+    ),
+    ...["in 30 days", "tomorrow", "today"].map((hint) =>
+      reversalUntil(
+        reversalMoment("2026-12-03T22:00:00.000Z", "America/New_York"),
+        hint,
+      ),
+    ),
+    ...[
+      "2026-02-07T04:30:00.000Z",
+      "2026-03-08T04:59:59.000Z",
+      "2026-03-08T05:00:00.000Z",
+      "2026-03-09T04:29:59.000Z",
+    ].map((now) =>
+      relativeDue(
+        new Date("2026-03-09T04:30:00.000Z"),
+        new Date(now),
+        "America/New_York",
+      ),
+    ),
     reviewUntil("4 Dec 2026, 10:42 Indochina Time"),
     reviewEndedOn("4 Dec 2026, 10:42 Indochina Time"),
     EXPIRED_ROW_WORDS,

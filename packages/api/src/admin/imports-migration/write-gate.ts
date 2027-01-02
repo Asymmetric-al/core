@@ -1,9 +1,12 @@
 import { z } from "zod";
 
 import { detailOf } from "./column-use";
+import type { ColumnUse } from "./column-use";
 import type { AccessSubject } from "./data-tools-access";
 import { lockedAmong } from "./field-rights";
 import type { FieldRights } from "./field-rights";
+import { effectsFit, effectsSchema } from "./import-effects";
+import type { Written } from "./import-effects";
 import type { ImportChunkRows } from "./import-job-records";
 import { FIELD_RESULTS, PERSON_REFUSALS } from "./import-owners";
 import type {
@@ -12,11 +15,9 @@ import type {
   PersonFilledIn,
   PersonValue,
 } from "./import-owners";
-import { fieldClearedBy, personChanges } from "./row-writes";
+import { fieldClearedBy, personChanges, tagFieldsOf } from "./row-writes";
 
 export type GateOwners = FieldRights & Pick<ImportOwners, "writesOf">;
-
-export type Written = Extract<FoundWrite, { outcome: "written" }>;
 
 export type KnownWrites = ReadonlyMap<string, Written>;
 
@@ -48,6 +49,7 @@ export const foundWrites: z.ZodType<readonly FoundWrite[]> = z.array(
       fieldKeys: z.array(z.string()).optional(),
       bindingSaved: z.boolean().optional(),
       did: z.array(z.enum([...FIELD_RESULTS, ...PERSON_REFUSALS])),
+      effects: effectsSchema,
     }),
     z.object({ outcome: z.literal("not_written") }),
     z.object({ outcome: z.literal("unknown") }),
@@ -59,7 +61,7 @@ interface RequestedFields {
   readonly replacements: readonly PersonValue[];
 }
 
-interface ReviewedReplacements extends RequestedFields {
+export interface ReviewedReplacements extends RequestedFields {
   readonly identity: string;
   readonly withdrawn: ReadonlyMap<string, boolean>;
 }
@@ -183,8 +185,13 @@ const answersClear = ({ did, fieldKeys }: Written, cleared: string) =>
 export function receiptFits(
   written: Written,
   identity: string,
+  use: Pick<ColumnUse, "fields">,
   reviewed?: ReviewedReplacements,
 ): boolean {
+  if (!effectsFit(identity, written, tagFieldsOf(use))) {
+    return false;
+  }
+
   const { did, fieldKeys } = written;
   const cleared = fieldClearedBy(identity);
 
@@ -211,6 +218,7 @@ export async function writtenAmong(
   owners: Pick<ImportOwners, "writesOf">,
   question: { readonly actingPerson: AccessSubject; readonly importId: string },
   identities: readonly string[],
+  use: Pick<ColumnUse, "fields">,
   reviewed?: ReviewedReplacements,
 ): Promise<KnownWrites> {
   const answers = foundWrites.parse(
@@ -224,7 +232,7 @@ export async function writtenAmong(
         answer.outcome === "unknown" ||
         (answer.outcome === "written" &&
           (answer.did.length !== answer.requested ||
-            !receiptFits(answer, identities[index] ?? "", reviewed))),
+            !receiptFits(answer, identities[index] ?? "", use, reviewed))),
     )
   ) {
     throw new Error("temporarily_unavailable");
@@ -246,6 +254,7 @@ export const createWriteGate =
       readonly actingPerson: AccessSubject;
       readonly importId: string;
     },
+    use: Pick<ColumnUse, "fields">,
     known: KnownWrites | undefined,
     isProtected: boolean,
     reviewed?: ReviewedReplacements,
@@ -272,7 +281,7 @@ export const createWriteGate =
     }
 
     const found = (
-      await writtenAmong(owners, question, [identity], reviewed)
+      await writtenAmong(owners, question, [identity], use, reviewed)
     ).get(identity);
 
     return found === undefined

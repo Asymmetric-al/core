@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { clientOf } from "../issue-2547/harness";
 import { stillMatches } from "../../../../packages/api/src/admin/imports-migration/held-review-job";
 import { openHeldReview } from "../../../../packages/api/src/admin/imports-migration/held-review-records";
@@ -266,6 +268,8 @@ export function reviewOwner(s: Pick<Stage, "owners" | "crm">, proof: Proof) {
         },
       },
       () => false,
+      crm.kindOf,
+      crm.known,
     );
 
     const live = crm.personOf(target);
@@ -283,6 +287,10 @@ export function reviewOwner(s: Pick<Stage, "owners" | "crm">, proof: Proof) {
       for (const [field, value] of live.fields) {
         if (value.changedIn > version) {
           stagedPerson.fields.set(field, value);
+          stagedPerson.marks.set(
+            `field/${field}`,
+            live.marks.get(`field/${field}`) ?? randomUUID(),
+          );
         }
       }
 
@@ -379,6 +387,10 @@ export function reviewOwner(s: Pick<Stage, "owners" | "crm">, proof: Proof) {
 
         retainEdits();
         Object.assign(crm.personOf(target), copy.personOf(target));
+
+        for (const [place, id] of copy.known) {
+          crm.known.set(place, id);
+        }
 
         for (const call of portCalls) {
           const { identity } = call.request;

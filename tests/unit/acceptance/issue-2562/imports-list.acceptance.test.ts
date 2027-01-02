@@ -175,7 +175,9 @@ describe("#2562 the Imports list", () => {
         wantedIn(new URLSearchParams()),
       ),
     ).resolves.toMatchObject({
-      imports: [{ reversalDeadline: "4 Dec 2026, 10:42 Indochina Time" }],
+      imports: [
+        { reversalDeadline: "4 December 2026, 10:42 AM Indochina Time" },
+      ],
     });
   });
 

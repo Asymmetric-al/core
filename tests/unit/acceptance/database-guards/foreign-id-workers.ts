@@ -21,6 +21,12 @@ import {
   releaseKeptMail,
 } from "./foreign-id-receiving";
 import {
+  nameReversalRows,
+  REVERSAL_CALL_SETUPS,
+  REVERSAL_JSON_ARGUMENTS,
+  REVERSAL_NAMED_ROWS,
+} from "./foreign-id-reversals";
+import {
   ensureWatchedTempTable,
   fingerprint,
   ghostOf,
@@ -766,6 +772,7 @@ export const WORKER_UNREACHED_OWN_CALLS = new Map<string, string>(
 
 const WORKER_NAMED_ROW = new Map<string, string | null>(
   Object.entries({
+    ...REVERSAL_NAMED_ROWS,
     ...RECEIVING_NAMED_ROWS,
     "repair_due_field_account_integrity_case.case_id":
       "private.field_account_integrity_cases",
@@ -975,6 +982,8 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "read_import_option_values.membership_id": "staff membership",
     "read_import_people.after": null,
     "read_import_people.membership_id": "staff membership",
+    "read_import_people_restrictions.membership_id": "staff membership",
+    "read_import_people_restrictions.people": "public.donors:party_id",
     "read_import_review_records.membership_id": "staff membership",
     "read_import_review_rows.membership_id": "staff membership",
     "read_waiting_import.dispatch_request_id": "import waiting dispatch",
@@ -1294,6 +1303,7 @@ const taskPatch = (organization: Organization): Json => ({
 
 const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
   Object.entries({
+    ...REVERSAL_JSON_ARGUMENTS,
     ...RECEIVING_JSON_ARGUMENTS,
     "advance_contribution_refund_attempt.charge_snapshot": {
       namesNoRow: "Stripe charge snapshot stored on the refund attempt",
@@ -2107,6 +2117,8 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       (routine.name === "tenant_member_profiles" &&
         parameter.name === "p_after_membership_id") ||
       (routine.name === "read_import_people" && parameter.name === "p_after") ||
+      (routine.name === "read_reversal_items" &&
+        parameter.name === "p_after_page_key") ||
       ((routine.name === "checkout_payment_state" ||
         routine.name === "signed_in_giver_starts_unnamed") &&
         parameter.name === "p_missionary_id")
@@ -2264,6 +2276,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "inbound_email_review_dispatch.reason": "no_route",
       "inbound_email_route_dispatch.from_address": "sweep@example.test",
       "inbound_email_route_to_support_hub.from_address": "sweep@example.test",
+      "interrupt_reversal.code": "authority_lost",
       "issue_registration_link.selector": "a".repeat(43),
       "issue_sign_in.selector": "b".repeat(43),
       "reserve_donor_login.link_selector": null,
@@ -2288,6 +2301,9 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "read_import_file_values.part": "file",
       "read_import_option_values.search": null,
       "read_import_option_values.spelling_after": "0",
+      "read_reversal_items.bucket": null,
+      "read_reversal_items.family": null,
+      "read_reversal_items.reason": null,
       "record_domain_check.observed_by_kind": "operator",
       "record_import_file_verdict.verdict": "clean",
       "record_settlement_failure.class": "read_failed",
@@ -3125,6 +3141,7 @@ export async function prepareWorkerRows(sweep: Sweep) {
     );
     organization.rows.set("held review request", { id: heldReviewId });
     organization.rows.set("held review dispatch", { id: heldReviewDispatchId });
+    nameReversalRows(organization);
 
     const recipientAuthRows = await db.query(
       "SELECT email FROM auth.users WHERE id = $1",
@@ -4459,6 +4476,7 @@ function withClosureCode(proved: boolean): WorkerRoutineSetup {
 
 const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   Object.entries({
+    ...REVERSAL_CALL_SETUPS,
     ...RECEIVING_CALL_SETUP,
     "public.advance_contribution_refund_attempt": async (
       db,
@@ -4857,7 +4875,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   }),
 );
 
-export const WORKER_ANSWER_DIFF_ONLY_CEILING = 88;
+export const WORKER_ANSWER_DIFF_ONLY_CEILING = 84;
 
 export async function sweepServiceWorkers(
   sweep: Sweep,

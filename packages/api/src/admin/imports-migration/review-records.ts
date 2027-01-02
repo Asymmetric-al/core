@@ -1,4 +1,5 @@
 import { toJson } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import type { ImportReview } from "../../identity/tenant-guard";
@@ -6,9 +7,14 @@ import { columnUseSchema } from "./column-use";
 import { changesSchema, valueSchema } from "./import-job-records";
 import { DUPLICATE_KINDS, MATCH_REASONS, ROW_REASONS } from "./import-owners";
 import type { FieldChange, PersonToValidate } from "./import-owners";
-import { answered, problemSchema, savedSchema } from "./import-records";
+import {
+  answered,
+  ownAnswer,
+  problemSchema,
+  savedSchema,
+} from "./import-records";
 import type { ProblemCode, RowOutcome, Saved } from "./import-records";
-import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
+import { DECIDED_TOGETHER, REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -208,6 +214,34 @@ const peopleSchema = z.object({
   next_after: z.guid().nullable(),
 });
 
+const restrictionsSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  people: z.array(
+    z.object({
+      record_id: z.guid(),
+      restrictions: z.array(z.string()),
+      restored_in: z.array(z.int().positive()),
+    }),
+  ),
+  rows: z.array(
+    z.object({
+      row: z.int().positive(),
+      restrictions: z.array(z.string()),
+    }),
+  ),
+});
+
+type AskedRestrictions = Pick<
+  z.output<typeof restrictionsSchema>,
+  "people" | "rows"
+>;
+
+export interface AskedAbout {
+  readonly people: Iterable<string>;
+  readonly rows: readonly number[];
+}
+
 const ownSavedSchema = savedSchema.extend({ tenant_id: z.guid() });
 
 const decidedSchema = ownSavedSchema.extend({
@@ -362,6 +396,11 @@ export interface RowsDecided {
   readonly skipChanged: boolean;
 }
 
+export type DecidedTogether = Pick<
+  RowsDecided,
+  "choice" | "importId" | "operationId" | "planRevision" | "seenDecision"
+> & { readonly count: number };
+
 export type HeldRowsWanted = Pick<RowsWanted, "importId" | "planRevision"> &
   ({ readonly afterRow: number } | { readonly row: number });
 
@@ -375,25 +414,29 @@ export interface HeldRowLeftOut {
 
 export const ROWS_AT_ONCE = 1000;
 
-export const choicesOf = ({
-  record_id: recordId,
-  refused_choice: refusedChoice,
-}: Pick<ReviewRow, "record_id" | "refused_choice">): readonly RowChoice[] =>
-  ROW_CHOICES.filter(
-    (choice) =>
-      choice !== refusedChoice && (choice !== "use_match" || recordId !== null),
-  );
+export const isDecidedTogether = ({
+  reason_code: reason,
+}: Pick<ReviewRow, "reason_code">): boolean => reason === DECIDED_TOGETHER;
+
+export const rowsOf = (records: readonly Pick<ReviewRecord, "rows">[]) =>
+  records.reduce((sum, { rows }) => sum + rows, 0);
+
+export const choicesOf = (
+  row: Pick<ReviewRow, "reason_code" | "record_id" | "refused_choice">,
+): readonly RowChoice[] =>
+  isDecidedTogether(row)
+    ? []
+    : ROW_CHOICES.filter(
+        (choice) =>
+          choice !== row.refused_choice &&
+          (choice !== "use_match" || row.record_id !== null),
+      );
 
 export const groupChoices = (row: ReviewRecord | ReviewRow) =>
   choicesOf(row).filter((choice) => choice !== "use_match" || !row.multiple);
 
 export function createReviewRecords(review: ImportReview, tenantId: string) {
-  const own = <Answer extends { readonly tenant_id: string }>(
-    answer: Answer | Refused,
-  ): Answer | Refused =>
-    "tenant_id" in answer && answer.tenant_id !== tenantId
-      ? refuse("unexpected_failure")
-      : answer;
+  const own = ownAnswer(tenantId);
 
   const bringIn = async (
     asked: HeldOperation,
@@ -407,6 +450,26 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
       p_items: toJson(items),
       p_probe: probe,
     });
+
+  const decide = async (
+    asked: Omit<RowsDecided, "recordId" | "rows">,
+    rows: Json,
+  ): Promise<(Saved & { readonly decided: number }) | Refused> =>
+    own(
+      answered(
+        decidedSchema,
+        await review.decideRows({
+          p_operation_id: asked.operationId,
+          p_import_id: asked.importId,
+          p_plan_revision: asked.planRevision,
+          p_choice: asked.choice,
+          p_reason_code: asked.reason,
+          p_rows: rows,
+          p_seen_decision: asked.seenDecision,
+          p_skip_changed: asked.skipChanged,
+        }),
+      ),
+    );
 
   return {
     readValues: async (
@@ -500,6 +563,40 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
         ),
       ),
 
+    readRestrictions: async (
+      { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
+      { people, rows }: AskedAbout,
+    ): Promise<
+      ({ readonly outcome: "found" } & AskedRestrictions) | Refused
+    > => {
+      const ids = [...new Set(people)];
+      const found: AskedRestrictions = { people: [], rows: [] };
+      const asked = Math.max(ids.length, rows.length);
+
+      for (let first = 0; first < asked; first += ROWS_AT_ONCE) {
+        const answer = own(
+          answered(
+            restrictionsSchema,
+            await review.readRestrictions({
+              p_import_id: importId,
+              p_plan_revision: planRevision,
+              p_people: ids.slice(first, first + ROWS_AT_ONCE),
+              p_row_numbers: rows.slice(first, first + ROWS_AT_ONCE),
+            }),
+          ),
+        );
+
+        if (answer.outcome === "refused") {
+          return answer;
+        }
+
+        found.people.push(...answer.people);
+        found.rows.push(...answer.rows);
+      }
+
+      return { outcome: "found", ...found };
+    },
+
     decideHolder: async (asked: {
       readonly operationId: string;
       readonly importId: string;
@@ -519,26 +616,19 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
           }),
         ),
       ),
-    decideRows: async (
-      asked: RowsDecided,
-    ): Promise<(Saved & { readonly decided: number }) | Refused> =>
-      own(
-        answered(
-          decidedSchema,
-          await review.decideRows({
-            p_operation_id: asked.operationId,
-            p_import_id: asked.importId,
-            p_plan_revision: asked.planRevision,
-            p_choice: asked.choice,
-            p_reason_code: asked.reason,
-            p_rows:
-              asked.recordId === undefined
-                ? [...asked.rows]
-                : asked.rows.map((row) => ({ row, record_id: asked.recordId })),
-            p_seen_decision: asked.seenDecision,
-            p_skip_changed: asked.skipChanged,
-          }),
-        ),
+
+    decideRows: async ({ rows, recordId, ...asked }: RowsDecided) =>
+      await decide(
+        asked,
+        recordId === undefined
+          ? [...rows]
+          : rows.map((row) => ({ row, record_id: recordId })),
+      ),
+
+    decideTogether: async ({ count, ...asked }: DecidedTogether) =>
+      await decide(
+        { ...asked, reason: DECIDED_TOGETHER, skipChanged: false },
+        count,
       ),
 
     readHeld: async ({ importId, planRevision, ...wanted }: HeldRowsWanted) =>

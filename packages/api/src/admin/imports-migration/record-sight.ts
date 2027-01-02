@@ -184,6 +184,7 @@ type Review = ReturnType<typeof createReviewRecords>;
 export interface GroupSight {
   readonly outcome: "found";
   readonly visible: readonly ReviewRecord[];
+  readonly unlisted: readonly ReviewRecord[];
   readonly lastRow: number;
   readonly notListed: number;
 }
@@ -202,6 +203,7 @@ export async function readGroupSight(
 
   const sights = await readSights(owners, viewer, read.records);
   const visible: ReviewRecord[] = [];
+  const unlisted: ReviewRecord[] = [];
   let lastRow = 0;
   let notListed = 0;
 
@@ -210,11 +212,12 @@ export async function readGroupSight(
       visible.push(record);
       lastRow = Math.max(lastRow, record.last_row);
     } else {
+      unlisted.push(record);
       notListed += record.rows;
     }
   }
 
-  return { outcome: "found", visible, lastRow, notListed };
+  return { outcome: "found", visible, unlisted, lastRow, notListed };
 }
 
 interface ReviewPage {

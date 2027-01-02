@@ -17,6 +17,7 @@ import {
 import { z } from "zod";
 
 import { momentIn } from "../../../../packages/api/src/admin/imports-migration/import-list-words";
+import { reversalMoment } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asService, asServiceWithin } from "../issue-2547/database-world";
 import { stage, turnOn } from "../issue-2557/harness";
@@ -522,16 +523,18 @@ describe.skipIf(!ADMIN_URL)("#2579 the review deadline", () => {
       "2026-02-15T15:00:00.000Z",
       "2026-03-17T15:00:00.000Z",
       "17 Mar 2026, 11:00 Eastern Daylight Time",
+      "17 March 2026, 11:00 AM Eastern Time",
     ],
     [
       "Europe/Berlin",
       "2026-10-10T08:30:00.000Z",
       "2026-11-09T08:30:00.000Z",
       "9 Nov 2026, 09:30 Central European Standard Time",
+      "9 November 2026, 9:30 AM Central European Time",
     ],
   ])(
     "is the one stored date of the file, across the clock change in %s",
-    async (zone, finished, ends, shown) => {
+    async (zone, finished, ends, shown, reversal) => {
       const { world, s } = await setup();
       await db.query(
         "update public.tenants set default_timezone = $2 where id = $1",
@@ -549,7 +552,7 @@ describe.skipIf(!ADMIN_URL)("#2579 the review deadline", () => {
       expect(momentIn(ends, zone)).toBe(shown);
       await expect(viewOf(s, s.id)).resolves.toMatchObject({
         reviewDeadline: shown,
-        reversalDeadline: shown,
+        reversalDeadline: reversal,
       });
     },
   );
@@ -580,7 +583,10 @@ describe.skipIf(!ADMIN_URL)("#2579 the review deadline", () => {
       status: { code: "needs_attention" },
       reviewDeadline: null,
       notReviewedInTime: 1,
-      reversalDeadline: momentIn(before.file.toISOString(), "Asia/Bangkok"),
+      reversalDeadline: reversalMoment(
+        before.file.toISOString(),
+        "Asia/Bangkok",
+      ),
     });
   });
 

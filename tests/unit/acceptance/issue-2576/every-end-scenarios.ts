@@ -52,6 +52,7 @@ import {
   fileOf,
   SOURCE_FIELD,
 } from "../issue-2569/people";
+import { fieldFilled } from "../issue-2586/receipts";
 import { PAPER, PAPER_CASES } from "./paper";
 import type { PaperCase } from "./paper";
 
@@ -2854,6 +2855,11 @@ export function describeEveryEnd(
       };
     };
 
+    const endedDaysAgo = async ({ s }: Setting, id: string, days: number) => {
+      const now = s.permissions.ports.now().getTime();
+      await world.finishAt(id, new Date(now - days * 86_400_000));
+    };
+
     describe("what the page says", () => {
       it("offers Cancel until rows were handed out, then Stop, and says what stays", async () => {
         const all = setting();
@@ -2968,6 +2974,7 @@ export function describeEveryEnd(
           end: undefined,
           rowsUnsure: false,
         });
+        await endedDaysAgo(all, id, 0);
         await expect(pageOf(all, id)).resolves.toEqual({
           status: "Needs attention",
           notice:
@@ -2977,12 +2984,34 @@ export function describeEveryEnd(
         });
       });
 
+      it("names the way back only as long as the import can be reversed", async () => {
+        const all = setting();
+        const id = await confirmFile(all);
+        await run(all);
+        await press(all, id, "stop");
+        await drainAll(all);
+
+        for (const [days, words] of [
+          [
+            29,
+            "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          ],
+          [30, "Rows that are already saved stay."],
+        ] as const) {
+          await endedDaysAgo(all, id, days);
+          await expect(pageOf(all, id)).resolves.toMatchObject({
+            notice: `A person stopped this import. ${words}`,
+          });
+        }
+      });
+
       it("says that the kind was switched off", async () => {
         const all = setting();
         const id = await confirmFile(all);
         await run(all);
         await changeSwitch(world, world.A, "people_import", false);
         await drainAll(all);
+        await endedDaysAgo(all, id, 0);
 
         await expect(pageOf(all, id)).resolves.toMatchObject({
           status: "Needs attention",
@@ -3040,7 +3069,7 @@ export function describeEveryEnd(
         await expect(pageOf(unsure, second)).resolves.toMatchObject({
           status: "Needs attention",
           notice:
-            "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice. Rows that are already saved stay.",
           rowsUnsure: true,
         });
       });
@@ -3123,6 +3152,7 @@ export function describeEveryEnd(
               personId: request.personId,
               requested: 1,
               did: [code],
+              effects: [],
             });
 
             return { outcome: "refused", code };
@@ -3301,9 +3331,7 @@ export function describeEveryEnd(
           { outcome: "kept" },
         ]);
         const { notice } = await pageOf(all, id);
-        expect(notice).toContain(
-          "Rows that are already saved stay. Prepare reversal is the way to take them back.",
-        );
+        expect(notice).toContain("Rows that are already saved stay.");
       });
 
       const halfSaved = async (
@@ -3513,7 +3541,7 @@ export function describeEveryEnd(
           });
           const { notice, rowsUnsure } = await pageOf(all, id);
           expect(notice).toContain(
-            "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            "A part of at least one row was saved. Rows that are already saved stay.",
           );
           expect(rowsUnsure).toBe(true);
           await expect(resultsOf(all, id)).resolves.toMatchObject({
@@ -3694,6 +3722,7 @@ export function describeEveryEnd(
                   personId: other,
                   requested: 1,
                   did: ["added"],
+                  effects: [fieldFilled(other, "phone")],
                 }
               : undefined;
         });

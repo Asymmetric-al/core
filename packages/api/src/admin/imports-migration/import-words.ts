@@ -22,6 +22,7 @@ import type {
   Problem,
   ProblemCode,
   RowOutcome,
+  WaitsFor,
 } from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
@@ -50,6 +51,8 @@ export const IMPORT_WORDS = {
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
   rowsDeleted: "The rows of this import are no longer stored. The counts stay.",
+  closedByReversal:
+    "The import reversal was confirmed. The rows that are left weren't brought in. Start a fresh import for them.",
   added: "Added",
   filledIn: "Filled in",
 } as const;
@@ -358,6 +361,10 @@ export const REASON_WORDS: Readonly<
     happened: "This address comes from a change-of-address service.",
     nextStep: "Decide if this person really moved there.",
   },
+  archived_by_import: {
+    happened: "An Import reversal archived this person.",
+    nextStep: "Decide for all rows with this reason together.",
+  },
 };
 
 export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
@@ -365,6 +372,20 @@ export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
   use_match: "Use the person in Asym",
   leave_out: "Leave out",
 };
+
+export const RESTORE_WORDS = {
+  choice: "Restore the person in Asym",
+  notAllOpen: "Ask somebody who can open all of these people to decide.",
+  restored: "Restored: an Import reversal had archived this person.",
+} as const;
+
+export const choiceLabel = (
+  choice: RowChoice,
+  reason?: MatchReason | null,
+): string =>
+  choice === "use_match" && reason === "archived_by_import"
+    ? RESTORE_WORDS.choice
+    : CHOICE_WORDS[choice];
 
 export const KEPT_WORDS = "The value in Asym stays.";
 
@@ -454,8 +475,11 @@ export const READING_WORDS = {
 export const WAITING_WORDS = {
   kindOff: `This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. ${CHECKED_AGAIN}`,
   kindUnreadable: `We can't check right now if this kind of import is switched on. When we can, we check this import once more. ${CHECKED_AGAIN}`,
+  noCorrection: `Nobody could correct the results of this import yet. When this is ready, we check this import once more. ${CHECKED_AGAIN}`,
   switchPause: `Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. ${CHECKED_AGAIN}`,
   afterAnother: "Waiting to start, after another import.",
+  afterReversal: "Waiting to start, after an import reversal.",
+  afterReview: "Waiting for another job to finish.",
   rightsUnreadable: `We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. ${CHECKED_AGAIN}`,
   soon: "This import starts by itself when its turn comes.",
 } as const;
@@ -474,8 +498,9 @@ export const NOT_STARTED_WORDS = {
   askForNew: "Ask a person who prepares imports to start a new one.",
 } as const;
 
-const SAVED_STAY =
-  "Rows that are already saved stay. Prepare reversal is the way to take them back.";
+const SAVED_STAY = "Rows that are already saved stay.";
+
+const TAKE_BACK = "Prepare reversal is the way to take them back.";
 
 export const END_WORDS = {
   cancel: {
@@ -484,7 +509,7 @@ export const END_WORDS = {
   },
   stop: {
     label: "Stop after this batch",
-    note: SAVED_STAY,
+    note: `${SAVED_STAY} ${TAKE_BACK}`,
   },
 } as const;
 
@@ -514,6 +539,7 @@ export const ENDED_WORDS = {
     "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice.",
   partSaved: "A part of at least one row was saved.",
   savedStay: SAVED_STAY,
+  takeBack: TAKE_BACK,
   nothingSaved: "Nothing was saved.",
 } as const;
 
@@ -1092,8 +1118,10 @@ export const DUPLICATE_UNFINISHED =
 export const FILING_WORDS =
   "The list of possible duplicates isn't finished yet. The people you added stay added.";
 
-export const reversalUntil = (deadline: string) =>
-  `You can reverse this import until ${deadline}.`;
+export const reversalUntil = (deadline: string, hint?: string) =>
+  hint === undefined
+    ? `You can reverse this import until ${deadline}.`
+    : `You can reverse this import until ${deadline} (${hint}).`;
 
 export const RESULT_WORDS = {
   progress: "Progress",
@@ -1559,6 +1587,9 @@ export const allValues = (count: number): string =>
 
 export const decisionMade = (choice: string): string => `Decision: ${choice}`;
 
+export const rowsDecided = (count: number, choice: string): string =>
+  `${rowsIn(count)} decided: ${choice}.`;
+
 export const rowDecided = (row: number, choice: string): string =>
   `${rowName(row)} decided: ${choice}.`;
 
@@ -1758,16 +1789,24 @@ export const dayIn = (moment: string, timeZone: string): string =>
     timeZone: zoneNamed(timeZone),
   });
 
-function zoneName(moment: Date, timeZone: string): string {
+function zoneName(
+  moment: Date,
+  timeZone: string,
+  timeZoneName: "long" | "longGeneric" = "long",
+): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
-    timeZoneName: "long",
+    timeZoneName,
   }).formatToParts(moment);
 
   return parts.find(({ type }) => type === "timeZoneName")?.value ?? timeZone;
 }
 
-function momentIn(moment: Date, timeZone: string): string {
+function momentIn(
+  moment: Date,
+  timeZone: string,
+  zone = zoneName(moment, timeZone),
+): string {
   const date = moment.toLocaleDateString("en-GB", {
     day: "numeric",
     month: "long",
@@ -1783,7 +1822,19 @@ function momentIn(moment: Date, timeZone: string): string {
     })
     .replaceAll(/\s/gu, " ");
 
-  return `${date}, ${time} ${zoneName(moment, timeZone)}`;
+  return `${date}, ${time} ${zone}`;
+}
+
+export function reversalMoment(deadline: string, timeZone: string): string {
+  const moment = new Date(deadline);
+  const zone = zoneNamed(timeZone);
+  const generic = zoneName(moment, zone, "longGeneric");
+
+  return momentIn(
+    moment,
+    zone,
+    generic.startsWith("GMT") ? undefined : generic,
+  );
 }
 
 const ACCESS_TO: Readonly<Partial<Record<DataToolsKey, string>>> = {
@@ -1798,6 +1849,13 @@ export const accessEnds = (
 ): string =>
   `Your access to ${ACCESS_TO[key] ?? "start imports"} ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
 
+const waitingBehind = (
+  work: string,
+  startedAt: Date,
+  timeZone: string,
+): string =>
+  `Waiting to start, after ${work} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
+
 export const waitingAfter = (
   {
     person,
@@ -1810,7 +1868,37 @@ export const waitingAfter = (
   },
   timeZone: string,
 ): string =>
-  `Waiting to start, after ${person ?? "another person"}'s ${KIND_WORDS[kind]} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
+  waitingBehind(
+    `${person ?? "another person"}'s ${KIND_WORDS[kind]}`,
+    startedAt,
+    timeZone,
+  );
+
+export function waitingFor(
+  {
+    in_front: inFront,
+    kind,
+    started_at: started,
+    started_by: person,
+  }: WaitsFor,
+  timeZone: string,
+): string {
+  const startedAt = started === null ? undefined : new Date(started);
+
+  if (inFront === "review") {
+    return WAITING_WORDS.afterReview;
+  }
+
+  if (inFront === "import_reversal") {
+    return person === null || startedAt === undefined
+      ? WAITING_WORDS.afterReversal
+      : waitingBehind(`${person}'s import reversal`, startedAt, timeZone);
+  }
+
+  return kind === null || startedAt === undefined
+    ? WAITING_WORDS.afterAnother
+    : waitingAfter({ person, kind, startedAt }, timeZone);
+}
 
 export const permissionLost = (
   person: string | null,
@@ -1826,6 +1914,9 @@ export const permissionLost = (
 
 export const updatePeople = (count: number): string =>
   count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;
+
+export const peopleRestored = (count: number): string =>
+  `${whole(count)} archived ${count === 1 ? "person" : "people"} will be restored.`;
 
 export const startWords = (added: number, updated: number): string => {
   if (updated === 0) {

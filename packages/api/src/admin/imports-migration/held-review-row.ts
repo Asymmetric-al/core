@@ -97,7 +97,14 @@ export function reviewPlan(
   const planned = matchedGroup(row.changes);
 
   if (planned === "no_change") {
-    return { result: { row: row.ordinal, matched: planned, changed: false } };
+    return {
+      result: {
+        row: row.ordinal,
+        matched: planned,
+        changed: false,
+        effects: [],
+      },
+    };
   }
 
   if (planned === "kept" && row.changes.every(({ kept }) => kept)) {
@@ -107,6 +114,7 @@ export function reviewPlan(
         matched: planned,
         savedWithKept: false,
         changed: false,
+        effects: [],
       },
     };
   }

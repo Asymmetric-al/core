@@ -38,6 +38,10 @@ export function ImportPage({
     }
   }, []);
 
+  const hide = useCallback(() => {
+    setHiddenId(importId);
+  }, [importId]);
+
   const shown =
     read?.view.id === importId && read.view.hidden === hidden
       ? read
@@ -57,6 +61,7 @@ export function ImportPage({
         hidden={hidden}
         streamed={streamed}
         onShown={show}
+        onHidden={hide}
       />
     </section>
   );

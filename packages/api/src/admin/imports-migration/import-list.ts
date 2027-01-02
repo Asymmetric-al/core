@@ -2,7 +2,11 @@ import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import { createDataToolsAccess } from "./data-tools-access";
-import type { ImportCaller, ImportCommandPorts } from "./import-commands";
+import type {
+  ImportCaller,
+  ImportCommandPorts,
+  ReviewCaller,
+} from "./import-commands";
 import { LISTED_KINDS } from "./import-list-answer";
 import type { ListAnswer, ListWanted } from "./import-list-answer";
 import {
@@ -15,8 +19,16 @@ import {
   statusLabel,
 } from "./import-list-words";
 import { createImportQueries } from "./import-queries";
-import { answered, discardFields, renameSchema } from "./import-records";
-import { STATUS_WORDS } from "./import-words";
+import {
+  answered,
+  discardFields,
+  renameSchema,
+  waitsForSchema,
+} from "./import-records";
+import { STATUS_WORDS, waitingFor } from "./import-words";
+import type { SecondLabel } from "./reversal-answers";
+import { createReversalQueries } from "./reversal-queries";
+import type { ReversalQueryPorts } from "./reversal-queries";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
@@ -42,11 +54,13 @@ const listedSchema = z.object({
       started_by_name: z.string().nullable(),
       ...discardFields,
       last_rename: renameSchema,
+      waits_for: waitsForSchema.nullish(),
       created_at: z.string(),
       row_count: count.nullable(),
       outcomes: z.record(z.string(), count).nullable(),
       finished_at: z.string().nullish(),
       reversal_deadline: z.string().nullable(),
+      reversal_confirmed: z.boolean().optional(),
     }),
   ),
 });
@@ -57,17 +71,24 @@ const rowOf = (
   row: Listed["imports"][number],
   timeZone: string,
   now: Date,
+  hidden: boolean,
 ): ListAnswer["imports"][number] => ({
   id: row.id,
   name: row.name,
   kind: { code: row.kind, label: LISTED_KIND_WORDS[row.kind] },
   status: { code: row.status, label: statusLabel(row.status) },
+  waiting:
+    row.waits_for &&
+    waitingFor(
+      hidden ? { ...row.waits_for, started_by: null } : row.waits_for,
+      timeZone,
+    ),
   startedBy: row.started_by_name ?? LIST_WORDS.noStarterName,
   discard: discardOf(row, timeZone, now),
   renamed: renamedOf(row.last_rename, timeZone),
   when: momentIn(row.created_at, timeZone),
   rows: row.row_count,
-  ...resultOf(row, timeZone),
+  ...resultOf(row, timeZone, now),
 });
 
 const filtersOf = (
@@ -86,14 +107,42 @@ const filtersOf = (
   })),
 });
 
-export function createImportsList(ports: ImportCommandPorts = {}) {
+type ListPorts = ImportCommandPorts & ReversalQueryPorts;
+
+export interface ListCaller extends ImportCaller {
+  readonly assignment?: ReviewCaller["assignment"] | undefined;
+}
+
+export function createImportsList(ports: ListPorts = {}) {
   const { decide } = createDataToolsAccess(ports.access);
   const queries = createImportQueries(ports);
+  const reversals = createReversalQueries(ports);
+
+  const labelsAmong = async (
+    { assignment, ...caller }: ListCaller,
+    imports: Listed["imports"],
+  ): Promise<ReadonlyMap<string, SecondLabel>> => {
+    if (assignment === undefined) {
+      return new Map();
+    }
+
+    try {
+      return await reversals.labels(
+        { ...caller, assignment },
+        imports.flatMap(({ id, reversal_deadline: deadline }) =>
+          deadline === null ? [] : [id],
+        ),
+      );
+    } catch {
+      return new Map();
+    }
+  };
 
   return {
     async read(
-      caller: ImportCaller,
+      caller: ListCaller,
       wanted: ListWanted,
+      hidden = false,
     ): Promise<ListAnswer | Refused> {
       const { subject, client } = caller;
       const decision = await decide(subject, { key: "imports.view" });
@@ -139,15 +188,20 @@ export function createImportsList(ports: ImportCommandPorts = {}) {
       }
 
       const now = ports.access?.now() ?? new Date();
+      const labels = await labelsAmong(caller, found.imports);
 
       return {
         any: found.any,
         total: found.total,
         page: found.page,
         pageSize: wanted.size,
-        imports: found.imports.map((row) => rowOf(row, found.time_zone, now)),
+        imports: found.imports.map((row) => ({
+          ...rowOf(row, found.time_zone, now, hidden),
+          reversalLabel: labels.get(row.id),
+        })),
         filters: filtersOf(found, wanted),
         offered: offered.map((each) => ({ ...each })),
+        ...(reversals.isConnected && { reversal: true as const }),
       };
     },
   };

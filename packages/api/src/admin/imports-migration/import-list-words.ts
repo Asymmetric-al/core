@@ -4,6 +4,7 @@ import {
   KIND_WORDS,
   NEW_IMPORT_WORDS,
   RESULT_WORDS,
+  reversalMoment,
   STATUS_WORDS,
 } from "./import-words";
 
@@ -50,7 +51,7 @@ export const LIST_WORDS = {
   when: "When",
   rows: "Rows",
   outcomes: "Outcome counts",
-  reversalDeadline: "Reversal deadline",
+  reversalDeadline: "Import reversal deadline",
   neverCounted: "Not counted",
   notCounted: "Not counted yet",
   noOutcomes: "None yet",
@@ -155,7 +156,7 @@ function localDay(instant: Date, zone: string): number {
   return Date.UTC(part("year"), part("month") - 1, part("day")) / DAY_MS;
 }
 
-function relativeDiscard(due: Date, now: Date, zone: string): string {
+export function relativeDue(due: Date, now: Date, zone: string): string {
   if (due <= now) {
     return "due now";
   }
@@ -204,7 +205,7 @@ export function discardOf(
   return {
     state: "due",
     when: momentIn(row.discard_at, timeZone),
-    relative: relativeDiscard(due, now, timeZone),
+    relative: relativeDue(due, now, timeZone),
     rows: null,
   };
 }
@@ -224,17 +225,39 @@ export const changedWhen = (
     ? `at ${formatIn(moment, timeZone, CLOCK)}`
     : `on ${momentIn(moment, timeZone)}`;
 
+export function reversalOf(
+  deadline: string | null,
+  timeZone: string,
+  now: Date,
+  isConfirmed: boolean,
+) {
+  if (deadline === null) {
+    return { reversalDeadline: null, reversalHint: null };
+  }
+
+  const due = new Date(deadline);
+
+  return {
+    reversalDeadline: reversalMoment(deadline, timeZone),
+    reversalHint:
+      due > now && !isConfirmed ? relativeDue(due, now, timeZone) : null,
+  };
+}
+
 export const resultOf = (
   {
     outcomes,
     finished_at: finished,
     reversal_deadline: deadline,
+    reversal_confirmed: isReversed = false,
   }: {
     outcomes: Record<string, number> | null;
     finished_at?: string | null | undefined;
     reversal_deadline: string | null;
+    reversal_confirmed?: boolean | undefined;
   },
   timeZone: string,
+  now: Date,
 ) => ({
   finishedAt: finished ?? null,
   outcomes: [
@@ -249,5 +272,5 @@ export const resultOf = (
       return counted === 0 ? [] : [{ code, label, count: counted }];
     }),
   ],
-  reversalDeadline: deadline === null ? null : momentIn(deadline, timeZone),
+  ...reversalOf(deadline, timeZone, now, isReversed),
 });

@@ -91,6 +91,7 @@ const REVIEW_FUNCTIONS = [
   "leave_out_held_import_row",
   "read_held_import_rows",
   "read_import_people",
+  "read_import_people_restrictions",
   "read_import_review_records",
   "read_import_review_rows",
 ];
@@ -1305,17 +1306,21 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     try {
       await db.query(
         `insert into ${ROWS}
-         select (jsonb_populate_record(s, jsonb_build_object(
+         select copy.*
+           from ${ROWS} s, generate_series(2, 20000) n,
+                jsonb_populate_record(s, jsonb_build_object(
                   'row_number', 1 + n, 'position', n,
-                  'content', s.content || jsonb_build_object('ordinal', 1 + n)))).*
-           from ${ROWS} s, generate_series(2, 20000) n where s.import_id = $1`,
+                  'content', s.content || jsonb_build_object('ordinal', 1 + n))) as copy
+          where s.import_id = $1`,
         [id],
       );
       await db.query(`analyze ${ROWS}`);
       await db.query(
         `insert into ${DECISIONS}
-         select (jsonb_populate_record(d, jsonb_build_object('row_number', 1 + n))).*
-           from ${DECISIONS} d, generate_series(2, 20000) n where d.import_id = $1`,
+         select copy.*
+           from ${DECISIONS} d, generate_series(2, 20000) n,
+                jsonb_populate_record(d, jsonb_build_object('row_number', 1 + n)) as copy
+          where d.import_id = $1`,
         [id],
       );
 

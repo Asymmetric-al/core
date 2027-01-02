@@ -1,6 +1,8 @@
 import { detailOf, isYes } from "./column-use";
 import type { ColumnUse, UsedField } from "./column-use";
 import type {
+  EffectKind,
+  EffectPart,
   FieldChange,
   HouseholdNamed,
   PeopleFieldKind,
@@ -63,6 +65,7 @@ export const partIdentity = {
   optIn: (identity: string, field: string) => `${identity}/opt-in/${field}`,
   household: (identity: string) => `${identity}/household`,
   clear: (identity: string, field: string) => `${identity}/clear/${field}`,
+  restore: (identity: string) => `${identity}/restore`,
 } as const;
 
 export const personIdentity = (importId: string, row: number) =>
@@ -108,11 +111,56 @@ export const planIdentity = (
   row: number,
 ) => `import/${importId}/plan/${planRevision}/row/${row}`;
 
-const CLEARED =
-  /^import\/[^/]+\/plan\/[^/]+\/row\/[^/]+\/clear\/(?<field>.+)$/u;
+const IDENTITY =
+  /^import\/[^/]+(?<plan>\/plan\/[^/]+)?\/row\/[^/]+(?:\/(?<name>restriction|opt-in|clear)\/(?<field>.+)|\/(?<whole>household|restore))?$/u;
 
-export const fieldClearedBy = (identity: string): string | undefined =>
-  CLEARED.exec(identity)?.groups?.field;
+export interface WrittenPart {
+  readonly part: EffectPart;
+  readonly gives?: { readonly kind: EffectKind; readonly field?: string };
+}
+
+const ONE_EFFECT: ReadonlyMap<
+  string | undefined,
+  { readonly part: EffectPart; readonly kind: EffectKind }
+> = new Map([
+  ["restriction", { part: "restriction", kind: "restriction_added" }],
+  ["opt-in", { part: "opt_in", kind: "evidence_kept" }],
+  ["clear", { part: "fill_in", kind: "field_cleared" }],
+]);
+
+export function partOf(identity: string): WrittenPart | undefined {
+  const groups = IDENTITY.exec(identity)?.groups;
+
+  if (groups === undefined) {
+    return undefined;
+  }
+
+  const { plan, name, field, whole } = groups;
+
+  if (plan === undefined) {
+    return name === undefined && whole === undefined
+      ? { part: "person" }
+      : undefined;
+  }
+
+  if (whole === "restore") {
+    return { part: "person", gives: { kind: "person_unarchived" } };
+  }
+
+  const one = ONE_EFFECT.get(name);
+
+  if (one !== undefined && field !== undefined) {
+    return { part: one.part, gives: { kind: one.kind, field } };
+  }
+
+  return { part: whole === undefined ? "fill_in" : "household" };
+}
+
+export function fieldClearedBy(identity: string): string | undefined {
+  const gives = partOf(identity)?.gives;
+
+  return gives?.kind === "field_cleared" ? gives.field : undefined;
+}
 
 export const fieldsToClear = (
   changes: readonly FieldChange[] | undefined,
@@ -263,6 +311,18 @@ const keysOf = (
   ...kinds: readonly PeopleFieldKind[]
 ) => fields.flatMap(({ key, kind }) => (kinds.includes(kind) ? [key] : []));
 
+export const tagFieldsOf = (
+  use: Pick<ColumnUse, "fields">,
+): ReadonlySet<string> => new Set(keysOf(use, "tag"));
+
+export const listsOf = (
+  use: Pick<ColumnUse, "fields">,
+  effects: readonly PersonValue[],
+): readonly PersonValue[] =>
+  usedValues(use, effects).flatMap(({ field, value }) =>
+    field.kind === "list" ? [value] : [],
+  );
+
 export const sourceFieldsOf = (
   use: ColumnUse,
   effects: readonly PersonValue[],
@@ -282,6 +342,7 @@ export const householdFieldsOf = (
 export const matchedIdentities = (
   use: ColumnUse,
   identity: string,
+  restores = false,
 ): readonly string[] => [
   identity,
   ...keysOf(use, "restriction").map((key) =>
@@ -290,6 +351,7 @@ export const matchedIdentities = (
   ...keysOf(use, "opt_in_date").map((key) => partIdentity.optIn(identity, key)),
   partIdentity.household(identity),
   ...(use.clear ?? []).map((field) => partIdentity.clear(identity, field)),
+  ...(restores ? [partIdentity.restore(identity)] : []),
 ];
 
 const flaggedIn = (used: Used, kind: "makes_current" | "makes_primary") =>

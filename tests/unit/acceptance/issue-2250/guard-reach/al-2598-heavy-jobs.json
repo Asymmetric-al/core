@@ -1,0 +1,15 @@
+{
+  "reasons": [
+    "AL-2598: the People imports and the Import reversals of an organization stand in one queue. Eight postgres-owned helpers run with the guard's own rights inside the entered organization, so its policies still hold: hold_heavy_queue takes the organization's lock, waiting_jobs and first_waiting_job read what waits, heavy_blocker says what keeps a job from starting, open_job_turn, start_job_turn and release_job_turn store the turn of a reversal, and import_waits_for gives the words for a waiting import without an ID. No other role may execute them."
+  ],
+  "entries": [
+    "tenant_guard.first_waiting_job(uuid) EXECUTE",
+    "tenant_guard.heavy_blocker(uuid,text,uuid) EXECUTE",
+    "tenant_guard.hold_heavy_queue(uuid) EXECUTE",
+    "tenant_guard.import_waits_for(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.open_job_turn(public.imports_migration_import_reversals) EXECUTE",
+    "tenant_guard.release_job_turn(public.imports_migration_job_turns,text) EXECUTE",
+    "tenant_guard.start_job_turn(public.imports_migration_job_turns) EXECUTE",
+    "tenant_guard.waiting_jobs(uuid) EXECUTE"
+  ]
+}

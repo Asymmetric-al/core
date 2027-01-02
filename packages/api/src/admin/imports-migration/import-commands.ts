@@ -28,6 +28,7 @@ import { decidedColumns } from "./column-rules";
 import type { ColumnsNamed, ColumnsRefused } from "./column-rules";
 import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
+import { decideTogether } from "./decide-together";
 import type {
   AccessDecision,
   AccessPorts,
@@ -86,7 +87,7 @@ import { editProblemRows, editRowsSchema } from "./plan-edits";
 import type { EditResult } from "./plan-edits";
 import type { ResultsExport } from "./results-download";
 import type { ImportsOperationContext } from "./with-imports-operation";
-import { ROW_CHOICES } from "./plan-groups";
+import { DECIDED_TOGETHER, ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch, seesPeers } from "./record-sight";
 import { planRefusal } from "./plan-currency";
@@ -1801,6 +1802,17 @@ export function createImportCommands({
       );
 
       let saved: Saved = { outcome: "existing", import: opened.found.import };
+
+      if (reason === DECIDED_TOGETHER) {
+        return await decideTogether(
+          review,
+          opened.owners,
+          caller.subject,
+          { operationId, importId, planRevision, seenRevision, choice },
+          saved,
+        );
+      }
+
       let decided = 0;
       let others = 0;
       let notPossible = 0;

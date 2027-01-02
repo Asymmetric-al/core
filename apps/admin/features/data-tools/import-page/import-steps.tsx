@@ -42,6 +42,8 @@ import { DiscardDraft, DiscardedDraft } from "./discard-draft";
 import { RequestAccess } from "../components/request-access";
 import { GroupCounts } from "./group-counts";
 import { DownloadRows } from "./download-rows";
+import { ImportReversal, ReversalAlone } from "./reversal";
+import { useReversal } from "./use-reversal";
 import { EndedBanner } from "./ended-banner";
 import { ApartChoicesList } from "./apart-choices";
 import { CheckStatus } from "./check-status";
@@ -111,7 +113,7 @@ import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
 import { ReadingChanged } from "./reading-changed";
 import { ReviewStep } from "./review-step";
-import { StatusBadge } from "./status-badge";
+import { ReversalBadge, StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
 import { useSayPhase } from "./use-say-phase";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
@@ -1549,6 +1551,21 @@ interface ImportProps {
   hidden: boolean;
   streamed?: ReactNode;
   onShown?: (read: ImportRead | undefined) => void;
+  onHidden?: () => void;
+}
+
+function SecondLabel({
+  importId,
+  hidden,
+  enabled,
+}: {
+  importId: string;
+  hidden: boolean;
+  enabled: boolean;
+}) {
+  const { shown } = useReversal(importId, hidden, enabled);
+
+  return <ReversalBadge label={shown?.label} />;
 }
 
 function clearImport(
@@ -1601,6 +1618,7 @@ function CurrentImport({
   hidden,
   streamed,
   onShown,
+  onHidden,
   onAnswered,
   earlier,
   isLost,
@@ -1737,10 +1755,18 @@ function CurrentImport({
   }
 
   if (found.data === undefined || kept === null || refused) {
-    return (
+    const problem = (
       <Problem error={found.error} otherwise={PAGE_WORDS.notLoaded}>
         <TryAgain query={askOnce} />
       </Problem>
+    );
+
+    return refusalOf(found.error)?.code === "access_refused" ? (
+      <ReversalAlone importId={importId} hidden={hidden} onHidden={onHidden}>
+        {problem}
+      </ReversalAlone>
+    ) : (
+      problem
     );
   }
 
@@ -1762,6 +1788,11 @@ function CurrentImport({
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline">{view.kind}</Badge>
         <StatusBadge status={view.status} />
+        <SecondLabel
+          importId={importId}
+          hidden={hidden}
+          enabled={view.reversal === true}
+        />
         <p className="text-sm wrap-anywhere text-muted-foreground">
           {LIST_WORDS.startedBy} <bdi>{view.startedBy}</bdi>
         </p>
@@ -1835,6 +1866,14 @@ function CurrentImport({
         }}
         readImportAgain={found.refetch}
       />
+      {view.reversal ? (
+        <ImportReversal
+          importId={importId}
+          hidden={hidden}
+          isPromised={Boolean(view.reversalHint)}
+          refresh={refresh}
+        />
+      ) : null}
       <ImportHistory entries={view.history} />
     </div>
   );
@@ -1845,6 +1884,7 @@ export function ImportSteps({
   hidden,
   streamed,
   onShown,
+  onHidden,
 }: ImportProps) {
   const client = useQueryClient();
   const [answered, setAnswered] = useState(false);
@@ -1917,6 +1957,7 @@ export function ImportSteps({
       hidden={hidden}
       streamed={answered ? null : streamed}
       onShown={onShown}
+      onHidden={onHidden}
       onAnswered={onAnswered}
       earlier={earlier}
       isLost={isLost}

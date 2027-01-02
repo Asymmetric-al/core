@@ -242,7 +242,7 @@ async function proveReceivingConnection(
   organizations: Organizations,
 ) {
   await db.query(
-    "UPDATE private.tenant_resend_evidence SET checked_at = clock_timestamp() - interval '1 minute'",
+    "UPDATE private.tenant_resend_evidence SET checked_at = now() - interval '2 minutes'",
   );
   await db.query(
     "UPDATE public.tenant_email_settings SET resend_api_key_encrypted = 'v1:sweep'",
@@ -254,7 +254,7 @@ async function proveReceivingConnection(
          resend_object_id, sending_verified_at, sending_fingerprint, facts, checked_at)
        SELECT x.tenant_id, x.connection_id, x.environment, x.generation, 'account', 'same', x.id,
               're_sweep', s.connection_verified_at, repeat('a', 64), '{"basis": "message"}',
-              clock_timestamp() - interval '1 minute'
+              now() - interval '1 minute'
          FROM private.tenant_resend_secret_revisions AS x
          JOIN public.tenant_email_settings AS s ON s.tenant_id = x.tenant_id
         WHERE x.tenant_id = $1`,

@@ -398,6 +398,19 @@ const REFUSALS = {
   held_row_not_found: "held_row_not_found",
   already_reviewed: "held_row_already_reviewed",
   review_time_over: "not_reviewed_in_time",
+  not_eligible: "reversal_not_possible",
+  window_closed: "reversal_window_closed",
+  still_writing: "reversal_still_writing",
+  evidence_unavailable: "reversal_evidence_missing",
+  already_confirmed: "reversal_already_confirmed",
+  import_reversal_off: "import_reversal_off",
+  refresh_required: "reversal_out_of_date",
+  superseded: "reversal_out_of_date",
+  expired: "reversal_expired",
+  nothing_to_reverse: "nothing_to_reverse",
+  already_finished: "reversal_already_finished",
+  already_stopped: "reversal_already_stopped",
+  import_reversal_confirmed: "import_reversal_confirmed",
   has_to_be_kept: "draft_must_be_kept",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
@@ -428,6 +441,19 @@ const refusedSchema = z.object({
     "held_row_not_found",
     "already_reviewed",
     "review_time_over",
+    "not_eligible",
+    "window_closed",
+    "still_writing",
+    "evidence_unavailable",
+    "already_confirmed",
+    "import_reversal_off",
+    "refresh_required",
+    "superseded",
+    "expired",
+    "nothing_to_reverse",
+    "already_finished",
+    "already_stopped",
+    "import_reversal_confirmed",
     "has_to_be_kept",
   ]),
   reading_changed: z.literal(true).optional(),
@@ -442,24 +468,32 @@ const requestedSchema = savedSchema.extend({
   request_id: z.guid().nullable(),
 });
 
-const endedSchema = savedSchema.extend({
-  request: z
-    .object({
-      id: z.guid(),
-      import_id: z.guid(),
-      context: z.object({
-        planRevision: z.int().positive(),
-        chunk: z.int().positive(),
-        actorId: z.guid(),
-      }),
-    })
-    .nullable(),
-});
+export const nextRequest = z
+  .object({
+    id: z.guid(),
+    import_id: z.guid(),
+    context: z.object({
+      planRevision: z.int().positive(),
+      chunk: z.int().positive(),
+      actorId: z.guid(),
+    }),
+  })
+  .nullable();
+
+export type NextRequest = Readonly<z.output<typeof nextRequest>>;
+
+const endedSchema = savedSchema.extend({ request: nextRequest });
 
 export type EndWish = "cancel" | "stop";
 
-const waitsForSchema = z.object({
-  job: z.enum(["import", "first_importer", "older_import"]),
+export const waitsForSchema = z.object({
+  in_front: z.enum([
+    "import",
+    "import_reversal",
+    "review",
+    "first_importer",
+    "older_job",
+  ]),
   kind: z.enum(IMPORT_KINDS).nullable(),
   started_at: z.string().nullable(),
   started_by: z.string().nullable(),
@@ -554,6 +588,7 @@ const foundSchema = z
     ),
     outcomes: z.record(z.string(), count).nullable(),
     reversal_deadline: z.string().nullable(),
+    reversal_confirmed: z.boolean().default(false),
     review_deadline: z.string().nullable(),
     review_ended: z.boolean(),
     people_saved: z.boolean().default(false),
@@ -720,6 +755,15 @@ export function answered<Answer>(
 
   return schema.safeParse(data).data ?? refuse("unexpected_failure");
 }
+
+export const ownAnswer =
+  (tenantId: string) =>
+  <Answer extends { readonly tenant_id: string }>(
+    answer: Answer | Refused,
+  ): Answer | Refused =>
+    "tenant_id" in answer && answer.tenant_id !== tenantId
+      ? refuse("unexpected_failure")
+      : answer;
 
 export interface Saved {
   readonly outcome: "recorded" | "existing";

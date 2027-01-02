@@ -46,6 +46,7 @@ import {
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { nameSheetRow, rowsOf, uploadWorkbook } from "../issue-2564/harness";
+import { ALL_COUNT_KEYS } from "../issue-2598/run-world";
 import { migrationBody } from "../issue-2674/harness";
 import { pendingDataToolsWrappers } from "../shared/data-tools-commands";
 import { giveImportRights } from "./import-rights";
@@ -82,6 +83,7 @@ const commands = {
   read_import_file_values: prepare,
   read_import_option_values: prepare,
   read_import_people: read,
+  read_import_people_restrictions: read,
   read_import_review_rows: read,
   read_import_review_records: read,
   read_import_duplicates: read,
@@ -110,6 +112,12 @@ const commands = {
   place_import_legal_hold: legal,
   release_import_legal_hold: legal,
   list_import_legal_holds: legal,
+  prepare_import_reversal: ["imports.reverse"],
+  confirm_import_reversal: ["imports.reverse"],
+  stop_import_reversal: ["imports.reverse"],
+  resume_import_reversal: ["imports.reverse"],
+  read_import_reversals: ["imports.view", "imports.prepare", "imports.reverse"],
+  read_reversal_items: ["imports.prepare", "imports.reverse"],
 } satisfies Record<string, readonly DataToolsKey[]>;
 
 const needed = new Map<string, readonly DataToolsKey[]>(
@@ -155,6 +163,8 @@ const MARKED_FILE = [
   "Ben,Okoro,ben@example.org,41",
 ].join("\n");
 
+const NO_COUNTS = Object.fromEntries(ALL_COUNT_KEYS.map((key) => [key, 0]));
+
 const MARKS =
   /people of may\.(?:csv|xlsx)|SheetFern|FirstRowFern|HeadingFern|SampleFern|cellfern/iu;
 
@@ -167,12 +177,19 @@ const delegatedNames = new Set([
   "stop_held_review",
   "read_import_option_values",
   "read_import_people",
+  "read_import_people_restrictions",
   "read_import_file_values",
   "read_import_review_rows",
   "read_import_review_records",
   "read_import_duplicates",
   "edit_import_problem_rows",
   "decide_import_review_rows",
+  "prepare_import_reversal",
+  "confirm_import_reversal",
+  "stop_import_reversal",
+  "resume_import_reversal",
+  "read_import_reversals",
+  "read_reversal_items",
 ]);
 
 const directInput = (
@@ -286,7 +303,7 @@ const catalog = async (db: Client) => {
       from pg_proc p join pg_proc g on g.proname = p.proname
      where p.pronamespace = 'public'::regnamespace and g.pronamespace = 'tenant_guard'::regnamespace
        and (p.proname like '%import%' or p.proname like '%remembered_mapping%'
-            or p.proname in ('read_held_review_status','stop_held_review'))
+            or p.proname in ('read_held_review_status','stop_held_review','read_reversal_items'))
        and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
        and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
            'read_import_batch','resume_import','reverse_import','start_import_dry_run','create_imported_person',
@@ -433,6 +450,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_membership_id: member.assignment ?? null,
         p_operation_id: randomUUID(),
         p_import_id: randomUUID(),
+        p_import_ids: [randomUUID()],
         p_wish: "cancel",
         p_left_out_fields: "[]",
         p_kind: "people_import",
@@ -456,6 +474,13 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_search: "",
         p_expected_name_version: 0,
         p_name: "Spring letter",
+        p_reversal_id: randomUUID(),
+        p_expected_import_revision: 1,
+        p_counts: JSON.stringify(NO_COUNTS),
+        "read_reversal_items.p_version": 1,
+        "read_reversal_items.p_limit": 20,
+        "read_import_people_restrictions.p_people": [randomUUID()],
+        "read_import_people_restrictions.p_row_numbers": [2],
       }),
     );
 

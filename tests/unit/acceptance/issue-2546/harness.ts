@@ -118,14 +118,33 @@ export const PLATFORM_HELPERS: readonly ReviewedHelper[] = [
 
 const BODY = "lower(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''))";
 
-const STATISTICS_BODY = `
+const STATISTICS_BODIES = {
+  analyze_import_rows_once: `
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
-                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_staged_rows' AND s.attname = 'import_id') THEN
+                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_staged_rows'
+                    AND s.attname = 'import_id' AND s.n_distinct > 0)
+     OR NOT EXISTS (SELECT FROM pg_catalog.pg_stats_ext AS x
+                     WHERE x.schemaname = 'public' AND x.tablename = 'imports_migration_staged_rows'
+                       AND x.dependencies IS NOT NULL) THEN
     ANALYZE (SKIP_LOCKED) public.imports_migration_staged_rows
       (tenant_id, environment, import_id, plan_revision, row_number, position, planned, content_key, file_source_id, address_key, household_key);
   END IF;
-END `;
+END `,
+  analyze_import_effects_once: `
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
+                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_import_effects'
+                    AND s.attname = 'import_id' AND s.n_distinct > 0)
+     OR NOT EXISTS (SELECT FROM pg_catalog.pg_stats_ext AS x
+                     WHERE x.schemaname = 'public' AND x.tablename = 'imports_migration_import_effects'
+                       AND x.dependencies IS NOT NULL) THEN
+    ANALYZE (SKIP_LOCKED) public.imports_migration_import_effects
+      (tenant_id, environment, import_id, row_number, ordinal, kind, record_id, field_key, item_id, parent_id, write_order);
+  END IF;
+END;
+`,
+};
 
 const CATALOG_SQL = `
 with recursive tables as (
@@ -179,6 +198,20 @@ select jsonb_build_object(
           join pg_attribute parent on parent.attrelid = c.confrelid and parent.attnum = k.there)))
       from pg_constraint c join pg_class p on p.oid = c.confrelid
       where c.conrelid = t.oid and c.contype = 'f'), '[]'),
+    'uncounted', exists (select from pg_constraint c where c.confrelid = t.oid and c.contype = 'f')
+      and exists (select from pg_index i join pg_attribute a on a.attrelid = t.oid and a.attnum = any (i.indkey)
+                   where i.indrelid = t.oid and i.indisprimary and a.attname = 'row_number')
+      and (select count(*) from pg_index i
+            where i.indrelid = t.oid and i.indpred is null
+              and (select array_agg(a.attname::text order by k.position)
+                     from unnest(i.indkey::int2[]) with ordinality k(attnum, position)
+                     join pg_attribute a on a.attrelid = t.oid and a.attnum = k.attnum
+                    where k.position <= 3) = '{tenant_id,environment,import_id}') > 1
+      and not exists (select from pg_statistic_ext s
+                       where s.stxrelid = t.oid and 'f' = any (s.stxkind)
+                         and (select array_agg(a.attname::text) from pg_attribute a
+                               where a.attrelid = t.oid and a.attnum = any (s.stxkeys::int2[]))
+                             @> '{tenant_id,environment,import_id}'),
     'grants', coalesce((select jsonb_agg(distinct jsonb_build_object(
         'role', case when g.grantee = 0 then 'PUBLIC' else g.grantee::regrole::text end,
         'privilege', g.privilege_type))
@@ -212,11 +245,11 @@ select jsonb_build_object(
       'schema', n.nspname, 'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
       'trigger', p.prorettype = 'trigger'::regtype,
       'body', ${BODY},
-      'statisticsOnly', case when n.nspname = 'private' and p.proname = 'analyze_import_rows_once' then
+      'statisticsOnly', case when n.nspname = 'private' and $2::jsonb ? p.proname then
         p.pronargs = 0 and p.prorettype = 'void'::regtype
         and p.prolang = (select oid from pg_language where lanname = 'plpgsql')
         and p.prosecdef and p.proowner = 'postgres'::regrole
-        and p.proconfig = array['search_path=""'] and p.prosrc = $2
+        and p.proconfig = array['search_path=""'] and p.prosrc = $2::jsonb ->> p.proname
         and (select array_agg(a.grantee::regrole::text order by a.grantee::regrole::text)
                from aclexplode(p.proacl) a) = array['postgres', 'tenant_guard']
         else false end is true,
@@ -250,6 +283,7 @@ const tableSchema = z.object({
     z.object({ columns: z.array(z.string()).nullable(), text: z.string() }),
   ),
   parents: z.array(z.object({ table: z.string(), pairs: z.array(z.string()) })),
+  uncounted: z.boolean(),
   grants: z.array(z.object({ role: z.string(), privilege: z.string() })),
   policies: z.array(
     z.object({
@@ -726,7 +760,7 @@ export async function readPhase30Contract(
 ): Promise<Phase30Contract> {
   const result = await db.query(CATALOG_SQL, [
     PHASE_30_TABLE_PREFIX,
-    STATISTICS_BODY,
+    JSON.stringify(STATISTICS_BODIES),
   ]);
 
   const { tables, views, functions } = z
@@ -803,6 +837,9 @@ export async function readPhase30Contract(
         ? ["is on the deny-by-default list"]
         : []),
       ...scopeProblems(table, globalNames),
+      ...(table.uncounted
+        ? ["has no statistics about the columns of an import together"]
+        : []),
       ...stateGuardProblems(table, entry?.stateColumn),
       ...grantProblems(table, lane, entry?.serverGrants ?? []),
       ...(entry === undefined

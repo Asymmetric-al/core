@@ -35,6 +35,12 @@ import {
   PERSON,
   preparedOf,
 } from "../unit/acceptance/issue-2560/harness";
+import {
+  kept,
+  owned,
+  projectionWorld,
+  restored,
+} from "../unit/acceptance/issue-2589/projection-world";
 import { VALUES_TAB } from "./fixtures/data-tools-scenario";
 import { openAs } from "./helpers/data-tools";
 import { checkPartCors } from "./helpers/import-part-cors";
@@ -2168,7 +2174,7 @@ for (const width of [1280, 320]) {
     await expect(counted(page, "Not reached")).toHaveText("150");
     await expect(
       page.getByText(/^You can reverse this import until/),
-    ).toBeVisible();
+    ).toHaveCount(0);
 
     await checkEachWidth(page, width);
     await imports().finish();
@@ -2311,6 +2317,82 @@ const bringInChoice = (review: Locator, row: number) =>
     name: `Bring in row ${row} for this person`,
     exact: true,
   });
+
+const crampedIn = async (review: Locator) =>
+  await review.evaluate((region) => {
+    const TABLE = '[data-slot="table-container"]';
+    const FRAMES = `${TABLE}, article`;
+    const found: string[] = [];
+
+    const letter = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize,
+    );
+
+    for (const { scrollWidth, clientWidth } of region.querySelectorAll(
+      FRAMES,
+    )) {
+      if (scrollWidth > clientWidth) {
+        found.push(`${scrollWidth - clientWidth} px are hidden sideways`);
+      }
+    }
+
+    for (const choice of region.querySelectorAll(
+      'button[aria-label^="Leave out row"]',
+    )) {
+      const frame = choice.closest(FRAMES) ?? region;
+
+      const room =
+        frame.getBoundingClientRect().right -
+        choice.getBoundingClientRect().right;
+
+      if (room < letter) {
+        found.push(`${choice.ariaLabel} is ${room} px from the edge`);
+      }
+    }
+
+    for (const label of region.querySelectorAll(`${TABLE} label`)) {
+      const { height } = label.getBoundingClientRect();
+      const line = Number.parseFloat(getComputedStyle(label).lineHeight);
+
+      if (height > 2.5 * line) {
+        found.push(`${label.textContent} takes more than two lines`);
+      }
+    }
+
+    return found;
+  });
+
+async function checkRoomToDecide(page: Page, given: number) {
+  const root = page.locator("html");
+
+  const review = page
+    .getByRole("region", { name: "Held rows you can review" })
+    .first();
+
+  for (const size of ["100%", "200%"]) {
+    await root.evaluate((html, fontSize) => {
+      html.style.fontSize = fontSize;
+    }, size);
+
+    for (const width of [1280, 1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect
+        .poll(async () => await crampedIn(review), {
+          message: `at ${width} px with text at ${size}`,
+          timeout: 10_000,
+        })
+        .toEqual([]);
+      await expect(
+        review.getByRole("button", { name: /^Leave out row/ }),
+      ).toHaveCount(3);
+    }
+  }
+
+  await root.evaluate((html) => {
+    html.style.fontSize = "";
+  });
+  await page.setViewportSize({ width: given, height: 800 });
+}
 
 test("#2579 brings in only the two checked rows and leaves one out with the keyboard", async ({
   page,
@@ -2457,6 +2539,7 @@ for (const { width, role } of [
       await expect(leaveOut(row)).toBeFocused();
     }
 
+    await checkRoomToDecide(page, width);
     await checkEachWidth(page, width);
     await picture(page, "held-rows-to-review");
     await page.setViewportSize({ width, height: 800 });
@@ -4218,14 +4301,26 @@ for (const width of [1280, 768, 390]) {
   });
 }
 
-async function checkNamedFile(page: Page, content: string) {
+const nameSystem = async (page: Page) => {
+  await page
+    .getByRole("textbox", { name: "Name of the system" })
+    .fill("Spring");
+};
+
+const chooseSystem = async (page: Page) => {
+  await pressRadio(page, page.getByRole("radio", { name: "Spring" }));
+};
+
+async function checkNamedFile(
+  page: Page,
+  content: string,
+  saySystem = nameSystem,
+) {
   await startImport(page);
   await giveFile(page, "people.csv", content);
   await chooseColumns(page);
   await press(page, button(page, "Check the rows"));
-  await page
-    .getByRole("textbox", { name: "Name of the system" })
-    .fill("Spring");
+  await saySystem(page);
   await press(page, button(page, "Check the rows"));
 }
 
@@ -4431,3 +4526,256 @@ test("#2569 chooses a shared address by keyboard and sees another member change 
   await check(page);
   expect(own.failures).toEqual([]);
 });
+
+test("#2598 restores by keyboard whom an Import reversal archived when the same file comes again", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const own = imports();
+  own.matchBySourceId();
+  opensEverybody(own);
+  own.offer(FIELDS_WITH_ID);
+
+  const content = fileWithIds(
+    "Ana,Reyes,ana@example.org,A",
+    "Ben,Liu,ben@example.org,B",
+    "Cara,Diaz,cara@example.org,C",
+  );
+
+  await checkNamedFile(page, content);
+  await press(page, button(page, "Add 3 people"));
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await own.finish();
+  await expect(counted(page, "Added")).toHaveText("3");
+
+  const archived = [...own.people.values()].slice(0, 2);
+
+  for (const id of archived) {
+    own.crm.archive(id, "import_reversal");
+  }
+
+  const isArchived = (id: string) => own.crm.archived.has(id);
+  const restore = "Restore the person in Asym";
+
+  const card = page.getByRole("group", {
+    name: "An Import reversal archived this person.",
+  });
+
+  await checkNamedFile(page, content, chooseSystem);
+  await expect(groupCount(page, "Needs your decision")).toContainText("2");
+  await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+  await expect(card.getByRole("button")).toHaveText([
+    `${restore}: 2 rows`,
+    "Leave out: 2 rows",
+  ]);
+  await expect(page.getByRole("group", { name: /^Your decision/ })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: /^(Add|Update) / }),
+  ).toHaveCount(0);
+  await checkEachWidth(page, 1280);
+  await picture(page, "restore-offered");
+
+  await press(page, button(page, `${restore}: 2 rows`));
+  await press(
+    page,
+    page
+      .getByRole("alertdialog", { name: "Decide 2 rows?" })
+      .getByRole("button", { name: restore }),
+  );
+  await expect(
+    page.getByRole("main").getByText("2 rows decided.", { exact: true }),
+  ).toBeVisible();
+  expect(archived.map(isArchived)).toEqual([true, true]);
+
+  await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
+  await expect(page.getByText(`2 rows decided: ${restore}.`)).toBeVisible();
+  await expect(card.getByRole("button")).toHaveText(["Leave out: 2 rows"]);
+  await expect(
+    page.getByText("2 archived people will be restored."),
+  ).toBeVisible();
+  await picture(page, "restore-decided");
+
+  await press(page, button(page, "Update 2 people"));
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await own.finish();
+  await expect(counted(page, "Filled in")).toHaveText("2");
+  await press(page, button(page, "Show each row"));
+  await expect(
+    page.getByText("Restored: an Import reversal had archived this person."),
+  ).toHaveCount(2);
+  await picture(page, "restore-results");
+
+  expect(archived.map(isArchived)).toEqual([false, false]);
+  expect(own.people.size).toBe(3);
+  expect(own.failures).toEqual([]);
+});
+
+const DAY = 86_400_000;
+
+for (const width of [1280, 390]) {
+  test(`#2598 prepares, confirms, stops and finishes an Import reversal with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    await openAsAdmin(page);
+    imports().answers.sight = (id) => ({
+      sight: "seen",
+      label: `Person ${[...imports().people.values()].indexOf(id) + 1}`,
+      now: [],
+    });
+    await startImport(page);
+    await giveFile(page, "people.csv", manyPeople(3));
+    await confirmEach(page);
+    await button(page, "Add 3 people").click();
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(ending(page, "This import is finished.")).toBeVisible();
+
+    const { id: importId } = imports().startedImport();
+    const today = imports().permissions.ports.now().getTime();
+
+    const world = projectionWorld({
+      importId,
+      tenantId: TENANTS.demo,
+      deadline: new Date(today + 30 * DAY).toISOString(),
+    });
+
+    imports().connectReversal(world);
+    await page.reload();
+
+    const part = page.getByRole("region", { name: "Import reversal" });
+    await expect(part).toBeVisible();
+
+    const until = page.getByText(
+      /^You can reverse this import until .+ \(in 30 days\)\.$/,
+    );
+
+    await expect(until).toBeVisible();
+    await listen(page);
+    await shot(page, `reversal-offered-${width}`);
+    await press(page, button(page, "Prepare reversal"));
+    await expect(part).toContainText("Preparing the import reversal…");
+    await expect(heading(page, "Import reversal")).toBeFocused();
+    await check(page);
+    await shot(page, `reversal-preparing-${width}`);
+
+    const records = [...imports().people.values()];
+
+    const items = [
+      ...records.map((record) => restored(record)),
+      ...records.map((record) =>
+        restored(record, { field: "email", empties: true }),
+      ),
+      ...records.map((record) => kept(record, "edited")),
+      ...records.map((record) =>
+        kept(record, "never_removed", {
+          family: "protections",
+          target: "kept",
+        }),
+      ),
+      owned("gift_batches", "batch", "00000000-0000-4000-8000-0000000000b1"),
+    ];
+
+    world.prepared(items, {
+      expires_at: new Date(today + DAY).toISOString(),
+    });
+    await expect(part).toContainText("3 values will become empty again.");
+    await expect(
+      page.locator('[data-slot="badge"]', { hasText: "Reversal prepared" }),
+    ).toBeVisible();
+    await expect
+      .poll(async () => (await heardOn(page)).join(" "))
+      .toContain("Reversal prepared. Can be reversed now: 6 items.");
+
+    await press(page, button(page, "Show each item"));
+    await expect(part.getByText("We never remove restrictions")).toHaveCount(3);
+    await expect(
+      part.getByRole("link", { name: "Open in Contributions" }),
+    ).toBeVisible();
+    await check(page);
+    await shot(page, `reversal-items-${width}`);
+
+    const group = part.getByRole("combobox", { name: "Group" });
+    await press(page, group);
+    await page.getByRole("option", { name: "Can be reversed now" }).click();
+    await expect(part.getByText("We never remove restrictions")).toHaveCount(0);
+    await expect(part.getByText("Becomes empty again")).toHaveCount(3);
+    await checkEachWidth(page, width);
+
+    const confirm = page.getByRole("button", {
+      name: "Restore 6 values",
+      description:
+        "Once you confirm, you can't resume this import or review its held rows. We'll check each item again.",
+    });
+
+    const badge = page.locator("[data-reversal]");
+    const heard = async () => (await heardOn(page)).join(" ");
+
+    const after = (checked: number, left = 0) =>
+      items.map((item, index) =>
+        index < checked
+          ? {
+              ...item,
+              outcome:
+                index < left ? ("edited" as const) : ("restored" as const),
+            }
+          : item,
+      );
+
+    await expect(until).toBeVisible();
+    await press(page, confirm);
+    await expect(confirm).toHaveCount(0);
+    await expect(heading(page, "Import reversal")).toBeFocused();
+    await expect(badge).toHaveText("Reversing");
+    await expect(until).toHaveCount(0);
+
+    const bar = part.getByRole("progressbar", {
+      name: "Progress of the import reversal",
+    });
+
+    await expect(bar).toHaveAttribute("aria-valuenow", "0");
+    await expect.poll(heard).toContain("Reversing. 0 of 6 items checked.");
+    await check(page);
+    await shot(page, `reversal-running-${width}`);
+
+    world.confirmed(after(3), {}, 5);
+    await expect(part).toContainText("3 of 6 items checked. 3 changed.");
+    await expect(bar).toHaveAttribute("aria-valuenow", "50");
+    await press(page, button(page, "Stop"));
+    await expect(part).toContainText("Stopping…");
+    await expect(button(page, "Stop")).toHaveCount(0);
+
+    world.confirmed(after(3), { state: "stopped", cause: "asked" }, 7);
+    await expect(part).toContainText(
+      "Stopped. Items already reversed stay reversed.",
+    );
+    await expect(part).toContainText("Values restored: 3");
+    await expect(badge).toHaveText("Partly reversed");
+    await check(page);
+    await shot(page, `reversal-stopped-${width}`);
+    await press(page, button(page, "Resume"));
+    await expect(bar).toBeVisible();
+    await expect(heading(page, "Import reversal")).toBeFocused();
+
+    world.confirmed(after(6, 1), { state: "finished_left" }, 12);
+
+    const result = part.getByRole("group", {
+      name: "Finished with items left as they are",
+    });
+
+    await expect(result).toContainText("Values restored: 5");
+    await expect(result).toContainText(
+      "Left as they are because something changed: 1",
+    );
+    await expect(badge).toHaveText("Partly reversed");
+    await expect
+      .poll(heard)
+      .toContain("Finished with items left as they are. Values restored: 5.");
+    await checkEachWidth(page, width);
+    await check(page);
+    await shot(page, `reversal-finished-${width}`);
+  });
+}

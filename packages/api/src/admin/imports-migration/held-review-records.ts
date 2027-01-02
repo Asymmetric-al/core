@@ -4,17 +4,14 @@ import { z } from "zod";
 
 import { columnUseSchema } from "./column-use";
 import {
-  answered,
+  anchorOf,
+  checked,
   matchedRowSchema,
   storedOutcome,
 } from "./import-job-records";
-import type { Anchor, Reply, RowOutcome } from "./import-job-records";
+import type { Anchor, RowOutcome } from "./import-job-records";
 import { namespaceSchema } from "./source-namespaces";
 import { importFailure } from "./telemetry";
-
-export class ReviewLeaseLostError extends Error {
-  override readonly name = "ReviewLeaseLostError";
-}
 
 const refusal = z.enum([
   "authority_lost",
@@ -110,7 +107,7 @@ const givenUp = z.discriminatedUnion("outcome", [
 
 export type ReviewResult =
   | Extract<RowOutcome, { matched: string }>
-  | { row: number; matched: "no_change"; changed: false };
+  | { row: number; matched: "no_change"; changed: false; effects: [] };
 
 export function reviewResult(result: ReviewResult) {
   return result.matched === "no_change"
@@ -120,31 +117,9 @@ export function reviewResult(result: ReviewResult) {
         changed: false,
         reason_code: null,
         added_record_id: null,
+        effects: result.effects,
       }
     : storedOutcome(result);
-}
-
-const anchorOf = ({ tenantId, dispatchRequestId }: Anchor) => ({
-  p_expected_tenant_id: tenantId,
-  p_dispatch_request_id: dispatchRequestId,
-});
-
-function checked<Answer extends { tenant_id: string }>(
-  schema: z.ZodType<Answer>,
-  reply: Reply,
-  anchor: Anchor,
-): Answer | undefined {
-  const result = answered(schema, reply, anchor.tenantId);
-
-  if (result === "lease_lost") {
-    throw new ReviewLeaseLostError("lease_lost");
-  }
-
-  if (result === "authority_lost" || result === "refused") {
-    return undefined;
-  }
-
-  return result;
 }
 
 export async function readHeldReview(client: RpcClient, anchor: Anchor) {

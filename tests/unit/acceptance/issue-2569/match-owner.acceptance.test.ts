@@ -33,14 +33,20 @@ describeMatchOwnerContract(
         ? { sight: "hidden" }
         : { sight: "seen", path: `/duplicates/${id}` };
 
-    doubles.answers.validate = ({ values, record, separateFrom = [] }) => {
+    doubles.answers.validate = ({
+      values,
+      record,
+      restores,
+      separateFrom = [],
+    }) => {
       const phone = valueIn(values, "phone");
 
       if (record !== undefined) {
         return {
           outcome: "accepted",
           changes:
-            phone === undefined || archived.has(record.id)
+            phone === undefined ||
+            (archived.has(record.id) && restores !== true)
               ? []
               : [{ field: "phone", kept: false, result: phone }],
         };

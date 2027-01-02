@@ -1,14 +1,7 @@
 import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows, RowOutcome } from "./import-job-records";
 import type { FoundWrite, ImportOwners } from "./import-owners";
-import {
-  createProgress,
-  didAll,
-  isWritten,
-  isResult,
-  matchedOutcome,
-  reasonOf,
-} from "./row-writer";
+import { createProgress, matchedOutcome, reasonOf } from "./row-writer";
 import {
   fieldsToClear,
   needsFillIn,
@@ -159,6 +152,15 @@ function partsOf(
       answers: 1,
       isNeeded: true,
     })),
+    ...(row.restores
+      ? [
+          {
+            identity: partIdentity.restore(identity),
+            answers: 1,
+            isNeeded: true,
+          },
+        ]
+      : []),
     ...(needsFillIn(changes, writes, mayHaveBinding)
       ? [
           {
@@ -181,7 +183,7 @@ function partsOf(
 const savedEffect = ({ part, found }: Known) =>
   found.outcome === "written" &&
   ((part.checksBinding === true && found.bindingSaved === true) ||
-    found.did.some((did) => isResult(did) && isWritten(did)));
+    found.effects.length > 0);
 
 const uncertain = ({ part, found }: Known) =>
   found.outcome === "unknown" ||
@@ -205,11 +207,13 @@ const wasWrittenWithout = (
 function foundOutcome(
   chunk: ImportChunkRows,
   row: ChunkRow,
+  personId: string | undefined,
   known: readonly Known[],
 ): RowOutcome | undefined {
   const { ordinal, planned } = row;
 
   if (
+    personId === undefined ||
     known.some(
       ({ part, found }) => part.isNeeded && found.outcome !== "written",
     )
@@ -217,7 +221,7 @@ function foundOutcome(
     return undefined;
   }
 
-  const progress = createProgress();
+  const progress = createProgress(personId, chunk.use);
 
   for (const { part, found } of known) {
     if (found.outcome === "written") {
@@ -225,7 +229,7 @@ function foundOutcome(
         progress.savedBinding();
       }
 
-      didAll(progress, found.did);
+      progress.found(part.identity, found);
     }
   }
 
@@ -235,12 +239,13 @@ function foundOutcome(
     return person?.outcome === "written"
       ? {
           row: ordinal,
-          addedRecordId: person.personId,
+          addedRecordId: personId,
           leftOut: person.leftOut,
           reasonCode:
             known.every(isWhole) && !wasWrittenWithout(chunk, row)
               ? reasonOf(progress)
               : "row_unfinished",
+          effects: progress.now().effects,
         }
       : undefined;
   }
@@ -321,7 +326,7 @@ export async function lookUpRows(
         found === undefined ||
         (found.outcome === "written" &&
           (found.personId !== person ||
-            !receiptFits(found, part.identity, reviewed)))
+            !receiptFits(found, part.identity, chunk.use, reviewed)))
       ) {
         return [{ part, found: { outcome: "unknown" as const } }];
       }
@@ -344,7 +349,7 @@ export async function lookUpRows(
       continue;
     }
 
-    const outcome = foundOutcome(chunk, row, known);
+    const outcome = foundOutcome(chunk, row, person, known);
 
     if (outcome === undefined) {
       partRows += 1;

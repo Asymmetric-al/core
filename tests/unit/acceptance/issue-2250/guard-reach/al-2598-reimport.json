@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-2598: the same file again after an Import reversal. Four postgres-owned INVOKER helpers run under tenant_guard inside the entered organization, so its policies still hold. join_address_people stores, while a file is checked, which of its rows stand for one person. import_person_restrictions and import_new_person_restrictions only read: they collect the contact restrictions that these rows ask for, before somebody is added or restored. count_household_people only counts how many people of the file belong to each household of a batch. No other role may execute them."
+  ],
+  "entries": [
+    "tenant_guard.count_household_people(public.imports_migration_imports,bigint,bigint) EXECUTE",
+    "tenant_guard.import_new_person_restrictions(public.imports_migration_imports,integer[]) EXECUTE",
+    "tenant_guard.import_person_restrictions(public.imports_migration_imports,uuid[]) EXECUTE",
+    "tenant_guard.join_address_people(uuid,text,uuid,integer,text[]) EXECUTE"
+  ]
+}

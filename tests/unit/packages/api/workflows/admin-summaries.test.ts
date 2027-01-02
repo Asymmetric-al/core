@@ -356,6 +356,7 @@ describe("mounted workflow summaries", () => {
         run("email_inbound_message", at),
         run("membership_invitation", at),
         run("staged_gift", at),
+        run("import_reversal", at),
       ]),
     );
 
@@ -367,6 +368,7 @@ describe("mounted workflow summaries", () => {
       "handed_off",
       "processing",
       "dead_letter",
+      "processing",
       "processing",
       "processing",
       "processing",

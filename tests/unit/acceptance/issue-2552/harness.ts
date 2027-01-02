@@ -20,6 +20,7 @@ import {
   staffSwitchReader,
 } from "../../../../packages/api/src/admin/imports-migration/switch-state";
 import type { SwitchReader } from "../../../../packages/api/src/admin/imports-migration/switch-state";
+import { WORKING_ROUTES } from "../issue-2589/owners";
 
 export const MONITOR = "M-Q18-1";
 export const NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -29,6 +30,7 @@ export const REGISTRY = createRegistry({
   laterKinds: [
     {
       kind: SELF_IMPORT,
+      families: [],
       gates: [
         { id: "phase_29_scanner", source: "Decision 43", scope: "global" },
         { id: "d17_qualification", source: "Decision 45", scope: "ministry" },
@@ -36,6 +38,7 @@ export const REGISTRY = createRegistry({
     },
   ],
   monitors: [MONITOR],
+  families: WORKING_ROUTES,
 });
 
 export const PORTS: ActivationPorts = {

@@ -136,7 +136,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
     });
     await sweeps.run(event);
 
-    for (let page = 0; page < 2; page += 1) {
+    for (let page = 0; page < 3; page += 1) {
       const remaining = sweeps.eventsOf(world.A);
 
       expect(remaining).toHaveLength(1);

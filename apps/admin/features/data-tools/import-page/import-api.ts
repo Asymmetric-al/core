@@ -35,6 +35,13 @@ import {
   PAGE_WORDS,
   SIGNED_OUT,
 } from "@asym/api/admin/imports-migration/import-words";
+import {
+  changedReversalAnswer,
+  preparedReversalAnswer,
+  reversalAnswer,
+  reversalItemsAnswer,
+} from "@asym/api/admin/imports-migration/reversal-answers";
+import type { ReversalCounts } from "@asym/api/admin/imports-migration/reversal-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { putToSignedAddress } from "@asym/database/signed-upload";
 import { z } from "zod";
@@ -61,6 +68,9 @@ export const importKey = (importId: string, hidden: boolean) =>
 
 export const resultRowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "results"] as const;
+
+export const reversalKey = (importId: string, hidden: boolean) =>
+  [...importKey(importId, hidden), "reversal"] as const;
 
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
@@ -102,6 +112,7 @@ type Body = Readonly<
     | readonly ColumnChoice[]
     | readonly string[]
     | ImportSource
+    | ReversalCounts
   >
 >;
 
@@ -596,6 +607,88 @@ export const endImport = async (
   wish: NonNullable<ImportAnswer["end"]>["wish"],
   operationId: string,
 ) => await post(`${importRoute(importId)}/end`, { operationId, wish });
+
+export const readReversal = async (importId: string, signal: AbortSignal) =>
+  await read(`${importRoute(importId)}/reversal`, reversalAnswer, signal);
+
+export interface ReversalItemsWanted {
+  readonly reversalId: string;
+  readonly version: number;
+  readonly bucket: string | null;
+  readonly family: string | null;
+  readonly reason: string | null;
+}
+
+export async function readReversalItems(
+  importId: string,
+  { reversalId, version, bucket, family, reason }: ReversalItemsWanted,
+  after: string | null,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({ reversalId, version: `${version}` });
+
+  for (const [name, value] of Object.entries({
+    bucket,
+    family,
+    reason,
+    after,
+  })) {
+    if (value !== null) {
+      query.set(name, value);
+    }
+  }
+
+  return await read(
+    `${importRoute(importId)}/reversal/items?${query}`,
+    reversalItemsAnswer,
+    signal,
+  );
+}
+
+export const prepareReversal = async ({ importId, ...edit }: Edit) =>
+  await writeRoute(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/reversal/prepare`, {
+        ...jsonOf({ ...edit }),
+        method: "POST",
+      }),
+    preparedReversalAnswer,
+    CHANGE_FAILED,
+  );
+
+export interface ReversalEdit {
+  readonly importId: string;
+  readonly operationId: string;
+  readonly reversalId: string;
+  readonly expectedVersion: number;
+  readonly expectedImportRevision: number;
+}
+
+const changeReversal = async (
+  step: "confirm" | "resume" | "stop",
+  { importId, ...edit }: ReversalEdit,
+  counts?: ReversalCounts,
+) =>
+  await writeRoute(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/reversal/${step}`, {
+        ...jsonOf({ ...edit, counts }),
+        method: "POST",
+      }),
+    changedReversalAnswer,
+    CHANGE_FAILED,
+  );
+
+export const confirmReversal = async (
+  edit: ReversalEdit,
+  counts: ReversalCounts,
+) => await changeReversal("confirm", edit, counts);
+
+export const stopReversal = async (edit: ReversalEdit) =>
+  await changeReversal("stop", edit);
+
+export const resumeReversal = async (edit: ReversalEdit) =>
+  await changeReversal("resume", edit);
 
 export const isOutage = (error: Error): boolean =>
   !(error instanceof RefusedWriteError) || error.status >= 500;

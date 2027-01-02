@@ -218,7 +218,11 @@ describe("#2552 kind registry", () => {
     expect(() =>
       createRegistry({
         laterKinds: [
-          { kind, gates: [{ id: "x_gate", source: "x", scope: "global" }] },
+          {
+            kind,
+            families: [],
+            gates: [{ id: "x_gate", source: "x", scope: "global" }],
+          },
         ],
       }),
     ).toThrow(TypeError);
@@ -226,7 +230,9 @@ describe("#2552 kind registry", () => {
 
   it("refuses a later kind without a gate", () => {
     expect(() =>
-      createRegistry({ laterKinds: [{ kind: "other_kind", gates: [] }] }),
+      createRegistry({
+        laterKinds: [{ kind: "other_kind", families: [], gates: [] }],
+      }),
     ).toThrow(TypeError);
   });
 
@@ -266,7 +272,7 @@ describe("#2552 reading a switch", () => {
     );
 
     const ask = async () => [
-      (await checkTarget(read, tenant, "people_import")).on,
+      (await checkTarget(read, tenant, "people_import", REGISTRY)).on,
       (await checkAnyDataToolsKind(read, tenant)).on,
       (await checkImportReversal(read, tenant)).on,
     ];

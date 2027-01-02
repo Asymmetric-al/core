@@ -72,7 +72,12 @@ interface LedgerRead<Row> {
     value: string,
   ) => LedgerRead<Row>;
   in: (
-    column: "status" | "subject_id" | "tenant_id" | "idempotency_key",
+    column:
+      | "status"
+      | "subject_id"
+      | "subject_type"
+      | "tenant_id"
+      | "idempotency_key",
     values: string[],
   ) => LedgerRead<Row>;
   lte: (

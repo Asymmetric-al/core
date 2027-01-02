@@ -29,6 +29,8 @@ import type {
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject, RightEnd } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
+import { readTogether, TOGETHER_GROUPS } from "./decide-together";
+import type { TogetherSight } from "./decide-together";
 import type {
   ImportCaller,
   ImportCommandPorts,
@@ -60,16 +62,20 @@ import {
 } from "./import-files";
 import type { FileStart } from "./import-files";
 import {
+  askedAbout,
   blockingFields,
   checkResume,
   remainingIn,
   isWriteWithheld,
   optionFieldFor,
   lockedAmong,
+  lockedRestrictions,
   fitsSeen,
+  restoredPeople,
   visibleFits,
   visibleWrites,
 } from "./field-rights";
+import type { LockedRestrictions } from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { MatchReason, PeopleField, RowReason } from "./import-owners";
 import {
@@ -99,7 +105,7 @@ import {
   CLEAR_WORDS,
   alsoFromService,
   CHECK_STOPPED_WORDS,
-  CHOICE_WORDS,
+  choiceLabel,
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
@@ -134,9 +140,11 @@ import {
   ONE_SHEET,
   sheetNumber,
   peopleFit,
+  peopleRestored,
   permissionLost,
   problemWords,
   REASON_WORDS,
+  RESTORE_WORDS,
   SHARED_ADDRESS_WORDS,
   relatedWords,
   separateRows,
@@ -157,7 +165,7 @@ import {
   stepWithoutEmail,
   STATUS_WORDS,
   WAITING_WORDS,
-  waitingAfter,
+  waitingFor,
   wasNotWritten,
   willNotBeWritten,
   WITHHELD_ROW_WORDS,
@@ -165,7 +173,12 @@ import {
 import type { ProtectedColumn } from "./import-words";
 import { OUTCOMES, rowLimitReason } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
-import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
+import {
+  DECIDED_TOGETHER,
+  REVIEW_GROUPS,
+  ROW_CHOICES,
+  TOGETHER_CHOICES,
+} from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import {
   isListed,
@@ -177,7 +190,13 @@ import {
   seesMatch,
 } from "./record-sight";
 import type { DuplicateSight, Sights } from "./record-sight";
-import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
+import {
+  choicesOf,
+  createReviewRecords,
+  groupChoices,
+  isDecidedTogether,
+  rowsOf,
+} from "./review-records";
 import type {
   HeldStatus,
   OmittedIdentifiers,
@@ -363,12 +382,18 @@ const mayHaveSavedMore = ({
   status === "needs_attention" &&
   (partSaved || stopped === "write_not_confirmed");
 
+interface NoticeFacts {
+  readonly mayPrepare: boolean;
+  readonly isReversible: boolean;
+  readonly rowsAreGone: boolean;
+  readonly person: string | null;
+  readonly timeZone: string;
+}
+
 function endedNotice(
   record: ImportRecord,
   stopped: OutcomeCode,
-  mayPrepare: boolean,
-  person: string | null,
-  timeZone: string,
+  { mayPrepare, isReversible, person, timeZone }: NoticeFacts,
 ): string {
   const { status, written, filledIn, keptSaved, partSaved } = record;
   const why = whyEnded(record, stopped, person, timeZone);
@@ -402,7 +427,7 @@ function endedNotice(
     written + filledIn + keptSaved > 0 ||
     record.reviewSaved ||
     mayHaveSavedMore(record)
-      ? [ENDED_WORDS.savedStay]
+      ? [ENDED_WORDS.savedStay, ...(isReversible ? [ENDED_WORDS.takeBack] : [])]
       : [];
 
   return [why, ...part, ...stays].join(" ");
@@ -433,10 +458,7 @@ const pickedFor = (
 
 function noticeOf(
   record: ImportRecord,
-  mayPrepare: boolean,
-  rowsAreDeleted: boolean,
-  person: string | null,
-  timeZone: string,
+  facts: NoticeFacts,
 ): string | undefined {
   const { status, stopped } = record;
 
@@ -451,8 +473,8 @@ function noticeOf(
   const said = [
     stopped === undefined || isEveryRowDecided(record)
       ? undefined
-      : endedNotice(record, stopped, mayPrepare, person, timeZone),
-    rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined,
+      : endedNotice(record, stopped, facts),
+    facts.rowsAreGone ? IMPORT_WORDS.rowsDeleted : undefined,
   ].filter((sentence) => sentence !== undefined);
 
   return said.length === 0 ? undefined : said.join(" ");
@@ -522,6 +544,7 @@ export interface ImportView {
   readonly summary: ReturnType<typeof resultOf>["outcomes"];
   readonly finishedAt: string | null;
   readonly reversalDeadline: string | null;
+  readonly reversalHint: string | null;
   readonly reviewDeadline: string | null;
   readonly reviewEnded: boolean;
   readonly notReviewedInTime: number;
@@ -687,6 +710,7 @@ interface ReasonView {
   readonly happened: string;
   readonly nextStep: string;
   readonly rows: number;
+  readonly decided?: string;
   readonly address: string | undefined;
   readonly choices:
     | readonly (Offered & { readonly rows: number })[]
@@ -979,9 +1003,9 @@ interface NotEditable {
   readonly locked: readonly PeopleField[];
 }
 
-const offered = (choice: RowChoice): Offered => ({
+const offered = (choice: RowChoice, reason?: MatchReason | null): Offered => ({
   choice,
-  label: CHOICE_WORDS[choice],
+  label: choiceLabel(choice, reason),
 });
 
 const notPossibleIn = (
@@ -992,7 +1016,9 @@ const notPossibleIn = (
   }: ReviewRow,
   labels: KnownFields,
 ): NonNullable<RowView["notPossible"]> =>
-  choice === null || reason === "address_from_service"
+  choice === null ||
+  reason === "address_from_service" ||
+  reason === DECIDED_TOGETHER
     ? []
     : [
         {
@@ -1011,14 +1037,90 @@ const leavesEmailOut = ({
 const isOtherReason = (reason: MatchReason) =>
   reason !== "address_from_service";
 
-function reasonsOf(
+const serviceNote = (
+  reason: MatchReason,
   records: readonly ReviewRecord[],
+): string | undefined => {
+  const rows = isOtherReason(reason)
+    ? rowsOf(records.filter((record) => record.address_from_service))
+    : 0;
+
+  return rows === 0 ? undefined : alsoFromService(rows);
+};
+
+interface Reasoned {
+  readonly group: ReviewGroup | undefined;
+  readonly records: readonly ReviewRecord[];
+  readonly together: TogetherSight | undefined;
+}
+
+function choiceMadeIn({ group, records }: Reasoned): RowChoice | undefined {
+  if (group === "left_out") {
+    return "leave_out";
+  }
+
+  return group === "fill_in" ||
+    records.some((record) => isDecidedTogether(record) && record.address_open)
+    ? "use_match"
+    : undefined;
+}
+
+function togetherView(
+  reasoned: Reasoned,
+  mayDecide: boolean,
+): readonly ReasonView[] {
+  const { group, together } = reasoned;
+
+  if (together === undefined) {
+    return [];
+  }
+
+  const records = together.visible;
+  const isWhole = together.unlisted.length === 0;
+  const offers = mayDecide && isWhole;
+
+  if (group !== "needs_decision" && !offers) {
+    return [];
+  }
+
+  const { happened, nextStep } = REASON_WORDS[DECIDED_TOGETHER];
+  const made = choiceMadeIn(reasoned);
+  const rows = rowsOf(records);
+
+  const others = offers
+    ? TOGETHER_CHOICES.filter((choice) => choice !== made)
+    : [];
+
+  return [
+    {
+      code: DECIDED_TOGETHER,
+      happened,
+      nextStep: isWhole ? nextStep : RESTORE_WORDS.notAllOpen,
+      rows,
+      ...(made && { decided: choiceLabel(made, DECIDED_TOGETHER) }),
+      address: serviceNote(DECIDED_TOGETHER, records),
+      choices: mayDecide
+        ? others.map((choice) => ({
+            ...offered(choice, DECIDED_TOGETHER),
+            rows,
+          }))
+        : undefined,
+    },
+  ];
+}
+
+function reasonsOf(
+  reasoned: Reasoned,
   mayDecide: boolean,
   hasEmails: boolean,
 ): readonly ReasonView[] {
-  const open = records
-    .filter((r) => r.address_open)
-    .reduce((total, r) => total + r.rows, 0);
+  const { group, records } = reasoned;
+
+  if (group !== "needs_decision") {
+    return togetherView(reasoned, mayDecide);
+  }
+
+  const open = rowsOf(records.filter((record) => record.address_open));
 
   const shared: ReasonView[] =
     open === 0
@@ -1036,18 +1138,15 @@ function reasonsOf(
 
   return [
     ...shared,
-    ...MATCH_REASONS.flatMap((code): ReasonView[] => {
+    ...MATCH_REASONS.flatMap((code): readonly ReasonView[] => {
+      if (code === DECIDED_TOGETHER) {
+        return togetherView(reasoned, mayDecide);
+      }
+
       const found = records.filter(
         ({ reason_code: reason, address_open: waiting }) =>
           !waiting && reason === code,
       );
-
-      const count = (counted: readonly ReviewRecord[]) =>
-        counted.reduce((sum, { rows }) => sum + rows, 0);
-
-      const alsoAddress = isOtherReason(code)
-        ? count(found.filter((record) => record.address_from_service))
-        : 0;
 
       return found.length === 0
         ? []
@@ -1062,13 +1161,12 @@ function reasonsOf(
                 ) && {
                   nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
                 }),
-              rows: count(found),
-              address:
-                alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
+              rows: rowsOf(found),
+              address: serviceNote(code, found),
               choices: mayDecide
                 ? ROW_CHOICES.map((choice) => ({
                     ...offered(choice),
-                    rows: count(
+                    rows: rowsOf(
                       found.filter((record) =>
                         groupChoices(record).includes(choice),
                       ),
@@ -1226,12 +1324,14 @@ function rowView(
     showsValues,
     omitted,
     emailClosed,
+    lacking,
   }: {
     seesCells: boolean;
     mayDecide: boolean;
     showsValues: boolean;
     omitted: OmittedIdentifiers;
     emailClosed: boolean;
+    lacking: LockedRestrictions;
   },
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
@@ -1273,8 +1373,12 @@ function rowView(
                       sights,
                       fields,
                       locked,
-                      blockingFields(candidate, [...fields.values()], locked)
-                        .length > 0,
+                      blockingFields(
+                        candidate,
+                        [...fields.values()],
+                        locked,
+                        lacking,
+                      ).length > 0,
                       hiddenFields,
                     )
                   : undefined,
@@ -1286,7 +1390,7 @@ function rowView(
   const labelOf = cellLabels(fields, hidden);
 
   const blocked = seesCells
-    ? blockingFields(row, [...fields.values()], locked)
+    ? blockingFields(row, [...fields.values()], locked, lacking)
     : [];
 
   const without =
@@ -1357,6 +1461,13 @@ function rowView(
 
   const planned =
     row.decision === "add_as_new" ? "new" : (row.match_planned ?? "new");
+
+  const changes =
+    seesCells && comparesMatch && !withheld
+      ? changesOf(row, sights, fields, locked, blocked.length > 0, hiddenFields)
+      : undefined;
+
+  const isOnlyRestored = isDecidedTogether(row) && changes?.length === 0;
 
   return {
     row: row.row,
@@ -1432,20 +1543,10 @@ function rowView(
     match: matchOf(row, sights),
     ...(matches && { matches }),
     fits: people > 1 ? peopleFit(people) : undefined,
-    changes:
-      seesCells && comparesMatch && !withheld
-        ? changesOf(
-            row,
-            sights,
-            fields,
-            locked,
-            blocked.length > 0,
-            hiddenFields,
-          )
-        : undefined,
+    changes: isOnlyRestored ? undefined : changes,
     decision:
       reason !== null && decision !== null && decisionId !== null
-        ? { id: decisionId, ...offered(decision) }
+        ? { id: decisionId, ...offered(decision, reason) }
         : undefined,
     choices: choices?.map((choice) => {
       const noticeIfChosen = noticeFor(choice);
@@ -1613,17 +1714,20 @@ function outcomeRow(
     showsValues,
     omitted,
     fitting,
+    restoredIn,
   }: {
     fields: KnownFields;
     seesCells: boolean;
     showsValues: boolean;
     omitted: OmittedIdentifiers;
     fitting: ReadonlyMap<number, number>;
+    restoredIn: ReadonlySet<number>;
   },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
   const reason = code === null ? null : reasonWords(code, outcome);
   const tellsCells = seesCells && showsValues;
+  const restored = restoredIn.has(row.row) ? [RESTORE_WORDS.restored] : [];
 
   const notes = [
     ...leftOutNotes(row, omitted, fitting),
@@ -1645,7 +1749,11 @@ function outcomeRow(
       };
     }
 
-    return { row: row.row, ...(reason ?? NOT_WRITTEN_WORDS), notes };
+    return {
+      row: row.row,
+      ...(reason ?? NOT_WRITTEN_WORDS),
+      notes: [...restored, ...notes],
+    };
   }
 
   const done = {
@@ -1657,10 +1765,11 @@ function outcomeRow(
   return {
     row: row.row,
     happened: done[outcome],
-    notes:
-      reason === null
-        ? notes
-        : [`${reason.happened} ${reason.nextStep}`, ...notes],
+    notes: [
+      ...restored,
+      ...(reason === null ? [] : [`${reason.happened} ${reason.nextStep}`]),
+      ...notes,
+    ],
   };
 }
 
@@ -1767,6 +1876,16 @@ export function createImportQueries({
       : { outcome: "read", isHeld: refused === undefined };
   };
 
+  const wordsForOff = (code: OutcomeCode): string => {
+    if (code === "correction_path_missing") {
+      return WAITING_WORDS.noCorrection;
+    }
+
+    return code === "switch_unreadable"
+      ? WAITING_WORDS.kindUnreadable
+      : WAITING_WORDS.kindOff;
+  };
+
   const whyWaiting = async (
     { subject: { tenantId }, client }: ImportCaller,
     { kind, actingPersonId }: ImportRecord,
@@ -1782,9 +1901,7 @@ export function createImportQueries({
     );
 
     if (!target.on) {
-      return target.code === "switch_unreadable"
-        ? WAITING_WORDS.kindUnreadable
-        : WAITING_WORDS.kindOff;
+      return wordsForOff(target.code);
     }
 
     if (await switchPause(tenantId)) {
@@ -1792,18 +1909,7 @@ export function createImportQueries({
     }
 
     if (waitsFor !== null) {
-      const { kind: running, started_at: startedAt } = waitsFor;
-
-      return running === null || startedAt === null
-        ? WAITING_WORDS.afterAnother
-        : waitingAfter(
-            {
-              person: waitsFor.started_by,
-              kind: running,
-              startedAt: new Date(startedAt),
-            },
-            timeZone,
-          );
+      return waitingFor(waitsFor, timeZone);
     }
 
     const right =
@@ -1835,19 +1941,22 @@ export function createImportQueries({
     asked: {
       readonly filing: boolean | "unfinished" | "authority_lost";
       readonly mayPrepare: boolean;
+      readonly isReversible: boolean;
     },
   ): Promise<string | undefined> => {
     if (record.status === "waiting_to_start") {
       return `${await whyWaiting(caller, record, needs, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
     }
 
-    const notice = noticeOf(
-      record,
-      asked.mayPrepare,
-      record.confirmed && asked.mayPrepare && mapping === null,
+    const { mayPrepare, isReversible } = asked;
+
+    const notice = noticeOf(record, {
+      mayPrepare,
+      isReversible,
+      rowsAreGone: record.confirmed && mayPrepare && mapping === null,
       person,
-      zone,
-    );
+      timeZone: zone,
+    });
 
     if (asked.filing === false) {
       return notice;
@@ -2053,11 +2162,20 @@ export function createImportQueries({
         : startClearing(replacing, cleared, isUpTo, replaced !== undefined);
     };
 
+    const restored =
+      visible.restored === 0 ? [] : [peopleRestored(visible.restored)];
+
     if (visible.outcome === "some") {
-      return { ...nothing, confirm: changing(IMPORT_WORDS.writeAccessible) };
+      return {
+        ...nothing,
+        confirm: changing(IMPORT_WORDS.writeAccessible),
+        confirmNote: restored[0],
+      };
     }
 
     const { new: added, updates, not_writable: left } = writable;
+
+    const notes = [...restored, ...(left === 0 ? [] : [rowsNotWritten(left)])];
 
     return added + updates === 0
       ? {
@@ -2067,7 +2185,7 @@ export function createImportQueries({
       : {
           ...nothing,
           confirm: changing(confirmWords(writable)),
-          confirmNote: left === 0 ? undefined : rowsNotWritten(left),
+          confirmNote: notes.length === 0 ? undefined : notes.join(" "),
         };
   };
 
@@ -2300,7 +2418,7 @@ export function createImportQueries({
       subject.tenantId,
     );
 
-    const { group, afterRow, reason, problem, search } = wanted;
+    const { group, afterRow, reason, problem, search, outcome } = wanted;
 
     const isWhole = [reason, problem, search].every(
       (filter) => filter === undefined,
@@ -2311,13 +2429,13 @@ export function createImportQueries({
     const readSight = async () =>
       await (sight ??= readGroupSight(review, owners, subject, wanted));
 
-    const reasoned =
-      group === "needs_decision" && isWhole && afterRow === 0
-        ? await readSight()
-        : undefined;
+    const isReasoned = isWhole && afterRow === 0 && outcome === undefined;
 
-    if (reasoned?.outcome === "refused") {
-      return reasoned;
+    const undecided =
+      isReasoned && group === "needs_decision" ? await readSight() : undefined;
+
+    if (undecided?.outcome === "refused") {
+      return undecided;
     }
 
     const listed: { readonly row: ReviewRow; readonly sights: Sights }[] = [];
@@ -2371,12 +2489,37 @@ export function createImportQueries({
 
     const notListed = isFull ? 0 : (known?.notListed ?? 0);
 
+    const isDecided =
+      isReasoned && !confirmed && (group === "fill_in" || group === "left_out");
+
+    const reasoned =
+      undecided ??
+      (isDecided && known?.visible.some(isDecidedTogether) ? known : undefined);
+
+    const together = reasoned?.visible.some(isDecidedTogether)
+      ? await readTogether(
+          async (inGroup) =>
+            inGroup === group
+              ? reasoned
+              : await readGroupSight(review, owners, subject, {
+                  importId: wanted.importId,
+                  planRevision: wanted.planRevision,
+                  group: inGroup,
+                }),
+          TOGETHER_GROUPS.filter((one) => one === group),
+        )
+      : undefined;
+
+    if (together?.outcome === "refused") {
+      return together;
+    }
+
     return {
       outcome: "found",
       confirmed,
       omittedIdentifiers,
       listed,
-      reasoned: reasoned?.visible,
+      reasoned: reasoned && { group, records: reasoned.visible, together },
       related:
         afterRow === 0
           ? (known?.visible.reduce((n, r) => n + (r.related ? r.rows : 0), 0) ??
@@ -2394,7 +2537,15 @@ export function createImportQueries({
     caller: ReviewCaller,
     found: FoundImport,
   ): Promise<Pick<ImportView, "resume"> & { readonly ask?: string }> => {
-    if (owners === undefined || remainingIn(found.import) <= 0) {
+    const hasLeft = remainingIn(found.import) > 0;
+
+    if (found.reversal_confirmed) {
+      return hasLeft || found.review_deadline !== null
+        ? { ask: IMPORT_WORDS.closedByReversal }
+        : {};
+    }
+
+    if (owners === undefined || !hasLeft) {
       return {};
     }
 
@@ -2448,11 +2599,13 @@ export function createImportQueries({
       import: { kind },
       review_deadline: deadline,
       review_ended: ended,
+      reversal_confirmed: isReversed,
     }: FoundImport,
   ) =>
     owners !== undefined &&
     deadline !== null &&
     !ended &&
+    !isReversed &&
     (
       await checkTarget(
         staffSwitchReader(client),
@@ -2681,9 +2834,12 @@ export function createImportQueries({
       return filing;
     }
 
+    const now = access?.now() ?? new Date();
+
     const results = resultOf(
       { ...found, finished_at: record.endedAt },
       found.time_zone,
+      now,
     );
 
     const manage = await decideManage(subject);
@@ -2783,6 +2939,7 @@ export function createImportQueries({
     const notice = await noticeFor(caller, named, {
       filing,
       mayPrepare: prepares,
+      isReversible: results.reversalHint !== null,
     });
 
     const peopleLink = await peopleLinkFor(caller, found);
@@ -2805,7 +2962,7 @@ export function createImportQueries({
       discard: discardOf(
         { ...found, row_count: record.discardedRows },
         found.time_zone,
-        access?.now() ?? new Date(),
+        now,
       ),
       mayDiscard:
         prepares &&
@@ -2845,8 +3002,9 @@ export function createImportQueries({
       summary: results.outcomes,
       finishedAt: results.finishedAt,
       reversalDeadline: results.reversalDeadline,
+      reversalHint: results.reversalHint,
       reviewDeadline:
-        found.review_deadline === null
+        found.review_deadline === null || found.reversal_confirmed
           ? null
           : momentIn(found.review_deadline, found.time_zone),
       reviewEnded: found.review_ended,
@@ -3436,8 +3594,13 @@ export function createImportQueries({
               hidden,
             );
 
+      const review = createReviewRecords(
+        openReview(caller.assignment),
+        subject.tenantId,
+      );
+
       const fitting = await visibleFits(
-        createReviewRecords(openReview(caller.assignment), subject.tenantId),
+        review,
         owners,
         subject,
         request.data,
@@ -3452,6 +3615,19 @@ export function createImportQueries({
 
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
+      const lockedHere = mayDecide ? locked : new Set<string>();
+
+      const lacking = await lockedRestrictions(
+        review,
+        request.data,
+        askedAbout(found.listed.map(({ row }) => row)),
+        fields,
+        lockedHere,
+      );
+
+      if ("outcome" in lacking) {
+        return lacking;
+      }
 
       const closedKinds = new Set(
         fields.flatMap(({ key, kind }) => (locked.has(key) ? [kind] : [])),
@@ -3486,11 +3662,12 @@ export function createImportQueries({
               showsValues: !hidden,
               omitted,
               emailClosed,
+              lacking,
             },
             known,
             protectedColumns,
             fitting,
-            mayDecide ? locked : new Set(),
+            lockedHere,
             hiddenOnes,
           ),
         ),
@@ -3584,6 +3761,22 @@ export function createImportQueries({
 
       const { shown, fitting } = duplicates;
 
+      const restored = await createReviewRecords(
+        openReview(caller.assignment),
+        subject.tenantId,
+      ).readRestrictions(
+        { importId, planRevision: plan?.revision ?? 0 },
+        { people: restoredPeople(listed.map(({ row }) => row)), rows: [] },
+      );
+
+      if (restored.outcome === "refused") {
+        return restored;
+      }
+
+      const restoredIn = new Set(
+        restored.people.flatMap(({ restored_in: rows }) => rows),
+      );
+
       return {
         outcome: "found",
         rows: listed.map(({ row, sights }) => {
@@ -3595,6 +3788,7 @@ export function createImportQueries({
             seesCells,
             showsValues: !hidden,
             fitting,
+            restoredIn,
           });
 
           if (duplicate === "unfinished") {
