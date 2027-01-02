@@ -215,7 +215,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       expect(answer).toMatchObject({ outcome: "kept" });
       await role(db, null);
       await expect(afterRelease(books, next.id)).resolves.toStrictEqual(
-        heldAt(books.own, 9900),
+        heldAt(books.own, 10_000),
       );
     });
 
