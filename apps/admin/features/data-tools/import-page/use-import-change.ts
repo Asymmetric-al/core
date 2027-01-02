@@ -65,6 +65,7 @@ export interface ImportChange<
   readonly onUnsaved?: (error: Error) => void;
   readonly keep?: (error: Error) => boolean;
   readonly losesNothing?: boolean;
+  readonly onEnded?: (error: Error | null) => void;
 }
 
 interface Sent<Answer extends Answered> {
@@ -255,12 +256,14 @@ export function useImportChange<Answer extends Answered = SavedAnswer>({
         onLetGo?.();
       }
     },
-    onSettled: (saved) => {
+    onSettled: (saved, error, asked) => {
       isOnItsWay.current = false;
 
       if (importId !== undefined && saved !== undefined) {
         keepSavedIn(client, importId, saved.revision);
       }
+
+      asked.onEnded?.(error);
     },
   });
 

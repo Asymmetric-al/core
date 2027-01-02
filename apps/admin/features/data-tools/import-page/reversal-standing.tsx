@@ -30,11 +30,13 @@ const countWords = ({ label, count }: ReversalAnswer["results"][number]) =>
 export const isAtWork = ({ state }: ReversalAnswer) =>
   state === "running" || state === "stopping";
 
-export const standsAs = (shown: ReversalAnswer): string => {
-  const { state, reversalId, version } = shown;
-  const standing = `${state}/${reversalId}`;
+export const runOf = ({ state, reversalId }: ReversalAnswer): string | null =>
+  state === "running" ? reversalId : null;
 
-  return isAtWork(shown) ? standing : `${standing}/${version}`;
+export const standsAs = (shown: ReversalAnswer): string => {
+  const { state, reversalId, version, stopVersion } = shown;
+
+  return `${state}/${reversalId}/${isAtWork(shown) ? stopVersion : version}`;
 };
 
 export const preparationOf = ({
@@ -153,9 +155,10 @@ export function ReversalStanding({ shown }: { shown: ReversalAnswer }) {
     );
   }
 
-  return state === "none" && !offers.prepare ? (
-    <p className="text-sm">{waiting ?? REVERSAL_WORDS.notPrepared}</p>
-  ) : null;
+  const isMissing = state === "none" && !offers.prepare;
+  const stands = waiting ?? (isMissing ? REVERSAL_WORDS.notPrepared : null);
+
+  return stands === null ? null : <p className="text-sm">{stands}</p>;
 }
 
 export function sayingOf({
@@ -181,6 +184,10 @@ export function sayingOf({
     }
 
     case "prepared": {
+      if (waiting !== null) {
+        return waiting;
+      }
+
       return counts === null
         ? ""
         : [

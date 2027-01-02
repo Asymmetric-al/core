@@ -354,7 +354,7 @@ describeRun(
 
       await expect(r.page(importId)).resolves.toMatchObject({
         state: "stopped",
-        problem: { happened: "Stopped. Ada Moss no longer has permission." },
+        problem: { happened: "Stopped. Ada Moss no longer had permission." },
       });
     });
 

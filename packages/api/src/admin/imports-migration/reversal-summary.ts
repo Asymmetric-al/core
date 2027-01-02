@@ -32,6 +32,7 @@ import {
   closedWords,
   familyWords,
   nextStepPast,
+  outcomeWords,
   reasonWords,
   REVERSAL_WORDS,
 } from "./reversal-words";
@@ -275,7 +276,7 @@ export interface ReversalView {
 }
 
 function problemOf(
-  { stored, opened, standing, viewer, barrier }: ReversalView,
+  { stored, opened, standing, viewer, barrier, mayReverse }: ReversalView,
   deadline: string | null,
 ): ReversalAnswer["problem"] {
   const resumeIt = nextStepPast(barrier, RESUME_IT, ASK_TO_RESUME);
@@ -284,6 +285,7 @@ function problemOf(
     case "closed": {
       return closedWords(standing.code, {
         barrier,
+        wasPreparing: stored?.state === "preparing",
         isWriting: opened.still_writes === true,
         deadline,
       });
@@ -306,8 +308,13 @@ function problemOf(
     }
 
     case "none":
+    case "prepared": {
+      return barrier === "import_reversal_off" && mayReverse
+        ? outcomeWords(barrier)
+        : null;
+    }
+
     case "preparing":
-    case "prepared":
     case "running":
     case "stopping":
     case "finished":
@@ -321,14 +328,24 @@ function problemOf(
   }
 }
 
-const savingIn = ({
+const ENDS_BY_ITSELF = new Map<ReversalBarrier | undefined, string>([
+  ["reversal_still_writing", REVERSAL_WORDS.stillSaving],
+  ["switch_unreadable", REVERSAL_WORDS.checksSwitch],
+]);
+
+const waitingFor = ({
   standing: { state },
   barrier,
   mayReverse,
 }: ReversalView): string | null =>
-  barrier === "reversal_still_writing" && (mayReverse || state === "closed")
-    ? REVERSAL_WORDS.stillSaving
+  mayReverse || (state !== "none" && state !== "prepared")
+    ? (ENDS_BY_ITSELF.get(barrier) ?? null)
     : null;
+
+const canStillCome = ({ standing, barrier, isConnected }: ReversalView) =>
+  isConnected &&
+  barrier !== "import_reversal_off" &&
+  (standing.state !== "closed" || canPrepareAgain(standing.code));
 
 const progressOf = (
   { examined, applied, skipped }: StoredReversal,
@@ -369,6 +386,23 @@ function resultsOf({
   );
 }
 
+function nextMomentOf(
+  { stored, opened, standing, isConnected }: ReversalView,
+  isDeadlineAhead: boolean,
+): string | null {
+  const isOver =
+    standing.state === "closed" &&
+    (standing.code === "expired" || standing.code === "window_closed");
+
+  if (stored?.state === "prepared" && !isOver) {
+    return stored.expires_at;
+  }
+
+  return isDeadlineAhead && (isConnected || standing.state !== "none")
+    ? opened.deadline
+    : null;
+}
+
 const IS_CONFIRMED: Readonly<Record<ReversalAnswer["state"], boolean>> = {
   none: false,
   preparing: false,
@@ -398,7 +432,6 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
     isConfirmed,
   );
 
-  const hint = view.isConnected ? reversalHint : null;
   const expiresAt = isPrepared ? (stored?.expires_at ?? null) : null;
 
   return {
@@ -406,9 +439,7 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
     label: secondLabelOf(standing),
     problem: problemOf(view, deadline),
     waiting:
-      run === undefined
-        ? savingIn(view)
-        : waitingWords(run.schedule, run.blocker),
+      (run && waitingWords(run.schedule, run.blocker)) ?? waitingFor(view),
     progress:
       run === undefined || counts === null
         ? null
@@ -424,8 +455,8 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
     revision: opened.revision,
     expires: expiresAt === null ? null : reversalMoment(expiresAt, timeZone),
     deadline: view.isConnected ? deadline : null,
-    hint,
-    changesAt: expiresAt ?? (hint === null ? null : opened.deadline),
+    hint: canStillCome(view) ? reversalHint : null,
+    changesAt: nextMomentOf(view, reversalHint !== null),
     counts:
       counts === null
         ? null

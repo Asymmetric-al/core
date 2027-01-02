@@ -14,6 +14,8 @@ export const REVERSAL_WORDS = {
   notPrepared: "Nobody has prepared an Import reversal for this import.",
   stillSaving:
     "This import is still saving rows. It can be reversed once they are saved.",
+  checksSwitch:
+    "We couldn't check whether import reversal is on. We'll check again.",
   items: "Itemised results",
   showItems: "Show each item",
   hideItems: "Hide items",
@@ -431,7 +433,7 @@ export interface ReversalProblem {
   readonly nextStep: string;
 }
 
-const outcomeWords = (code: OutcomeCode): ReversalProblem => ({
+export const outcomeWords = (code: OutcomeCode): ReversalProblem => ({
   happened: OUTCOMES[code].reason,
   nextStep: OUTCOMES[code].nextStep,
 });
@@ -463,10 +465,12 @@ export function closedWords(
   code: ClosedCode,
   {
     barrier,
+    wasPreparing,
     isWriting,
     deadline,
   }: {
     readonly barrier: ReversalBarrier | undefined;
+    readonly wasPreparing: boolean;
     readonly isWriting: boolean;
     readonly deadline: string | null;
   },
@@ -517,15 +521,16 @@ export function closedWords(
         barrier === "switch_unreadable"
         ? outcomeWords(barrier)
         : {
-            happened:
-              "Import reversal was switched off while we prepared this.",
+            happened: wasPreparing
+              ? "Import reversal was switched off while we prepared this."
+              : OUTCOMES.import_reversal_off.reason,
             nextStep: prepareAgain,
           };
     }
 
     case "authority_lost": {
       return {
-        happened: "The person who prepared this can't reverse imports anymore.",
+        happened: "Access was missing while we prepared this.",
         nextStep: prepareAgain,
       };
     }

@@ -16,9 +16,16 @@ interface LostChange {
   readonly isConfirm: boolean;
 }
 
-interface FailedPress {
+interface Origin {
   readonly at: string;
-  readonly error: Error;
+  readonly run: string | null;
+}
+
+export interface OwnPress extends Origin {
+  readonly id: string;
+  readonly outcome: "accepted" | "sent" | Error;
+  readonly toldAt?: string;
+  readonly hasLostButton: boolean;
 }
 
 type Access = "open" | "refused" | "signed_out";
@@ -27,7 +34,7 @@ interface OwnChanges {
   readonly savedIn: number;
   readonly lost: readonly LostChange[];
   readonly access: Access;
-  readonly press?: FailedPress | undefined;
+  readonly press?: OwnPress | undefined;
 }
 
 const NONE: OwnChanges = { savedIn: 0, lost: [], access: "open" };
@@ -59,12 +66,33 @@ export const keepSavedIn = (
   keep(client, importId, { savedIn: Math.max(savedIn, revision) });
 };
 
-export const keepPress = (
+export const startPress = (
   client: QueryClient,
   importId: string,
-  press: FailedPress | undefined,
+  origin: Origin,
+): string => {
+  const id = crypto.randomUUID();
+
+  keep(client, importId, {
+    press: { ...origin, id, outcome: "sent", hasLostButton: false },
+  });
+
+  return id;
+};
+
+export const changePress = (
+  client: QueryClient,
+  importId: string,
+  id: string,
+  changed:
+    | Partial<Pick<OwnPress, "hasLostButton" | "outcome" | "toldAt">>
+    | undefined,
 ) => {
-  keep(client, importId, { press });
+  const { press } = known(client, importId);
+
+  if (press?.id === id) {
+    keep(client, importId, { press: changed && { ...press, ...changed } });
+  }
 };
 
 const accessAfter = (ended: Error | null): Access => {
@@ -267,7 +295,7 @@ function useKnown(importId: string): OwnChanges {
   return data;
 }
 
-export const useFailedPress = (importId: string): FailedPress | undefined =>
+export const useOwnPress = (importId: string): OwnPress | undefined =>
   useKnown(importId).press;
 
 export function useOwnChanges({

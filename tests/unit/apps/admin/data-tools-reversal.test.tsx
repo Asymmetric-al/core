@@ -177,6 +177,7 @@ describe("#2589 the page of an Import reversal", () => {
     async (code, prepare) => {
       const problem = closedWords(code, {
         barrier: prepare ? undefined : "right_missing",
+        wasPreparing: true,
         isWriting: false,
         deadline: UNTIL,
       });

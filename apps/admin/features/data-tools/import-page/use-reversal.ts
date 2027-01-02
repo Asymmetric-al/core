@@ -1,10 +1,13 @@
 import type { ReversalAnswer } from "@asym/api/admin/imports-migration/reversal-answers";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import type { QueryClient } from "@tanstack/react-query";
 
 import { readReversal, reversalKey } from "./import-api";
+import { useOwnPress } from "./own-changes";
 import { askAgain, canAskAgain, isWithdrawn } from "./polling";
 import { standsAs } from "./reversal-standing";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 const POLL_MS: Partial<Record<ReversalAnswer["state"], number>> = {
   preparing: 2000,
@@ -21,7 +24,7 @@ const untilItChanges = (changesAt: string | null): number | false =>
     ? false
     : Math.min(
         LONGEST_MS,
-        Math.max(WAITING_MS, Date.parse(changesAt) - Date.now()),
+        Math.max(WAITING_MS, new Date(changesAt).getTime() - Date.now()),
       );
 
 function pollEvery(
@@ -66,11 +69,29 @@ export function useReversal(
   return { found, shown };
 }
 
-export function useFollowedReversal(importId: string, hidden: boolean) {
-  const [left, setLeft] = useState<string>();
-  const { found, shown } = useReversal(importId, hidden, true, left);
+export const readReversalAgain = async (
+  client: QueryClient,
+  importId: string,
+) => {
+  await Promise.all(
+    [false, true].map(async (hidden) => {
+      await client.invalidateQueries({
+        queryKey: reversalKey(importId, hidden),
+      });
+    }),
+  );
+};
 
-  return { found, shown, left, onAccepted: setLeft };
+export function useFollowedReversal(importId: string, hidden: boolean) {
+  const last = useOwnPress(importId);
+
+  const mayBeBehind =
+    last?.outcome === "accepted" || isUnknownOutcome(last?.outcome);
+
+  return {
+    ...useReversal(importId, hidden, true, mayBeBehind ? last?.at : undefined),
+    last,
+  };
 }
 
 export type FollowedReversal = ReturnType<typeof useFollowedReversal>;

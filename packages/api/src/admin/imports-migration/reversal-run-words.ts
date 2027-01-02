@@ -166,8 +166,8 @@ export interface ActingPerson {
 
 const lostBy = ({ isViewer, name }: ActingPerson): string =>
   isViewer
-    ? "You no longer have permission."
-    : `${name ?? "The person running this"} no longer has permission.`;
+    ? "You no longer had permission."
+    : `${name ?? "The person running this"} no longer had permission.`;
 
 export function stoppedWords(
   cause: StopCause | null,
@@ -214,7 +214,7 @@ export const RESULT_WORDS: Readonly<Record<ReversalResultCode, string>> = {
 };
 
 const STOPPED_BECAUSE = new Map([
-  ["authority_lost", "Stopped because somebody no longer has permission"],
+  ["authority_lost", "Stopped because somebody no longer had permission"],
   ["organization_suspended", "Stopped because access was suspended"],
   ["import_reversal_off", "Stopped because import reversal was switched off"],
   [
@@ -257,7 +257,9 @@ export function stepWords(
     return isAsked ? undefined : (STOPPED_BECAUSE.get(cause) ?? "Stopped");
   }
 
-  return STEP_WORDS.get(step);
+  return step === "expired" && cause === "superseded"
+    ? "The prepared page was out of date"
+    : STEP_WORDS.get(step);
 }
 
 export interface ItemStanding {

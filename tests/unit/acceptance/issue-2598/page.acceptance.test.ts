@@ -378,7 +378,7 @@ describe("#2598 the page of an import reversal that stopped or failed", () => {
     [{ cause: "asked" }, "Stopped. Items already reversed stay reversed."],
     [
       { cause: "authority_lost", acting_user: randomUUID() },
-      "Stopped. The person running this no longer has permission.",
+      "Stopped. The person running this no longer had permission.",
     ],
     [
       {
@@ -386,9 +386,9 @@ describe("#2598 the page of an import reversal that stopped or failed", () => {
         acting_user: randomUUID(),
         acting_user_name: COLLEAGUE,
       },
-      "Stopped. Jo Rivers no longer has permission.",
+      "Stopped. Jo Rivers no longer had permission.",
     ],
-    [{ cause: "authority_lost" }, "Stopped. You no longer have permission."],
+    [{ cause: "authority_lost" }, "Stopped. You no longer had permission."],
     [
       { cause: "organization_suspended" },
       "Stopped. Your ministry's access was suspended.",
@@ -443,7 +443,7 @@ describe("#2598 the page of an import reversal that stopped or failed", () => {
     await expect(w.summary()).resolves.toMatchObject({
       valuesHidden: true,
       problem: {
-        happened: "Stopped. The person running this no longer has permission.",
+        happened: "Stopped. The person running this no longer had permission.",
       },
     });
     expect(w.said.join("")).not.toContain(COLLEAGUE);
@@ -491,6 +491,21 @@ describe("#2598 the page of an import reversal that stopped or failed", () => {
       offers: { resume: false },
     });
   });
+
+  it.each(["stopped", "failed"])(
+    "goes on checking whether it is on again after it %s, as nobody could tell",
+    async (state) => {
+      w.grant("imports.view");
+      w.state.failing = "read_imports_switches";
+      w.confirmed(items, { state, cause: "repeated_failure" });
+
+      await expect(w.summary()).resolves.toMatchObject({
+        state,
+        waiting:
+          "We couldn't check whether import reversal is on. We'll check again.",
+      });
+    },
+  );
 
   it("offers no Resume as long as the correction of people isn't connected", async () => {
     const live = projectionWorld({ hasPeople: false });
@@ -663,7 +678,7 @@ describe("#2598 who did what", () => {
       ["Paused", null],
       ["Stopped the import reversal", COLLEAGUE],
       ["Resumed the import reversal", "A colleague"],
-      ["Stopped because somebody no longer has permission", null],
+      ["Stopped because somebody no longer had permission", null],
       ["Resumed the import reversal", "A former staff member"],
       ["Failed", null],
       ["Resumed the import reversal", "You"],

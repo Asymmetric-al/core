@@ -10,6 +10,7 @@ import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announ
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -24,7 +25,7 @@ import { useSight } from "./hidden-values";
 import { refusalOf } from "./import-api";
 import { Notice, Problem, TryAgain } from "./parts";
 import { ReversalItems } from "./reversal-items";
-import { canAskAgain, isWithdrawn } from "./polling";
+import { canAskAgain, isSignedOut, isWithdrawn } from "./polling";
 import { ReversalPress, useReversalPress } from "./reversal-press";
 import {
   hasNothingToReverse,
@@ -36,7 +37,7 @@ import {
   sayingOf,
 } from "./reversal-standing";
 import { PLAIN_TABLE } from "./row-values";
-import { useFollowedReversal } from "./use-reversal";
+import { readReversalAgain, useFollowedReversal } from "./use-reversal";
 import type { FollowedReversal } from "./use-reversal";
 
 import { runDetached } from "@/lib/detached";
@@ -263,12 +264,7 @@ function ReversalSection(props: SectionProps) {
   });
 
   const press = (
-    <ReversalPress
-      importId={importId}
-      shown={shown}
-      pressing={pressing}
-      message={message}
-    />
+    <ReversalPress shown={shown} pressing={pressing} message={message} />
   );
 
   const isPrepared = state === "prepared";
@@ -384,8 +380,10 @@ export function ImportReversal({
   if (
     shown.state === "none" &&
     !shown.offers.prepare &&
+    shown.problem === null &&
     shown.waiting === null &&
-    pressing.error === null
+    pressing.error === null &&
+    !pressing.isBusy
   ) {
     return null;
   }
@@ -416,13 +414,14 @@ export function ReversalAlone({
   onHidden: (() => void) | undefined;
   children: ReactNode;
 }) {
+  const client = useQueryClient();
   const followed = useFollowedReversal(importId, hidden);
   const { found, shown } = followed;
   const { refetch } = found;
 
   const readAgain = useCallback(async () => {
-    await refetch();
-  }, [refetch]);
+    await readReversalAgain(client, importId);
+  }, [client, importId]);
 
   const pressing = useReversalPress(importId, followed, readAgain);
 
@@ -435,7 +434,11 @@ export function ReversalAlone({
     return <Loading />;
   }
 
-  if (shown === undefined && !canAskAgain(found.error)) {
+  if (
+    shown === undefined &&
+    !canAskAgain(found.error) &&
+    !isSignedOut(found.error)
+  ) {
     return children;
   }
 

@@ -7,7 +7,7 @@ import { COLUMN_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { REVERSAL_WORDS } from "@asym/api/admin/imports-migration/reversal-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId } from "react";
 import type { ComponentProps, Ref } from "react";
 
 import {
@@ -16,11 +16,13 @@ import {
   resumeReversal,
   stopReversal,
 } from "./import-api";
-import { keepPress, useFailedPress } from "./own-changes";
+import { changePress, startPress } from "./own-changes";
+import type { OwnPress } from "./own-changes";
 import { Notice, Problem } from "./parts";
 import { isSignedOut, isWithdrawn } from "./polling";
-import { standsAs } from "./reversal-standing";
+import { isAtWork, runOf, standsAs } from "./reversal-standing";
 import { changeProblem, useImportChange } from "./use-import-change";
+import { readReversalAgain } from "./use-reversal";
 import type { FollowedReversal } from "./use-reversal";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -119,29 +121,57 @@ function pressOf(
     : undefined;
 }
 
+const belongsTo = (
+  { at, run, toldAt }: OwnPress,
+  shown: ReversalAnswer,
+): boolean => {
+  const isSameRun = run !== null && run === runOf(shown);
+
+  return (
+    (toldAt ?? at) === standsAs(shown) || (toldAt === undefined && isSameRun)
+  );
+};
+
 export function useReversalPress(
   importId: string,
-  { found, shown, left, onAccepted }: FollowedReversal,
+  { found, shown, last }: FollowedReversal,
   afterRefusal: () => Promise<void>,
 ) {
   const client = useQueryClient();
+  const press = shown && pressOf(importId, shown);
   const at = shown && standsAs(shown);
-  const [pressedAt, setPressedAt] = useState<string>();
-  const failed = useFailedPress(importId);
-  const isRefused = isWithdrawn(found.error) && !isSignedOut(found.error);
-  const hasMovedOn = at !== undefined && at !== failed?.at;
-  const isOver = failed !== undefined && (isRefused || hasMovedOn);
+  const id = last?.id;
+  const failure = last?.outcome instanceof Error ? last.outcome : null;
+  const isHere = last && shown ? belongsTo(last, shown) : false;
+  const hasButton = press !== undefined;
+  const isBack = last?.hasLostButton === true && hasButton;
+  const isSettled = isBack && !isUnknownOutcome(failure);
+  const isTold = isHere && !isSettled && failure !== null;
+
+  const isOver =
+    isSettled ||
+    (shown !== undefined && !isHere) ||
+    (isWithdrawn(found.error) && !isSignedOut(found.error));
 
   useEffect(() => {
-    if (isOver) {
-      keepPress(client, importId, undefined);
+    if (id === undefined) {
+      return;
     }
-  }, [client, importId, isOver]);
 
-  const { mutate, isPending } = useImportChange<undefined>({
+    if (isOver) {
+      changePress(client, importId, id, undefined);
+    } else if (isTold) {
+      changePress(client, importId, id, {
+        toldAt: at,
+        ...(!hasButton && { hasLostButton: true }),
+      });
+    }
+  }, [at, client, hasButton, id, importId, isOver, isTold]);
+
+  const { mutate } = useImportChange<undefined>({
     importId,
     onSaved: async () => {
-      await found.refetch();
+      await readReversalAgain(client, importId);
       await client.invalidateQueries({
         queryKey: ["data-tools", "imports-list"],
       });
@@ -150,23 +180,27 @@ export function useReversalPress(
   });
 
   return {
-    error: isPending || failed?.at !== at ? null : (failed?.error ?? null),
-    isBusy:
-      at !== undefined && (at === left || (isPending && at === pressedAt)),
-    send: (press: Press, from: string) => {
-      setPressedAt(from);
-      keepPress(client, importId, undefined);
+    press,
+    error: isTold ? failure : null,
+    isBusy: last !== undefined && last.at === at && failure === null,
+    send: ({ same, send }: Press, from: ReversalAnswer) => {
+      const sent = startPress(client, importId, {
+        at: standsAs(from),
+        run: runOf(from),
+      });
+
       mutate({
         refreshOnRefusal: true,
-        same: press.same,
-        keep: (error) => {
-          keepPress(client, importId, { at: from, error });
-
-          return true;
-        },
+        losesNothing: true,
+        same,
         carryOut: async (operationId) => {
-          await press.send(operationId(0));
-          onAccepted(from);
+          await send(operationId(0));
+          changePress(client, importId, sent, { outcome: "accepted" });
+        },
+        onEnded: (error) => {
+          if (error !== null) {
+            changePress(client, importId, sent, { outcome: error });
+          }
         },
       });
     },
@@ -197,20 +231,19 @@ function PressProblem({
   );
 }
 
+const saysWhy = (shown: ReversalAnswer) =>
+  shown.problem !== null || (shown.waiting !== null && !isAtWork(shown));
+
 export function ReversalPress({
-  importId,
   shown,
-  pressing: { error, isBusy, send },
+  pressing: { press, error, isBusy, send },
   message,
 }: {
-  importId: string;
   shown: ReversalAnswer;
   pressing: ReturnType<typeof useReversalPress>;
   message: Ref<HTMLDivElement>;
 }) {
   const note = useId();
-  const press = pressOf(importId, shown);
-  const at = standsAs(shown);
 
   return (
     <>
@@ -218,7 +251,7 @@ export function ReversalPress({
         <PressProblem
           ref={message}
           error={error}
-          isSaidAbove={shown.state === "closed" && press === undefined}
+          isSaidAbove={press === undefined && saysWhy(shown)}
         />
       </div>
       {press === undefined ? null : (
@@ -227,7 +260,7 @@ export function ReversalPress({
             {press.note}
           </p>
           <Button
-            key={at}
+            key={standsAs(shown)}
             type="button"
             variant={press.variant}
             size="multiline"
@@ -235,7 +268,7 @@ export function ReversalPress({
             focusableWhenDisabled
             aria-describedby={note}
             onClick={() => {
-              send(press, at);
+              send(press, shown);
             }}
           >
             {isBusy ? press.busy : press.label}

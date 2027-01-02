@@ -332,12 +332,13 @@ const REVERSAL_STRINGS: readonly string[] = [
   itemsShown(0, false),
   pageExpires("4 December 2026, 10:42 AM Indochina Time"),
   ...CLOSED_CODES.flatMap((code) =>
-    [true, false].flatMap((isWriting) =>
+    [true, false].flatMap((isSet) =>
       [null, "4 December 2026, 10:42 AM Indochina Time"].flatMap((deadline) =>
         BARRIERS.flatMap((barrier) => {
           const { happened, nextStep } = closedWords(code, {
             barrier,
-            isWriting,
+            wasPreparing: isSet,
+            isWriting: isSet,
             deadline,
           });
 
@@ -360,6 +361,9 @@ const REVERSAL_STRINGS: readonly string[] = [
     "failed",
     "finish",
   ].flatMap((step) => stepWords(step) ?? []),
+  ...["superseded", "window_closed"].flatMap(
+    (cause) => stepWords("expired", cause) ?? [],
+  ),
   ...[...STOP_CAUSES, "a later cause"].flatMap(
     (cause) => stepWords("stopped", cause) ?? [],
   ),

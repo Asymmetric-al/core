@@ -16,6 +16,7 @@ import {
   describeRun,
   readSummaries,
   runBatch,
+  startWaitingRpc,
 } from "./run-world";
 import type { RunStage, RunSuite } from "./run-world";
 import { confirmableImport } from "./turns";
@@ -184,12 +185,40 @@ describeRun(
 
     test("shows a batch as done while the next one is still to come", async () => {
       const { db, world, r } = suite;
-      const { reversalId, request } = await r.confirmed(2);
+      const { importId, reversalId, request } = await r.confirmed(2);
       await runBatch(db, world.A, request, 1);
+      const before = [{ ...DONE, dispatch_request_id: request }, DONE];
 
       await expect(jobsOf(reversalId)).resolves.toMatchObject([
         { state: "processing", last_error_code: null },
-        { ...DONE, dispatch_request_id: request },
+        ...before,
+      ]);
+
+      await r.press("stop", importId);
+
+      await expect(jobsOf(reversalId)).resolves.toMatchObject([
+        { state: "stopped", last_error_code: "stopped" },
+        ...before,
+      ]);
+    });
+
+    test("shows a run as work again once the owner of people answers again", async () => {
+      const { db, world, r } = suite;
+      const { importId, reversalId, request } = await r.confirmed();
+      const { claim, interrupt } = preparing(world, importId);
+      const held = await claim(request);
+      await interrupt(held, "owner_unavailable");
+
+      await expect(jobsOf(reversalId)).resolves.toMatchObject([
+        { state: "retrying", last_error_code: "paused" },
+        DONE,
+      ]);
+
+      await expect(
+        startWaitingRpc(db, world.A, request, held.token),
+      ).resolves.toMatchObject({ outcome: "started" });
+      await expect(jobsOf(reversalId)).resolves.toMatchObject([
+        { state: "processing", last_error_code: null },
         DONE,
       ]);
     });
