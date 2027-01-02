@@ -38,6 +38,8 @@ import { filesFrom, undoing } from "./books-files";
 import { ledgerDefinitions } from "./ledger-definitions";
 import { commitOf, graphFrom } from "./missionary-gifts-harness";
 import type { Graph } from "./missionary-gifts-harness";
+import { replacePayoutValues } from "./payout-replacements";
+import type { PayoutChange } from "./payout-replacements";
 import {
   ARRIVED,
   BACK,
@@ -156,13 +158,8 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       const committed = async ({ graph, balances, counted }: Planned) =>
         await commitOf(db, graph, { [BALANCES]: balances, [COUNTED]: counted });
 
-      const replaced = (plan: Planned, ...words: [string, string][]) => {
-        let text = JSON.stringify(plan.graph);
-
-        for (const [from, to] of words) {
-          expect(text).toContain(from);
-          text = text.replaceAll(from, to);
-        }
+      const replaced = (plan: Planned, ...changes: PayoutChange[]) => {
+        const text = replacePayoutValues(JSON.stringify(plan.graph), changes);
 
         return { ...plan, graph: withItsDigests(graphFrom(text)) };
       };
@@ -189,14 +186,26 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       it("refuses a cent that moved from one Fund's share to another's", async () => {
         const { second } = await twoParts();
         await expect(
-          committed(replaced(second, ["2000", "1999"], ["4000", "4001"])),
+          committed(
+            replaced(
+              second,
+              { fromCents: 2000, toCents: 1999 },
+              { fromCents: 4000, toCents: 4001 },
+            ),
+          ),
         ).resolves.toBe(REFUSED);
       });
 
       it("refuses a balance that says a Fund had more than it had", async () => {
         const { second } = await twoParts();
         await expect(
-          committed(replaced(second, ["5000", "5001"], ["10000", "9999"])),
+          committed(
+            replaced(
+              second,
+              { fromCents: 5000, toCents: 5001 },
+              { fromCents: 10_000, toCents: 9999 },
+            ),
+          ),
         ).resolves.toBe(REFUSED);
       });
 

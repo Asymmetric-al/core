@@ -285,7 +285,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(gapsOf(org, month(-4))).resolves.toEqual({
           outcome: "refused",
-          reason: "month_unknown",
+          reason: "before_opening",
+          openingDate: OPENS,
         });
       });
     });

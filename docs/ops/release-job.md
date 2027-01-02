@@ -4643,8 +4643,27 @@ time of the debit. For example, if an instant payout took $90 against $96.80
 due later, $6.80 is still unavailable. With $200 more available, a payout of
 $200 clears and one of $200.01 waits. The released payout records the $6.80
 as `unavailable` in cents. A list of new gifts alone still goes by its own
-movements. Undo 896 before 895. Once a payout has used the new rule, repair
-forward.
+movements.
+
+From `20270357366922`, an overdue payout can still be on its way when the
+books open. Check the bank statement against the expected day and the date in
+the books. If the provider's records leave the arrival unclear, ask support
+to compare the statement with the opening balances. When the first report
+says the payout failed, it cannot prove whether the bank received it first.
+
+The first hourly pass starts keeping a time for each pending or in-transit
+payout in `private.settlement_accounts.open_payout_reads`. Each saved page
+counts even if the pass stops or another payout fails. The time on the last
+successful request moves to `private.processor_payouts.open_read_until` when
+the payout becomes paid. No account-wide timestamp fills in a missing read.
+For standard payouts the expected bank day applies unless the first paid report
+precedes both the start of that day in UTC and the local opening. Instant
+payouts use the local opening time.
+
+From the first hourly pass that sees any pending or in-transit payout, repair
+forward. The rollback of 922 refuses to discard the saved observation, even
+before a release uses it. Also repair forward if a release has used the new
+rule. Otherwise undo 922, then 921, then 909 if you also undo the year close.
 
 From `20270357366724`, a verified balance pass or a separate retrieval of the named
 balance transaction can prove a payout's debit. The payout list may repeat

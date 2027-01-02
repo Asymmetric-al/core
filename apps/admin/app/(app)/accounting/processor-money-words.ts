@@ -120,7 +120,7 @@ export function causeInWords(
 }
 
 const OPENINGS: Record<NonNullable<PayoutInBooks["opening"]>, string> = {
-  bank: "It had arrived at your bank before your books opened, so it’s in your opening balances.",
+  bank: "Asym counts this payout in the bank balance your books opened with.",
   processor_clearing:
     "It had left and come back before your books opened, so its money is in your opening balances.",
   payout_in_transit:

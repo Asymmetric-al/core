@@ -10,7 +10,7 @@
 -- 2. Every reason has a function of its own with the same arguments and the same answer: clear,
 --    open or not_built, with a count, an amount in cents and at most 20 references that name no
 --    person. not_built keeps the month open. A later slice replaces its own function and nothing
---    here. private.close_payouts(...) comes from 20270357366891. Bank accounts follow in 20270357366895.
+--    here. private.close_payouts(...) comes from 20270357366891. Bank accounts follow in 20270357366909.
 -- 3. A gift counts from the moment Giving posted it, by its date, until a release booked it. So a
 --    gift that commits after the close is found by the next month, which asks for the month or
 --    earlier. Left out on evidence are only gifts that the opening holds, that another system
@@ -40,7 +40,7 @@
 -- 10. Both report commands also answer with the number of the last change of a month, so an
 --    open page notices a reopening.
 --
--- Not here: bank accounts, accepted exceptions and the year end (20270357366895), the record
+-- Not here: bank accounts, accepted exceptions and the year end (20270357366909), the record
 -- outside the database (16.5), late facts booked openly (3.5).
 --
 -- Locks. The order is the agreed one: the tenant, the assignment, accounting_books exclusive, the
@@ -53,7 +53,7 @@
 -- private.accounting_closes with SQLSTATE 42P07 (duplicate_table) and changes nothing. Whether
 -- the file has committed:
 -- SELECT to_regclass('private.accounting_closes') IS NOT NULL;
--- Down: rollback_20270357366894_al3702_hard_close.sql, which refuses while a hard close exists.
+-- Down: rollback_20270357366908_al3702_hard_close.sql, which refuses while a hard close exists.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

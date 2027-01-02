@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { waitFor } from "@testing-library/react";
+import { fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { EXCEPTION_NEEDS_AUTHORITY } from "../../../../../packages/api/src/admin/accounting/close-answer";
@@ -22,6 +22,7 @@ import {
   lost,
   one,
   refused,
+  reload,
   saved,
   startPage,
   type,
@@ -38,6 +39,8 @@ const WHY = "Why do you accept it?";
 
 const REASON = "The bank only corrected the wording.";
 
+const AGAIN = "I checked the rows listed above again.";
+
 const evidence = (extra: Partial<BankEvidence> = {}) =>
   json({
     state: "found",
@@ -47,6 +50,22 @@ const evidence = (extra: Partial<BankEvidence> = {}) =>
       mayAccept: true,
       ...extra,
     },
+  });
+
+const changedAgain = (sha = "d", description = "Replacement") =>
+  evidence({
+    changesSha256: sha.repeat(64),
+    found: 2,
+    items: [
+      ...EVIDENCE.items,
+      {
+        observationId: "second",
+        change: "added",
+        date: "2026-02-07",
+        amountCents: 7123,
+        description,
+      },
+    ],
   });
 
 const accepted = (
@@ -137,33 +156,109 @@ describe("AL-3702: bank evidence that changed after a month closed for good", ()
     expect(commands()).toHaveLength(0);
   });
 
-  it("keeps the reason when the evidence changed again, and sends the new change", async () => {
+  it("keeps the reason when the evidence changed again, and sends the new change once it was checked", async () => {
     const view = await written();
     answers.write = refused("stale", EVIDENCE_CHANGED_AGAIN);
-    answers.evidence = evidence({
-      changesSha256: "d".repeat(64),
-      found: 2,
-      items: [
-        ...EVIDENCE.items,
-        {
-          observationId: "second",
-          change: "added",
-          date: "2026-02-07",
-          amountCents: 7123,
-          description: "Replacement",
-        },
-      ],
-    });
+    answers.evidence = changedAgain();
     click(view, ACCEPT);
     await view.findByText(EVIDENCE_CHANGED_AGAIN);
     expect(view.getByLabelText(WHY)).toHaveProperty("value", REASON);
     expect(view.getByText(/Replacement/u).textContent).toContain("$71.23");
     answers.write = saved;
     click(view, ACCEPT);
+    await view.findByText("This can’t be saved yet");
+    expect(commands()).toHaveLength(1);
+    fireEvent.click(view.getByRole("checkbox", { name: AGAIN }));
+    click(view, ACCEPT);
     await waitFor(() => {
       expect(commands()).toHaveLength(2);
     });
     expect(lastSent().body).toMatchObject({ changesSha256: "d".repeat(64) });
+  });
+
+  it("never sends a change that arrived while the person was writing, until they checked it", async () => {
+    const view = await written();
+    expect(view.queryByRole("checkbox", { name: AGAIN })).toBeNull();
+    answers.evidence = changedAgain();
+    await reload();
+    await view.findByText(/Replacement/u);
+    click(view, ACCEPT);
+    await view.findByText("This can’t be saved yet");
+    expect(commands()).toHaveLength(0);
+    expect(
+      view.getByText(/The bank evidence changed while you were writing/u),
+    ).toBeTruthy();
+    expect(view.getByLabelText(WHY)).toHaveProperty("value", REASON);
+
+    fireEvent.click(view.getByRole("checkbox", { name: AGAIN }));
+    answers.evidence = changedAgain("e", "Third");
+    await reload();
+    await view.findByText(/Third/u);
+    expect(
+      view.getByRole("checkbox", { name: AGAIN }).getAttribute("aria-checked"),
+    ).toBe("false");
+    click(view, ACCEPT);
+    expect(commands()).toHaveLength(0);
+
+    fireEvent.click(view.getByRole("checkbox", { name: AGAIN }));
+    click(view, ACCEPT);
+    await waitFor(() => {
+      expect(commands()).toHaveLength(1);
+    });
+    expect(lastSent().body).toMatchObject({
+      changesSha256: "e".repeat(64),
+      reason: REASON,
+    });
+  });
+
+  it("asks again when the first change comes back after another one was shown", async () => {
+    const view = await written();
+    answers.evidence = changedAgain();
+    await reload();
+    await view.findByText(/Replacement/u);
+    fireEvent.click(view.getByRole("checkbox", { name: AGAIN }));
+    type(view, WHY, "The replacement is the same deposit.");
+    answers.evidence = evidence();
+    await reload();
+    await waitFor(() => {
+      expect(view.queryByText(/Replacement/u)).toBeNull();
+    });
+    click(view, ACCEPT);
+    await view.findByText("This can’t be saved yet");
+    expect(commands()).toHaveLength(0);
+    fireEvent.click(view.getByRole("checkbox", { name: AGAIN }));
+    click(view, ACCEPT);
+    await waitFor(() => {
+      expect(commands()).toHaveLength(1);
+    });
+    expect(lastSent().body).toMatchObject({ changesSha256: "c".repeat(64) });
+  });
+
+  it("starts clean after Cancel", async () => {
+    const view = await written();
+    answers.evidence = changedAgain();
+    await reload();
+    await view.findByRole("checkbox", { name: AGAIN });
+    click(view, "Cancel");
+    click(view, ACCEPT);
+    expect(view.queryByRole("checkbox", { name: AGAIN })).toBeNull();
+    type(view, WHY, REASON);
+    click(view, ACCEPT);
+    await waitFor(() => {
+      expect(commands()).toHaveLength(1);
+    });
+    expect(lastSent().body).toMatchObject({ changesSha256: "d".repeat(64) });
+  });
+
+  it("asks nothing more when a reload brings the same change", async () => {
+    const view = await written();
+    await reload();
+    expect(view.queryByRole("checkbox", { name: AGAIN })).toBeNull();
+    click(view, ACCEPT);
+    await waitFor(() => {
+      expect(commands()).toHaveLength(1);
+    });
+    expect(lastSent().body).toMatchObject({ changesSha256: "c".repeat(64) });
   });
 
   it("repeats a lost request with the same number", async () => {

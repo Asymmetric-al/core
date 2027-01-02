@@ -429,6 +429,11 @@ describe("a payout in the books, in words", () => {
       ],
     ],
     [
+      "a payout counted in the bank at the opening",
+      ["Asym counts this payout in the bank balance your books opened with."],
+      [{ opening: "bank", steps: [] }],
+    ],
+    [
       "the opening balances and what came after",
       [
         "It was on its way to your bank when your books opened, so it’s in your opening balances.",

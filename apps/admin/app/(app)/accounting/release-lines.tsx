@@ -330,9 +330,10 @@ export function PayoutEntries({
             key={entryId}
             legalEntityId={legalEntityId}
             entryId={entryId}
-            label={`${dayName(dates.happenedOn)}, ${says}`}
+            label={`${dayName(dates.accountingDate)}, ${says}`}
           >
-            {says}, <Day on={dates.happenedOn} />
+            {says}, {payout.event === "payout_arrived" ? "expected " : null}
+            <Day on={dates.happenedOn} />
             {dates.accountingDate === dates.happenedOn ? null : (
               <>
                 , in the books <Day on={dates.accountingDate} />

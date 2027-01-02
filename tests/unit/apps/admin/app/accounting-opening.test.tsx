@@ -1403,6 +1403,29 @@ describe("AL-3702: what an opening still misses", () => {
       );
     });
 
+    it("keeps the known amount when the bank date of one payout is unclear", async () => {
+      keep(COMPLETE, { chart });
+      world.review = {
+        atTheProcessor: {
+          state: "payout_arrival_unclear",
+          amount: 4700,
+          undecided: 0,
+          unclearPayouts: 1,
+        },
+      };
+      const { items, text } = await shown();
+      expect(items).toEqual([
+        "Not paid out yet$47.00No line uses 1100 Payment processor yet.",
+      ]);
+      expect(text).toContain(
+        "Asym can’t tell whether 1 payout reached your bank before your books opened.",
+      );
+      expect(text).toContain(
+        "Check the deposit date on your bank statement against your opening balances.",
+      );
+      expect(text).not.toContain("hasn’t read");
+    });
+
     it("says that it hasn’t read the provider’s records so far, and shows no amount", async () => {
       keep(COMPLETE, { chart });
       world.review = { atTheProcessor: { state: "not_read" } };

@@ -98,7 +98,7 @@ function PeriodForm({
         reason,
       })}
       onCancel={onCancel}
-      furtherQuestion={
+      renderQuestion={() =>
         hard && shown.mayOpenFully ? (
           <RadioQuestion
             id={`${id}-extent`}
