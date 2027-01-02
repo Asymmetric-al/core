@@ -28,6 +28,7 @@ import {
   WEB_STUDIO_LOADED_AT_HEADER,
   DOCUMENT_NAMES,
   EDITING_MOVED_CODE,
+  isSaveCheckedCollection,
   openSomewhereElse,
   PAGES_BUSY,
   pageVersionSave,
@@ -1530,13 +1531,15 @@ export async function lockEditorDeparture(
   const departure = departureOrder.safeParse(note).data ?? null;
   const { collection, id } = document;
 
-  if (
-    departure !== null &&
-    (collection === "pages" || collection === "navigation")
-  ) {
-    const { db } = await saveTransaction(req);
-    const target = { collection, id: String(id) } as const;
-    await lockEditingRows(db, target);
+  if (departure === null || !isSaveCheckedCollection(collection)) {
+    return departure;
+  }
+
+  const target: EditedDraft = { collection, id: String(id) };
+  const { db } = await saveTransaction(req);
+  await lockEditingRows(db, target);
+
+  if (keepsTurns(target)) {
     const lease = leaseKey(target);
 
     const { rows } = await db.execute(

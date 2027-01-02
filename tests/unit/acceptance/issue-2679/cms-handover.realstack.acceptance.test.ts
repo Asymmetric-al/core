@@ -51,7 +51,9 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
 
   const make = editedDocuments(() => s, { site, tenant });
 
-  const { locksOf, saves, seenBy, takeOver, types } = editingCalls(() => s);
+  const { leaves, locksOf, saves, seenBy, takeOver, types } = editingCalls(
+    () => s,
+  );
 
   beforeAll(async () => {
     s = await bootCmsStack();
@@ -216,6 +218,38 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
       expect(now).toMatchObject({ savedAt: shown.savedAt, state: "mine" });
       await expect(saves(ben, kind, id, now, mine)).resolves.toMatchObject({
         status: 200,
+      });
+    },
+  );
+
+  it.each(
+    KINDS.flatMap((kind) => [
+      [kind, "just before", 409, "nobody"] as const,
+      [kind, "during", 200, "mine"] as const,
+    ]),
+  )(
+    "keeps the answer to a handover of a %s document true when the other person leaves %s it",
+    async (kind, when, status, state) => {
+      const { id } = await make[kind]();
+      const tab = randomUUID();
+      const mine = randomUUID();
+      await types(ana, kind, id, tab);
+      const shown = await seenBy(ben, kind, id);
+      const leave = async () => await leaves(ana, kind, id, tab, 2);
+      const handOver = async () => await takeOver(ben, kind, id, shown, mine);
+
+      const [left, taken] = await (when === "during"
+        ? beginDuring(kind, leave, handOver)
+        : beginBefore(
+            ({ where }) => Object.keys(where ?? {}).length > 0,
+            leave,
+            handOver,
+          ));
+
+      expect(left).toMatchObject({ status: 200 });
+      expect(taken).toMatchObject({ status });
+      await expect(seenBy(ben, kind, id, mine)).resolves.toMatchObject({
+        state,
       });
     },
   );
