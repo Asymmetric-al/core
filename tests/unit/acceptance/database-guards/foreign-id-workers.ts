@@ -4404,8 +4404,8 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
 
       await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
     },
-    "public.begin_login_confirmation": setupBeginLoginConfirmation,
     "public.bring_in_held_import_row": setupBringInHeldImportRow,
+    "public.begin_login_confirmation": setupBeginLoginConfirmation,
     "public.check_correction_receipt_claim_current": async (
       db,
       organizations,
