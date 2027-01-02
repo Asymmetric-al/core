@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { AccessSubject } from "./data-tools-access";
-import { protectedAmong } from "./hold-rule";
+import { protectionAmong } from "./hold-rule";
 import type { HoldOwners } from "./hold-rule";
 import { FIRST_NAMES } from "./import-owners";
 import type {
@@ -10,8 +10,10 @@ import type {
   MatchAnswer,
   MatchReason,
   PersonFound,
+  PersonToFind,
   PersonToMatch,
   PlanQuestion,
+  RecordQuestion,
   RecordVersion,
 } from "./import-owners";
 import { openSource } from "./import-sources";
@@ -67,11 +69,15 @@ const versionOf = ({ id, revision }: RecordVersion): RecordVersion => ({
   revision,
 });
 
+type Protection = Awaited<ReturnType<typeof protectionAmong>>;
+
 const pick = (
   records: readonly RecordVersion[],
-  guarded: ReadonlySet<string>,
+  guarded: Protection,
 ): RecordVersion | undefined =>
-  records.find(({ id }) => guarded.has(id)) ?? records[0];
+  records.find(({ id }) => !guarded.isSeen(id)) ??
+  records.find(({ id }) => guarded.isProtected(id)) ??
+  records[0];
 
 const agreeingFirst = (records: readonly FoundRecord[]) => [
   ...records.filter(({ firstName }) => firstName === "agrees"),
@@ -81,7 +87,7 @@ const agreeingFirst = (records: readonly FoundRecord[]) => [
 function uncertain(
   reason: MatchReason,
   records: readonly RecordVersion[],
-  guarded: ReadonlySet<string>,
+  guarded: Protection,
 ) {
   const record = pick(records, guarded);
 
@@ -95,7 +101,7 @@ function uncertain(
 
 function byOwnerRule(
   found: PersonFound,
-  guarded: ReadonlySet<string>,
+  guarded: Protection,
   boundPeople: ReadonlySet<string>,
 ): MatchAnswer {
   if (found.found === "nobody") {
@@ -131,6 +137,36 @@ const peopleIn = ({ targets }: Bound): readonly string[] => [
   ),
 ];
 
+export async function importRevisions(
+  owners: Pick<MatchOwners, "revisionsOf">,
+  question: RecordQuestion,
+) {
+  const revisions = revisionsSchema.parse(await owners.revisionsOf(question));
+
+  if (revisions.length !== question.recordIds.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return revisions;
+}
+
+export async function findImportPeople(
+  owners: Pick<MatchOwners, "findPeople">,
+  question: PlanQuestion<PersonToFind>,
+) {
+  if (question.people.length === 0) {
+    return [];
+  }
+
+  const found = foundSchema.parse(await owners.findPeople(question));
+
+  if (found.length !== question.people.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return found;
+}
+
 async function versionsOf(
   owners: MatchOwners,
   { tenantId }: AccessSubject,
@@ -140,13 +176,7 @@ async function versionsOf(
     return new Map();
   }
 
-  const revisions = revisionsSchema.parse(
-    await owners.revisionsOf({ tenantId, recordIds }),
-  );
-
-  if (revisions.length !== recordIds.length) {
-    throw new Error("unexpected_failure");
-  }
+  const revisions = await importRevisions(owners, { tenantId, recordIds });
 
   return new Map(
     recordIds.flatMap((id, index) => {
@@ -215,20 +245,11 @@ export function createImportMatcher({
       ({ row }) => !answers.has(row) && !bound.has(row),
     );
 
-    const found =
-      others.length === 0
-        ? []
-        : foundSchema.parse(
-            await owners.findPeople({
-              actingPerson,
-              importId,
-              people: others.map(({ row, values }) => ({ row, values })),
-            }),
-          );
-
-    if (found.length !== others.length) {
-      throw new Error("unexpected_failure");
-    }
+    const found = await findImportPeople(owners, {
+      actingPerson,
+      importId,
+      people: others.map(({ row, values }) => ({ row, values })),
+    });
 
     const withOwnId = others.flatMap(({ row }, index) => {
       const person = found[index];
@@ -258,7 +279,7 @@ export function createImportMatcher({
       ),
     ];
 
-    const guarded = await protectedAmong(owners, actingPerson, [
+    const guarded = await protectionAmong(owners, actingPerson, [
       ...new Set(candidates),
     ]);
 

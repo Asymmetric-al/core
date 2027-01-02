@@ -36,9 +36,9 @@ const TRANSACTIONAL_FILES = [
   "20270357366893_al3702_payout_own_costs.sql",
   "20270357366908_al3702_hard_close.sql",
   "20270357366909_al3702_year_end_close.sql",
-  "20270357366916_al1148_support_cycle_close.sql",
-  "20270357366917_al1144_gifts_at_the_start.sql",
-  "20270357366919_al1150_field_account_integrity.sql",
+  "20270357366928_al1148_support_cycle_close.sql",
+  "20270357366929_al1144_gifts_at_the_start.sql",
+  "20270357366931_al1150_field_account_integrity.sql",
   "20270357366921_al1217_field_records.sql",
   "20270357366922_al1218_opening_manifest.sql",
   "20270357366923_al1218_opening_withdrawal.sql",
@@ -57,11 +57,17 @@ export type FieldFile = (typeof TRANSACTIONAL_FILES)[number];
 export const filesFrom = (first: FieldFile): readonly string[] =>
   TRANSACTIONAL_FILES.slice(TRANSACTIONAL_FILES.indexOf(first));
 
+export const PROTECTED_NAME_JOINERS = [
+  "20270357366915_al2671_protected_name_joiners.sql",
+  "20270357366916_al2671_legal_name_joiners.sql",
+] as const;
+
 export const DONOR_MOVE_DEPENDENTS = [
   ...TRANSACTIONAL_FILES.filter((file) =>
     file.includes("_al1806_support_address_"),
   ),
   ...filesFrom("20270357366850_al1184_expense_claims.sql"),
+  ...PROTECTED_NAME_JOINERS,
 ];
 
 export const undoing = (files: readonly string[]) =>
@@ -72,8 +78,8 @@ export const newestFirst = (...lists: readonly (readonly string[])[]) =>
 
 const VALIDATED_BY: ReadonlyMap<string, string> = new Map([
   [
-    "20270357366917_al1144_gifts_at_the_start.sql",
-    "20270357366918_al1144_validate_gift_work_reason.sql",
+    "20270357366929_al1144_gifts_at_the_start.sql",
+    "20270357366930_al1144_validate_gift_work_reason.sql",
   ],
 ]);
 

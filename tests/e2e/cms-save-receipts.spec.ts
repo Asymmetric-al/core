@@ -12,11 +12,13 @@ import {
 import { TENANTS } from "./helpers/tenant-address";
 import {
   chooseNamedOrganization,
+  createDraftPage,
   fixturePerson,
   signInAs,
   switchOrganization,
   takeFooterPlace,
   webStudioScope,
+  writeHeaders,
 } from "./helpers/web-studio";
 
 import type { Page, TestInfo } from "@playwright/test";
@@ -337,10 +339,35 @@ async function exerciseEditor(
   }
 
   const address = `${adminBaseURL}/web-studio/collections/${path}`;
-  await page.goto(`${address}/versions/${before}`);
+  await page.goto(`${address}/versions`);
+  await expect(
+    page.getByRole("heading", { name: "Page history" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Saved by you", { exact: true }).first(),
+  ).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("history-list.png") });
+  await page
+    .getByRole("link", { name: /^Compare .+, entry [0-9]+ of [0-9]+$/ })
+    .last()
+    .click();
+  await expect(page).toHaveURL(`${address}/versions/${before}`);
+  await expect(
+    page.getByRole("heading", { name: "Selected version" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Current draft" }),
+  ).toBeVisible();
+
+  await page.screenshot({
+    path: test.info().outputPath("history-compare.png"),
+  });
 
   const restore = async () => {
-    await page.getByRole("button", { name: /Restore as draft/i }).click();
+    await page.getByRole("button", { name: "Restore as a new draft" }).click();
+    await expect(page.getByRole("dialog")).toContainText(
+      "The page address stays the same",
+    );
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
   };
 
@@ -826,3 +853,100 @@ for (const recovery of ["switch", "sign-in"] as const) {
     expect(new Set(ids).size).toBe(1);
   });
 }
+
+test("@cms compares a stale draft with the original and unsaved text without writing", async ({
+  page,
+}, info) => {
+  await openForm(page, "page");
+  const original = `First title ${randomUUID()}`;
+  const id = await createDraftPage(page, adminBaseURL, original);
+  const endpoint = `${adminBaseURL}/web-studio/api/pages/${id}`;
+  const headers = await writeHeaders(page, adminBaseURL);
+
+  try {
+    await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+    const title = page.getByRole("textbox", { name: /^Title/ }).first();
+    await expect(title).toHaveValue(original);
+    await expect(
+      page.locator('[data-lexical-editor="true"]').first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Updated less than a minute ago/).first(),
+    ).toBeVisible();
+    await page.getByRole("button", { name: /more options.*document/i }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Duplicate", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("menuitem", { name: "Duplicate", exact: true })
+      .hover();
+    await page.screenshot({
+      path: info.outputPath("history-actions.png"),
+      animations: "disabled",
+    });
+    await page.keyboard.press("Escape");
+
+    const saved = await page.request.patch(`${endpoint}?draft=true`, {
+      headers,
+      data: { title: "A different saved draft" },
+    });
+
+    expect(saved.status(), await saved.text()).toBe(200);
+    const writes: string[] = [];
+
+    page.on("request", (request) => {
+      if (request.url().startsWith(endpoint) && request.method() === "PATCH") {
+        writes.push(request.url());
+      }
+    });
+
+    await title.fill("Keep my own changes");
+    const compare = page.getByRole("button", { name: "Compare changes" });
+    await expect(compare).toBeVisible();
+    await page
+      .locator('[data-lexical-editor="true"]')
+      .first()
+      .fill("More words after the conflict");
+    await compare.click();
+    const dialog = page.getByRole("dialog", { name: "Compare changes" });
+    await expect(dialog).toContainText(original);
+    await expect(dialog).toContainText("A different saved draft");
+    await expect(dialog).toContainText("Keep my own changes");
+    await expect(dialog).toContainText("More words after the conflict");
+
+    for (const width of [1440, 820, 390]) {
+      await page.setViewportSize({ width, height: 940 });
+      await page.screenshot({
+        path: info.outputPath(`history-conflict-${width}.png`),
+      });
+    }
+
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await dialog
+      .getByRole("button", { name: "Copy Your unsaved work" })
+      .click();
+    await expect(dialog.getByRole("status")).toHaveText("Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      "Keep my own changes",
+    );
+    await page.keyboard.press("Escape");
+    await expect(compare).toBeFocused();
+    await expect(title).toHaveValue("Keep my own changes");
+    expect(writes).toHaveLength(1);
+  } finally {
+    const db = new Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+
+    try {
+      await db.query("delete from cms.save_receipts where document_id=$1", [
+        id,
+      ]);
+      await db.query("delete from cms._pages_v where parent_id=$1", [id]);
+      await db.query("delete from cms.pages where id=$1", [id]);
+    } finally {
+      await db.end();
+    }
+  }
+});

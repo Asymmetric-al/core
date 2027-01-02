@@ -5,6 +5,8 @@ path that deploys production. It implements section 7.4 and 7.5 of
 [the target architecture](../audits/core-crm-cms-database-target-architecture.md)
 and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 
+The [WP11 production bootstrap proposal](production-bootstrap.md) describes a separate, disabled path for an empty candidate. It has no hosted job or authority to move the marker.
+
 **State.** Release 14 serves all three domains (28 December 2026, `40e7203b72`, run 52399606808). It follows release 12 on 17 December and release 13 on 21 December. The [implementation record](../audits/core-crm-cms-database-implementation-record.md#release-14) lists its open checks. See the [release history](#what-still-needs-a-hosted-run). Production still reads development until WP11. Its marker changed to `shared` on 28 December 2026 (run 50877000460). Use ordinary releases only. The separate [preview database rehearsal](#pull-requests-that-carry-a-migration) is active. The Vercel preview for migration pull requests remains deferred. Inngest registration is on.
 
 The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/design.md) reserves sign-in, callbacks, session cookies, dashboards and signed-in checkout for Core domains. Active organization domains can serve public pages and hand visitors to Core. Public guest giving has a separate opening gate.
@@ -689,7 +691,10 @@ file applied and not recorded, and the next run applies it again (see
    have published it again and then withdrawn it by hand for another reason,
    and the audit row then describes the earlier withdrawal. Then tell each
    organization which of its pages or menus are withdrawn now and why, so
-   they can change and publish them again.
+   they can change and publish them again. `20270357366915` adds its own
+   withdrawals to this total, although the line names only the first
+   migration. See
+   [Joining characters in protected names](#joining-characters-in-protected-names-al-2671-fr-226-20270357366915-and-20270357366916).
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
    gate (no recorded exception since WP6 part 2b dropped `cms.tenants`), the
    invalid-index gate (no index is invalid in a schema the migrations own;
@@ -912,6 +917,59 @@ cancels, re-runs or starts a workflow run. A CI run cancelled on a commit
 leaves cancelled check runs on it, and branch protection on `production` then
 refuses the release push for that commit, even though a newer run of the same
 checks is green.
+
+### The domain release check
+
+Run this by hand after the promotions. It asks, in one command, whether Core's
+own names are healthy, whether sign-in works on Core's name, and whether an
+organization-owned website serves the public and refuses sign-in (item 61 of
+issue 2877). The Release workflow does not run it.
+
+```bash
+node scripts/release/vercel-release.mjs check-domains --site-url https://<test website> --require-sign-in
+```
+
+Use a test organization's own active website name. The command refuses a Core
+name, an IP address, a local name, plain `http`, a port or a path in
+`--site-url`, and asks nothing.
+
+| Setting                                                         | Effect                                                                                                                                                                                       |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--site-path /<page>`                                           | The public page to read, with no `?` or `#`; `/` by default. While `PUBLIC_RELEASES_ENABLED` is off, `/` answers `404` on an organization's name, so name a built-in page such as `/privacy` |
+| `--require-sign-in`                                             | Stops before asking anything when the test sign-in is missing                                                                                                                                |
+| `RELEASE_CHECK_SIGN_IN_EMAIL`, `RELEASE_CHECK_SIGN_IN_PASSWORD` | A donor test account on Core's shared donor address. Pass both through the environment, never as arguments                                                                                   |
+| `VERCEL_<APP>_AUTOMATION_BYPASS_SECRET`                         | Optional. Each goes only to its own project's migration health route, which then must answer with its detail; admin's must also report Payload's database pool as `runtime`                  |
+| `RELEASE_SUPABASE_PROJECT_REF`                                  | Optional. Compared with the detail above, so the command stops before asking anything unless all three bypass values are set. Also names the project's session cookie for the website check  |
+| `RELEASE_SHA`                                                   | Optional. Every app must serve this commit, so leave it unset when the release promoted only some apps                                                                                       |
+| `CORE_SERVE_UNDER_PATHS`                                        | The release's value                                                                                                                                                                          |
+
+**What it checks**
+
+- **Health:** `/api/health` and `/api/health/migrations` on the three production names. With `CORE_SERVE_UNDER_PATHS=1`, `/admin/api/health` and `/missionary/api/health` are requested through the donor front (so the front stamps them for dashboard admission), while each project's `/api/health/migrations` stays on that project's own origin.
+- **Sign-in on Core's name:** `/login` on the donor name answers a page. With the test account it also signs in, reads the session and signs out. A sign-out that fails is a failure, because the test session may still be open. So is a sign-in whose answer is lost: the failure then says to check the test account and end its sessions.
+- **The website:** the public page answers `200` with HTML and sets no cookie, once without cookies and once with made-up session cookies. Every address in `SITE_REFUSALS` (`scripts/release/domain-release-check.mjs`) answers `404` with `no-store`, no `Location` and no cookie. The list starts with the activation proof's own (`packages/api/src/domains/website-refusals.ts`) and uses its rule. It asks:
+  - sign-in and recovery pages: `GET /login`, `/register`, `/forgot-password`;
+  - routes that set, refresh or end a session: `GET /auth/callback`, `/forgot-password/callback`, `/auth/link/release-check` (a made-up link), `/auth/hand-off` and `/api/auth/session`; `POST /api/auth/sign-in`, `/api/auth/sign-in-code`, `/api/auth/sign-in-link`, `/api/auth/registration` and `/api/auth/signout`;
+  - signed-in pages: `GET /donor-dashboard`, `/admin`, `/missionary`, `/web-studio`.
+
+  `/checkout` is not on the list: it is public while guest giving is open.
+
+It follows no redirect, gives each request 20 seconds and the whole check three
+minutes, and never repeats a request. It prints a line for each part that
+passed, then the verdict as one line of JSON, and exits `1` naming each failure.
+It prints no account, password, cookie or bypass value.
+
+Read `signIn.proof` in the verdict. `signed-in` proves a sign-in. `login-screen`
+proves only that the page answers: without the test account the command can pass
+on that alone. A release record therefore needs `--require-sign-in`,
+`RELEASE_SUPABASE_PROJECT_REF` and all three
+`VERCEL_<APP>_AUTOMATION_BYPASS_SECRET` values (which the command already
+requires once the project reference is set). With `RELEASE_SUPABASE_PROJECT_REF`
+set, the made-up cookies include the project's own
+`__Host-sb-<ref>-auth-token`, holding an expired session in the real shape;
+without it, they carry no cookie the website's Supabase client would read. Runs
+that are not release evidence can keep the project reference optional. No real
+session is sent either way; the proxy's own tests cover that.
 
 ### If the route probe stops a promotion
 
@@ -2055,7 +2113,10 @@ the rollback. Only reverse changes in effect. Use the following order.
   `20270357366638`.
 
 Roll back search without accents (`20270357366401`) last. Before it, roll back
-each of these that is in effect, in this order:
+each of these that is in effect, in this order. Step 1 stops while a worker's
+legal name keeps its joiners, so first roll back `20270357366916` and then
+`20270357366915`
+([Joining characters in protected names](#joining-characters-in-protected-names-al-2671-fr-226-20270357366915-and-20270357366916)):
 
 1. names keep their joiners (`20270357366597`);
 2. the support source search (`20270357366585`);
@@ -2102,6 +2163,61 @@ These results come from local runs (PostgreSQL 17, all migrations through
 `20270357366597`, at most two test organizations). The ten migrations rolled
 back in the order above without an error. Applied again in the opposite order,
 they left the same schema and grants as before.
+
+### Joining characters in protected names (AL-2671 FR-226: `20270357366915` and `20270357366916`)
+
+**This release can take public pages and menus offline.** Before it commits,
+`20270357366915` compares every live page and menu again with the names of
+restricted and do-not-publish workers. It withdraws the ones that hold such a
+name in a spelling the earlier check missed: with a joining character (U+200C
+or U+200D), or with a space, a hyphen or nothing in its place. Visitors get a
+404 for a withdrawn page from the next request. Nothing is published, edited or
+deleted, and a name of one word is still not withheld.
+
+1. **Before the release**, apply both files to a private copy of the target
+   database and run the query of step 2 there. Tell each organization on the
+   list what will go offline. Such a copy holds protected names: keep it as
+   restricted as the database itself, and remove it afterwards.
+2. **After the release**, read what this migration withdrew. The answer holds no
+   name, address or text.
+
+   ```sql
+   SELECT a.tenant_id, a.resource_id AS head_id, a.details->>'doc_kind' AS doc_kind,
+          a.details->>'site_id' AS site_id, h.status, h.withdrawal_cause
+     FROM public.audit_logs AS a
+     LEFT JOIN public.site_release_heads AS h
+       ON h.tenant_id = a.tenant_id AND h.id::text = a.resource_id
+    WHERE a.action = 'site_release.withdrawn_on_rescreen'
+      AND a.details->>'migration' = '20270357366915'
+    ORDER BY a.tenant_id, a.resource_id;
+   ```
+
+   A head that is `live` again needs no message. For the others, tell the
+   organization's staff that the page or menu is offline because it names a
+   protected worker. They remove the name and publish again.
+
+3. Ask each organization's staff to look at the funds that
+   `public.fund_names_to_review` lists. The migration changes no fund.
+4. Legal names saved before `20270357366916` have already lost their joining
+   characters. Staff who type such a name again put them back, and the live
+   pages are then compared again, so more of them can go offline.
+
+While `20270357366915` compares the live pages again, publishing and restricting
+a worker wait across all organizations, including those with no live page or no
+protected worker, until it commits. A publish or restriction that began earlier
+finishes first, and its result is then compared. If one holds the lock for more
+than five seconds, the migration stops and changes nothing. Start the release
+again.
+
+**Rolling back.** Run the rollback of `20270357366916`, then that of
+`20270357366915`, and do both before the rollback of any earlier migration for
+publishing, workers or names. The rollbacks of `20270357366833`,
+`20270357366810` and `20270357366597` stop while these two are in effect. Those
+of `20270357366793`, `20270357366784` and `20270357366631` do not stop: they
+replace or drop functions that `20270357366915` changed, and its own rollback
+then refuses to run. Pages that were withdrawn stay withdrawn, because putting
+one back would show a protected name. Applying `20270357366915` again compares
+the live pages again.
 
 ### Applying a migration again after a rollback
 
@@ -5111,7 +5227,9 @@ release environment to refuse `btewedpsxwsjczvmegby` (which serves as the
 disposable preview database) and `preview` to refuse `pnmlrbgjiqzzsthsoikm`
 (development, production's database until WP11). That `forbiddenRefs` line in
 `scripts/release/lib/release-environment.mjs` is the one WP11 changes when
-switching production to its own database.
+switching production to its own database. Naming a production candidate
+(`PRODUCTION_CANDIDATE_PROJECT_REF`) makes both environments refuse that
+project too, until WP11's reviewed promotion change admits it to `production`.
 
 The cms_owner login is derived from `RELEASE_DATABASE_URL` (same host,
 `cms_owner.<ref>`, `sslmode=verify-full`), so the job holds one connection

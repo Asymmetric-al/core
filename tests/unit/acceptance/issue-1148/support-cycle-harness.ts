@@ -31,7 +31,7 @@ import { tenantTables } from "../issue-2681/money-proofs-lane-harness";
 import { BOOKS_TIME_ZONE, month } from "../issue-3702/native-books-answers";
 import { addDonor } from "../issue-3702/native-books-harness";
 
-export const CLOSE_MIGRATION = "20270357366916_al1148_support_cycle_close.sql";
+export const CLOSE_MIGRATION = "20270357366928_al1148_support_cycle_close.sql";
 
 export const ZONE = BOOKS_TIME_ZONE;
 

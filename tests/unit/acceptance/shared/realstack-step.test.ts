@@ -35,6 +35,8 @@ import { SETUP_READY } from "../../helpers/local-supabase-steps";
 import {
   PROGRAM_SHARD_COUNT,
   PROGRAM_SHARDS,
+  REHEARSAL_ENDED,
+  SEED_READY,
 } from "../../helpers/migrate-jobs";
 import { loadWorkflowJobs } from "../../helpers/workflow-yaml";
 import type { WorkflowStep } from "../../helpers/workflow-yaml";
@@ -134,6 +136,96 @@ describe("realstackStepProblems (fixtures)", () => {
       ).toEqual([expect.stringMatching(/exactly one/)]);
       expect(realstackStepProblems(steps, "Verify nothing", [F2312])).toEqual([
         expect.stringMatching(/exactly one/),
+      ]);
+    });
+  });
+
+  describe("seed step after bootstrap rehearsal", () => {
+    const [fork, apply, step] = stepsWith(RUN, { if: SEED_READY });
+
+    const bootstrap: WorkflowStep = {
+      name: "Rehearse a seed-free production bootstrap and roll it back",
+      id: "bootstrap",
+      run: "node scripts/verify/production-bootstrap.mjs",
+    };
+
+    const seed: WorkflowStep = {
+      name: "Apply demo seed",
+      id: "seed",
+      run: 'psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1',
+    };
+
+    it("accepts REHEARSAL_ENDED on the seed step only right after the blocking bootstrap rehearsal", () => {
+      expect(
+        realstackStepProblems([fork, apply, seed, step], STEP, [F2312], ENV),
+      ).toEqual([]);
+      expect(
+        realstackStepProblems(
+          [fork, apply, bootstrap, { ...seed, if: REHEARSAL_ENDED }, step],
+          STEP,
+          [F2312],
+          ENV,
+        ),
+      ).toEqual([]);
+    });
+
+    it.each<[string, WorkflowStep[]]>([
+      [
+        "REHEARSAL_ENDED without a bootstrap rehearsal step",
+        [fork, apply, { ...seed, if: REHEARSAL_ENDED }, step],
+      ],
+      [
+        "an arbitrary if on the seed step",
+        [fork, apply, bootstrap, { ...seed, if: "always()" }, step],
+      ],
+      [
+        "a non-blocking bootstrap rehearsal",
+        [
+          fork,
+          apply,
+          { ...bootstrap, "continue-on-error": true },
+          { ...seed, if: REHEARSAL_ENDED },
+          step,
+        ],
+      ],
+      [
+        "a conditional bootstrap rehearsal",
+        [
+          fork,
+          apply,
+          { ...bootstrap, if: "github.event_name == 'push'" },
+          { ...seed, if: REHEARSAL_ENDED },
+          step,
+        ],
+      ],
+      [
+        "a bootstrap rehearsal running a different command",
+        [
+          fork,
+          apply,
+          { ...bootstrap, run: "echo ok" },
+          { ...seed, if: REHEARSAL_ENDED },
+          step,
+        ],
+      ],
+      [
+        "a bootstrap rehearsal placed before Apply migrations",
+        [fork, bootstrap, apply, { ...seed, if: REHEARSAL_ENDED }, step],
+      ],
+      [
+        "another step between bootstrap rehearsal and Apply demo seed",
+        [
+          fork,
+          apply,
+          bootstrap,
+          { name: "Extra step", run: "echo ok" },
+          { ...seed, if: REHEARSAL_ENDED },
+          step,
+        ],
+      ],
+    ])("rejects %s", (_label, steps) => {
+      expect(realstackStepProblems(steps, STEP, [F2312], ENV)).toEqual([
+        expect.stringMatching(/blocking demo seed/),
       ]);
     });
   });

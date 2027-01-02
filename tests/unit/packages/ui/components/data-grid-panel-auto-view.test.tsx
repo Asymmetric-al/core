@@ -24,7 +24,7 @@ const ROWS: Row[] = [
 
 let panelWidth = 1200;
 
-function Grid() {
+function Grid({ availableWidth }: { availableWidth?: number }) {
   const table = useTable({
     features: dataGridFeatures,
     data: ROWS,
@@ -38,6 +38,7 @@ function Grid() {
       recordCount={ROWS.length}
       label="Things"
       view="auto"
+      availableWidth={availableWidth}
       renderMobileRow={(row) => <p>Card {row.original.name}</p>}
     />
   );
@@ -83,5 +84,13 @@ describe("DataGridPanel auto view", () => {
     render(<Grid />);
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByText("Card First")).toBeTruthy();
+  });
+
+  it("goes by the width that the list around it has measured", () => {
+    panelWidth = 1200;
+    const { rerender } = render(<Grid availableWidth={700} />);
+    expect(screen.queryByRole("table")).toBeNull();
+    rerender(<Grid availableWidth={800} />);
+    expect(screen.getByRole("table")).toBeTruthy();
   });
 });

@@ -502,6 +502,56 @@ describe("describePageAddressChange", () => {
 });
 
 describe("ParentPagePicker", () => {
+  it.each([
+    [21, "1 more page"],
+    [30, "10 more pages"],
+  ] as const)(
+    "counts the remaining unavailable matches among %i articles",
+    (count, remaining) => {
+      const articles: SitePageSummary[] = Array.from(
+        { length: count },
+        (_, index) => ({
+          id: `article-${index}`,
+          title: `Camp ${index}`,
+          slug: `camp-${index}`,
+          family: "article",
+          parentPage: null,
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        }),
+      );
+
+      render(
+        <ParentPagePicker
+          id="parent-picker"
+          value="p-about"
+          pages={[...SAMPLE_PAGES, ...articles]}
+          subjectId="p-team"
+          onChange={vi.fn<(value: string | null) => void>()}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /About/ }));
+
+      const search = screen.getByRole("textbox", {
+        name: "Search parent pages",
+      });
+
+      fireEvent.change(search, { target: { value: "Camp" } });
+
+      const results = screen.getByRole("region", {
+        name: "Pages that can’t be chosen as a parent",
+      });
+
+      expect(within(results).getAllByRole("listitem")).toHaveLength(20);
+      expect(results.textContent).toContain(
+        `${remaining} can’t be chosen. Narrow your search to see more.`,
+      );
+      fireEvent.change(search, { target: { value: "Camp 20" } });
+      expect(results.textContent).toContain("Camp 20");
+      expect(results.textContent).not.toContain("more page");
+    },
+  );
+
   it("lets staff search, select an eligible parent, and see why ineligible matches cannot be chosen", () => {
     const onChange = vi.fn<(value: string | null) => void>();
 

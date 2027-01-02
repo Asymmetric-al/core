@@ -9,6 +9,10 @@ import {
   RELEASE_ENVIRONMENTS,
   readDatabaseCa,
 } from "../release/lib/release-environment.mjs";
+import {
+  SHARED_DEVELOPMENT_ENVIRONMENT,
+  sharedDevelopmentTarget,
+} from "../release/lib/shared-development.mjs";
 import { uuidKey } from "./lib/site-presentation-records.mjs";
 import { scrubbed } from "./lib/sweep-output.mjs";
 import { adminAppDir } from "./lib/paths.mjs";
@@ -16,11 +20,25 @@ import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const SWEEP_ROLE = "cms_runtime";
 
-export function assertSweepTarget(env = process.env) {
+export function assertSweepTarget(
+  env = process.env,
+  resolveDevelopment = sharedDevelopmentTarget,
+) {
   const environment = env.CMS_SWEEP_ENVIRONMENT ?? "";
 
-  if (!Object.hasOwn(RELEASE_ENVIRONMENTS, environment)) {
-    throw new Error("CMS_SWEEP_ENVIRONMENT must be production or preview.");
+  const shared =
+    environment === SHARED_DEVELOPMENT_ENVIRONMENT
+      ? resolveDevelopment()
+      : null;
+
+  if (shared && env.CMS_SWEEP_PROJECT_REF !== shared.projectRef) {
+    throw new Error("The shared sweep requires the development project.");
+  }
+
+  if (!shared && !Object.hasOwn(RELEASE_ENVIRONMENTS, environment)) {
+    throw new Error(
+      "CMS_SWEEP_ENVIRONMENT must be production, preview or shared-development.",
+    );
   }
 
   const databaseUrl = env.PAYLOAD_DATABASE_URI ?? "";
@@ -28,8 +46,10 @@ export function assertSweepTarget(env = process.env) {
     databaseUrl,
     projectRef: env.CMS_SWEEP_PROJECT_REF,
     role: SWEEP_ROLE,
-    forbiddenRefs: RELEASE_ENVIRONMENTS[environment].forbiddenRefs,
-    allowLoopback: env.CMS_SWEEP_ALLOW_LOOPBACK === "1",
+    forbiddenRefs:
+      shared?.policy.forbiddenRefs ??
+      RELEASE_ENVIRONMENTS[environment].forbiddenRefs,
+    allowLoopback: !shared && env.CMS_SWEEP_ALLOW_LOOPBACK === "1",
   });
   const login = decodeURIComponent(new URL(databaseUrl).username);
 

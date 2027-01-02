@@ -15,6 +15,7 @@ import ts from "typescript";
 
 const NAME = "20270357360500_al2561_review_plan.sql";
 const PLAN_JOB = `${DOMAIN}import-plan-job.ts`;
+const MATCHED_PLAN = `${DOMAIN}matched-plan.ts`;
 
 const sql = readFileSync(`supabase/migrations/${NAME}`, "utf-8");
 const rollback = readFileSync(`supabase/migrations/rollback_${NAME}`, "utf-8");
@@ -41,14 +42,15 @@ const callersOf = (name: string) =>
   modules.filter((file) => namesCalledIn(file).has(name));
 
 describe("#2561 the check of an import", () => {
-  it("is the one place that asks for a match and for the owner's validation", () => {
+  it("asks for matches in the job and validates through the shared planner", () => {
     expect(callersOf("match")).toEqual([PLAN_JOB]);
-    expect(callersOf("validate")).toEqual([PLAN_JOB]);
+    expect(namesCalledIn(PLAN_JOB)).toContain("validated");
+    expect(callersOf("validate")).toEqual([MATCHED_PLAN]);
   });
 
   it("never asks an owner to write", () => {
-    expect(sources.get(PLAN_JOB)).toContain("validate(");
-    expect([...namesCalledIn(PLAN_JOB)]).not.toContain("apply");
+    expect(namesCalledIn(PLAN_JOB)).not.toContain("apply");
+    expect(namesCalledIn(MATCHED_PLAN)).not.toContain("apply");
   });
 
   it("has no live owner and no live matcher", () => {

@@ -112,6 +112,24 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
         "Takes only p_limit and fairness-turn array p_tried (staged_gifts.id[]); scans all active organizations in turn order and cannot filter to a caller-chosen organization",
       allowedUuidOrTenantArgs: ["p_tried"],
     },
+    "public.claim_identity_obligations(text[], integer, uuid)": {
+      touches:
+        "Leases due identity cleanup across organizations or a single outstanding obligation for immediate recovery.",
+      whyCallerCannotChoose:
+        "The recovery scan takes the next due rows. An immediate attempt uses the ID returned by a closure, lock or erasure command and derives the scope and target from that row.",
+      allowedUuidOrTenantArgs: ["p_id"],
+    },
+    "public.identity_obligation_health()": {
+      touches:
+        "Counts open identity cleanup by kind and reports the oldest time and most attempts across organizations.",
+      whyCallerCannotChoose: "Takes no arguments.",
+    },
+    "public.retry_identity_stops(integer)": {
+      touches:
+        "Finds active commitments for erased donors and processes due gift stops across organizations.",
+      whyCallerCannotChoose:
+        "Takes only a batch size. The erasure and the gift identify the organization.",
+    },
     "public.claim_import_chunk(text)": {
       touches:
         "Reads tenant_guard.import_batch_anchors and claims the next due chunk across all organizations for p_phase",
@@ -837,11 +855,25 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "atomic_create_post_with_audit.missionary_id":
       "public.missionaries:profile_id",
     "bind_sign_in.user_id": "public.profiles:user_id",
+    "bring_in_held_import_row.membership_id": "staff membership",
+    "bring_in_held_import_row.operation_id": null,
     "check_cms_media_source.actor_id": "staff membership:user_id",
     "check_cms_media_source.asset_id": "website upload",
     "check_cms_media_source.assignment_id": "staff membership",
     "checkout_payment_state.intake_id": "public.donations",
     "checkout_payment_state.missionary_id": null,
+    "close_account.user_id": "staff membership:user_id",
+    "close_account.session_id": "staff session:id",
+    "issue_closure_code.code_digest": null,
+    "prove_closure_code.code_digest": null,
+    "issue_closure_code.user_id": "staff membership:user_id",
+    "issue_closure_code.session_id": "staff session:id",
+    "prove_closure_code.user_id": "staff membership:user_id",
+    "prove_closure_code.session_id": "staff session:id",
+    "finish_identity_obligation.id": "private.identity_obligations",
+    "finish_identity_obligation.lease": "private.identity_obligations:lease",
+    "identity_image_keys.id": "private.identity_obligations",
+    "identity_image_keys.lease": "private.identity_obligations:lease",
     "checkout_payment_state.user_id": "public.account_links:user_id",
     "claim_contribution_refund_attempt_locked.correction_request_id":
       "pending refund request",
@@ -865,6 +897,8 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "converge_contribution_refund_attempt_locked.attempt_id":
       "public.contribution_refund_attempts",
     "decide_eve_policy_approval.initiator_id": "operator profile:user_id",
+    "decide_import_address_holder.membership_id": "staff membership",
+    "decide_import_address_holder.operation_id": null,
     "decide_import_review_rows.membership_id": "staff membership",
     "edit_import_problem_rows.membership_id": "staff membership",
     "decide_import_review_rows.operation_id": null,
@@ -882,6 +916,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "finish_import_file_read.dispatch_request_id": "import file dispatch",
     "gift_receipt_file_fail.file_id": "public.gift_receipt_files",
     "gift_receipt_file_finish.file_id": "public.gift_receipt_files",
+    "give_up_held_review.dispatch_request_id": "held review dispatch",
     "give_up_import.dispatch_request_id": "import chunk dispatch",
     "halt_imports_kind.monitor_id": null,
     "issue_account_claim_token.claim_id": "public.account_claim_requests",
@@ -930,12 +965,16 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "pause_workflow_chunk.dispatch_request_id": "import chunk dispatch",
     "read_crm_person_revisions.record_ids": "public.donors:party_id",
     "read_held_import_rows.membership_id": "staff membership",
+    "read_held_review.dispatch_request_id": "held review dispatch",
+    "read_held_review_status.membership_id": "staff membership",
     "read_import_cell_edits.dispatch_request_id": "import chunk dispatch",
     "read_import_duplicates.membership_id": "staff membership",
     "read_import_file_job.dispatch_request_id": "import file dispatch",
     "read_import_file_values.membership_id": "staff membership",
     "read_import_job.dispatch_request_id": "import chunk dispatch",
     "read_import_option_values.membership_id": "staff membership",
+    "read_import_people.after": null,
+    "read_import_people.membership_id": "staff membership",
     "read_import_review_records.membership_id": "staff membership",
     "read_import_review_rows.membership_id": "staff membership",
     "read_waiting_import.dispatch_request_id": "import waiting dispatch",
@@ -964,12 +1003,15 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
       "public.staged_gifts:status",
     "request_waiting_import.dispatch_request_id": "import waiting dispatch",
     "selected_missionary.profile_id": "missionary profile",
+    "settle_held_review.dispatch_request_id": "held review dispatch",
     "settle_import_stop.dispatch_request_id": "import chunk dispatch",
     "signed_in_giver_starts_unnamed.missionary_id": null,
     "signed_in_giver_starts_unnamed.user_id": "public.account_links:user_id",
     "start_backfill_donor_avatar.user_id": "public.account_links:user_id",
     "start_waiting_import.dispatch_request_id": "import waiting dispatch",
     "stop_claimed_import.dispatch_request_id": "import chunk dispatch",
+    "stop_held_review.membership_id": "staff membership",
+    "stop_held_review.request_id": "held review request",
     "stop_import_file_read.dispatch_request_id": "import file dispatch",
     "stop_import_job.dispatch_request_id": "import waiting dispatch",
     "tenant_login_emails.user_ids": "public.account_links:user_id",
@@ -1402,6 +1444,19 @@ const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
       namesNoRow: "Stripe refund status payload",
       value: { status: "succeeded" },
     },
+    "bring_in_held_import_row.items": {
+      names: (organization) => [
+        {
+          row_number: 2,
+          record_id: idOf(organization, "public.donors", "party_id"),
+          prior_request_id: null,
+          changes: [{ field: "first_name", kept: false, result: "Sweep" }],
+          email_match: null,
+          household_rows: 0,
+          may_replace: false,
+        },
+      ],
+    },
     "decide_import_review_rows.rows": {
       namesNoRow: "Row review choices for the anchored import",
       value: [],
@@ -1633,6 +1688,16 @@ const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
         },
       ],
     },
+    "settle_held_review.result": {
+      namesNoRow: "What happened to the row of the anchored review",
+      value: {
+        row_number: 2,
+        outcome: "filled_in",
+        reason_code: null,
+        added_record_id: null,
+        changed: true,
+      },
+    },
     "signed_in_gift.request": { names: signedInGiftRequest },
     "signed_in_gift_for_fund.request": { names: signedInGiftRequest },
     "signed_in_gift_for_worker.request": { names: signedInGiftRequest },
@@ -1697,6 +1762,7 @@ const isTenantParameter = (parameter: Parameter) =>
 const isGuardParameter = (parameter: Parameter) =>
   isTenantParameter(parameter) ||
   [
+    "lease",
     "lease_token",
     "claim_token",
     "fencing_token",
@@ -2040,6 +2106,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
     if (
       (routine.name === "tenant_member_profiles" &&
         parameter.name === "p_after_membership_id") ||
+      (routine.name === "read_import_people" && parameter.name === "p_after") ||
       ((routine.name === "checkout_payment_state" ||
         routine.name === "signed_in_giver_starts_unnamed") &&
         parameter.name === "p_missionary_id")
@@ -2076,6 +2143,13 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
     if (
       routine.name === "settle_import_stop" &&
       parameter.name === "p_is_sure"
+    ) {
+      return false;
+    }
+
+    if (
+      routine.name === "bring_in_held_import_row" &&
+      parameter.name === "p_probe"
     ) {
       return false;
     }
@@ -2219,6 +2293,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "record_settlement_failure.class": "read_failed",
       "record_settlement_failure.object_id": "po_sweep1",
       "record_website_recheck.registration": "ok",
+      "settle_held_review.code": null,
       "stop_claimed_import.code": "authority_lost",
       "take_intake_attempt.surface": "website",
       "tenant_member_profiles.role": null,
@@ -3032,6 +3107,25 @@ export async function prepareWorkerRows(sweep: Sweep) {
     );
     organization.rows.set("import waiting dispatch", { id: waitingDispatchId });
 
+    const heldReviewId = randomUUID();
+    const heldReviewDispatchId = randomUUID();
+
+    await db.query(
+      `INSERT INTO public.workflow_dispatch_requests
+           (id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status, context)
+         VALUES ($1, $2, 'imports-migration', 'workflows/chunk.requested', 'import_review', $3, $4, 'dispatched',
+                 jsonb_build_object('planRevision', 1, 'chunk', 1, 'actorId', private.eve_actor_profile_id($5)))`,
+      [
+        heldReviewDispatchId,
+        organization.side.tenant,
+        heldReviewId,
+        `workflow-chunk/import_review/${heldReviewId}/1/1`,
+        organization.staff.user,
+      ],
+    );
+    organization.rows.set("held review request", { id: heldReviewId });
+    organization.rows.set("held review dispatch", { id: heldReviewDispatchId });
+
     const recipientAuthRows = await db.query(
       "SELECT email FROM auth.users WHERE id = $1",
       [idOf(organization, "public.profiles", "user_id")],
@@ -3447,262 +3541,297 @@ const setupSettleImportStop: WorkerRoutineSetup = async (db, organizations) => {
   }
 };
 
+const IMPORT_GUARDS = [
+  ["public.imports_migration_imports", "imports_migration_imports_guard"],
+  [
+    "public.imports_migration_imports",
+    "imports_migration_imports_status_forward_only",
+  ],
+  [
+    "public.imports_migration_mapping_versions",
+    "imports_migration_mapping_versions_no_mutate",
+  ],
+  [
+    "public.imports_migration_plan_revisions",
+    "imports_migration_plan_revisions_no_mutate",
+  ],
+  [
+    "public.imports_migration_staged_rows",
+    "imports_migration_staged_rows_fitted_no_mutate",
+  ],
+  [
+    "public.imports_migration_staged_rows",
+    "imports_migration_staged_rows_no_mutate",
+  ],
+] as const;
+
+async function withoutImportGuards(db: pg.Client, work: () => Promise<void>) {
+  for (const [table, trigger] of IMPORT_GUARDS) {
+    await db.query(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
+  }
+
+  await work();
+
+  for (const [table, trigger] of IMPORT_GUARDS) {
+    await db.query(`ALTER TABLE ${table} ENABLE ALWAYS TRIGGER ${trigger}`);
+  }
+}
+
+async function switchOnSweepImports(db: pg.Client, organization: Organization) {
+  await db.query(
+    `INSERT INTO public.imports_migration_switch_changes
+         (tenant_id, environment, target, revision, was_on, is_on, checked_gates, operator_id, retention_class)
+       VALUES (
+         $1,
+         private.imports_environment(),
+         'people_import',
+         COALESCE(
+           (SELECT max(revision)
+              FROM public.imports_migration_switch_changes
+             WHERE tenant_id = $1
+               AND environment = private.imports_environment()
+               AND target = 'people_import'),
+           0
+         ) + 1,
+         false,
+         true,
+         ARRAY['sweep'],
+         $2,
+         'run_evidence'
+       )`,
+    [organization.side.tenant, organization.operator.user],
+  );
+}
+
+async function reopenSweepImport(db: pg.Client, organization: Organization) {
+  await db.query(
+    `UPDATE public.imports_migration_imports
+        SET status = 'ready_to_review',
+            retention_class = 'import_draft',
+            revision = 1,
+            file_id = $2,
+            file_name = $3,
+            mapping_version = 1,
+            plan_revision = 1,
+            reviewed_plan_revision = 1,
+            confirmed_at = NULL,
+            confirmed_by = NULL,
+            acting_profile_id = NULL,
+            acting_assignment_id = NULL,
+            acting_needs = NULL,
+            file_sha256 = NULL,
+            plan_sha256 = NULL,
+            schema_version = NULL,
+            profile_id = NULL,
+            profile_version = NULL,
+            mapped_fields = NULL,
+            started_at = NULL,
+            writing_token = NULL,
+            handed_out_to = 0,
+            written_count = 0,
+            not_written_count = 0,
+            finished_at = NULL
+      WHERE id = $1`,
+    [
+      idOf(organization, "public.imports_migration_imports"),
+      idOf(organization, "public.imports_migration_uploads"),
+      `${organization.marker}-upload.csv`,
+    ],
+  );
+}
+
 const setupReadImportOptionValues: WorkerRoutineSetup = async (
   db,
   organizations,
 ) => {
-  await db.query(
-    `ALTER TABLE public.imports_migration_imports
-       DISABLE TRIGGER imports_migration_imports_guard,
-       DISABLE TRIGGER imports_migration_imports_status_forward_only`,
-  );
-  await db.query(
-    `ALTER TABLE public.imports_migration_mapping_versions
-       DISABLE TRIGGER imports_migration_mapping_versions_no_mutate`,
-  );
-  await db.query(
-    `ALTER TABLE public.imports_migration_plan_revisions
-       DISABLE TRIGGER imports_migration_plan_revisions_no_mutate`,
-  );
-  await db.query(
-    `ALTER TABLE public.imports_migration_staged_rows
-       DISABLE TRIGGER imports_migration_staged_rows_no_mutate`,
-  );
+  await withoutImportGuards(db, async () => {
+    for (const organization of [organizations.north, organizations.south]) {
+      const importId = idOf(organization, "public.imports_migration_imports");
 
-  for (const organization of [organizations.north, organizations.south]) {
-    const importId = idOf(organization, "public.imports_migration_imports");
-    const uploadId = idOf(organization, "public.imports_migration_uploads");
+      const planContent = JSON.stringify({
+        schemaVersion: 2,
+        rowCount: 2,
+        sourceRef: idOf(organization, "public.imports_migration_uploads"),
+        use: { fields: [{ key: "status", kind: "option" }] },
+      });
 
-    const planContent = JSON.stringify({
-      schemaVersion: 2,
-      rowCount: 2,
-      sourceRef: uploadId,
-      use: { fields: [{ key: "status", kind: "option" }] },
-    });
+      const rowContent = JSON.stringify({
+        ordinal: 2,
+        disposition: "proposed",
+        option_groups: { "1": "grp-1" },
+        file_cells: [
+          {
+            column: 1,
+            field: "status",
+            value: `${organization.marker}-option`,
+          },
+        ],
+      });
 
-    const rowContent = JSON.stringify({
-      ordinal: 2,
-      disposition: "proposed",
-      option_groups: { "1": "grp-1" },
-      file_cells: [
-        {
-          column: 1,
-          field: "status",
-          value: `${organization.marker}-option`,
-        },
-      ],
-    });
+      await reopenSweepImport(db, organization);
+      await db.query(
+        `UPDATE public.imports_migration_mapping_versions
+            SET columns = '[{"column":1,"field":"status"}]'::jsonb,
+                confirmed = true
+          WHERE tenant_id = $1
+            AND environment = private.imports_environment()
+            AND import_id = $2
+            AND version = 1`,
+        [organization.side.tenant, importId],
+      );
+      await db.query(
+        `UPDATE public.imports_migration_plan_revisions
+            SET content = $3,
+                content_sha256 = encode(
+                  pg_catalog.sha256(pg_catalog.convert_to($3, 'UTF8')),
+                  'hex'
+                )
+          WHERE tenant_id = $1
+            AND environment = private.imports_environment()
+            AND import_id = $2
+            AND revision = 1`,
+        [organization.side.tenant, importId, planContent],
+      );
+      await db.query(
+        `UPDATE public.imports_migration_staged_rows
+            SET content = $3::jsonb
+          WHERE tenant_id = $1
+            AND environment = private.imports_environment()
+            AND import_id = $2
+            AND plan_revision = 1
+            AND row_number = 2`,
+        [organization.side.tenant, importId, rowContent],
+      );
+    }
+  });
+};
 
-    await db.query(
-      `UPDATE public.imports_migration_imports
-          SET status = 'ready_to_review',
-              retention_class = 'import_draft',
-              revision = 1,
-              file_id = $2,
-              file_name = $3,
-              mapping_version = 1,
-              plan_revision = 1,
-              reviewed_plan_revision = 1,
-              confirmed_at = NULL,
-              confirmed_by = NULL,
-              acting_profile_id = NULL,
-              acting_assignment_id = NULL,
-              acting_needs = NULL,
-              file_sha256 = NULL,
-              plan_sha256 = NULL,
-              schema_version = NULL,
-              profile_id = NULL,
-              profile_version = NULL,
-              mapped_fields = NULL,
-              started_at = NULL,
-              writing_token = NULL,
-              handed_out_to = 0,
-              written_count = 0,
-              not_written_count = 0,
-              finished_at = NULL
-        WHERE id = $1`,
-      [importId, uploadId, `${organization.marker}-upload.csv`],
-    );
-    await db.query(
-      `UPDATE public.imports_migration_mapping_versions
-          SET columns = '[{"column":1,"field":"status"}]'::jsonb,
-              confirmed = true
-        WHERE tenant_id = $1
-          AND environment = private.imports_environment()
-          AND import_id = $2
-          AND version = 1`,
-      [organization.side.tenant, importId],
-    );
-    await db.query(
-      `UPDATE public.imports_migration_plan_revisions
-          SET content = $3,
-              content_sha256 = encode(
-                pg_catalog.sha256(pg_catalog.convert_to($3, 'UTF8')),
-                'hex'
-              )
-        WHERE tenant_id = $1
-          AND environment = private.imports_environment()
-          AND import_id = $2
-          AND revision = 1`,
-      [organization.side.tenant, importId, planContent],
-    );
-    await db.query(
-      `UPDATE public.imports_migration_staged_rows
-          SET content = $3::jsonb
-        WHERE tenant_id = $1
-          AND environment = private.imports_environment()
-          AND import_id = $2
-          AND plan_revision = 1
-          AND row_number = 2`,
-      [organization.side.tenant, importId, rowContent],
-    );
-  }
-
-  await db.query(
-    `ALTER TABLE public.imports_migration_staged_rows
-       ENABLE ALWAYS TRIGGER imports_migration_staged_rows_no_mutate`,
-  );
-  await db.query(
-    `ALTER TABLE public.imports_migration_plan_revisions
-       ENABLE ALWAYS TRIGGER imports_migration_plan_revisions_no_mutate`,
-  );
-  await db.query(
-    `ALTER TABLE public.imports_migration_mapping_versions
-       ENABLE ALWAYS TRIGGER imports_migration_mapping_versions_no_mutate`,
-  );
-  await db.query(
-    `ALTER TABLE public.imports_migration_imports
-       ENABLE ALWAYS TRIGGER imports_migration_imports_guard,
-       ENABLE ALWAYS TRIGGER imports_migration_imports_status_forward_only`,
-  );
+const setupDecideImportAddressHolder: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  await withoutImportGuards(db, async () => {
+    for (const organization of [organizations.north, organizations.south]) {
+      await reopenSweepImport(db, organization);
+      await switchOnSweepImports(db, organization);
+      await db.query(
+        `UPDATE public.imports_migration_staged_rows
+            SET planned = 'needs_decision',
+                reason_code = NULL,
+                decision = NULL,
+                fitted_record_ids = NULL,
+                address_key = encode(pg_catalog.sha256(pg_catalog.convert_to($2, 'UTF8')), 'hex'),
+                address_role = 'open',
+                address_revision = 1
+          WHERE import_id = $1
+            AND plan_revision = 1`,
+        [
+          idOf(organization, "public.imports_migration_imports"),
+          `${organization.marker}@example.test`,
+        ],
+      );
+    }
+  });
 };
 
 async function seedSweepHeldImports(
   db: pg.Client,
   organizations: { north: Organization; south: Organization },
   {
+    heldRow,
     finishedDaysAgo,
     switchOn,
     markDispatchArea,
-  }: { finishedDaysAgo: number; switchOn: boolean; markDispatchArea: boolean },
+  }: {
+    heldRow: number;
+    finishedDaysAgo: number;
+    switchOn: boolean;
+    markDispatchArea: boolean;
+  },
 ) {
-  await db.query(
-    `ALTER TABLE public.imports_migration_imports
-       DISABLE TRIGGER imports_migration_imports_guard,
-       DISABLE TRIGGER imports_migration_imports_status_forward_only`,
-  );
-  await db.query(
-    `ALTER TABLE public.imports_migration_staged_rows
-       DISABLE TRIGGER imports_migration_staged_rows_fitted_no_mutate,
-       DISABLE TRIGGER imports_migration_staged_rows_no_mutate`,
-  );
+  await withoutImportGuards(db, async () => {
+    for (const organization of [organizations.north, organizations.south]) {
+      const importId = idOf(organization, "public.imports_migration_imports");
+      const partyId = idOf(organization, "public.donors", "party_id");
 
-  for (const organization of [organizations.north, organizations.south]) {
-    const importId = idOf(organization, "public.imports_migration_imports");
-    const partyId = idOf(organization, "public.donors", "party_id");
+      const rowContent = JSON.stringify({
+        ordinal: heldRow,
+        disposition: "proposed",
+        cells: [
+          {
+            column: 1,
+            field: "first_name",
+            value: `${organization.marker}-held`,
+          },
+        ],
+        effects: [
+          { field: "first_name", value: `${organization.marker}-held` },
+        ],
+      });
 
-    const rowContent = JSON.stringify({
-      ordinal: 1,
-      disposition: "proposed",
-      cells: [
-        {
-          column: 1,
-          field: "first_name",
-          value: `${organization.marker}-held`,
-        },
-      ],
-    });
+      if (markDispatchArea) {
+        await db.query(
+          `UPDATE public.workflow_dispatch_requests
+              SET product_area = 'imports-migration'
+            WHERE id = $1`,
+          [idOf(organization, "import chunk dispatch")],
+        );
+      }
 
-    if (markDispatchArea) {
       await db.query(
-        `UPDATE public.workflow_dispatch_requests
-            SET product_area = 'imports-migration'
+        `UPDATE public.imports_migration_imports
+            SET status = 'needs_attention',
+                plan_revision = 1,
+                new_count = 1,
+                held_count = 1,
+                expired_count = 0,
+                reviewed_count = 0,
+                review_left_out_count = 0,
+                plan_started_at = now() - make_interval(days => ($2::integer + 1)),
+                confirmed_at = now() - make_interval(days => ($2::integer + 1)),
+                started_at = now() - make_interval(days => ($2::integer + 1)),
+                first_finished_at = now() - make_interval(days => $2::integer),
+                finished_at = now() - make_interval(days => $2::integer),
+                importing_stopped = NULL
           WHERE id = $1`,
-        [idOf(organization, "import chunk dispatch")],
+        [importId, finishedDaysAgo],
       );
-    }
-
-    await db.query(
-      `UPDATE public.imports_migration_imports
-          SET status = 'needs_attention',
-              plan_revision = 1,
-              new_count = 1,
-              held_count = 1,
-              expired_count = 0,
-              reviewed_count = 0,
-              review_left_out_count = 0,
-              plan_started_at = now() - make_interval(days => ($2::integer + 1)),
-              confirmed_at = now() - make_interval(days => ($2::integer + 1)),
-              started_at = now() - make_interval(days => ($2::integer + 1)),
-              first_finished_at = now() - make_interval(days => $2::integer),
-              finished_at = now() - make_interval(days => $2::integer),
-              importing_stopped = NULL
-        WHERE id = $1`,
-      [importId, finishedDaysAgo],
-    );
-    await db.query(
-      `UPDATE public.imports_migration_staged_rows
-          SET planned = 'held',
-              reason_code = NULL,
-              decision = NULL,
-              fitted_record_ids = NULL,
-              record_id = NULL,
-              content = $3::jsonb
-        WHERE tenant_id = $1
-          AND environment = private.imports_environment()
-          AND import_id = $2
-          AND plan_revision = 1
-          AND row_number = 1`,
-      [organization.side.tenant, importId, rowContent],
-    );
-    await db.query(
-      `INSERT INTO public.imports_migration_held_rows
-         (tenant_id, environment, import_id, plan_revision, row_number,
-          record_id, record_revision, state, prepared_by, retention_class)
-       VALUES ($1, private.imports_environment(), $2, 1, 1, $3, 'r1', 'held', $4, 'run_staging')
-       ON CONFLICT (tenant_id, environment, import_id, plan_revision, row_number)
-       DO UPDATE SET record_id = EXCLUDED.record_id, state = 'held'`,
-      [organization.side.tenant, importId, partyId, organization.staff.user],
-    );
-
-    if (switchOn) {
       await db.query(
-        `INSERT INTO public.imports_migration_switch_changes
-           (tenant_id, environment, target, revision, was_on, is_on,
-            checked_gates, operator_id, retention_class)
-         VALUES (
-           $1,
-           private.imports_environment(),
-           'people_import',
-           COALESCE(
-             (SELECT max(revision)
-                FROM public.imports_migration_switch_changes
-               WHERE tenant_id = $1
-                 AND environment = private.imports_environment()
-                 AND target = 'people_import'),
-             0
-           ) + 1,
-           false,
-           true,
-           ARRAY['sweep'],
-           $2,
-           'run_evidence'
-         )`,
-        [organization.side.tenant, organization.operator.user],
+        `UPDATE public.imports_migration_staged_rows
+            SET planned = 'held',
+                reason_code = NULL,
+                decision = NULL,
+                fitted_record_ids = NULL,
+                record_id = NULL,
+                content = $3::jsonb
+          WHERE tenant_id = $1
+            AND environment = private.imports_environment()
+            AND import_id = $2
+            AND plan_revision = 1
+            AND row_number = $4`,
+        [organization.side.tenant, importId, rowContent, heldRow],
       );
-    }
-  }
+      await db.query(
+        `INSERT INTO public.imports_migration_held_rows
+           (tenant_id, environment, import_id, plan_revision, row_number,
+            record_id, record_revision, state, prepared_by, retention_class)
+         VALUES ($1, private.imports_environment(), $2, 1, $5, $3, 'r1', 'held', $4, 'run_staging')
+         ON CONFLICT (tenant_id, environment, import_id, plan_revision, row_number)
+         DO UPDATE SET record_id = EXCLUDED.record_id, state = 'held'`,
+        [
+          organization.side.tenant,
+          importId,
+          partyId,
+          organization.staff.user,
+          heldRow,
+        ],
+      );
 
-  await db.query(
-    `ALTER TABLE public.imports_migration_staged_rows
-       ENABLE ALWAYS TRIGGER imports_migration_staged_rows_fitted_no_mutate,
-       ENABLE ALWAYS TRIGGER imports_migration_staged_rows_no_mutate`,
-  );
-  await db.query(
-    `ALTER TABLE public.imports_migration_imports
-       ENABLE ALWAYS TRIGGER imports_migration_imports_guard,
-       ENABLE ALWAYS TRIGGER imports_migration_imports_status_forward_only`,
-  );
+      if (switchOn) {
+        await switchOnSweepImports(db, organization);
+      }
+    }
+  });
 }
 
 const setupExpireHeldImportRows: WorkerRoutineSetup = async (
@@ -3710,6 +3839,7 @@ const setupExpireHeldImportRows: WorkerRoutineSetup = async (
   organizations,
 ) => {
   await seedSweepHeldImports(db, organizations, {
+    heldRow: 1,
     finishedDaysAgo: 40,
     switchOn: false,
     markDispatchArea: true,
@@ -3721,6 +3851,7 @@ const setupReadHeldImportRows: WorkerRoutineSetup = async (
   organizations,
 ) => {
   await seedSweepHeldImports(db, organizations, {
+    heldRow: 1,
     finishedDaysAgo: 1,
     switchOn: false,
     markDispatchArea: false,
@@ -3732,11 +3863,119 @@ const setupLeaveOutHeldImportRow: WorkerRoutineSetup = async (
   organizations,
 ) => {
   await seedSweepHeldImports(db, organizations, {
+    heldRow: 1,
     finishedDaysAgo: 1,
     switchOn: true,
     markDispatchArea: false,
   });
 };
+
+async function endSweepImportBatches(
+  db: pg.Client,
+  organization: Organization,
+) {
+  await db.query(
+    `UPDATE private.import_batches
+        SET state = 'committed',
+            phase = NULL
+      WHERE tenant_id = $1
+        AND state IN ('committing', 'reversing', 'paused')`,
+    [organization.side.tenant],
+  );
+}
+
+const setupBringInHeldImportRow: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  await seedSweepHeldImports(db, organizations, {
+    heldRow: 2,
+    finishedDaysAgo: 1,
+    switchOn: true,
+    markDispatchArea: false,
+  });
+  await withoutImportGuards(db, async () => {
+    await db.query("SET LOCAL session_replication_role = replica");
+
+    for (const organization of [organizations.north, organizations.south]) {
+      await endSweepImportBatches(db, organization);
+      await db.query(
+        `UPDATE public.imports_migration_imports
+            SET status = 'stopped',
+                importing_stopped = 'stopped_by_person',
+                finished_at = now()
+          WHERE tenant_id = $1
+            AND status = 'waiting_to_start'`,
+        [organization.side.tenant],
+      );
+    }
+
+    await db.query("SET LOCAL session_replication_role = origin");
+  });
+};
+
+const setupOpenHeldReview =
+  ({ isHandedOut }: { isHandedOut: boolean }): WorkerRoutineSetup =>
+  async (db, organizations) => {
+    await seedSweepHeldImports(db, organizations, {
+      heldRow: 2,
+      finishedDaysAgo: 1,
+      switchOn: true,
+      markDispatchArea: false,
+    });
+
+    for (const organization of [organizations.north, organizations.south]) {
+      const importId = idOf(organization, "public.imports_migration_imports");
+      const reviewId = idOf(organization, "held review request");
+
+      await db.query(
+        `INSERT INTO public.imports_migration_held_review_requests
+             (tenant_id, environment, operation_id, request_id, import_id, plan_revision, import_revision,
+              actor_id, profile_id, assignment_id, asked_at, rows, refused, retention_class)
+           SELECT i.tenant_id, i.environment, $3, $2, i.id, 1, i.revision, $4, private.eve_actor_profile_id($4), $5, now(),
+                  '{2}', '{}', 'run_evidence'
+             FROM public.imports_migration_imports AS i
+            WHERE i.id = $1`,
+        [
+          importId,
+          reviewId,
+          randomUUID(),
+          organization.staff.user,
+          organization.staff.assignment,
+        ],
+      );
+      await db.query(
+        `UPDATE public.imports_migration_held_rows
+            SET review_request_id = $2,
+                review_changes = '[{"field":"first_name","kept":false,"result":"Sweep"}]'::jsonb,
+                review_household_rows = 0
+          WHERE import_id = $1`,
+        [importId, reviewId],
+      );
+      await db.query(
+        `INSERT INTO public.workflow_chunk_leases
+             (tenant_id, subject_type, subject_id, plan_revision, chunk_key,
+              dispatch_request_id, fencing_token, chunk_size, status, lease_expires_at)
+           VALUES ($1, 'import_review', $2, 1, 1, $3, 1, 1, 'leased', clock_timestamp() + interval '1 hour')`,
+        [
+          organization.side.tenant,
+          reviewId,
+          idOf(organization, "held review dispatch"),
+        ],
+      );
+
+      if (isHandedOut) {
+        await db.query(
+          "UPDATE public.imports_migration_held_rows SET review_handed_out = true WHERE import_id = $1",
+          [importId],
+        );
+      }
+    }
+  };
+
+const setupWaitingHeldReview = setupOpenHeldReview({ isHandedOut: false });
+
+const setupHandedOutHeldReview = setupOpenHeldReview({ isHandedOut: true });
 
 const setupMailDeliveryRepair: WorkerRoutineSetup = async (db) => {
   await db.query("SET LOCAL session_replication_role = replica");
@@ -3813,14 +4052,7 @@ const setupStartWaitingImport: WorkerRoutineSetup = async (
 
   for (const organization of [organizations.north, organizations.south]) {
     await finishSweepRunningImport(db, organization);
-    await db.query(
-      `UPDATE private.import_batches
-          SET state = 'committed',
-              phase = NULL
-        WHERE tenant_id = $1
-          AND state IN ('committing', 'reversing', 'paused')`,
-      [organization.side.tenant],
-    );
+    await endSweepImportBatches(db, organization);
     await db.query(
       `UPDATE public.workflow_dispatch_requests
           SET lease_expires_at = NULL
@@ -3828,29 +4060,7 @@ const setupStartWaitingImport: WorkerRoutineSetup = async (
           AND id <> $2`,
       [organization.side.tenant, idOf(organization, "import waiting dispatch")],
     );
-    await db.query(
-      `INSERT INTO public.imports_migration_switch_changes
-           (tenant_id, environment, target, revision, was_on, is_on, checked_gates, operator_id, retention_class)
-         VALUES (
-           $1,
-           private.imports_environment(),
-           'people_import',
-           COALESCE(
-             (SELECT max(revision)
-                FROM public.imports_migration_switch_changes
-               WHERE tenant_id = $1
-                 AND environment = private.imports_environment()
-                 AND target = 'people_import'),
-             0
-           ) + 1,
-           false,
-           true,
-           ARRAY['sweep'],
-           $2,
-           'run_evidence'
-         )`,
-      [organization.side.tenant, organization.operator.user],
-    );
+    await switchOnSweepImports(db, organization);
   }
 
   await db.query("SET LOCAL session_replication_role = origin");
@@ -4230,6 +4440,23 @@ const setupFieldAccountGiftWork: WorkerRoutineSetup = async (
   }
 };
 
+function withClosureCode(proved: boolean): WorkerRoutineSetup {
+  return async (db, organizations) => {
+    for (const organization of [organizations.north, organizations.south]) {
+      await db.query(
+        `INSERT INTO private.closure_codes (user_id, session_id, code_digest, proved_at)
+         VALUES ($1, $2, $3, CASE WHEN $4 THEN clock_timestamp() END)`,
+        [
+          organization.staff.user,
+          idOf(organization, "staff session"),
+          Buffer.alloc(32, 3),
+          proved,
+        ],
+      );
+    }
+  };
+}
+
 const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   Object.entries({
     ...RECEIVING_CALL_SETUP,
@@ -4247,7 +4474,10 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
 
       await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
     },
+    "public.bring_in_held_import_row": setupBringInHeldImportRow,
     "public.begin_login_confirmation": setupBeginLoginConfirmation,
+    "public.prove_closure_code": withClosureCode(false),
+    "public.close_account": withClosureCode(true),
     "public.check_correction_receipt_claim_current": async (
       db,
       organizations,
@@ -4397,6 +4627,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         );
       }
     },
+    "public.decide_import_address_holder": setupDecideImportAddressHolder,
     "public.edit_import_problem_rows": setupEditImportProblemRows,
     "public.ensure_contribution_approval_sla_notifications": async (
       db,
@@ -4448,7 +4679,10 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.prepare_media_upload_token": async (db) => {
       await db.query("UPDATE public.media_assets SET status = 'uploading'");
     },
+    "public.give_up_held_review": setupWaitingHeldReview,
     "public.read_held_import_rows": setupReadHeldImportRows,
+    "public.read_held_review": setupWaitingHeldReview,
+    "public.read_held_review_status": setupWaitingHeldReview,
     "public.read_import_cell_edits": setupReadImportCellEdits,
     "public.read_import_file_values": setupReadImportFileValues,
     "public.read_import_option_values": setupReadImportOptionValues,
@@ -4485,8 +4719,10 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.request_waiting_import": setupRequestWaitingImport,
     "public.reset_unconfirmed_login": setupUnconfirmedRecipient,
     "public.reverse_import_chunk": setupReverseImportChunk,
+    "public.settle_held_review": setupHandedOutHeldReview,
     "public.settle_import_stop": setupSettleImportStop,
     "public.start_waiting_import": setupStartWaitingImport,
+    "public.stop_held_review": setupWaitingHeldReview,
     "tenant_guard.claim_eve_notification_record": async (db) => {
       await db.query(
         `UPDATE public.eve_notification_records
@@ -4541,6 +4777,8 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         await db.query("SET LOCAL session_replication_role = origin");
       }
     },
+    "tenant_guard.bring_in_held_import_row": setupBringInHeldImportRow,
+    "tenant_guard.decide_import_address_holder": setupDecideImportAddressHolder,
     "tenant_guard.edit_import_problem_rows": setupEditImportProblemRows,
     "tenant_guard.expire_held_import_rows": setupExpireHeldImportRows,
     "tenant_guard.finish_import_file_read": async (db) => {
@@ -4548,6 +4786,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         "UPDATE public.imports_migration_uploads SET state = 'clean' WHERE state = 'waiting'",
       );
     },
+    "tenant_guard.give_up_held_review": setupWaitingHeldReview,
     "tenant_guard.give_up_import": async (db, organizations) => {
       for (const organization of [organizations.north, organizations.south]) {
         await db.query(
@@ -4585,6 +4824,8 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "tenant_guard.mail_delivery_repair_anchored": setupMailDeliveryRepair,
     "tenant_guard.mail_frozen_settle_after": setupMailFrozenSettleAfter,
     "tenant_guard.read_held_import_rows": setupReadHeldImportRows,
+    "tenant_guard.read_held_review": setupWaitingHeldReview,
+    "tenant_guard.read_held_review_status": setupWaitingHeldReview,
     "tenant_guard.read_import_cell_edits": setupReadImportCellEdits,
     "tenant_guard.read_import_file_values": setupReadImportFileValues,
     "tenant_guard.read_import_option_values": setupReadImportOptionValues,
@@ -4607,10 +4848,12 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "tenant_guard.reverse_import_chunk": setupReverseImportChunk,
     "public.record_settlement_failure": setupSettlementRead,
     "tenant_guard.record_settlement_failure": setupSettlementRead,
+    "tenant_guard.settle_held_review": setupHandedOutHeldReview,
     "public.settle_due_field_account_gift": setupFieldAccountGiftWork,
     "tenant_guard.settle_due_field_account_gift": setupFieldAccountGiftWork,
     "tenant_guard.settle_import_stop": setupSettleImportStop,
     "tenant_guard.start_waiting_import": setupStartWaitingImport,
+    "tenant_guard.stop_held_review": setupWaitingHeldReview,
   }),
 );
 

@@ -70,15 +70,18 @@ const commands = {
   read_data_import_first_rows: prepare,
   record_data_import_value: prepare,
   record_data_import_columns: prepare,
+  set_data_import_column_clear: prepare,
   set_data_import_column_mode: prepare,
   request_data_import_plan: prepare,
   open_data_import_plan: prepare,
   stage_data_import_rows: prepare,
   finish_data_import_plan: prepare,
   register_imports_source_namespace: prepare,
+  decide_import_address_holder: prepare,
   decide_import_review_rows: prepare,
   read_import_file_values: prepare,
   read_import_option_values: prepare,
+  read_import_people: read,
   read_import_review_rows: read,
   read_import_review_records: read,
   read_import_duplicates: read,
@@ -91,6 +94,9 @@ const commands = {
   rename_data_import: keysOfLevel("manage"),
   read_held_import_rows: keysOfLevel("manage"),
   leave_out_held_import_row: keysOfLevel("manage"),
+  bring_in_held_import_row: keysOfLevel("manage"),
+  read_held_review_status: keysOfLevel("manage"),
+  stop_held_review: keysOfLevel("manage"),
   read_data_import: read,
   read_data_import_file: read,
   read_data_import_plan: read,
@@ -115,6 +121,9 @@ const needsEveryRight = new Set([
   "change_remembered_mapping",
   "read_held_import_rows",
   "leave_out_held_import_row",
+  "bring_in_held_import_row",
+  "read_held_review_status",
+  "stop_held_review",
 ]);
 
 const jobs = [
@@ -150,9 +159,14 @@ const MARKS =
   /people of may\.(?:csv|xlsx)|SheetFern|FirstRowFern|HeadingFern|SampleFern|cellfern/iu;
 
 const delegatedNames = new Set([
+  "decide_import_address_holder",
   "read_held_import_rows",
   "leave_out_held_import_row",
+  "bring_in_held_import_row",
+  "read_held_review_status",
+  "stop_held_review",
   "read_import_option_values",
+  "read_import_people",
   "read_import_file_values",
   "read_import_review_rows",
   "read_import_review_records",
@@ -271,7 +285,8 @@ const catalog = async (db: Client) => {
            has_function_privilege('service_role',p.oid,'execute') as worker
       from pg_proc p join pg_proc g on g.proname = p.proname
      where p.pronamespace = 'public'::regnamespace and g.pronamespace = 'tenant_guard'::regnamespace
-       and (p.proname like '%import%' or p.proname like '%remembered_mapping%')
+       and (p.proname like '%import%' or p.proname like '%remembered_mapping%'
+            or p.proname in ('read_held_review_status','stop_held_review'))
        and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
        and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
            'read_import_batch','resume_import','reverse_import','start_import_dry_run','create_imported_person',
@@ -427,6 +442,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_source_system: "sitestacker",
         p_installation: "Main-01",
         p_mode: "live",
+        "set_data_import_column_clear.p_action": "take_back",
         "set_data_import_column_mode.p_mode": "ignore",
         p_review_on: dayFromNow(90),
         p_reason: "litigation",

@@ -13,7 +13,11 @@ import { Textarea } from "./textarea";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 import { inputGroupInputStyles } from "../../lib/input-styles";
 
-function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
+function InputGroup({
+  className,
+  touchSize,
+  ...props
+}: React.ComponentProps<"div"> & { touchSize?: "comfortable" }) {
   return (
     <div
       data-slot="input-group"
@@ -21,6 +25,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
       className={cn(
         "group/input-group relative flex w-full items-center rounded-md border border-input shadow-xs transition-[color,box-shadow] outline-none dark:bg-input/30",
         "h-9 min-w-0 has-[>textarea]:h-auto",
+        touchSize === "comfortable" && "h-11 [&>input]:h-11",
 
         // Variants based on alignment.
         "has-[>[data-align=inline-start]]:[&>input]:pl-2",

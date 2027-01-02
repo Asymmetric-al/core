@@ -20,6 +20,7 @@ import {
   answer,
   button,
   importWith,
+  mountReview,
   NO_OUTCOMES,
   openReview,
   pass,
@@ -41,6 +42,10 @@ const NOT_LOADED = `${HELD_REVIEW_WORDS.notLoaded}${PAGE_WORDS.tryAgain}`;
 
 const held = (row: number): HeldRow => ({
   row,
+  choices: ["leave_out"],
+  changes: [],
+  notes: [],
+  replaces: 0,
   cells: [
     { column: 1, label: "First name", value: `File ${row}` },
     { column: 2, label: "City", value: "Cebu" },
@@ -53,6 +58,35 @@ const held = (row: number): HeldRow => ({
     ],
   },
 });
+
+const eligible = (row: number, token = "a"): HeldRow => ({
+  ...held(row),
+  choices: ["bring_in", "leave_out"],
+  previewId: token.repeat(64),
+  changes: [
+    {
+      label: "City",
+      now: null,
+      inYourFile: "Cebu",
+      result: "Cebu",
+      note: null,
+    },
+  ],
+  notes: [`Note for row ${row}`],
+  replaces: row === 9 ? 2 : 0,
+});
+
+const choose = (row: number) =>
+  screen.getByRole("checkbox", { name: `Bring in row ${row} for this person` });
+
+const workId = "45f62639-4bfa-4dd3-bce1-83b6f9a93768";
+const openRow = { row: 5, state: "open", says: "Bringing in row 5…" } as const;
+
+const storedRow = {
+  row: 5,
+  state: "stored",
+  says: "Row 5 is brought in.",
+} as const;
 
 const listOf = (
   rows: readonly HeldRow[],
@@ -158,6 +192,369 @@ describe("#2579 the held rows a person can review", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it.each([true, false])(
+    "shows the changes and sends only checked rows with their previews (narrow %s)",
+    async (small) => {
+      narrow = small;
+      holding(server, eligible(5), held(7), eligible(9, "b"));
+      server.on("POST held-rows", () => {
+        server.shows(
+          finished(3, 0, { ownReviews: [openRow], stopReviewId: workId }),
+        );
+        server.on("GET held-rows", () =>
+          answer(
+            listOf([
+              { ...held(5), open: "own", choices: [] },
+              held(7),
+              eligible(9, "b"),
+            ]),
+          ),
+        );
+
+        return answer({ ...saved(7), refused: [9] });
+      });
+      await openReview(server);
+      expect(screen.getByText("Note for row 5")).toBeTruthy();
+      expect(screen.getAllByText("Result:")).toHaveLength(2);
+      expect(screen.getAllByText("Now:")).toHaveLength(2);
+      expect(screen.queryAllByRole("table")).toHaveLength(small ? 0 : 1);
+      expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+      expect(choose(5).getAttribute("aria-checked")).toBe("false");
+      await press(choose(9));
+      await press(choose(5));
+      expect(screen.getByText(/replace 2 existing values/i)).toBeTruthy();
+      await press(button("Bring in 2 rows"));
+      const [asked] = server.askedFor("POST held-rows");
+      const { operationId, ...sent } = asked?.sent ?? {};
+      expect(operationId).toBeTypeOf("string");
+      expect(sent).toEqual({
+        planRevision: 2,
+        choice: "bring_in",
+        items: [
+          { row: 5, previewId: "a".repeat(64) },
+          { row: 9, previewId: "b".repeat(64) },
+        ],
+      });
+      expect(screen.getByText(/Row 9 .*replace/i)).toBeTruthy();
+      expect(screen.getByText(/You can leave this page/u)).toBeTruthy();
+      expect(screen.queryByText(storedRow.says)).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Leave out row 5" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Bring in 1 row" }),
+      ).toBeNull();
+    },
+  );
+
+  describe("when some of the chosen rows can't be brought in after the page was left", () => {
+    const wentOn = () =>
+      screen.queryByRole("button", { name: PAGE_WORDS.goOn });
+
+    const bringsIn = async (refused: number[]) => {
+      const reply = Promise.withResolvers<null>();
+      holding(server, eligible(5), eligible(9, "b"));
+      server.on("POST held-rows", async () => {
+        await reply.promise;
+        server.shows(finished(2, 0, { ownReviews: [openRow] }));
+
+        return answer({ ...saved(7), refused });
+      });
+      const visit = await openReview(server);
+      await press(choose(5));
+      await press(choose(9));
+      await press(button("Bring in 2 rows"));
+
+      return {
+        visit,
+        finish: async () => {
+          reply.resolve(null);
+          await pass();
+        },
+      };
+    };
+
+    it("says on a page opened again that the change may not be saved", async () => {
+      const { finish } = await bringsIn([9]);
+      cleanup();
+      await mountReview(server);
+      expect(wentOn()).toBeNull();
+      await finish();
+
+      expect(wentOn()).not.toBeNull();
+    });
+
+    it("says it on its own page when that comes back", async () => {
+      const { visit, finish } = await bringsIn([9]);
+      await visit.turn("hidden");
+      await finish();
+      await visit.turn("visible");
+
+      expect(wentOn()).not.toBeNull();
+    });
+
+    it("says nothing when every row is brought in", async () => {
+      const { finish } = await bringsIn([]);
+      cleanup();
+      await mountReview(server);
+      await finish();
+
+      expect(wentOn()).toBeNull();
+    });
+
+    it("says it among the held rows, and only there, while the page is open", async () => {
+      const { finish } = await bringsIn([9]);
+      await finish();
+
+      expect(notices()).toEqual([
+        "Row 9 is still held. Ask someone who may replace values to bring it in.",
+      ]);
+      expect(wentOn()).toBeNull();
+    });
+  });
+
+  it("reuses the operation after a lost answer and drops a choice when the preview changes", async () => {
+    holding(server, eligible(5));
+    server.on("POST held-rows", async () => {
+      await Promise.reject(new TypeError("offline"));
+
+      return answer(saved());
+    });
+    await openReview(server);
+    await press(choose(5));
+    await press(button("Bring in 1 row"));
+    await pass(10_000);
+    expect(document.activeElement).toBe(button("Bring in 1 row"));
+    const attempts = server.askedFor("POST held-rows");
+    expect(attempts.length).toBeGreaterThan(1);
+    expect(new Set(attempts.map(({ sent }) => JSON.stringify(sent))).size).toBe(
+      1,
+    );
+    server.on("GET held-rows", () => answer(listOf([eligible(5, "c")])));
+    await readAgain();
+    expect(choose(5).getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Bring in 1 row" })).toBeNull();
+    server.on("POST held-rows", () => answer({ ...saved(), refused: [] }));
+    await press(choose(5));
+    await press(button("Bring in 1 row"));
+    expect(server.askedFor("POST held-rows").at(-1)?.sent.operationId).not.toBe(
+      attempts[0]?.sent.operationId,
+    );
+  });
+
+  it("reads the page again and forgets a closed field after a refused choice", async () => {
+    holding(server, eligible(5), eligible(9));
+    server.on("POST held-rows", () => {
+      server.on("GET held-rows", () => answer(listOf([eligible(9)])));
+
+      return refuse("held_row_has_closed_column");
+    });
+    await openReview(server);
+    await press(choose(5));
+    const before = server.asked.length;
+    await press(button("Bring in 1 row"));
+
+    expect(server.asked.slice(before).map(({ address }) => address)).toEqual([
+      "POST held-rows",
+      "GET",
+      "GET held-rows",
+    ]);
+    expect(notices()).toEqual([message("held_row_has_closed_column")]);
+    expect(remembered()).not.toMatch(/Person 5|File 5|Note for row 5/);
+    expect(screen.queryByRole("button", { name: "Bring in 1 row" })).toBeNull();
+    expect(choose(9).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("refreshes the review after a refused Stop and clears previous progress", async () => {
+    holding(server, { ...held(5), open: "own", choices: [] });
+    server.shows(
+      finished(1, 0, { ownReviews: [openRow], stopReviewId: workId }),
+    );
+    server.on("POST held-rows", () => {
+      server.shows(finished(1, 0));
+      server.on("GET held-rows", () => answer(listOf([])));
+
+      return refuse("held_row_cannot_be_used");
+    });
+    await openReview(server);
+    await press(button("Stop bringing in rows"));
+
+    expect(screen.queryByText(openRow.says)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Stop bringing in rows" }),
+    ).toBeNull();
+    expect(notices()).toEqual([message("held_row_cannot_be_used")]);
+    expect(remembered()).not.toContain("Person 5");
+  });
+
+  it("polls past the deadline, says each result once and stops on the same import revision", async () => {
+    server.shows(
+      finished(1, 0, {
+        reviewsHeld: undefined,
+        reviewEnded: true,
+        ownReviews: [openRow],
+        stopReviewId: workId,
+      }),
+    );
+    await openReview(server);
+    expect(screen.getByText(openRow.says)).toBeTruthy();
+    const reads = server.askedFor("GET").length;
+    server.on("GET", () => {
+      server.shows(
+        finished(0, 0, {
+          ownReviews: [storedRow],
+          outcomes: { ...NO_OUTCOMES, written: 2, filledIn: 1, inReview: 1 },
+        }),
+      );
+
+      return answer(
+        finished(1, 0, {
+          reviewsHeld: undefined,
+          reviewEnded: true,
+          ownReviews: [storedRow],
+        }),
+      );
+    });
+    await pass(2100);
+    expect(
+      within(
+        screen.getByRole("region", { name: HELD_REVIEW_WORDS.title }),
+      ).getByText(storedRow.says),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Filled in" })).toBeTruthy();
+    expect(server.askedFor("GET")).toHaveLength(reads + 2);
+    await pass(6000);
+    expect(server.askedFor("GET")).toHaveLength(reads + 2);
+    await readAgain();
+    expect(
+      server.messages.filter((line) => line.includes(storedRow.says)),
+    ).toHaveLength(1);
+  });
+
+  it("rereads the list if the first progress after submission already says the row is saved", async () => {
+    holding(server, eligible(5), held(9));
+    server.on("POST held-rows", () => {
+      server.shows(finished(1, 0, { ownReviews: [storedRow] }));
+      server.on("GET held-rows", () => {
+        server.on("GET held-rows", () => answer(listOf([held(9)])));
+
+        return answer(
+          listOf([{ ...held(5), open: "own", choices: [] }, held(9)]),
+        );
+      });
+
+      return answer({ ...saved(), refused: [] });
+    });
+    await openReview(server);
+    await press(choose(5));
+    await press(button("Bring in 1 row"));
+
+    expect(screen.queryByText(openRow.says)).toBeNull();
+    expect(screen.getByText(storedRow.says)).toBeTruthy();
+    expect(remembered()).not.toContain("Person 5");
+    expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
+  });
+
+  it("announces each returned attempt once even with the same reason before the first poll", async () => {
+    const says = "Row 5 is still held. We couldn't use this row.";
+
+    holding(server, eligible(5));
+    server.shows(
+      finished(1, 0, { ownReviews: [{ row: 5, state: "came_back", says }] }),
+    );
+    server.on("POST held-rows", () => {
+      server.on("GET held-rows", () => {
+        server.on("GET held-rows", () => answer(listOf([eligible(5, "b")])));
+
+        return answer(listOf([{ ...held(5), open: "own", choices: [] }]));
+      });
+
+      return answer({ ...saved(7), refused: [] });
+    });
+    await openReview(server);
+    await pass(2000);
+    expect(server.messages.filter((line) => line === says)).toHaveLength(1);
+    await press(choose(5));
+    await press(button("Bring in 1 row"));
+    await pass(3000);
+    await pass(3000);
+
+    expect(screen.queryByText(openRow.says)).toBeNull();
+    expect(choose(5).getAttribute("aria-checked")).toBe("false");
+    expect(server.messages.filter((line) => line === says)).toHaveLength(2);
+    const reads = server.askedFor("GET").length;
+    await readAgain();
+    await pass(3000);
+    expect(server.askedFor("GET")).toHaveLength(reads + 1);
+    expect(server.messages.filter((line) => line === says)).toHaveLength(2);
+  });
+
+  it("keeps Stop and the latest authorized progress when the list alone fails", async () => {
+    holding(server, { ...held(5), open: "own", choices: [] });
+    server.shows(
+      finished(1, 0, { ownReviews: [openRow], stopReviewId: workId }),
+    );
+    await openReview(server);
+    await pass(1000);
+    server.on("GET held-rows", () => refuse("temporarily_unavailable"));
+    await readAgain();
+
+    expect(notices()).toEqual([NOT_LOADED]);
+    expect(remembered()).not.toContain("Person 5");
+    expect(
+      within(
+        screen.getByRole("region", { name: HELD_REVIEW_WORDS.title }),
+      ).getByText(openRow.says),
+    ).toBeTruthy();
+    expect(button("Stop bringing in rows")).toBeTruthy();
+
+    server.on("GET held-rows", () =>
+      answer(listOf([{ ...held(5), open: "own", choices: [] }])),
+    );
+    await press(button(PAGE_WORDS.tryAgain));
+    await pass(1000);
+
+    expect(
+      server.messages.filter((line) => line.includes(openRow.says)),
+    ).toHaveLength(1);
+    expect(button("Stop bringing in rows")).toBeTruthy();
+  });
+
+  it("offers Stop only for the open request and keeps another person's work out of the choices", async () => {
+    holding(
+      server,
+      { ...held(5), open: "own", choices: [] },
+      { ...held(7), open: "other", choices: [] },
+    );
+    server.shows(
+      finished(2, 0, { ownReviews: [openRow], stopReviewId: workId }),
+    );
+    server.on("POST held-rows", () => {
+      server.shows(
+        finished(2, 0, {
+          ownReviews: [
+            { row: 5, state: "came_back", says: "You stopped this review." },
+          ],
+        }),
+      );
+
+      return answer(saved());
+    });
+    await openReview(server);
+    expect(screen.getByText("Somebody is bringing in this row.")).toBeTruthy();
+    expect(leaveOutButtons()).toHaveLength(0);
+    await press(button("Stop bringing in rows"));
+    expect(server.askedFor("POST held-rows")[0]?.sent).toEqual({
+      choice: "stop",
+      planRevision: 2,
+      requestId: workId,
+    });
+    expect(
+      screen.queryByRole("button", { name: "Stop bringing in rows" }),
+    ).toBeNull();
+    expect(screen.getByText("You stopped this review.")).toBeTruthy();
   });
 
   it("stand in the shared table, each with its values on both sides", async () => {

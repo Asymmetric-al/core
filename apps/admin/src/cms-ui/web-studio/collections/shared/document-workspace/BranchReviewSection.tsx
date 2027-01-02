@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import {
   Alert,
@@ -18,7 +19,6 @@ import { SearchIcon } from "lucide-react";
 import { formatAdminURL } from "payload/shared";
 import { z } from "zod";
 
-const BRANCH_PAGE_SIZE = 100;
 const SUMMARY_ROW_LIMIT = 5;
 
 const branchRowSchema = z.object({
@@ -200,6 +200,8 @@ export function BranchReviewPanel({
     return null;
   }
 
+  const pageSize = budgetLimit("publish.branchReviewRows");
+
   const shownRows = showAll
     ? review.rows
     : review.rows.slice(0, SUMMARY_ROW_LIMIT);
@@ -281,7 +283,7 @@ export function BranchReviewPanel({
               </InputGroupAddon>
               <InputGroupInput
                 ref={focusSearch}
-                maxLength={200}
+                maxLength={budgetLimit("publish.branchSearchCharacters")}
                 value={search}
                 disabled={disabled}
                 aria-label="Search affected pages"
@@ -336,7 +338,7 @@ export function BranchReviewPanel({
                 : "No moving pages to list."}
             </p>
           )}
-          {showAll && review.matches > BRANCH_PAGE_SIZE ? (
+          {showAll && review.matches > pageSize ? (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
               <span>
                 Showing {offset + 1}–
@@ -350,9 +352,7 @@ export function BranchReviewPanel({
                   size="sm"
                   disabled={disabled || loading || !hasPrevious}
                   focusableWhenDisabled
-                  onClick={() =>
-                    onOffsetChange(Math.max(0, offset - BRANCH_PAGE_SIZE))
-                  }
+                  onClick={() => onOffsetChange(Math.max(0, offset - pageSize))}
                 >
                   Previous
                 </Button>
@@ -362,7 +362,7 @@ export function BranchReviewPanel({
                   size="sm"
                   disabled={disabled || loading || !hasNext}
                   focusableWhenDisabled
-                  onClick={() => onOffsetChange(offset + BRANCH_PAGE_SIZE)}
+                  onClick={() => onOffsetChange(offset + pageSize)}
                 >
                   Next
                 </Button>

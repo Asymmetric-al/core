@@ -334,6 +334,7 @@ export function describeImportJob(
           outcome: "added",
           reason_code: null,
           added_record_id: s.people.get(`${world.A}/import/${s.id}/row/${row}`),
+          changed_record_id: null,
           left_out_fields: null,
         })),
       );

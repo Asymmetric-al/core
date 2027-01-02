@@ -122,6 +122,8 @@ const LOCAL_API_METHODS = new Set([
 const RULE_MESSAGES = {
   "fixture-port-import":
     "Only offline fixtures, verification and qualification may import the fixture port.",
+  "page-history-port-import":
+    "Only the service port runs the page history SQL. Call its named service command.",
   "service-context-import":
     "Only the two internal ports create marked requests.",
   "payload-local-api":
@@ -295,7 +297,7 @@ function portImport(node, importer) {
     .replace(SOURCE_EXTENSION, "");
 
   return (
-    /(?:^|\/)ports\/(service-port|fixture-port|service-context)$/.exec(
+    /(?:^|\/)ports\/(service-port|fixture-port|page-history-port|service-context)$/.exec(
       resolved,
     )?.[1] ?? null
   );
@@ -650,6 +652,10 @@ export function judgeOverrideInventory(
 
     if (finding.rule === "service-context-import") {
       return [SERVICE_PORT_FILE, FIXTURE_PORT_FILE].includes(finding.file);
+    }
+
+    if (finding.rule === "page-history-port-import") {
+      return finding.file === SERVICE_PORT_FILE;
     }
 
     return (

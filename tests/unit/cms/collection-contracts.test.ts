@@ -10,16 +10,27 @@ import {
 import type { Field } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 async function loadCollections() {
-  const [sites, pages, pageOrders, navigation, media, links, forms] =
-    await Promise.all([
-      import("../../../apps/admin/src/cms/collections/site-presentations"),
-      import("../../../apps/admin/src/cms/collections/pages"),
-      import("../../../apps/admin/src/cms/collections/page-orders"),
-      import("../../../apps/admin/src/cms/collections/navigation"),
-      import("../../../apps/admin/src/cms/collections/media"),
-      import("../../../apps/admin/src/cms/collections/principal-links"),
-      import("../../../apps/admin/src/cms/collections/forms"),
-    ]);
+  const [
+    sites,
+    pages,
+    pageOrders,
+    navigation,
+    media,
+    links,
+    forms,
+    folders,
+    placements,
+  ] = await Promise.all([
+    import("../../../apps/admin/src/cms/collections/site-presentations"),
+    import("../../../apps/admin/src/cms/collections/pages"),
+    import("../../../apps/admin/src/cms/collections/page-orders"),
+    import("../../../apps/admin/src/cms/collections/navigation"),
+    import("../../../apps/admin/src/cms/collections/media"),
+    import("../../../apps/admin/src/cms/collections/principal-links"),
+    import("../../../apps/admin/src/cms/collections/forms"),
+    import("../../../apps/admin/src/cms/collections/library-folders"),
+    import("../../../apps/admin/src/cms/collections/library-placements"),
+  ]);
 
   return {
     "site-presentations": sites.SitePresentations,
@@ -28,6 +39,8 @@ async function loadCollections() {
     navigation: navigation.Navigation,
     forms: forms.Forms,
     media: media.Media,
+    "library-folders": folders.LibraryFolders,
+    "library-placements": placements.LibraryPlacements,
     "principal-links": links.PrincipalLinks,
   };
 }
@@ -51,7 +64,7 @@ function named(fields: Field[]) {
 }
 
 describe("CMS collection contracts", () => {
-  it("defines exactly the seven target collections", () => {
+  it("defines exactly the nine target collections", () => {
     expect(Object.values(collections).map((config) => config.slug)).toEqual([
       "site-presentations",
       "pages",
@@ -59,6 +72,8 @@ describe("CMS collection contracts", () => {
       "navigation",
       "forms",
       "media",
+      "library-folders",
+      "library-placements",
       "principal-links",
     ]);
   });
@@ -98,9 +113,15 @@ describe("CMS collection contracts", () => {
     ]);
   });
 
-  it("keeps versions on pages only, with drafts validated, autosave every two seconds and at most 50 versions", () => {
+  it("gives pages no field without data, which the list would offer as an empty column", () => {
+    expect(
+      collections.pages.fields.filter(({ type }) => type === "ui"),
+    ).toEqual([]);
+  });
+
+  it("keeps versions on pages only, with drafts validated, autosave every two seconds and pruning by checkpoint protection", () => {
     expect(collections.pages.versions).toEqual({
-      maxPerDoc: 50,
+      maxPerDoc: 0,
       drafts: {
         autosave: { interval: 2000, showSaveDraftButton: true },
         validate: true,
@@ -113,13 +134,15 @@ describe("CMS collection contracts", () => {
       "navigation",
       "forms",
       "media",
+      "library-folders",
+      "library-placements",
       "principal-links",
     ] satisfies (keyof typeof collections)[]) {
       expect(collections[slug].versions, slug).toBe(false);
     }
   });
 
-  it("records authorship on the six tenant collections and not on principal-links", () => {
+  it("records authorship on the six tenant collections and not on folder collections or principal-links", () => {
     for (const slug of [
       "site-presentations",
       "pages",
@@ -131,10 +154,16 @@ describe("CMS collection contracts", () => {
       expect(collections[slug].authorship, slug).toBe(true);
     }
 
-    expect(collections["principal-links"].authorship).toBe(false);
+    for (const slug of [
+      "library-folders",
+      "library-placements",
+      "principal-links",
+    ] satisfies (keyof typeof collections)[]) {
+      expect(collections[slug].authorship, slug).toBe(false);
+    }
   });
 
-  it("gives the six tenant collections a required, indexed tenant text field and principal-links none", () => {
+  it("gives every tenant-scoped collection a required, indexed tenant text field and principal-links none", () => {
     for (const slug of [
       "site-presentations",
       "pages",
@@ -142,6 +171,8 @@ describe("CMS collection contracts", () => {
       "navigation",
       "forms",
       "media",
+      "library-folders",
+      "library-placements",
     ] satisfies (keyof typeof collections)[]) {
       expect(named(collections[slug].fields).get("tenant"), slug).toMatchObject(
         {
@@ -306,6 +337,8 @@ describe("CMS collection contracts", () => {
       "navigation",
       "forms",
       "site-presentations",
+      "library-folders",
+      "library-placements",
       "principal-links",
     ] satisfies (keyof typeof collections)[]) {
       expect(collections[slug].admin?.enableRichTextRelationship, slug).toBe(
@@ -321,6 +354,8 @@ describe("CMS collection contracts", () => {
       "navigation",
       "forms",
       "site-presentations",
+      "library-folders",
+      "library-placements",
       "principal-links",
     ] satisfies (keyof typeof collections)[]) {
       expect(collections[slug].admin?.enableRichTextLink, slug).toBe(false);

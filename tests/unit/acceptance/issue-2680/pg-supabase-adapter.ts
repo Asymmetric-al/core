@@ -160,16 +160,23 @@ export function createRealPgSupabaseClient(
         },
       }),
     },
-    from: (table: string) => {
+    from: (table: string, directoryTenant?: string) => {
       const safeTable = assertIdent(table);
+
+      const source = directoryTenant
+        ? "tenant_member_directory($1::uuid)"
+        : safeTable;
+
       let selectCols = ["*"];
       const filters: Filter[] = [];
       let limitCount: number | null = null;
+      let orderBy = "";
+      let offset = 0;
 
       const execute = async (singleMode: "many" | "maybeSingle") => {
         try {
           const rows = await run(async (pgClient) => {
-            const values: unknown[] = [];
+            const values: unknown[] = directoryTenant ? [directoryTenant] : [];
             const whereClauses: string[] = [];
 
             for (const filter of filters) {
@@ -198,7 +205,7 @@ export function createRealPgSupabaseClient(
             const limitSql =
               limitCount === null ? implicitLimit : ` limit ${limitCount}`;
 
-            const sql = `select ${selectCols.join(", ")} from public.${safeTable}${whereSql}${limitSql}`;
+            const sql = `select ${selectCols.join(", ")} from public.${source}${whereSql}${orderBy}${limitSql} offset ${offset}`;
             const res = await pgClient.query(sql, values);
 
             return readRows(res.rows).map((row) =>
@@ -251,6 +258,17 @@ export function createRealPgSupabaseClient(
         },
         in: (col: string, val: readonly string[]) => {
           filters.push({ kind: "in", col, val });
+
+          return execute("many");
+        },
+        order: (column: string) => {
+          orderBy = ` order by ${assertIdent(column)}`;
+
+          return chain;
+        },
+        range: (from: number, to: number) => {
+          offset = from;
+          limitCount = to - from + 1;
 
           return execute("many");
         },
