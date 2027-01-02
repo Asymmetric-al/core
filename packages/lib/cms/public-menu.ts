@@ -1,4 +1,4 @@
-import { budgetLimit } from "./capacity-profile";
+import { safeLimit } from "./capacity-profile";
 import { z } from "zod";
 
 import { readPublicLinkAddress } from "../payments/checkout-designations";
@@ -8,12 +8,12 @@ export const MENU_NAMES = { primary: "Main menu", footer: "Footer menu" };
 export type MenuPurpose = keyof typeof MENU_NAMES;
 
 export const MENU_LIMIT = {
-  primary: budgetLimit("menu.primaryItems"),
-  footer: budgetLimit("menu.footerItems"),
+  primary: safeLimit("menu.primaryItems"),
+  footer: safeLimit("menu.footerItems"),
 };
 
-export const GROUP_LIMIT = budgetLimit("menu.groupLinks");
-export const LINK_LIMIT = budgetLimit("menu.links");
+export const GROUP_LIMIT = safeLimit("menu.groupLinks");
+export const LINK_LIMIT = safeLimit("menu.links");
 
 export const SITE_DESTINATIONS = [
   { label: "Home", value: "/" },
@@ -34,8 +34,8 @@ export type PublicMenuItem =
   | PublicMenuLink
   | { label: string; items: readonly PublicMenuLink[] };
 
-export const MAX_LABEL = budgetLimit("menu.labelCharacters");
-export const MAX_MENU_ITEMS = budgetLimit("menu.olderPrimaryItems");
+export const MAX_LABEL = safeLimit("menu.labelCharacters");
+export const MAX_MENU_ITEMS = safeLimit("menu.olderPrimaryItems");
 export const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
 
 export function codePointCount(value: string): number {

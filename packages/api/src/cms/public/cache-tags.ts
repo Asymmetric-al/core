@@ -1,9 +1,9 @@
-import { budgetLimit } from "@asym/lib/cms/capacity-profile";
+import { safeLimit } from "@asym/lib/cms/capacity-profile";
 
-export const PUBLIC_CACHE_TAG_MAX_BYTES = budgetLimit("public.cacheTagBytes");
+export const PUBLIC_CACHE_TAG_MAX_BYTES = safeLimit("public.cacheTagBytes");
 
 const TAG_PREFIX = "public-cms";
-const SEGMENT_MAX_LENGTH = budgetLimit("public.cacheSegmentCharacters");
+const SEGMENT_MAX_LENGTH = safeLimit("public.cacheSegmentCharacters");
 
 function sanitizeCacheTagSegment(value: string | number): string {
   const normalized = String(value)
