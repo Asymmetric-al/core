@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 
-export function useChangesSince(version: string | null) {
-  const [seen, setSeen] = useState({ version, changes: 0 });
+export function useChangesSince(version: string | null, form = "") {
+  const [seen, setSeen] = useState({ version, form, changes: 0 });
 
-  if (version !== seen.version) {
-    setSeen({
-      version,
-      changes: version === null || seen.version === null ? 0 : seen.changes + 1,
-    });
+  if (version !== seen.version || form !== seen.form) {
+    const isNew =
+      version === null || seen.version === null || form !== seen.form;
+
+    setSeen({ version, form, changes: isNew ? 0 : seen.changes + 1 });
   }
 
   return seen.changes;
