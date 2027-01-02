@@ -1,6 +1,6 @@
 import {
   filesFrom as booksFilesFrom,
-  NAMES_MIGRATION,
+  NAMES_MIGRATIONS,
 } from "../issue-3702/books-files";
 import { filesFrom, newestFirst } from "./field-files";
 import { randomUUID } from "node:crypto";
@@ -105,8 +105,8 @@ const LATER_MIGRATIONS = [
   NEXT_MIGRATION,
 ];
 
-const WITHOUT_ACCOUNTING_NAMES = LATER_MIGRATIONS.toReversed().filter(
-  (file) => file !== NAMES_MIGRATION,
+const WITHOUT_NAMES = LATER_MIGRATIONS.toReversed().filter(
+  (file) => !NAMES_MIGRATIONS.some((name) => name === file),
 );
 
 const RIGHTS = [
@@ -1267,7 +1267,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(insideOneTransaction(MIGRATION));
         await expect(catalogOf(db)).resolves.toEqual(catalog);
 
-        for (const later of WITHOUT_ACCOUNTING_NAMES) {
+        for (const later of WITHOUT_NAMES) {
           await db.query(insideOneTransaction(later));
         }
       });

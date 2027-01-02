@@ -27,7 +27,7 @@ import {
 import { auditsOf, member } from "../issue-2147/starting-guide-harness";
 import {
   filesFrom as booksFilesFrom,
-  NAMES_MIGRATION,
+  NAMES_MIGRATIONS,
 } from "../issue-3702/books-files";
 import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
@@ -69,8 +69,8 @@ const LATER_MIGRATIONS = [
   "20270357348000_al3702_accounting_periods.sql",
 ];
 
-const WITHOUT_ACCOUNTING_NAMES = LATER_MIGRATIONS.toReversed().filter(
-  (file) => file !== NAMES_MIGRATION,
+const WITHOUT_NAMES = LATER_MIGRATIONS.toReversed().filter(
+  (file) => !NAMES_MIGRATIONS.some((name) => name === file),
 );
 
 const insideOneTransaction = (file: string) =>
@@ -960,7 +960,7 @@ describe.skipIf(!ADMIN_URL)(
           save(db, org.curator, randomUUID(), resource("Writing home"), 0),
         ).resolves.toMatchObject({ data: { outcome: "applied" } });
 
-        for (const later of WITHOUT_ACCOUNTING_NAMES) {
+        for (const later of WITHOUT_NAMES) {
           await db.query(insideOneTransaction(later));
         }
       });

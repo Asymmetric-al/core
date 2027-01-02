@@ -10,6 +10,10 @@ import {
   test,
 } from "vitest";
 
+import {
+  runRetainedAuthorNames,
+  runWithheldLogins,
+} from "./retained-author-names-harness";
 import { q, seedStaffNames, staffNamesSql } from "./staff-names-harness";
 import { catalogOf } from "../issue-1133/support-assignment-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -30,6 +34,8 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeEach(async () => {
       await db.query("begin");
+      await runRetainedAuthorNames(db, true);
+      await runWithheldLogins(db, true);
     });
 
     afterEach(async () => {
