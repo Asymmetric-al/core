@@ -21,7 +21,7 @@ import {
 } from "../issue-1091/refunds-harness";
 import type { Gift } from "../issue-1091/refunds-harness";
 import { findingOf } from "./hard-close-harness";
-import { releaseCosts } from "../issue-1099/fees-harness";
+import { balancesOf, releaseCosts } from "../issue-1099/fees-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
 import { month } from "./accounting-periods-harness";
 import {
@@ -453,8 +453,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         disputeMoved(gift, dispute, LEFT, 5000, { fee: 5000 }),
       ]);
       await bookedMovements(db, org);
+      await expect(balancesOf(db, org)).resolves.toMatchObject({
+        dispute_fee: 5000,
+        processor_clearing: 9000,
+      });
       expect(waitsIn(await payoutReview(db, org))[0]).toStrictEqual([
-        ["dispute_not_released", 1, -10_000],
+        ["dispute_not_released", 1, -5000],
       ]);
       await releaseRefunds(db, org);
       expect(stepsIn(await payoutReview(db, org))[0]).toStrictEqual([
