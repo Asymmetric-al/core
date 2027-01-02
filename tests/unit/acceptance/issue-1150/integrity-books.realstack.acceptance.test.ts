@@ -928,6 +928,37 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("holds the next month for a late gift and its late refund on the same wrong account", () =>
+      inTx(db, async () => {
+        const { org, ana, water, cycles } = await startedOrg(db, "2026-10-01");
+        await give(db, org, ana.fund, 5000, "2026-10-03");
+        await flush(db);
+        await cycles.closeNext();
+        const gift = await give(db, org, ana.fund, 10_000, "2026-10-20");
+        await flush(db);
+        await change(db, org, gift, -10_000, "2026-10-25");
+        await flush(db);
+        await expect(cycles.review()).resolves.toMatchObject({ holds: [] });
+
+        const place = async (account: string) =>
+          await damage(
+            db,
+            `UPDATE ${ENTRIES} SET field_account_id=$2 WHERE posted_gift_id=$1 AND side='account'`,
+            [gift.gift, account],
+          );
+
+        await place(water.account);
+        await expect(cycles.review()).resolves.toMatchObject({
+          holds: [{ code: "gift_on_wrong_account", count: 1 }],
+        });
+        await place(ana.account);
+        await cycles.closeNext();
+        await expect(lineRows(db, org.tenant, 2)).resolves.toMatchObject([
+          { account: ana.account, closing: "5000" },
+          { account: water.account, closing: "0" },
+        ]);
+      }));
+
     it("keeps the case of two wrong entries that cancel while the review stops before its gifts", () =>
       inTx(db, async () => {
         const { org, ana, water } = await startedOrg(db, "2026-10-01");
