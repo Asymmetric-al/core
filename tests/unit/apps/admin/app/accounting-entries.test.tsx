@@ -935,6 +935,59 @@ describe("AL-3702: an entry by hand", () => {
     await view.findByText("The entry was posted");
   };
 
+  it("shows why the new check refuses an unconfirmed entry", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    answers.check = checked({
+      previewSha256: null,
+      refusals: [
+        {
+          reason: "account_retired",
+          line: 1,
+          fundId: null,
+          entryId: null,
+          amountCents: null,
+          reconciled: null,
+        },
+      ],
+    });
+    click(view, "Check entry");
+    await view.findByText("An earlier posting isn’t confirmed");
+    expect(
+      view.getByText("This check says the entry can’t be posted"),
+    ).toBeTruthy();
+    expect(
+      view.getByText(`Line 1: ${ENTRY_REFUSED.account_retired}`),
+    ).toBeTruthy();
+    expect(view.queryByText(/Asym couldn’t check this again/)).toBeNull();
+  });
+
+  it("focuses the posting refusal when it replaces the original retry", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    answers.check = failed;
+    click(view, "Check entry");
+
+    const retry = await view.findByRole("button", {
+      name: "Try the original posting again",
+    });
+
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    retry.focus();
+    fireEvent.click(retry);
+    await view.findByText(ENTRY_CHANGED);
+    expect(document.activeElement?.textContent).toBe(
+      `The entry wasn’t posted${ENTRY_CHANGED}`,
+    );
+  });
+
   it("sends a lost entry under its first command after a newer check", async () => {
     const view = await checking();
     await lose(view);
@@ -982,7 +1035,7 @@ describe("AL-3702: an entry by hand", () => {
     answers.post = applied;
   };
 
-  it.each([401, 403, 429])(
+  it.each([401, 403, 404, 429])(
     "keeps the first command of a lost entry when the next try is turned away with %i",
     async (status) => {
       const view = await checking();

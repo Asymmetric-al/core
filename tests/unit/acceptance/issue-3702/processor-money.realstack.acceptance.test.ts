@@ -48,10 +48,12 @@ import {
   onePayout,
   paidOn,
   payoutBooks,
+  payoutReview,
   processorFor,
   releaseAll,
   releasePayouts,
   secondAccount,
+  waitsIn,
 } from "./payouts-harness";
 import { released, sqlOf } from "./posted-gifts-harness";
 import {
@@ -101,6 +103,38 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await db.end();
       await copy.drop();
     }, 60_000);
+
+    it("keeps the charge outside Giving separate from its fee before and after booking it", async () => {
+      const { org, water, operating } = await payoutBooks(db);
+
+      const gift = await giftOn(db, org, GIVEN, [
+        { amount: 7407, fund: water },
+        { amount: 4938, fund: operating },
+      ]);
+
+      await processorFor(db, org).pays(
+        paidOn(LEFT, ARRIVED, 13_868, {
+          automatic: false,
+          reconciliation_status: "not_applicable",
+        }),
+        [chargeOf(gift, GIVEN, 12_345, 388), chargeOn(GIVEN, 1999, 88, {}, 1)],
+      );
+
+      const checkCharge = async () => {
+        expect(waitsIn(await payoutReview(db, org))[0]).toContainEqual([
+          "not_in_giving",
+          1,
+          1999,
+        ]);
+        await expect(moneyOf(db, org)).resolves.toMatchObject({
+          there: { explained: { not_in_giving: [1, 1999] }, unexplained: 0 },
+        });
+      };
+
+      await checkCharge();
+      await bookedMovements(db, org);
+      await checkCharge();
+    });
 
     it("names what makes the difference at each step from a gift to the bank", async () => {
       const books = await payoutBooks(db);

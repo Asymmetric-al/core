@@ -116,7 +116,7 @@ export const LoadingChoice = ({ title }: { title: string }) => (
   </p>
 );
 
-const REFUSED_FOR_GOOD = new Set([400, 404, 409, 422]);
+const REFUSED_FOR_GOOD = new Set([400, 409, 422]);
 
 const notSavedSchema = z.object({ code: z.literal("not_saved") });
 

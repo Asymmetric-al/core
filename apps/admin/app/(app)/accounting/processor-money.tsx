@@ -162,7 +162,7 @@ function Compared({ money }: { money: Money }) {
     <>
       {same ? (
         <p className="text-sm">
-          The totals match. Check the amounts for each Fund separately.
+          The totals match. Check the amounts for each fund separately.
         </p>
       ) : null}
       {MONEY_PLACES.map((place) => (

@@ -60,7 +60,7 @@ export interface ShownRefusal {
   words: string;
 }
 
-const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
+const focusMessage = (element: HTMLElement | null) => element?.focus();
 
 function CheckedCard({
   earlier = false,
@@ -83,7 +83,7 @@ function CheckedCard({
       <div className="flex flex-col gap-1 text-sm">
         <h3
           id={headingId}
-          ref={focusHeading}
+          ref={focusMessage}
           tabIndex={-1}
           className="font-medium outline-none"
         >
@@ -98,7 +98,11 @@ function CheckedCard({
       {refusals.length > 0 ? (
         <Alert variant="destructive">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>This can’t be posted yet</AlertTitle>
+          <AlertTitle>
+            {earlier
+              ? "This check says the entry can’t be posted"
+              : "This can’t be posted yet"}
+          </AlertTitle>
           <AlertDescription>
             <ul className="flex list-disc flex-col gap-1 pl-5">
               {refusals.map(({ key, words }) => (
@@ -255,7 +259,13 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
           checked === null && earlier === undefined ? (
             <>
               {checkProblem}
-              {posting.problem}
+              {posting.lastTryRefused ? (
+                <div ref={focusMessage} tabIndex={-1}>
+                  {posting.problem}
+                </div>
+              ) : (
+                posting.problem
+              )}
             </>
           ) : null,
           last,
@@ -265,12 +275,15 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
         <CheckedCard
           key="earlier"
           title="An earlier posting isn’t confirmed"
-          refusals={[]}
+          refusals={
+            check.isSuccess && checked ? refusalsOf(checked.preview) : []
+          }
           earlier
         >
           <p>
-            Asym couldn’t check this again. You can retry the exact posting you
-            already reviewed. If it went through, it won’t be posted twice.
+            {check.isError ? "Asym couldn’t check this again. " : null}You can
+            retry the exact posting you already reviewed. If it went through, it
+            won’t be posted twice.
           </p>
           {checkProblem}
           {posting.problem}

@@ -792,6 +792,12 @@ describe("AL-3702: a person says whose money a payout is", () => {
     click(view, "Post this payout");
     await view.findByText("The payout isn’t confirmed");
     answers.check = checked({ previewSha256: "b".repeat(64) });
+    click(view, "Change it");
+    click(view, "Check payout");
+    await checking(view);
+    click(view, "Post this payout");
+    await view.findByText("The payout isn’t confirmed");
+    answers.check = checked({ previewSha256: "c".repeat(64) });
     answers.post = json({
       outcome: "exact_replay",
       legalEntityId: ENTITY,
@@ -803,8 +809,9 @@ describe("AL-3702: a person says whose money a payout is", () => {
     await checking(view);
     click(view, "Post this payout");
     await view.findByText("The payout was already posted");
-    const [first, second] = sent.mock.calls.map(([body]) => body.commandId);
-    expect(second).toBe(first);
+    const [first, second, third] = sent.mock.calls;
+    expect(second).toStrictEqual(first);
+    expect(third).toStrictEqual(first);
   });
 
   it("keeps the first command when the step is closed and opened again after a lost try", async () => {

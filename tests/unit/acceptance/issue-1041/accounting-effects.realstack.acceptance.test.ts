@@ -2096,6 +2096,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_payout_in_books",
         "private.accounting_payout_members",
         "private.accounting_payout_release_complete",
+        "private.accounting_payout_review",
         "private.accounting_payout_rounds_hold",
         "private.accounting_payout_shares",
         "private.accounting_payout_source_closed",

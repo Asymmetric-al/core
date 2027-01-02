@@ -2113,7 +2113,7 @@ $old$,
       FROM member AS m
       LEFT JOIN brought AS b ON b.id = m.id
   ), named AS MATERIALIZED (
-    SELECT j.id, j.net, j.cost, j.in_the_opening,
+    SELECT j.id, j.net, j.cost, j.in_the_opening, j.cost_agrees,
            -- What another payout took is booked for that one.
            CASE WHEN j.taken THEN '{}' ELSE j.intent_ids END AS intent_ids,
            -- With ids alone we already read the newest cost. A payout list may be older.
@@ -2146,8 +2146,11 @@ $old$,
      WHERE c.ids IS NOT NULL
   )
   SELECT n.id,
-         CASE WHEN n.reason = 'cost_not_released' OR c.amount IS NULL THEN n.net
-              ELSE n.net - n.cost - c.amount END,
+         CASE WHEN n.reason = 'cost_not_released' THEN n.net
+              WHEN c.amount IS NOT NULL THEN n.net - n.cost - c.amount
+              WHEN p_component_ids IS NOT NULL AND n.cost_agrees AND n.reason IS NOT NULL
+                THEN n.net - n.cost
+              ELSE n.net END,
          CASE WHEN n.reason = 'cost_not_released' THEN
                 -- Once the newest cost is booked, only the list says another one.
                 CASE WHEN c.amount IS NULL THEN 'cost_not_ready'

@@ -173,7 +173,7 @@ describe("the money at the payment processor on the Accounting page", () => {
     ]);
     expect(
       one.getByText(
-        "The totals match. Check the amounts for each Fund separately.",
+        "The totals match. Check the amounts for each fund separately.",
       ),
     ).toBeTruthy();
     expect(one.queryByRole("list")).toBeNull();

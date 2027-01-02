@@ -25,6 +25,8 @@
 
 Migration `20270358100300_al3702_settle_payouts.sql`. Two commands are new. The first statement of each enters the organization and asks for `accounting.manage_setup`, the right for an entry by hand. `preview_settled_payout` writes nothing and asks for the right once more after it has read the books. `settle_payout` holds the live assignment until it commits, and writes one release with one entry and one audit row, or nothing. It takes only what the preview showed: its digest has to be the same. The amount is the processor's, and a person gives only the shares of the Funds, which have to add up to it.
 
+`private.accounting_payout_review` only counts rows in `private.accounting_posting_intents` for the same tenant, settlement account, payout and event to determine the next payout round.
+
 `private.accounting_store_release` is the end of `tenant_guard.create_accounting_release`, moved into a function that both commands call. It is the only new function that writes, with the rights the guard had already. `private.accounting_payout_candidate` gets one more argument that has a default, what a person says of one payout. It is created with it, and its older form is dropped, in one transaction. The two checks of a stored step, `private.accounting_payout_rounds_hold` and `private.accounting_payout_turned`, stay with `postgres`, for the check at commit and after a restore.
 
 `private.accounting_movements_undone` runs as its owner, because it asks which steps of a dispute wait for an entry (`private.accounting_dispute_steps_not_booked`), and that stays with `postgres`. It answers only for the organization that is entered, writes nothing, and gives back the IDs of movements and posted gifts.

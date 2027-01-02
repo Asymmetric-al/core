@@ -9,7 +9,7 @@
 | `private.bank_reconciliation_content(uuid, uuid)`                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_reconciliation_figures(uuid, uuid)`                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_reconciliation_proposals(uuid, uuid)`                                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.close_bank_account_states(uuid, uuid, bigint, date)`                                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.close_bank_account_states(uuid, uuid, bigint, date, boolean)`                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.close_bank_accounts(uuid, uuid, bigint, date)`                                                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.close_bank_unexplained(uuid, uuid, bigint, date)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.guard_accounting_account()`                                                                         | DEFINER  | `postgres` (owner)                      |
@@ -22,7 +22,7 @@
 | `tenant_guard.read_bank_reconciliations(uuid, uuid)`                                                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.save_bank_reconciliation(uuid, uuid, uuid, uuid, jsonb, bigint, uuid, uuid)`                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270358100100_al3702_bank_accounts_at_close.sql`. Four functions are new: `accounting_account_holds_money`, `bank_lines_before`, `bank_opening_items_open` and `close_bank_unexplained`. All four are invokers that only read, so the guard sees through them what its own rights show. `close_bank_account_states` is dropped and created again with more columns in its answer, with the same owner, mode, arguments and grantees. The other fourteen are replaced with the same owner, mode, arguments and grantees. Each command still enters the organization and asks for the same right as before.
+Migration `20270358100100_al3702_bank_accounts_at_close.sql`. Four functions are new: `accounting_account_holds_money`, `bank_lines_before`, `bank_opening_items_open` and `close_bank_unexplained`. All four are invokers that only read, so the guard sees through them what its own rights show. `close_bank_account_states` is dropped and created again with a boolean argument and more columns in its answer. Its owner, mode and grantees stay the same. The other fourteen are replaced with the same owner, mode, arguments and grantees. Each command still enters the organization and asks for the same right as before.
 
 `private.bank_reconciliation_open_items` has one new column, `missing_from`. The guard may update it, as it may the date, the reference and the amount beside it. No other table grant changes.
 
