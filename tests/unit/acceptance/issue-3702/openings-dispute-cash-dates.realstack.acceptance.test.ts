@@ -19,8 +19,16 @@ import {
   midnightOf,
   noonAfter,
   noonFromOpening,
+  OWED,
 } from "./openings-disputes-harness";
-import { changeOfGift, packageAt, saved, secondsAt } from "./openings-harness";
+import {
+  NET_ASSETS,
+  carried,
+  changeOfGift,
+  packageAt,
+  saved,
+  secondsAt,
+} from "./openings-harness";
 import {
   PAID,
   REFUND,
@@ -37,8 +45,19 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
-    const { giving, ready, listed, disputesOf, missing, holding, opening } =
-      disputeCashKit(db);
+    const {
+      giving,
+      ready,
+      listed,
+      disputesOf,
+      missing,
+      holding,
+      opening,
+      above,
+    } = disputeCashKit(db);
+
+    const aboveGift = (reference: string, left: number) =>
+      left === 10_000 ? [] : [above(reference, 10_000 - left)];
 
     beforeAll(() => db.connect());
 
@@ -287,13 +306,19 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expect
             .soft(disputesOf(org, []))
-            .resolves.toEqual([missing(stage.donation, left, org.fund)]);
+            .resolves.toEqual([
+              missing(stage.donation, left, org.fund),
+              ...aboveGift(stage.donation, left),
+            ]);
+          const name = { gift_reference: stage.donation };
           await saved(
             db,
             org,
-            holding(org.fund, left, {
-              gift_reference: stage.donation,
-            }),
+            [
+              ...holding(org.fund, left, name),
+              carried(OWED, org.fund, 10_000 - left, name),
+              carried(NET_ASSETS, org.fund, left - 10_000),
+            ],
             { attested: true },
           );
           await expect(opening(org)).resolves.toMatchObject(CHANGED);
@@ -447,6 +472,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, left, org.fund),
+            ...aboveGift(stage.donation, left),
           ]);
         });
       },
@@ -580,13 +606,16 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, left, org.fund),
+            ...aboveGift(stage.donation, left),
           ]);
 
           const lines = holding(org.fund, left, {
             gift_reference: stage.donation,
           });
 
-          await expect(disputesOf(org, lines)).resolves.toEqual([]);
+          await expect(disputesOf(org, lines)).resolves.toEqual(
+            aboveGift(stage.donation, left),
+          );
         });
       },
     );

@@ -301,6 +301,7 @@ describe.skipIf(!ADMIN_URL)(
             "reason",
             "waits",
             "shares",
+            "byHand",
             "bank",
             "reconciledUntil",
             "happenedOn",

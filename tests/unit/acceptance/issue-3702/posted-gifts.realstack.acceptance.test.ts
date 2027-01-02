@@ -46,6 +46,7 @@ import {
 import { hardClose, month, softClose } from "./accounting-periods-harness";
 import {
   filesFrom as fieldFilesFrom,
+  redoing,
   newestFirst,
 } from "../issue-1133/field-files";
 import { filesFrom } from "./books-files";
@@ -642,7 +643,7 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       const later = [
-        ...LATER.map(sqlOf),
+        ...redoing(LATER).map(sqlOf),
         "RESET search_path;",
         TERMS_OWNER,
       ].join("\n");

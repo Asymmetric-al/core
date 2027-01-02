@@ -2,6 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Browser, Locator, Page } from "@playwright/test";
 
+import { waitForMotionToEnd } from "./overlay";
 import { signIn } from "./request-scope-reads";
 import type { Person } from "./request-scope-reads";
 
@@ -64,6 +65,8 @@ export async function expectReadable(page: Page, name: string, part = "main") {
       );
 
       expect(overflow, `${name} scrolls sideways at ${width}px`).toBe(0);
+
+      await waitForMotionToEnd(page.locator("html"));
 
       const { violations } = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])

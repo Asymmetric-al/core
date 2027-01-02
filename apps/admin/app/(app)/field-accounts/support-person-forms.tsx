@@ -61,7 +61,10 @@ import type {
 } from "./support-person-words";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
-import { useWorkers } from "@/features/mission-control/workers/workers-api";
+import {
+  isIdentityProtected,
+  useWorkers,
+} from "@/features/mission-control/workers/workers-api";
 import type { Worker } from "@/features/mission-control/workers/workers-api";
 
 import { supportAssociationEndReasonSchema } from "@asym/api/field-accounts/answer";
@@ -93,15 +96,10 @@ interface FormProps {
 const REASONS = supportAssociationEndReasonSchema.options;
 const MAY_BE_SAVED = "It may have been saved";
 
-const NAMED_LEVELS = new Set<Worker["securityLevel"]>([
-  "standard",
-  "sensitive",
-]);
-
 function listedName({ displayName, publicAlias, securityLevel }: Worker) {
-  return NAMED_LEVELS.has(securityLevel)
-    ? displayName
-    : publicAlias?.trim() || "Name withheld";
+  return isIdentityProtected(securityLevel)
+    ? publicAlias?.trim() || "Name withheld"
+    : displayName;
 }
 
 type Attempt = { content: string; commandId: string; sentAt: number };

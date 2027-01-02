@@ -373,6 +373,8 @@ describe.skipIf(!ADMIN_URL)(
           [org.tenant],
         );
 
+        await db.query("ANALYZE auth.users");
+
         for (const { login, party } of people) {
           await linkLogin(db, org.tenant, login, party);
         }

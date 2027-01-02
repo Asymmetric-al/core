@@ -12,7 +12,10 @@ import {
   it,
 } from "vitest";
 
-import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
+import {
+  copyWithTermsOwner,
+  TERMS_OWNER,
+} from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import {
   giftIn,
@@ -354,7 +357,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         );
 
       const later = filesFrom(FEES_MIGRATION);
-      const up = later.map(sqlOf).join("\n");
+      const up = [...later.map(sqlOf), TERMS_OWNER].join("\n");
       const down = undoing(later).map(sqlOf).join("\n");
 
       it("goes back and forward while the books hold nothing", async () => {

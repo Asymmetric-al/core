@@ -437,6 +437,32 @@ describe("AL-3702: moving money to another fund", () => {
     ]);
   });
 
+  it("says of a gift the team placed why no words of the donor stand there, and what else can end in the same way", async () => {
+    answers.restrictions = restrictionsWith({
+      restrictionKey: "line:1a2b3c4d-0000-4000-8000-000000000000",
+      endsBy: "placed_in_service",
+    });
+    const view = mount("restrictions");
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: /^Move to another fund from Clean water, A gift your team placed/u,
+      }),
+    );
+    await view.findByLabelText("To fund");
+    await pick(view, "To fund", "Relief");
+    await expect(
+      view.findByText(
+        "Your team placed this gift, so what the donor accepted doesn’t describe it. See what your team decided, and why, under “Gifts your team placed” in “Donor terms”.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(view.queryByText("No words were saved.")).toBeNull();
+    expect(
+      view.getByText(
+        "None of its decided donor terms end in the same way. Money can still go there if a line of your opening does, or a gift your team placed there.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("asks again once another fund is chosen, so nobody confirms what they did not compare", async () => {
     const third = fundOf("eeeeeeee-0000-4000-8000-000000000002", "School");
 
@@ -588,6 +614,45 @@ describe("AL-3702: moving money to another fund", () => {
       expect(view.queryByRole("button", { name: "Check move" })).toBeNull();
     },
   );
+
+  it("recognizes the first move after Cancel and a new check", async () => {
+    const view = await movingWells();
+
+    for (const repeat of [false, true]) {
+      if (repeat) {
+        fireEvent.click(await view.findByRole("button", { name: MOVE_WELLS }));
+        await view.findByLabelText("To fund");
+        type(view, REASON, WHY);
+      }
+
+      await pick(view, "To fund", "Relief");
+      fireEvent.click(await view.findByRole("checkbox", { name: TICK }));
+      click(view, "Check move");
+      await view.findByRole("heading", { name: "Check this move" });
+      answers.post = repeat
+        ? json({
+            outcome: "exact_replay",
+            legalEntityId: ENTITY,
+            entryId: MOVE,
+          })
+        : lost;
+      click(view, "Move the money");
+
+      if (!repeat) {
+        await view.findByText("The move isn’t confirmed");
+        click(view, "Cancel");
+      }
+    }
+
+    await view.findByText("The money was already moved");
+
+    const commands = sent.mock.calls.flatMap(([path, { commandId }]) =>
+      path === "" ? [commandId] : [],
+    );
+
+    expect(commands).toHaveLength(2);
+    expect(new Set(commands).size).toBe(1);
+  });
 
   it("sends a move whose answer was lost again as the same command", async () => {
     const view = await movingWells();

@@ -190,11 +190,34 @@ export const disputeStepRow = z
     step: z.number(),
     disputed: z.number(),
     above_the_gift: z.number(),
+    moves: z
+      .array(
+        z.object({
+          from_fund_id: z.string(),
+          from_fund_name: z.string().nullable(),
+          fund_id: z.string(),
+          fund_name: z.string().nullable(),
+          amount: z.number(),
+        }),
+      )
+      .optional(),
   })
-  .transform(({ above_the_gift: aboveTheGift, ...step }) => ({
-    ...step,
-    aboveTheGift,
-  }));
+  .transform(({ above_the_gift: aboveTheGift, moves, ...step }) => {
+    const shown = { ...step, aboveTheGift };
+
+    return moves === undefined
+      ? shown
+      : {
+          ...shown,
+          moves: moves.map((move) => ({
+            fromFundId: move.from_fund_id,
+            fromFundName: move.from_fund_name,
+            fundId: move.fund_id,
+            fundName: move.fund_name,
+            amount: move.amount,
+          })),
+        };
+  });
 
 export const shortfallRow = z
   .object({
@@ -213,6 +236,8 @@ const refundTallyRow = z.object({ refunds: z.number(), amount: z.number() });
 const costTallyRow = z.object({ costs: z.number(), amount: z.number() });
 
 const payoutTallyRow = z.object({ payouts: z.number(), amount: z.number() });
+
+const NONE_MOVED = { payouts: 0, amount: 0 };
 
 const summaryRow = z.object({
   id: z.string(),
@@ -245,7 +270,12 @@ const summaryRow = z.object({
       left: payoutTallyRow,
       arrived: payoutTallyRow,
       returned: payoutTallyRow,
+      taken_back: payoutTallyRow.default(NONE_MOVED),
     })
+    .transform(({ taken_back: takenBack, ...totals }) => ({
+      ...totals,
+      takenBack,
+    }))
     .nullish(),
   reason: z.string(),
   released_at: z.string(),
@@ -329,6 +359,7 @@ const releasedPayoutRow = z
     payout_id: z.string(),
     event: z.string(),
     amount: z.number(),
+    by_hand: z.boolean(),
     entry_id: z.string(),
     dates: refundDatesRow,
   })
@@ -337,6 +368,7 @@ const releasedPayoutRow = z
     payoutId: row.payout_id,
     event: row.event,
     amount: row.amount,
+    byHand: row.by_hand,
     entryId: row.entry_id,
     dates: row.dates,
   }));
