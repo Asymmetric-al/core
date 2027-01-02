@@ -214,9 +214,14 @@ export function importingAgain(
     });
   };
 
-  const takeBack = async (importId: string, row: number) => {
+  const decideAgain = async (
+    importId: string,
+    row: number,
+    group: Parameters<typeof rowsIn>[1],
+    choice: RowChoice,
+  ) => {
     const { plan: known } = await readImport(s, importId);
-    const left = await rowsIn(importId, "left_out");
+    const { rows } = await rowsIn(importId, group);
 
     return saved(
       await s.commands.decideRow(s.caller(), {
@@ -224,11 +229,14 @@ export function importingAgain(
         importId,
         planRevision: known?.revision,
         row,
-        seenDecision: left.rows.find((each) => each.row === row)?.decision?.id,
-        choice: "add_as_new",
+        seenDecision: rows.find((each) => each.row === row)?.decision?.id,
+        choice,
       }),
     );
   };
+
+  const takeBack = async (importId: string, row: number) =>
+    await decideAgain(importId, row, "left_out", "add_as_new");
 
   const keepAddress = async (importId: string, row: number) => {
     const open = await rowsIn(importId, "needs_decision");
@@ -323,6 +331,7 @@ export function importingAgain(
     rowsIn,
     decide,
     decideOne,
+    decideAgain,
     takeBack,
     keepAddress,
     checkAgain,

@@ -456,6 +456,27 @@ export function describeOnePerson(
       });
     });
 
+    test("gives somebody in Asym only what their own row asks for when staff matched it by hand", async () => {
+      file.inAsym.know("Dora");
+
+      const { id } = await file.plan(
+        [
+          { ...ADDRESS, no_mail: "yes" },
+          { ...ADDRESS, ...SILENT },
+        ].map((row) => ({ ...row, first_name: "Dora" })),
+      );
+
+      saved(await file.decideOne(id, 2, "use_match"));
+      saved(await file.decideOne(id, 3, "add_as_new"));
+      await file.keepAddress(id, 2);
+      await file.run(id);
+
+      expect([...s.crm.personOf(idOf("Dora")).restrictions]).toEqual([
+        "no_mail",
+      ]);
+      await expect(wishesIn(id)).resolves.toEqual([[3, "no_contact, no_mail"]]);
+    });
+
     test("asks for nothing by a row that was left out, but still learns from it who belongs together", async () => {
       file.inAsym.know("Dora");
 

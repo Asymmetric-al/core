@@ -306,6 +306,70 @@ export function describeRestoredWishes(
       },
     );
 
+    test.each([
+      ["saves", [], [true], false, "added", null],
+      ["needs", ["no_contact"], [], true, "not_added", "restriction_not_saved"],
+    ] as const)(
+      "%s what a row asks for that shares the address of a row matched to the person by hand",
+      async (_, locked, restored, staysArchived, outcome, reason) => {
+        const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);
+        await file.alsoBind({ sourceId: "D-9" });
+        await file.alsoBind({
+          sourceId: "D-9",
+          bindingRole: "contact",
+          target: { kind: "person", id: ben },
+        });
+        s.crm.archive(ana, "import_reversal");
+        const silent = whenRestored(ana);
+
+        const { id } = await file.plan([
+          ANA,
+          { ...AT_HOME, donor: "D-9" },
+          { ...SAME_ADDRESS, ...WISH },
+          CARA,
+        ]);
+
+        await file.decide(id, "use_match");
+        saved(await file.decideOne(id, 3, "use_match", ana));
+        lock(...locked);
+        await file.run(id, locked);
+
+        expect(silent).toEqual(restored);
+        expect(file.isArchived(ana)).toBe(staysArchived);
+        await expect(file.stored(id)).resolves.toContainEqual([
+          4,
+          outcome,
+          reason,
+        ]);
+      },
+    );
+
+    test("takes nothing from the rows beside one that was matched to the person by hand and then left out", async () => {
+      const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);
+      await file.alsoBind({ sourceId: "D-9" });
+      await file.alsoBind({
+        sourceId: "D-9",
+        bindingRole: "contact",
+        target: { kind: "person", id: ben },
+      });
+      s.crm.archive(ana, "import_reversal");
+
+      const { id } = await file.plan([
+        ANA,
+        { ...AT_HOME, donor: "D-9" },
+        { ...SAME_ADDRESS, ...WISH },
+      ]);
+
+      await file.decide(id, "use_match");
+      saved(await file.decideOne(id, 3, "use_match", ana));
+      await file.decideAgain(id, 3, "no_change", "leave_out");
+      await file.run(id);
+
+      expect(file.isArchived(ana)).toBe(false);
+      expect(isSilent(ana)).toBe(false);
+      expect(isSilent(file.personIn(id, 4))).toBe(true);
+    });
+
     test("saves what a row matched by hand asks for, also while the person stays archived", async () => {
       const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);
       await file.alsoBind({ sourceId: "D-9" });

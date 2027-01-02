@@ -253,9 +253,9 @@ $f$;
 
 -- Joins the people whom one of these addresses shows to be the same: their first names agree (private.crm_first_name_agrees), read from
 -- either row, and one of the two rows has no source ID. Names agree when they are equal or when one of them is the other's first name and
--- one more word. So each row only has to meet one row without a source ID under its name, one under its first name and one under its name
--- without the last word; no two names are compared. A person can meet others at several addresses, so the links are followed to the
--- first row before anything is written.
+-- one more word. So each row only has to meet one row under its name, one under its first name and one under its name without the last
+-- word; no two names are compared. That is the first one without a source ID, which everybody there may meet, and else the first one that
+-- this row may meet. A person can meet others at several addresses, so the links are followed to the first row before anything is written.
 CREATE OR REPLACE FUNCTION tenant_guard.join_address_people(p_tenant uuid, p_env text, p_import uuid, p_plan integer, p_keys text[])
  RETURNS void LANGUAGE plpgsql SET search_path TO '' SET jit TO 'off' SET plan_cache_mode TO 'force_generic_plan' SET enable_sort TO 'off' AS $f$
 DECLARE
@@ -281,7 +281,8 @@ BEGIN
         HAVING pg_catalog.count(*) > pg_catalog.count(r.file_source_id)
            AND pg_catalog.min(r.person) < pg_catalog.max(r.person)) AS k
   ), named AS MATERIALIZED (
-    SELECT pg_catalog.dense_rank() OVER (ORDER BY r.person)::integer AS place, r.person, r.address_key, r.no_id, w.given, w.whole
+    SELECT pg_catalog.dense_rank() OVER (ORDER BY r.person)::integer AS place, r.person, r.address_key, r.no_id, w.given, w.whole,
+           w.given IS NOT NULL AS has_first
       FROM shared
      CROSS JOIN LATERAL (
        SELECT s.address_key, coalesce(s.person_row, s.row_number) AS person, s.file_source_id IS NULL AS no_id, s.content
@@ -298,14 +299,23 @@ BEGIN
      CROSS JOIN LATERAL (
        SELECT CASE WHEN n.first COLLATE "C" ~ '^[!-~]+( [!-~]+)*$' THEN pg_catalog.lower(n.first) ELSE private.crm_folded_text(n.first) END AS given,
               CASE WHEN t.t COLLATE "C" ~ '^[!-~]+( [!-~]+)*$' THEN pg_catalog.lower(t.t) ELSE private.crm_folded_text(t.t) END AS whole OFFSET 0) AS w
-     WHERE w.given IS NOT NULL
+     WHERE w.whole IS NOT NULL
   ), met AS (
     SELECT k.place,
-           CASE k.part WHEN 'whole' THEN pg_catalog.min(k.place) FILTER (WHERE k.no_id AND k.part = 'whole') OVER same
-                       WHEN 'given' THEN pg_catalog.min(k.place) FILTER (WHERE k.no_id AND k.part = 'rest') OVER same
-                       ELSE pg_catalog.min(k.place) FILTER (WHERE k.no_id AND k.part = 'given') OVER same END AS other
+           CASE k.part
+             -- Two equal names say nothing when neither row has a first name.
+             WHEN 'whole' THEN coalesce(
+               pg_catalog.min(k.place) FILTER (WHERE k.no_id AND k.has_first AND k.part = 'whole') OVER same,
+               CASE WHEN k.no_id THEN pg_catalog.min(k.place) FILTER (WHERE k.has_first AND k.part = 'whole') OVER same
+                    WHEN k.has_first THEN pg_catalog.min(k.place) FILTER (WHERE k.no_id AND k.part = 'whole') OVER same END)
+             WHEN 'given' THEN coalesce(
+               pg_catalog.min(k.place) FILTER (WHERE k.no_id AND k.part = 'rest') OVER same,
+               CASE WHEN k.no_id THEN pg_catalog.min(k.place) FILTER (WHERE k.part = 'rest') OVER same END)
+             ELSE coalesce(
+               pg_catalog.min(k.place) FILTER (WHERE k.no_id AND k.part = 'given') OVER same,
+               CASE WHEN k.no_id THEN pg_catalog.min(k.place) FILTER (WHERE k.part = 'given') OVER same END) END AS other
       FROM (
-        SELECT n.place, n.no_id, n.address_key, p.part, p.name
+        SELECT n.place, n.no_id, n.has_first, n.address_key, p.part, p.name
           FROM named AS n
          CROSS JOIN LATERAL (VALUES ('whole', n.whole), ('given', n.given),
                                     ('rest', CASE WHEN n.whole LIKE '% %' THEN
@@ -404,9 +414,9 @@ BEGIN
   RETURN true;
 END $f$;
 
--- What the file asks for everybody whom one of the given rows adds or restores, with the person it restores. Every row counts that
+-- What the file asks for whomever one of the given rows stands for, with the person in Asym if the row has one. Every row counts that
 -- stands for the same person (person_row), also one of somebody in Asym who has all of this already. A row that needs fixing, is held
--- or left out asks for nothing.
+-- or left out asks for nothing. Only somebody whom the import adds or restores gets all of this, so only their rows are given here.
 -- That stays so when the field that links two rows may not be saved: then each of them can add somebody, and the file asks the same
 -- for all of them. Each person is read once: one can have thousands of rows.
 CREATE OR REPLACE FUNCTION tenant_guard.import_new_person_restrictions(p_import public.imports_migration_imports, p_rows integer[])
@@ -436,7 +446,7 @@ AS $function$
            AND s.import_id = p_import.id
            AND s.plan_revision = p_import.plan_revision
            AND s.row_number = ANY (p_rows)
-           AND (s.planned = 'new' OR (s.reason_code = 'archived_by_import' AND s.decision = 'use_match'))
+           AND s.planned IN ('new', 'fill_in', 'no_change', 'kept')
          ORDER BY s.row_number OFFSET 0) AS r
      GROUP BY r.person
   )
@@ -465,7 +475,7 @@ REVOKE ALL ON FUNCTION tenant_guard.import_new_person_restrictions(public.import
 GRANT EXECUTE ON FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[]) TO tenant_guard;
 
 -- What the file asks for these people in Asym: their own rows that the import may write, and for somebody whom a row restores also the
--- rows above.
+-- rows above, for each of their rows. Staff can have matched some of those to them by hand.
 CREATE OR REPLACE FUNCTION tenant_guard.import_person_restrictions(p_import public.imports_migration_imports, p_people uuid[])
  RETURNS TABLE(record_id uuid, fields text[])
  LANGUAGE sql
@@ -483,10 +493,10 @@ AS $function$
        AND p.import_id = p_import.id
        AND p.revision = p_import.plan_revision
   ), own AS MATERIALIZED (
-    SELECT r.record_id, r.row_number, r.asks
+    SELECT r.record_id, r.row_number, r.restores, r.asks
       FROM plan
      CROSS JOIN LATERAL (
-       SELECT s.record_id, s.row_number,
+       SELECT s.record_id, s.row_number, s.reason_code = 'archived_by_import' AND s.decision = 'use_match' AS restores,
               CASE WHEN s.planned IN ('fill_in', 'kept')
                    THEN tenant_guard.import_row_restrictions(s.content, plan.restrictions) END AS asks
          FROM public.imports_migration_staged_rows AS s
@@ -503,7 +513,10 @@ AS $function$
       SELECT o.record_id, o.asks FROM own AS o
        UNION ALL
       SELECT f.record_id, pg_catalog.to_jsonb(f.fields)
-        FROM tenant_guard.import_new_person_restrictions(p_import, ARRAY(SELECT o.row_number FROM own AS o)) AS f
+        FROM tenant_guard.import_new_person_restrictions(p_import, ARRAY(
+               SELECT pg_catalog.unnest(r.rows)
+                 FROM (SELECT pg_catalog.array_agg(o.row_number) AS rows FROM own AS o
+                        GROUP BY o.record_id HAVING pg_catalog.bool_or(o.restores)) AS r)) AS f
        -- A row can name this person and still add somebody else. What it asks for isn't theirs.
        WHERE f.record_id IS NOT NULL) AS k
    CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(k.asks) AS w (field_key)

@@ -744,6 +744,30 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ rows: [] });
       });
 
+      it("names for somebody in Asym only what the row asks for that staff matched to them", async () => {
+        const { file } = await importsAgain(await makeWorld());
+        const dora = file.inAsym.know("Dora");
+        const row = { first_name: "Dora", email: "dora@example.org" };
+
+        const { id } = await file.plan([
+          { ...row, no_mail: "yes" },
+          { ...row, no_contact: "yes" },
+        ]);
+
+        saved(await file.decideOne(id, 2, "use_match"));
+        saved(await file.decideOne(id, 3, "add_as_new"));
+        await file.keepAddress(id, 2);
+
+        await expect(
+          db.query(
+            `select w.* from ${IMPORTS} i cross join lateral tenant_guard.import_person_restrictions(i, $2) w where i.id = $1`,
+            [id, [dora]],
+          ),
+        ).resolves.toMatchObject({
+          rows: [{ record_id: dora, fields: ["no_mail"] }],
+        });
+      });
+
       it("names what all rows of a new person ask for", async () => {
         const world = await makeWorld();
         const { file } = await importsAgain(world);

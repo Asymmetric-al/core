@@ -137,24 +137,29 @@ const linkIn = (plan: Plan, leavesOut: LeavesOut) => {
       : samePersonAs(item);
 };
 
-const askedOfNew = (plan: Plan) => {
+const mayAsk = ({ planned }: StagedRow) =>
+  ["new", "fill_in", "no_change", "kept"].includes(planned);
+
+const askedOfGroups = (plan: Plan) => {
   const firstOf = ({ personRow, content }: StagedRow) =>
     personRow ?? content.ordinal;
 
   const asked = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
-    ["new", "fill_in", "no_change", "kept"].includes(staged.planned)
-      ? firstOf(staged)
-      : null,
+    mayAsk(staged) ? firstOf(staged) : null,
   );
 
+  return (staged: StagedRow) => asked.get(firstOf(staged)) ?? [];
+};
+
+const askedOfNew = (plan: Plan) => {
+  const ofGroup = askedOfGroups(plan);
+
   return (staged: StagedRow | undefined) =>
-    staged?.planned === "new" || (staged && restores(staged))
-      ? (asked.get(firstOf(staged)) ?? [])
-      : [];
+    staged?.planned === "new" ? ofGroup(staged) : [];
 };
 
 const askedOfPeople = (plan: Plan): ReadonlyMap<string, readonly string[]> => {
-  const ofNew = askedOfNew(plan);
+  const ofGroup = askedOfGroups(plan);
 
   const own = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
     staged.planned === "fill_in" || staged.planned === "kept"
@@ -162,15 +167,28 @@ const askedOfPeople = (plan: Plan): ReadonlyMap<string, readonly string[]> => {
       : null,
   );
 
+  const restored = new Set(
+    [...plan.rows.values()].flatMap((staged) =>
+      restores(staged) ? [staged.record_id] : [],
+    ),
+  );
+
   const asked = new Map(own);
 
   for (const staged of plan.rows.values()) {
-    if (staged.record_id !== null && restores(staged)) {
-      const known = asked.get(staged.record_id) ?? [];
+    const { record_id: person, planned } = staged;
+
+    if (
+      person !== null &&
+      restored.has(person) &&
+      planned !== "new" &&
+      mayAsk(staged)
+    ) {
+      const known = asked.get(person) ?? [];
 
       asked.set(
-        staged.record_id,
-        [...new Set([...known, ...ofNew(staged)])].toSorted(),
+        person,
+        [...new Set([...known, ...ofGroup(staged)])].toSorted(),
       );
     }
   }
@@ -919,8 +937,7 @@ const peopleRestrictions = (
       rows: [...new Set(asked.p_row_numbers)]
         .toSorted((one, other) => one - other)
         .flatMap((number) => {
-          const staged = plan.rows.get(number);
-          const wanted = staged?.planned === "new" ? ofNew(staged) : [];
+          const wanted = ofNew(plan.rows.get(number));
 
           return wanted.length === 0
             ? []

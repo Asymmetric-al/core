@@ -25,12 +25,62 @@ const FIRST_NAMES = [
   "Ana María Lee",
   "Ann",
   "李",
+  "\u200B",
   "",
 ] as const;
 
-const LAST_NAMES = ["Lee", "LEE", "Liu", "Ann", "Ann Lee", "María"] as const;
+const LAST_NAMES = [
+  "Lee",
+  "LEE",
+  "Liu",
+  "Ann",
+  "Ann Lee",
+  "Ana Lee",
+  "María",
+  "",
+] as const;
 
-const PEOPLE = sample(
+const somebody = (first: string, last: string, id = "") => ({
+  first,
+  last,
+  mailbox: "one",
+  id,
+  found: "nobody" as const,
+});
+
+const CHOSEN = [
+  [
+    somebody("Ana", ""),
+    somebody("Ana", "Ann Lee"),
+    somebody("Ana", "Lee", "1"),
+  ],
+  [
+    somebody("A", "B C D"),
+    somebody("A B", "C E"),
+    somebody("A B C", "X Y", "1"),
+  ],
+  [
+    somebody("Ana Ann", "", "1"),
+    somebody("Ana", "Ann Lee", "2"),
+    somebody("Ana", "Ann Liu"),
+    somebody("Ana Liu", ""),
+  ],
+  [somebody("\u200B", "Ana Lee"), somebody("Ana", "Lee", "1")],
+  [somebody("\u200B", "Ana Lee"), somebody("\u200B", "Ana Lee", "1")],
+  [
+    somebody("\u200B", "Lee"),
+    somebody("\u200B", "Lee", "1"),
+    somebody("Lee", "", "2"),
+  ],
+  [
+    somebody("Lee", "", "1"),
+    somebody("\u200B", "Lee"),
+    somebody("\u200B", "Lee"),
+    somebody("Lee", "", "2"),
+  ],
+];
+
+const RANDOM = sample(
   array(
     record({
       first: constantFrom(...FIRST_NAMES),
@@ -49,19 +99,22 @@ const PEOPLE = sample(
     }),
     { minLength: 3, maxLength: 9 },
   ),
-  { numRuns: 400, seed: 2598 },
+  { numRuns: 600, seed: 2598 },
 );
 
-const ROWS = PEOPLE.flatMap((rows, person) =>
-  rows.map(({ first, last, mailbox, id, found }) => ({
-    found,
-    line: [
+const ROWS = [...CHOSEN, ...RANDOM].flatMap((rows, person) =>
+  rows.flatMap(({ first, last, mailbox, id, found }) => {
+    const isEmpty = [first, last, mailbox, id].join("") === "";
+
+    const line = [
       first,
       last,
       mailbox && `${mailbox}${person}@example.org`,
       id && `N-${person}-${id}`,
-    ].join(","),
-  })),
+    ].join(",");
+
+    return isEmpty ? [] : [{ found, line }];
+  }),
 );
 
 const OF_ONE_PERSON = `
@@ -97,7 +150,11 @@ export function describeGroups(
       const world = await makeWorld();
       await turnOn(world);
       const s = stage(world, undefined, boundSources());
-      s.offer(FIELDS);
+      s.offer(
+        FIELDS.map((field) =>
+          field.key === "last_name" ? { ...field, required: false } : field,
+        ),
+      );
       directory(s);
 
       const hidden = new Set<string>();
