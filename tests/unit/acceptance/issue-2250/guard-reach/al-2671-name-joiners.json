@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2671 (FR-226, 20270357366876): tenant_guard.fulfil_site_publish, and the worker create and restrict commands and the import row check through the alias rule, run their screening helpers as tenant_guard. Those helpers now fold a text with its joining characters kept and compare names through these six postgres-owned SECURITY INVOKER functions with an empty search path. Each reads only its arguments, so the guard gains no table privilege. private.screened_line_names_any and private.release_names_withheld run only inside functions that run as postgres and stay closed to the guard."
+    "AL-2671 (FR-226, 20270357366915): tenant_guard.fulfil_site_publish, and the worker create and restrict commands and the import row check through the alias rule, run their screening helpers as tenant_guard. Those helpers now fold a text with its joining characters kept and compare names through these six postgres-owned SECURITY INVOKER functions with an empty search path. Each reads only its arguments, so the guard gains no table privilege. private.screened_line_names_any and private.release_names_withheld run only inside functions that run as postgres and stay closed to the guard."
   ],
   "entries": [
     "private.fold_name_with_joints(text) EXECUTE",

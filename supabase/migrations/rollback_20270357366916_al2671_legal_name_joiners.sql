@@ -1,4 +1,4 @@
--- Rollback for 20270357366877_al2671_legal_name_joiners.sql.
+-- Rollback for 20270357366916_al2671_legal_name_joiners.sql.
 --
 -- Restores the four functions byte for byte. Legal names saved with joining
 -- characters keep them; the earlier checks read such a name without them.

@@ -3,7 +3,7 @@
 --
 -- 20270357366597 kept them in every other name of a person, with
 -- private.crm_name_text. A legal name still lost them when it was saved, so the
--- comparison of 20270357366876 could not know where the name may be split, and a
+-- comparison of 20270357366915 could not know where the name may be split, and a
 -- web address with a hyphen there was not found. The two commands that save a
 -- legal name, the check of an import and the explanation of a refused row now
 -- use the same rule. At the start and the end of a name, and beside a space, a
@@ -32,7 +32,7 @@
 --          ) AS committed;
 -- Check ends
 --
--- Down: rollback_20270357366877_al2671_legal_name_joiners.sql.
+-- Down: rollback_20270357366916_al2671_legal_name_joiners.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

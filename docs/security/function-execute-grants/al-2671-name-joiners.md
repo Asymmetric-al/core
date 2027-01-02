@@ -36,8 +36,8 @@
 | `tenant_guard.describe_import_rejection(uuid, uuid, bigint, text, text, jsonb, jsonb)`                          | INVOKER  | `postgres` (owner), `tenant_guard`  |
 | `tenant_guard.validate_import_row(uuid, uuid, bigint, jsonb)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`  |
 
-Migration `20270357366876_al2671_protected_name_joiners.sql` adds the first eight functions. They compare a protected name with a text, whether a joining character (U+200C or U+200D) in either is written, left out, or written as a space or a hyphen. No request role can run them. `tenant_guard` can run the ones that its commands reach. `private.release_names_withheld` and `private.screened_line_names_any` run only inside functions that run as `postgres`. The same migration replaces the next 21 functions in place, so that each uses the one comparison.
+Migration `20270357366915_al2671_protected_name_joiners.sql` adds the first eight functions. They compare a protected name with a text, whether a joining character (U+200C or U+200D) in either is written, left out, or written as a space or a hyphen. No request role can run them. `tenant_guard` can run the ones that its commands reach. `private.release_names_withheld` and `private.screened_line_names_any` run only inside functions that run as `postgres`. The same migration replaces the next 21 functions in place, so that each uses the one comparison.
 
-Migration `20270357366877_al2671_legal_name_joiners.sql` replaces the last four in place. They keep the joining characters of a worker's legal name when it is saved or imported.
+Migration `20270357366916_al2671_legal_name_joiners.sql` replaces the last four in place. They keep the joining characters of a worker's legal name when it is saved or imported.
 
-The replaced functions keep their signatures, owners, security modes, search paths and grants. Each rollback restores the earlier bodies byte for byte, and that of `20270357366876` drops the added functions. Roll back `20270357366877` first.
+The replaced functions keep their signatures, owners, security modes, search paths and grants. Each rollback restores the earlier bodies byte for byte, and that of `20270357366915` drops the added functions. Roll back `20270357366916` first.

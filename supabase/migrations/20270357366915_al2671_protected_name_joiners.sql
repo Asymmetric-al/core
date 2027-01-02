@@ -60,7 +60,7 @@
 --       AS committed;
 -- Check ends
 --
--- Down: rollback_20270357366876_al2671_protected_name_joiners.sql. It restores
+-- Down: rollback_20270357366915_al2671_protected_name_joiners.sql. It restores
 -- every function. Pages that were withdrawn stay withdrawn. Run it before the
 -- rollback of any earlier migration for publishing, workers or names: some of
 -- those replace a function that this file changed, and do not stop.
@@ -663,7 +663,7 @@ BEGIN
       VALUES (
         v_tenant, NULL, 'site_release.withdrawn_on_rescreen', 'site_release_head', v_head.head_id::TEXT,
         (SELECT pg_catalog.jsonb_build_object(
-                  'migration', '20270357366876',
+                  'migration', '20270357366915',
                   'cause', h.withdrawal_cause,
                   'doc_kind', h.doc_kind,
                   'site_id', h.site_id,

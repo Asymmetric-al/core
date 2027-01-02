@@ -1,6 +1,6 @@
--- Rollback for 20270357366876_al2671_protected_name_joiners.sql.
+-- Rollback for 20270357366915_al2671_protected_name_joiners.sql.
 --
--- Roll back 20270357366877_al2671_legal_name_joiners.sql first. This restores
+-- Roll back 20270357366916_al2671_legal_name_joiners.sql first. This restores
 -- each replaced function byte for byte and drops the added ones. Pages that the
 -- re-screen withdrew stay withdrawn, with their audit rows and records: putting
 -- a page with a protected name back is a decision for staff. Names that differ

@@ -36,8 +36,8 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const COMPARE = "20270357366876_al2671_protected_name_joiners.sql";
-const LEGAL_NAMES = "20270357366877_al2671_legal_name_joiners.sql";
+const COMPARE = "20270357366915_al2671_protected_name_joiners.sql";
+const LEGAL_NAMES = "20270357366916_al2671_legal_name_joiners.sql";
 
 const forward = (name: string) => `supabase/migrations/${name}`;
 const rollback = (name: string) => `supabase/migrations/rollback_${name}`;
@@ -204,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
     const WITHDRAWN = {
       waited: true,
       heads: [{ status: "withdrawn", withdrawal_cause: "worker_restriction" }],
-      audits: [{ cause: "worker_restriction", migration: "20270357366876" }],
+      audits: [{ cause: "worker_restriction", migration: "20270357366915" }],
       workers: [{ party_id: party, basis: "name" }],
     };
 
@@ -854,7 +854,7 @@ describe.skipIf(!ADMIN_URL)(
               resource_id: head,
               user_id: null,
               details: {
-                migration: "20270357366876",
+                migration: "20270357366915",
                 cause: "worker_restriction",
                 doc_kind: "page",
                 site_id: site,

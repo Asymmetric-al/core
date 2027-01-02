@@ -689,10 +689,10 @@ file applied and not recorded, and the next run applies it again (see
    have published it again and then withdrawn it by hand for another reason,
    and the audit row then describes the earlier withdrawal. Then tell each
    organization which of its pages or menus are withdrawn now and why, so
-   they can change and publish them again. `20270357366876` adds its own
+   they can change and publish them again. `20270357366915` adds its own
    withdrawals to this total, although the line names only the first
    migration. See
-   [Joining characters in protected names](#joining-characters-in-protected-names-al-2671-fr-226-20270357366876-and-20270357366877).
+   [Joining characters in protected names](#joining-characters-in-protected-names-al-2671-fr-226-20270357366915-and-20270357366916).
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
    gate (no recorded exception since WP6 part 2b dropped `cms.tenants`), the
    invalid-index gate (no index is invalid in a schema the migrations own;
@@ -2059,9 +2059,9 @@ the rollback. Only reverse changes in effect. Use the following order.
 
 Roll back search without accents (`20270357366401`) last. Before it, roll back
 each of these that is in effect, in this order. Step 1 stops while a worker's
-legal name keeps its joiners, so first roll back `20270357366877` and then
-`20270357366876`
-([Joining characters in protected names](#joining-characters-in-protected-names-al-2671-fr-226-20270357366876-and-20270357366877)):
+legal name keeps its joiners, so first roll back `20270357366916` and then
+`20270357366915`
+([Joining characters in protected names](#joining-characters-in-protected-names-al-2671-fr-226-20270357366915-and-20270357366916)):
 
 1. names keep their joiners (`20270357366597`);
 2. the support source search (`20270357366585`);
@@ -2109,10 +2109,10 @@ These results come from local runs (PostgreSQL 17, all migrations through
 back in the order above without an error. Applied again in the opposite order,
 they left the same schema and grants as before.
 
-### Joining characters in protected names (AL-2671 FR-226: `20270357366876` and `20270357366877`)
+### Joining characters in protected names (AL-2671 FR-226: `20270357366915` and `20270357366916`)
 
 **This release can take public pages and menus offline.** Before it commits,
-`20270357366876` compares every live page and menu again with the names of
+`20270357366915` compares every live page and menu again with the names of
 restricted and do-not-publish workers. It withdraws the ones that hold such a
 name in a spelling the earlier check missed: with a joining character (U+200C
 or U+200D), or with a space, a hyphen or nothing in its place. Visitors get a
@@ -2133,7 +2133,7 @@ deleted, and a name of one word is still not withheld.
      LEFT JOIN public.site_release_heads AS h
        ON h.tenant_id = a.tenant_id AND h.id::text = a.resource_id
     WHERE a.action = 'site_release.withdrawn_on_rescreen'
-      AND a.details->>'migration' = '20270357366876'
+      AND a.details->>'migration' = '20270357366915'
     ORDER BY a.tenant_id, a.resource_id;
    ```
 
@@ -2143,25 +2143,25 @@ deleted, and a name of one word is still not withheld.
 
 3. Ask each organization's staff to look at the funds that
    `public.fund_names_to_review` lists. The migration changes no fund.
-4. Legal names saved before `20270357366877` have already lost their joining
+4. Legal names saved before `20270357366916` have already lost their joining
    characters. Staff who type such a name again put them back, and the live
    pages are then compared again, so more of them can go offline.
 
-While `20270357366876` compares the live pages again, publishing and restricting
+While `20270357366915` compares the live pages again, publishing and restricting
 a worker wait across all organizations, including those with no live page or no
 protected worker, until it commits. A publish or restriction that began earlier
 finishes first, and its result is then compared. If one holds the lock for more
 than five seconds, the migration stops and changes nothing. Start the release
 again.
 
-**Rolling back.** Run the rollback of `20270357366877`, then that of
-`20270357366876`, and do both before the rollback of any earlier migration for
+**Rolling back.** Run the rollback of `20270357366916`, then that of
+`20270357366915`, and do both before the rollback of any earlier migration for
 publishing, workers or names. The rollbacks of `20270357366833`,
 `20270357366810` and `20270357366597` stop while these two are in effect. Those
 of `20270357366793`, `20270357366784` and `20270357366631` do not stop: they
-replace or drop functions that `20270357366876` changed, and its own rollback
+replace or drop functions that `20270357366915` changed, and its own rollback
 then refuses to run. Pages that were withdrawn stay withdrawn, because putting
-one back would show a protected name. Applying `20270357366876` again compares
+one back would show a protected name. Applying `20270357366915` again compares
 the live pages again.
 
 ### Applying a migration again after a rollback
