@@ -23,7 +23,15 @@ import {
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { StrictMode, Suspense } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
 import {
@@ -143,6 +151,13 @@ const names = (root: HTMLElement) =>
     .getAllByRole("link")
     .map((link) => link.textContent);
 
+const announcer = () => {
+  const region = document.querySelector('[data-ui-sdk-announcer=""]');
+  assert(region);
+
+  return region;
+};
+
 describe("#2556 the entry in Mission Control", () => {
   it("names Data Tools while the page is opening, before an import is known", () => {
     render(<OpeningPage />);
@@ -180,7 +195,7 @@ describe("#2556 the entry in Mission Control", () => {
         await vi.advanceTimersByTimeAsync(2000);
 
         expect(screen.getByText("Ready")).toBeTruthy();
-        expect(screen.getByRole("status").textContent).toBe("");
+        expect(announcer().textContent).toBe("");
       } finally {
         vi.useRealTimers();
       }
@@ -190,10 +205,9 @@ describe("#2556 the entry in Mission Control", () => {
   it("announces once across consecutive fallbacks and again on a later visit", async () => {
     vi.useFakeTimers();
     const spoken: string[] = [];
-    const region = () => screen.getByRole("status", { name: "" });
 
     const observer = new MutationObserver(() => {
-      const text = region().textContent;
+      const text = announcer().textContent;
 
       if (text) {
         spoken.push(text);
@@ -209,7 +223,7 @@ describe("#2556 the entry in Mission Control", () => {
         ),
       });
 
-      const live = region();
+      const live = announcer();
 
       expect(live.getAttribute("aria-live")).toBe("polite");
       expect(live.textContent).toBe("");
@@ -218,7 +232,7 @@ describe("#2556 the entry in Mission Control", () => {
       view.rerender(<OpeningPage key="page" />);
       await vi.advanceTimersByTimeAsync(2000);
 
-      expect(region()).toBe(live);
+      expect(announcer()).toBe(live);
       expect(spoken).toEqual(["Loading Data Tools…"]);
 
       view.rerender(<p>Ready</p>);

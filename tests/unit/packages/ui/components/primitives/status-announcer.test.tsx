@@ -11,7 +11,15 @@ import {
   screen,
 } from "@testing-library/react";
 import { StrictMode, useEffect, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   SortableList,
@@ -101,6 +109,14 @@ describe("useStatusAnnouncer (one shared polite live region)", () => {
     expect(politeRegions()[0]?.textContent).toBe("");
   });
 
+  it("has a live setting but no status role, because Orca speaks no text that is put into an element with that role", () => {
+    render(<Status message="" />);
+    const [region] = politeRegions();
+    assert(region);
+    expect(region.getAttribute("aria-atomic")).toBe("true");
+    expect(region.hasAttribute("role")).toBe(false);
+  });
+
   it("speaks a status once, and not again while it stays the same", async () => {
     const view = render(<Status message="12 results" />);
     await pass(5000);
@@ -172,7 +188,8 @@ describe("useStatusAnnouncer (one shared polite live region)", () => {
     const load = new AbortController();
     result.current("Loading", load.signal);
     await pass(50);
-    const region = screen.getByRole("status");
+    const [region] = politeRegions();
+    assert(region);
     region.replaceChildren("Moved");
     await pass(100);
 

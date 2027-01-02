@@ -539,9 +539,7 @@ for (const width of [390, 768, 1280]) {
     await page.keyboard.press("Enter");
     await expect(choice("Every month")).toContainText("Monthly");
     await expect(choice("Every month")).toBeFocused();
-    await expect(
-      page.getByRole("status").filter({ hasText: "Your choices are saved." }),
-    ).toBeVisible();
+    await expect(saysSaved(page)).toBeVisible();
     await page.reload();
     await expect(choice("Every month")).toContainText("Monthly");
     await press(page, choice("Other"));
@@ -3950,7 +3948,9 @@ const useAs = (page: Page, field: string) =>
   page.getByRole("radio", { name: `Use as ${field}`, exact: true });
 
 const saysSaved = (page: Page) =>
-  page.getByRole("status").filter({ hasText: "Your choices are saved." });
+  page
+    .locator("[data-ui-sdk-announcer]")
+    .filter({ hasText: "Your choices are saved." });
 
 const doneBy = (page: Page) =>
   page.getByRole("list", { name: "Who did what", exact: true });
