@@ -79,8 +79,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       status = "in_transit",
       transit = true,
       over: Parameters<typeof paidOn>[3] = {},
+      atProcessor = 0,
     ) {
       const { org } = await booksOpenedWith(db, {
+        processor: { water: atProcessor },
         transit: transit ? { water: 5000 } : {},
         bank: transit ? {} : { water: 5000 },
         async meanwhile({ org: entity }) {
@@ -100,23 +102,29 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       return { org, payout, processor, charge, debit };
     }
 
-    async function observed(org: Books, revision: number, minutes: number) {
+    async function observed(
+      org: Books,
+      revision: number,
+      minutes: number,
+      fromZone: string | null = null,
+    ) {
       await behindTheGuards(
         db,
         ["private.processor_payouts"],
         `UPDATE private.processor_payouts SET recorded_at =
- ($2::date::timestamp AT TIME ZONE private.accounting_opening_zone($1,$3,$2)) + $4::int * interval '1 minute'
+ ($2::date::timestamp AT TIME ZONE COALESCE($6::text,private.accounting_opening_zone($1,$3,$2))) + $4::int * interval '1 minute'
  WHERE tenant_id=$1 AND revision=$5`,
-        [org.tenant, OPENS, org.entity, minutes, revision],
+        [org.tenant, OPENS, org.entity, minutes, revision, fromZone],
       );
     }
 
-    async function readThrough(org: Books, minutes: number) {
+    async function openReadAt(org: Books, minutes: number) {
       await role(db, null);
       await db.query(
-        `UPDATE private.settlement_accounts SET payouts_complete_until =
- ($2::date::timestamp AT TIME ZONE private.accounting_opening_zone($1,$3,$2)) + $4::int * interval '1 minute'
- WHERE tenant_id=$1`,
+        `UPDATE private.settlement_accounts SET open_payout_reads = COALESCE((
+           SELECT jsonb_object_agg(id, ($2::date::timestamp AT TIME ZONE private.accounting_opening_zone($1,$3,$2)) + $4::int * interval '1 minute')
+             FROM jsonb_object_keys(open_payout_reads) AS open(id)
+         ), '{}'::jsonb) WHERE tenant_id=$1`,
         [org.tenant, OPENS, org.entity, minutes],
       );
     }
@@ -254,12 +262,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       inTx(db, async () => {
         const { org } = await sent("America/New_York", DUE, "pending");
         await observed(org, 1, -4320);
-        await readThrough(org, -1);
+        await openReadAt(org, -1);
         await expect(figures(org)).resolves.toMatchObject({
           arrived_before: null,
           opening: { read: false, on_its_way: null },
         });
-        await readThrough(org, 0);
+        await openReadAt(org, 0);
         await expect(figures(org)).resolves.toMatchObject(onItsWay);
       }));
 
@@ -267,7 +275,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       inTx(db, async () => {
         const { org, payout, charge, debit } = await sent("Pacific/Auckland");
         await observed(org, 1, -4320);
-        await readThrough(org, 0);
+        await openReadAt(org, 0);
         await expect(figures(org)).resolves.toMatchObject({
           ...onItsWay,
           revision: 1,
@@ -367,10 +375,6 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
          WHERE a.tenant_id=$1`,
         [org.tenant, OPENS, org.entity, kind, payout.id, minutes],
       );
-
-      if (kind === "missing") {
-        await readThrough(org, minutes - 5);
-      }
     }
 
     it.each(["read_failed", "missing"] as const)(
@@ -380,7 +384,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           const story = await sent("Pacific/Auckland");
           const { org } = story;
           await observed(org, 1, -4320);
-          await readThrough(org, -70);
+          await openReadAt(org, -70);
           await gap(story, kind, -59);
           await gap(story, "missing", 60);
           await expect(figures(org)).resolves.toMatchObject({
@@ -398,17 +402,16 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         }),
     );
 
-    it("caps an older missing record at the first unanswered request while open and when paid", () =>
+    it("never estimates an older payout from a completed pass or the start of a gap", () =>
       inTx(db, async () => {
         const story = await sent("America/New_York");
-        const { org, payout } = story;
+        const { org } = story;
         await observed(org, 1, -4320);
         await gap(story, "missing", -59);
         await db.query(
-          "UPDATE private.settlement_accounts SET unread_payouts = unread_payouts #- ARRAY[$2::text, 'open_until'] WHERE tenant_id = $1",
-          [org.tenant, payout.id],
+          "UPDATE private.settlement_accounts SET open_payout_reads = '{}', payouts_complete_until = now() WHERE tenant_id = $1",
+          [org.tenant],
         );
-        await readThrough(org, 60);
         await expect(figures(org)).resolves.toMatchObject({
           arrived_before: null,
         });
@@ -437,6 +440,67 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         });
       }));
 
+    it.each([
+      {
+        zone: "America/New_York",
+        due: OPENS,
+        minutes: -137,
+        fromZone: null,
+        before: false,
+      },
+      {
+        zone: "America/New_York",
+        due: dayIn(-3, 3),
+        minutes: -2160,
+        fromZone: null,
+        before: true,
+      },
+      {
+        zone: "America/New_York",
+        due: OPENS,
+        minutes: 0,
+        fromZone: "UTC",
+        before: false,
+      },
+      {
+        zone: "Pacific/Auckland",
+        due: OPENS,
+        minutes: -30,
+        fromZone: "UTC",
+        before: false,
+      },
+    ])(
+      "books a standard payout due $due by its bank day in $zone at minute $minutes unless paid early",
+      ({ zone, due, minutes, fromZone, before }) =>
+        inTx(db, async () => {
+          const { org, processor, payout } = await sent(
+            zone,
+            due,
+            "in_transit",
+            !before,
+          );
+
+          await observed(org, 1, -4320);
+          await openReadAt(org, -4320);
+          await processor.says(payout, { status: "paid" });
+
+          await observed(org, 2, minutes, fromZone);
+
+          await expect(figures(org)).resolves.toMatchObject(
+            before ? arrived : onItsWay,
+          );
+          await linkedChecking(db, org);
+          await releaseAll(db, org);
+          await expect(bookedSteps(db, org)).resolves.toMatchObject(
+            before ? [] : [{ date: OPENS, event: "payout_arrived" }],
+          );
+          await expect(money(db, org)).resolves.toStrictEqual([{}, {}, WATER]);
+          await expect(atTheEndOf(db, org, month(-3))).resolves.toMatchObject({
+            state: "clear",
+          });
+        }),
+    );
+
     it.each(["standard", "instant"])(
       "a payout by %s reported paid before midnight is in the bank at the opening even if expected later",
       (method) =>
@@ -456,11 +520,30 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     );
 
     it.each([
-      { zone: "America/New_York", start: -180, due: -160, before: true },
-      { zone: "Pacific/Auckland", start: -15, due: 20, before: false },
+      {
+        zone: "America/New_York",
+        start: -180,
+        due: -160,
+        seen: 43,
+        before: true,
+      },
+      {
+        zone: "America/New_York",
+        start: -180,
+        due: 20,
+        seen: -137,
+        before: true,
+      },
+      {
+        zone: "Pacific/Auckland",
+        start: -15,
+        due: 20,
+        seen: 43,
+        before: false,
+      },
     ])(
-      "uses the local instant payout time on the two sides of midnight in $zone",
-      ({ zone, start, due, before }) =>
+      "uses the local instant payout time in $zone when first read $seen minutes from midnight",
+      ({ zone, start, due, seen, before }) =>
         inTx(db, async () => {
           const { rows } = await db.query(
             "SELECT EXTRACT(EPOCH FROM $1::date::timestamp AT TIME ZONE $2)::bigint AS opens",
@@ -477,7 +560,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
             reconciliation_status: "not_applicable",
           });
 
-          await observed(org, 1, 43);
+          await observed(org, 1, seen);
           await expect(figures(org)).resolves.toMatchObject(
             before ? arrived : onItsWay,
           );
@@ -506,7 +589,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
           const { org } = story;
           await observed(org, 1, -4320);
-          await readThrough(org, -240);
+          await openReadAt(org, -240);
           let known: boolean | null = null;
 
           const check = async () => {
@@ -533,7 +616,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
             if (action === 0) {
               await pass(story, paidEarly ? "paid" : "in_transit");
-              await readThrough(org, minute - 5);
+              await openReadAt(org, minute - 5);
             } else {
               await gap(
                 story,
@@ -557,10 +640,18 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
     it("carries an uncertain arrival and the known processor amount into the opening and the words at month end", () =>
       inTx(db, async () => {
-        const { org, payout, processor } = await sent("America/New_York");
+        const { org, payout, processor } = await sent(
+          "America/New_York",
+          DUE,
+          "in_transit",
+          true,
+          {},
+          4700,
+        );
+
         await processor.counts(chargeOn(dayIn(-4, 25), 4700, 0));
         await observed(org, 1, -120);
-        await readThrough(org, -59);
+        await openReadAt(org, -59);
         await processor.says(payout, { status: "paid" });
         await observed(org, 2, 1);
         expect(stepsIn(await payoutReview(db, org))[0]?.[3]).toBe(
@@ -580,6 +671,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
         const payments = close.findings.find(({ code }) => code === "payouts");
         expect(payments?.state).toBe("open");
+        expect(payments?.items).toContainEqual(
+          expect.objectContaining({ state: "payout_arrival_unclear" }),
+        );
+        expect(payments?.items).not.toContainEqual(
+          expect.objectContaining({ state: "opening_not_read" }),
+        );
 
         const words = payments?.items.map((item) =>
           itemWords("payouts", item).rest.join(" · "),
@@ -604,7 +701,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           );
 
           await observed(org, 1, -120);
-          await readThrough(org, -60);
+          await openReadAt(org, -60);
           await processor.says(payout, { status: "paid" });
           await observed(org, 2, minutes);
 

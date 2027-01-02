@@ -168,7 +168,7 @@ export const PAYOUT_WAITS: Record<
   },
   payout_crosses_the_opening: {
     title:
-      "Your payment processor reported this payout as paid before your books opened and as failed after they opened",
+      "Asym counts this payout as in your bank before your books opened, but it came back after that",
     who: NOT_RECORDED_YET,
   },
   payout_not_left: {

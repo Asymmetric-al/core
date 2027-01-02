@@ -15,3 +15,18 @@ The second overload checks the movements of an exact list against earlier releas
 The invoker function `private.accounting_before_payout` compares two timestamps and applies the same tie rule for an advance and its funding. It reads no tables.
 
 Two private readers also return the amount still due and its shares by Fund. The migration replaces each in the same transaction with its original arguments, owner and grants. It also updates `private.settlement_payout_composition`, `private.accounting_payout_candidate`, `private.accounting_payout_complete` and `private.accounting_payout_balance_holds` in place. Their privileges are unchanged. No role gains access to a table or a public command.
+
+## AL-3702 evidence for late payouts
+
+Migration `20270357366922_al3702_late_payouts.sql` keeps the last successful observation per open payout on the locked settlement account. The page writer and the seven private functions below keep their signatures, owners and grants. No caller gains direct access to the account or payout rows.
+
+| Function                                                                                                        | Security | EXECUTE grantees (exact)               |
+| --------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`                                                  | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `private.keep_processor_payouts(uuid, uuid, jsonb)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_days(private.processor_payouts, text, text, date)`                                   | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payouts_open(uuid, uuid, date, uuid[], uuid)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_candidate(uuid, uuid, tenant_guard.command_context, date, uuid, uuid[], text, text)` | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.accounting_payout_complete(private.accounting_posting_intents)`                                        | INVOKER  | `postgres` (owner)                     |
+| `private.native_opening_at_processor(uuid, uuid, date)`                                                         | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.close_payouts(uuid, uuid, bigint, date)`                                                               | INVOKER  | `postgres` (owner), `tenant_guard`     |

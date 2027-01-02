@@ -4651,6 +4651,15 @@ the books. If the provider's records leave the arrival unclear, ask support
 to compare the statement with the opening balances. When the first report
 says the payout failed, it cannot prove whether the bank received it first.
 
+The first hourly pass starts keeping a time for each pending or in-transit
+payout in `private.settlement_accounts.open_payout_reads`. Each saved page
+counts even if the pass stops or another payout fails. The time on the last
+successful request moves to `private.processor_payouts.open_read_until` when
+the payout becomes paid. No account-wide timestamp fills in a missing read.
+For standard payouts the expected bank day applies unless the first paid report
+precedes both the start of that day in UTC and the local opening. Instant
+payouts use the local opening time.
+
 Undo 922, then 921, then 909 if you also undo the year close. Once a payout
 needs the new evidence or a release has used the new rule, repair forward.
 

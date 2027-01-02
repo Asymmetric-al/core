@@ -1,13 +1,10 @@
--- LOCK-REVIEWED: issue=AL-3702 Adding the nullable timestamp takes ACCESS EXCLUSIVE on private.processor_payouts without a default, scan or rewrite. A reader waits only for the catalog edits.
+-- LOCK-REVIEWED: issue=AL-3702 The nullable timestamp and the constant empty JSON object take ACCESS EXCLUSIVE only for catalog edits, with no scan or rewrite.
 -- EXPAND-EXCEPTION: REVOKE removes the default grant on the private undo dependency. issue=AL-3702
 -- AL-3702. A payout can still be on its way after its expected arrival date.
--- Every hourly pass asks again for pending and in-transit payouts. An unchanged
--- answer advances the account's coverage without creating a revision. Save that
--- coverage on the change to paid, before the current pass advances it again.
--- The earlier revision and its evidence remain immutable. A missing payout
--- does not hold back the account cursor. Keep its last coverage separately
--- until the next good read, even if the reason for the gap changes. For an
--- older gap the start of the gap is the upper bound on coverage.
+-- A good answer on either kind of page counts even if another payout fails or
+-- the pass stops. The page holds the account lock. Save the request time per
+-- open payout there, after copying its previous time onto a new paid revision.
+-- Do not infer earlier observations. The next hourly pass supplies them.
 --
 -- Recovery. Failure rolls back the transaction. Check this before retrying.
 -- SELECT to_regtype('private.undo_20270357366922_before_20270357366921') IS NOT NULL;
@@ -21,11 +18,16 @@ SET LOCAL lock_timeout = '5s';
 CREATE DOMAIN private.undo_20270357366922_before_20270357366921 AS private.undo_20270357366921_before_20270357366909;
 REVOKE ALL ON DOMAIN private.undo_20270357366922_before_20270357366921 FROM PUBLIC;
 
+ALTER TABLE private.settlement_accounts ADD COLUMN open_payout_reads JSONB NOT NULL DEFAULT '{}';
+COMMENT ON COLUMN private.settlement_accounts.open_payout_reads IS
+  'Latest request answered pending or in transit for each still-open payout ID (AL-3702).';
+
 ALTER TABLE private.processor_payouts ADD COLUMN open_read_until TIMESTAMPTZ;
 COMMENT ON COLUMN private.processor_payouts.open_read_until IS
-  'Last completed payout read while this payout was still on its way, before the paid revision (AL-3702).';
+  'Last request answered pending or in transit before this paid revision (AL-3702).';
 
 -- Replace each fragment exactly once. Keep the signatures, owners and grants.
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 DO $$
 DECLARE
   change RECORD;
@@ -33,14 +35,22 @@ DECLARE
   v_definition TEXT;
 BEGIN
   FOR change IN SELECT * FROM (VALUES
-      ('private.settlement_unread_payouts(uuid,jsonb,jsonb,jsonb,timestamp with time zone)', ARRAY[
-        [$old$'class', a.class, 'since', COALESCE(same.entry -> 'since', pg_catalog.to_jsonb(p_asked)),$old$,
-         $new$'class', a.class, 'since', COALESCE(same.entry -> 'since', pg_catalog.to_jsonb(p_asked)),
-               'open_until', COALESCE(p_unread -> a.payout_id -> 'open_until', (
-                 SELECT pg_catalog.to_jsonb(LEAST(s.payouts_complete_until, p_asked,
-                          (p_unread -> a.payout_id ->> 'since')::TIMESTAMPTZ))
-                   FROM private.settlement_accounts AS s
-                  WHERE s.id = p_account_id AND s.payouts_complete_until IS NOT NULL)),$new$]
+      ('tenant_guard.record_settlement_page(uuid,uuid,uuid,jsonb)', ARRAY[
+        [$old$    v_state.unread_payouts := private.settlement_unread_payouts(v_state.id,$old$,
+         $new$    SELECT (v_state.open_payout_reads - COALESCE(
+             pg_catalog.array_agg(i.item ->> 'id') FILTER (
+               WHERE i.item ->> 'status' NOT IN ('pending', 'in_transit')), '{}'::TEXT[]))
+           || COALESCE(pg_catalog.jsonb_object_agg(i.item ->> 'id',
+                GREATEST((v_state.open_payout_reads ->> (i.item ->> 'id'))::TIMESTAMPTZ,
+                         v_state.last_read_at, v_state.last_page_at)) FILTER (
+                  WHERE i.item ->> 'status' IN ('pending', 'in_transit')), '{}'::JSONB)
+      INTO v_state.open_payout_reads
+      FROM pg_catalog.jsonb_array_elements(v_items) AS i(item)
+     WHERE NOT i.item ? 'unread';
+    v_state.unread_payouts := private.settlement_unread_payouts(v_state.id,$new$],
+        [$old$         unread_payouts = v_state.unread_payouts,$old$,
+         $new$         unread_payouts = v_state.unread_payouts,
+         open_payout_reads = v_state.open_payout_reads,$new$]
       ]),
       ('private.keep_processor_payouts(uuid,uuid,jsonb)', ARRAY[
         [$old$evidence_sha256, provider_request_id, recorded_at)$old$,
@@ -48,11 +58,7 @@ BEGIN
         [$old$i.destination, i.sha256, i.request_id, pg_catalog.clock_timestamp()$old$,
          $new$i.destination, i.sha256, i.request_id, pg_catalog.clock_timestamp(),
          CASE WHEN newest.status IN ('pending', 'in_transit') AND i.status = 'paid' THEN (
-           SELECT CASE WHEN a.unread_payouts -> i.id ? 'open_until'
-                    THEN (a.unread_payouts -> i.id ->> 'open_until')::TIMESTAMPTZ
-                    WHEN a.payouts_complete_until IS NOT NULL THEN
-                      LEAST(a.payouts_complete_until, (a.unread_payouts -> i.id ->> 'since')::TIMESTAMPTZ)
-                  END
+           SELECT (a.open_payout_reads ->> i.id)::TIMESTAMPTZ
              FROM private.settlement_accounts AS a
             WHERE a.id = p_account_id AND a.tenant_id = p_tenant_id
          ) END$new$]
@@ -64,28 +70,18 @@ BEGIN
            -- A first report of failure cannot prove the bank never saw it.
            WHEN paid.revision IS NULL THEN CASE
              WHEN (p_payout).status IN ('failed', 'canceled') OR d.returned_early
-               OR (p_payout).recorded_at >= cut.opens_at
                OR EXISTS (
                  SELECT 1 FROM private.settlement_accounts AS a
                   WHERE a.id = (p_payout).settlement_account_id
                     AND a.tenant_id = (p_payout).tenant_id
-                    AND CASE WHEN a.unread_payouts -> (p_payout).payout_id ? 'open_until'
-                          THEN (a.unread_payouts -> (p_payout).payout_id ->> 'open_until')::TIMESTAMPTZ
-                          WHEN a.payouts_complete_until IS NOT NULL THEN
-                            LEAST(a.payouts_complete_until, (a.unread_payouts -> (p_payout).payout_id ->> 'since')::TIMESTAMPTZ)
-                        END >= cut.opens_at)
+                    AND (a.open_payout_reads ->> (p_payout).payout_id)::TIMESTAMPTZ >= cut.opens_at)
              THEN FALSE END
-           WHEN paid.recorded_at < cut.opens_at THEN TRUE
-           WHEN paid.due >= p_opening_date THEN FALSE
-           -- A paid history imported later keeps its Stripe day. Otherwise a
-           -- positive observation of the open payout at the cutoff takes priority.
-           WHEN paid.revision = 1 THEN TRUE
-           WHEN paid.open_read_until >= cut.opens_at OR EXISTS (
-             SELECT 1 FROM private.processor_payouts AS o
-              WHERE o.settlement_account_id = (p_payout).settlement_account_id
-                AND o.payout_id = (p_payout).payout_id AND o.revision < paid.revision
-                AND o.status IN ('pending', 'in_transit') AND o.recorded_at >= cut.opens_at
-           ) THEN FALSE
+           -- A standard payout has a bank day, so a paid report after UTC midnight can still fall on the previous local evening.
+           -- Only a report before both midnights proves early arrival, while an instant payout has an actual expected time.
+           WHEN paid.due >= p_opening_date THEN paid.recorded_at < cut.opens_at
+             AND (paid.method = 'instant' OR paid.recorded_at < (paid.due::TIMESTAMP AT TIME ZONE 'UTC'))
+           WHEN paid.recorded_at < cut.opens_at OR paid.revision = 1 THEN TRUE
+           WHEN paid.open_read_until >= cut.opens_at THEN FALSE
            -- Allow one hourly poll and the five-minute safety lag after the
            -- expected day. A longer gap with no proof on either side stays unknown.
            WHEN paid.recorded_at <=
@@ -98,7 +94,7 @@ BEGIN
      SELECT p_opening_date::TIMESTAMP AT TIME ZONE p_opening_zone AS opens_at
    ) AS cut
     LEFT JOIN LATERAL (
-      SELECT p.revision, p.recorded_at, p.open_read_until,
+      SELECT p.revision, p.recorded_at, p.open_read_until, p.method,
              (p.arrival_date AT TIME ZONE CASE WHEN p.method = 'instant' THEN p_opening_zone ELSE 'UTC' END)::DATE AS due
         FROM private.processor_payouts AS p
        WHERE d.left_early AND p.settlement_account_id = (p_payout).settlement_account_id
@@ -182,9 +178,14 @@ BEGIN
       END IF;
       v_definition := pg_catalog.replace(v_definition, fragment[1], fragment[2]);
     END LOOP;
+    IF starts_with(change.target, 'tenant_guard.') THEN
+      SET LOCAL ROLE tenant_guard;
+    END IF;
     EXECUTE v_definition;
+    RESET ROLE;
   END LOOP;
 END;
 $$;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;

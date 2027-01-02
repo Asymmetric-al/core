@@ -355,7 +355,7 @@ describe("AL-3702: the review of the payouts", () => {
     );
   });
 
-  it("reports what the processor said without assuming the bank received the payout", async () => {
+  it("says how the books treat a payout that came back after the opening", async () => {
     answers.review = reviewed({
       ...NOTHING_IN,
       payouts: [
@@ -364,7 +364,7 @@ describe("AL-3702: the review of the payouts", () => {
     });
     const [payout] = wordsOf(await show(), "Payouts that wait");
     expect(payout).toContain(
-      "Your payment processor reported this payout as paid before your books opened and as failed after they opened",
+      "Asym counts this payout as in your bank before your books opened, but it came back after that",
     );
   });
 
