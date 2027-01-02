@@ -29,6 +29,8 @@ import {
   IN_MIGRATE_JOB,
   attempt,
   blockedBy,
+  role,
+  staff,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { act, month, opensIn, softClose } from "./accounting-periods-harness";
 import { begun, lastDay, settle } from "./bank-reconciliation-harness";
@@ -45,6 +47,7 @@ import {
   holding,
 } from "./disputes-at-the-opening-harness";
 import type { Heard } from "./disputes-at-the-opening-harness";
+import { askForTwo } from "./hard-close-harness";
 import { confirmNativePolicy } from "./native-books-harness";
 import { opened, saved } from "./openings-harness";
 import {
@@ -64,6 +67,7 @@ import {
   onlyMoney,
   previewedMoney,
   sendMoney,
+  settledMoney,
   settlingMoney,
   takingMoneyBack,
   waitingMoney,
@@ -119,6 +123,87 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         waits: await waitingMoney(db, org),
         faults: await faultsIn(db, org),
       }));
+
+    const pendingCost = async () => {
+      const { org, money, water, cost } = await unexplained();
+
+      const command = await committed(() =>
+        asked(org, asCost(money, cost, water)),
+      );
+
+      return { org, money, command };
+    };
+
+    it("rechecks a revoked finance assignment while posting waits", async () => {
+      const { org, command } = await pendingCost();
+
+      await withSessions(async (sessions) => {
+        const result = await race(
+          sessions,
+          (s1) =>
+            s1.query(
+              "UPDATE authz.memberships SET is_active = false, revoked_at = now() WHERE id = $1",
+              [org.finance.assignment],
+            ),
+          (s2) => sendMoney(s2, org, command),
+        );
+
+        expect(result[1]).toStrictEqual({ error: "42501" });
+      });
+      await expect(standing(db, org, "expense")).resolves.toStrictEqual({});
+    });
+
+    it("waits for the second-person rule before posting", async () => {
+      const { org, command } = await pendingCost();
+
+      await withSessions(async (sessions) => {
+        const result = await race(
+          sessions,
+          async (s1) => {
+            await s1.query(
+              "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 2896))",
+              [org.tenant],
+            );
+            await askForTwo(s1, org.tenant, "separation_of_duties");
+          },
+          (s2) => sendMoney(s2, org, command),
+        );
+
+        expect(result[1]).toMatchObject({
+          outcome: "refused",
+          reason: "second_person_needed",
+        });
+      });
+      await expect(settled(org, "expense")).resolves.toMatchObject({
+        there: {},
+      });
+    });
+
+    it("keeps a repeated command with its sender even after a take-back", async () => {
+      const { org, command, money } = await pendingCost();
+
+      await committed(async () => {
+        await expect(sendMoney(db, org, command)).resolves.toMatchObject(
+          APPLIED,
+        );
+        await role(db, null);
+        const other = await staff(db, org, "finance");
+        await expect(sendMoney(db, org, command, other)).resolves.toMatchObject(
+          { outcome: "semantic_conflict" },
+        );
+      });
+      await committed(async () => {
+        await settledMoney(db, org, takingMoneyBack(money));
+        await expect(sendMoney(db, org, command)).resolves.toMatchObject({
+          outcome: "exact_replay",
+        });
+      });
+      await expect(settled(org, "expense")).resolves.toStrictEqual({
+        there: {},
+        waits: [["movement", -2500, null]],
+        faults: [],
+      });
+    });
 
     it("books it once when two people settle it, and takes it back once", async () => {
       const { org, water, operating, money, cost } = await unexplained();
