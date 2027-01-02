@@ -1550,7 +1550,11 @@ describe.skipIf(!ADMIN_URL)(
           [run.fencing_token, JSON.stringify(counts)],
         );
 
-        const { rows } = await pool.query(
+        const { rows } = await pool.query<{
+          status: string;
+          purged_count: number;
+          app_profile: number | null;
+        }>(
           "SELECT status, purged_count, app_profile FROM public.media_purge_runs WHERE id=$1",
           [run.run_id],
         );

@@ -152,13 +152,15 @@ test.each(["pages", "navigation", "forms", "media"] as const)(
       where: {},
     };
 
-    await recordLoadedSave({
+    const opened = {
       args,
       collection: config,
       context,
-      operation: "update",
+      operation: "update" as const,
       req,
-    });
+    };
+
+    await recordLoadedSave(opened);
 
     const document = { id: LATEST_PAGE, slug: "" };
 

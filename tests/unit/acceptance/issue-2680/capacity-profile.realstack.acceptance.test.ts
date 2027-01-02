@@ -684,7 +684,11 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
         ),
       );
 
-      const { rows } = await db.query(
+      const { rows } = await db.query<{
+        status: string;
+        reason: string | null;
+        profile: number | null;
+      }>(
         `select h.status, a.details->>'reason' as reason, a.details->'database_profile' as profile
            from public.site_release_heads h
            join public.audit_logs a on a.resource_id = h.id::text and a.action = 'site_release.withdrawn'
@@ -754,7 +758,7 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
 
     it("does not touch the releases to find the version", async () => {
       const held = async () => {
-        const { rows } = await db.query(
+        const { rows } = await db.query<{ mode: string }>(
           `select mode from pg_locks where pid = pg_backend_pid()
               and relation = to_regclass('public.site_releases') order by mode`,
         );
@@ -794,7 +798,11 @@ describe.skipIf(!ADMIN_URL)("AL-1416 capacity profile in the database", () => {
 
     it("goes back without a condition, keeps every recorded version, and comes forward twice", async () => {
       const installed = async () => {
-        const { rows } = await db.query(
+        const { rows } = await db.query<{
+          triggers: number;
+          functions: number;
+          columns: number;
+        }>(
           `select
              (select count(*)::int from pg_trigger where tgname = 'fill_database_profile') as triggers,
              (select count(*)::int from pg_proc where proname = 'fill_database_profile') as functions,

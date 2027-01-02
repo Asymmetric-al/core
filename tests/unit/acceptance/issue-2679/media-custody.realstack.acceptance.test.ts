@@ -1049,7 +1049,10 @@ describe.skipIf(!ADMIN_URL)(
         const { asset, call, result, source, output } = await pictureReceipt();
 
         const versions = async () => {
-          const { rows } = await db.query(
+          const { rows } = await db.query<{
+            app_profile: number | null;
+            database_profile: number | null;
+          }>(
             "select app_profile, database_profile from private.cms_media_intakes where asset_id=$1",
             [asset],
           );
