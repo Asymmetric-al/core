@@ -22,6 +22,7 @@ import {
 } from "./helpers/web-studio";
 
 import { observeAnnouncements } from "./helpers/web-studio-announcements";
+import { editingAnswer } from "./helpers/web-studio-editing";
 import { newestPageTitle } from "./helpers/web-studio-records";
 
 import type { Page, TestInfo } from "@playwright/test";
@@ -376,7 +377,11 @@ async function exerciseEditor(
   );
 
   const address = `${adminBaseURL}/web-studio/collections/${path}`;
-  await page.goto(`${address}/versions`);
+  await page
+    .getByRole("navigation", { name: "Document views" })
+    .getByRole("link", { name: /^Versions/ })
+    .click();
+  await expect(page).toHaveURL(`${address}/versions`);
   await expect(
     page.getByRole("heading", { name: "Page history" }),
   ).toBeVisible();
@@ -429,9 +434,13 @@ async function exerciseEditor(
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
   };
 
+  const whoEdits = editingAnswer(page, "GET");
+
   await loseAnswer(page, db, id, `pages/versions/${before}`, false, restore);
   await expect(page).toHaveURL(address);
+  await whoEdits;
   await expect(title).toHaveValue(/^Receipt /);
+  await expect(title).toBeEditable();
 
   const status = page.locator('[data-ui-sdk-announcer=""]');
 

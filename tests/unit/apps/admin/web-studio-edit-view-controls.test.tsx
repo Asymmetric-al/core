@@ -201,6 +201,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.history.replaceState(null, "", "/web-studio");
   cleanup();
   queryClient.clear();
   vi.unstubAllGlobals();
@@ -430,6 +431,23 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
     hidePage(false);
 
     expect(released).toEqual([]);
+  });
+
+  it("gives my turn back once, and asks nothing when I come back and only read", async () => {
+    fixture.editing = { ...NOBODY_EDITS, state: "mine", holder: ME };
+    const mine = editor();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    leaveFor("/web-studio/collections/pages");
+    mine.unmount();
+    expect(released).toHaveLength(1);
+
+    fixture.editing = NOBODY_EDITS;
+    window.history.replaceState(null, "", "/web-studio/collections/pages/42");
+    const read = editor();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    leaveFor("/web-studio/collections/pages");
+    read.unmount();
+    expect(released).toHaveLength(1);
   });
 
   const savedBeforeTheLastCheckWasAnswered = () => {

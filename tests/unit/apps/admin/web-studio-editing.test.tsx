@@ -3,11 +3,14 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
+import { releaseOwnLocks } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-lock-release";
 import {
   EDITING_PATH,
   LOCK_GENERATION_HEADER,
 } from "../../../../apps/admin/src/cms/editor-calls";
 import { observeAnnouncements } from "../../../e2e/helpers/web-studio-announcements";
+import { serverError } from "./web-studio-deletion";
+import { LOCKS_PATH } from "./web-studio-editing-server";
 import {
   asksBeforeUnload,
   closeStudio,
@@ -679,29 +682,77 @@ describe("taking over", () => {
   );
 
   it.each(["media", "forms"] as const)(
-    "counts both of my tabs as mine in a %s",
+    "counts both of my tabs as mine in a %s, and leaves it to the one that types",
     async (collection) => {
-      await openDocument(collection, {
+      const editor = await openDocument(collection, {
         before: () =>
           editing.somebody(ME, collection, DOC, "second-tab").types(),
       });
+
       await pass(1500);
       expect(notices()).toEqual([]);
       expect(field(KIND[collection].text).disabled).toBe(false);
+      window.history.replaceState(null, "", "/web-studio/collections/pages");
+      await editor.leaveForGood();
+      expect(editing.holder(collection, DOC)).toEqual(ME);
     },
   );
 
-  it("gives the lock back when I leave after taking over", async () => {
-    const editor = await openDocument("pages", {
-      before: () => river("pages").types(),
-    });
+  it.each(["media", "forms"] as const)(
+    "leaves the %s to my other tab once my own release has failed",
+    async (collection) => {
+      const editor = await openDocument(collection);
+      const address = window.location.pathname;
+      type(KIND[collection].text, "My words");
+      await pass(1500);
+      editing.meet("DELETE", LOCKS_PATH, serverError);
+      window.history.replaceState(null, "", "/web-studio/collections/pages");
+      await editor.leaveForGood();
+      expect(editing.holder(collection, DOC)).toEqual(ME);
+      editing.somebody(ME, collection, DOC, "second-tab").types();
+      window.history.replaceState(null, "", address);
+      await editor.returnTo();
+      await pass(1500);
+      window.history.replaceState(null, "", "/web-studio/collections/pages");
+      await editor.leaveForGood();
+      expect(editing.holder(collection, DOC)).toEqual(ME);
+    },
+  );
 
-    await press(button("Take over editing"));
-    await pass(1500);
-    window.history.replaceState(null, "", "/web-studio/collections/pages");
-    await editor.leaveForGood();
-    expect(editing.holder("pages", DOC)).toBeUndefined();
-  });
+  it.each(KINDS)(
+    "gives the %s back when I leave long after a log-out that failed",
+    async (collection) => {
+      const editor = await openDocument(collection);
+      type(KIND[collection].text, "My words");
+      await pass(1500);
+      releaseOwnLocks(ME.id);
+      await pass(500);
+      expect(editing.holder(collection, DOC)).toBeUndefined();
+
+      type(KIND[collection].text, "My words again");
+      await pass(1500);
+      expect(editing.holder(collection, DOC)).toEqual(ME);
+      window.history.replaceState(null, "", "/web-studio/collections/pages");
+      await editor.leaveForGood();
+      expect(editing.holder(collection, DOC)).toBeUndefined();
+    },
+  );
+
+  it.each(KINDS)(
+    "gives the %s back when I leave after taking over",
+    async (collection) => {
+      const editor = await openDocument(collection, {
+        before: () => river(collection).types(),
+      });
+
+      await press(button("Take over editing"));
+      await pass(1500);
+      expect(editing.holder(collection, DOC)).toEqual(ME);
+      window.history.replaceState(null, "", "/web-studio/collections/pages");
+      await editor.leaveForGood();
+      expect(editing.holder(collection, DOC)).toBeUndefined();
+    },
+  );
 });
 
 describe("asking who is editing", () => {

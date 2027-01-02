@@ -34,6 +34,7 @@ import {
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../../cms/auth/web-studio-refusal";
 import { historyNameInSentence } from "../../../../cms/page-history-name";
+import { useDocumentLockRelease } from "../../collections/shared/document-workspace/use-document-lock-release";
 import { useWebStudioRefusalNotice } from "../../shell/web-studio-refusal-notice";
 import { saveAdvice } from "../../shell/web-studio-save-message";
 import {
@@ -259,6 +260,7 @@ type MenuActions = {
 };
 
 function RestoreDraft({
+  giveBack,
   selected,
   title,
   id,
@@ -267,6 +269,7 @@ function RestoreDraft({
   menu,
   disabled,
 }: {
+  giveBack?: () => Promise<void>;
   menu?: MenuActions;
   selected: Selection;
   title: string;
@@ -282,14 +285,23 @@ function RestoreDraft({
   const key = loadedSaveKey(menu ? "navigation" : "pages", id);
   const openRefusal = useWebStudioRefusalNotice();
   const status = useSaveStatus(key);
+  const leaving = useRef<AbortController | null>(null);
 
   const message = menu?.problem ?? error;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    leaving.current = controller;
+
+    return () => controller.abort();
+  }, []);
 
   if (error === openRefusal) {
     setError("");
   }
 
   async function restore() {
+    const left = leaving.current?.signal;
     const loaded = readLoadedSave(key);
 
     if (!sameInstant(loaded?.loadedAt, savedAt) || loaded?.conflict) {
@@ -370,7 +382,13 @@ function RestoreDraft({
 
       if (menu) {
         reportMenuRestore(key, loaded, "restored");
-      } else {
+
+        return;
+      }
+
+      await giveBack?.();
+
+      if (!left?.aborted) {
         loadDocument(documentUrl(id), { replace: true });
       }
     } catch {
@@ -728,11 +746,13 @@ function History({
   version,
   actions,
   disabled = false,
+  giveBack,
 }: {
   id: string;
   version: string | undefined;
   actions?: MenuActions;
   disabled?: boolean;
+  giveBack?: () => Promise<void>;
 }) {
   const select = actions?.select;
   const menu = Boolean(actions);
@@ -827,6 +847,7 @@ function History({
         </div>
         {chosen.current ? null : (
           <RestoreDraft
+            giveBack={giveBack}
             selected={selected}
             title={chosen.title}
             menu={actions}
@@ -874,10 +895,15 @@ export function PageHistory() {
   const id = versionsDocumentId(path, "pages");
   const version = path.split("/versions/")[1]?.split("/")[0];
 
+  const giveBack = useDocumentLockRelease({
+    collection: "pages",
+    documentId: id,
+  });
+
   return (
     <div className="mx-auto grid w-full max-w-5xl min-w-0 gap-5 px-4 py-6 sm:px-6">
       {id ? (
-        <History id={id} version={version} />
+        <History id={id} version={version} giveBack={giveBack} />
       ) : (
         <p role="alert">This page is unavailable.</p>
       )}
