@@ -19,7 +19,8 @@ import {
 } from "../media-library-controls";
 
 import type { JsonBodyValue } from "../../../../../lib/value-guards";
-import type { AuthenticatedUser, DocumentViewClientProps } from "payload";
+import type { StudioEditViewProps } from "../../collections/shared/document-workspace/NativeCollectionEditView";
+import type { AuthenticatedUser } from "payload";
 
 export function canContainMediaAsset(
   user: AuthenticatedUser | JsonBodyValue,
@@ -30,7 +31,7 @@ export function canContainMediaAsset(
 export function MediaNativeEditView({
   custody,
   ...props
-}: DocumentViewClientProps & { custody?: "contained" | "deleted" | null }) {
+}: StudioEditViewProps & { custody?: "contained" | "deleted" | null }) {
   const { user } = useAuth();
   const { id, data, docPermissions } = useDocumentInfo();
   const router = useRouter();

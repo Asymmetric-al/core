@@ -224,6 +224,10 @@ export function EditingNotice({
 
   useEffect(() => {
     if (!isHeld) {
+      if (said.current && !isTaking) {
+        announce(`You can edit this ${name} now.`);
+      }
+
       said.current = "";
 
       return;
@@ -243,7 +247,7 @@ export function EditingNotice({
     } else {
       announce(text);
     }
-  }, [announce, formRef, isHeld, isSettled, isTaking, text]);
+  }, [announce, formRef, isHeld, isSettled, isTaking, name, text]);
 
   if (!isHeld || !place) {
     return null;

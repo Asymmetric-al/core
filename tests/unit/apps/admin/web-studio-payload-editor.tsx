@@ -55,6 +55,7 @@ import { installStudioBrowser } from "./web-studio-browser";
 import { LOCKS_PATH } from "./web-studio-editing-server";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import type { Editing } from "../../../../apps/admin/src/cms/editor-calls";
 import type {
   EditedCollection,
   EditingServer,
@@ -669,6 +670,7 @@ type EditorOptions = {
   isTakenOut?: boolean;
   isNew?: boolean;
   isPublished?: boolean;
+  otherEditor?: Editing | null;
   pageData?: PageData;
   payloadOnly?: boolean;
   search?: string;
@@ -745,6 +747,7 @@ function Editor({
   dataId = id,
   isNew = false,
   isPublished = false,
+  otherEditor,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
@@ -802,6 +805,7 @@ function Editor({
       BeforeDocumentMeta={<FormReader />}
       documentSubViewType="default"
       formState={{}}
+      otherEditor={otherEditor}
       viewType="document"
     />
   );

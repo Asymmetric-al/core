@@ -36,6 +36,8 @@ type DelayedAnswer = {
 
 export type Deletion = "failed" | "sent";
 
+type Hold = { readonly editing: Editing | null } | null;
+
 export type LoadedSave = {
   readonly conflict: StaleDocument | null;
   readonly deletion: Deletion | null;
@@ -144,7 +146,7 @@ export function noteEditing(
     ...current,
     editing,
     heard: question,
-    isHeld: current.isHeld || isElsewhere(editing),
+    isHeld: (current.heard > 0 && current.isHeld) || isElsewhere(editing),
   });
 
   return editing;
@@ -250,6 +252,7 @@ function openLoadedSave(
   savedAt: string,
   whileAway: RefObject<DelayedAnswer | null>,
   requests: EditorRequests,
+  hold: Hold,
   original?: Data | null,
 ) {
   const instant = readInstant(savedAt);
@@ -274,7 +277,9 @@ function openLoadedSave(
   }
 
   publish(key, {
-    ...(isSameForm ? current : NEVER_LOADED),
+    ...(isSameForm
+      ? current
+      : { ...NEVER_LOADED, ...hold, isHeld: hold !== null }),
     conflict: null,
     original,
     loadedAt: savedAt,
@@ -286,12 +291,14 @@ function openLoadedSave(
   resetSaveStatus(key, Boolean(requests.unconfirmed));
 }
 
-function closeLoadedSave(key: string, owner: symbol) {
+function closeLoadedSave(key: string, owner: symbol): Hold {
   const current = readLoadedSave(key);
 
   if (current && (current.owner === owner || current.owner === null)) {
     publish(key, null);
   }
+
+  return current?.isHeld ? { editing: current.editing } : null;
 }
 
 export function advanceLoadedSave(
@@ -462,9 +469,11 @@ export function useLoadedSave(
   id: string | null,
   savedAt: string | null,
   original?: Data | null,
+  otherEditor: Editing | null = null,
 ): LoadedSave | null {
   const [owner] = useState(() => Symbol("loaded save"));
   const whileAway = useRef<DelayedAnswer | null>(null);
+  const left = useRef<{ hold: Hold; key: string }>(null);
   const key = collection && id ? loadedSaveKey(collection, id) : null;
   const [opened, setOpened] = useState(() => openRequests(key));
   const { requests } = opened;
@@ -477,14 +486,19 @@ export function useLoadedSave(
 
   useEffect(() => {
     if (key && savedAt) {
-      openLoadedSave(key, owner, savedAt, whileAway, requests, original);
+      const hold =
+        left.current?.key === key
+          ? left.current.hold
+          : otherEditor && { editing: otherEditor };
+
+      openLoadedSave(key, owner, savedAt, whileAway, requests, hold, original);
     }
-  }, [key, owner, savedAt, requests, original]);
+  }, [key, owner, savedAt, requests, original, otherEditor]);
 
   useEffect(
     () => () => {
       if (key) {
-        closeLoadedSave(key, owner);
+        left.current = { hold: closeLoadedSave(key, owner), key };
       }
     },
     [key, owner],

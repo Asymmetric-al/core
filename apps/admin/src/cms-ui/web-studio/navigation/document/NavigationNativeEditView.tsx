@@ -5,9 +5,9 @@ import { ConfigProvider, useConfig, useDocumentInfo } from "@payloadcms/ui";
 import { isString } from "../../../../../lib/value-guards";
 import { CreateRetryEditView } from "../../collections/shared/document-workspace/CreateRetryEditView";
 
-import type { DocumentViewClientProps } from "payload";
+import type { StudioEditViewProps } from "../../collections/shared/document-workspace/NativeCollectionEditView";
 
-export function NavigationNativeEditView(props: DocumentViewClientProps) {
+export function NavigationNativeEditView(props: StudioEditViewProps) {
   const { config } = useConfig();
   const { id } = useDocumentInfo();
 

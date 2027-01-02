@@ -74,7 +74,7 @@ export const Pages: CollectionConfig = tenantScoped(
               "/src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx#PagesNativeListView",
           },
           edit: studioDocumentEditViews(
-            "/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx#PagesNativeEditView",
+            "/src/cms-ui/web-studio/pages/document/PagesNativeEditViewServer.tsx#PagesNativeEditViewServer",
             true,
           ),
           ...webStudioCreateFlowView(

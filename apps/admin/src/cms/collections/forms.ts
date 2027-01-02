@@ -31,7 +31,7 @@ export const Forms: CollectionConfig = tenantScoped(
               "/src/cms-ui/web-studio/forms/FormsViews.tsx#FormsListView",
           },
           edit: studioDocumentEditViews(
-            "/src/cms-ui/web-studio/forms/FormsViews.tsx#FormsEditView",
+            "/src/cms-ui/web-studio/forms/FormsEditViewServer.tsx#FormsEditViewServer",
           ),
         },
       },

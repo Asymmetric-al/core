@@ -28,17 +28,17 @@ import { BoldFeatureClient as BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864
 import { ItalicFeatureClient as ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from "@payloadcms/richtext-lexical/client";
 import { FormPicker as FormPicker_adbc35f2a47f995137d4d70bdee36386 } from "../../../src/cms-ui/web-studio/forms/FormPicker.tsx";
 import { UndoSectionRemoval as UndoSectionRemoval_5bf925761002555dcfa39dee1ca54021 } from "../../../src/cms-ui/web-studio/pages/document/UndoSectionRemoval.tsx";
-import { PagesNativeEditView as PagesNativeEditView_d2240ecf8805c7d12a67f984df1014cc } from "../../../src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx";
+import { PagesNativeEditViewServer as PagesNativeEditViewServer_13bd7a671d93d889774d19df81b8430d } from "../../../src/cms-ui/web-studio/pages/document/PagesNativeEditViewServer.tsx";
 import { StudioDocumentTab as StudioDocumentTab_267daf9b03f9c933ce8e6b3bd0d45b20 } from "../../../src/cms-ui/web-studio/shell/studio-document-tab.tsx";
 import { PageHistory as PageHistory_858eca427a58ec76483c895b87c4b93b } from "../../../src/cms-ui/web-studio/pages/document/PageHistory.tsx";
 import { PagesNativeListView as PagesNativeListView_dab9c45d6a71ea658c503a573240982c } from "../../../src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx";
 import { StandardPageFromTemplateView as StandardPageFromTemplateView_49a7f949c7c0ce9ac71739fa03761464 } from "../../../src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx";
 import { NavigationItemsField as NavigationItemsField_5afe007d0e758901e48500f99222bf94 } from "../../../src/cms-ui/web-studio/navigation/document/NavigationItemsField.tsx";
-import { NavigationNativeEditView as NavigationNativeEditView_89733a0d11a108be918b6cb74b6e73aa } from "../../../src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx";
+import { NavigationNativeEditViewServer as NavigationNativeEditViewServer_4fd8a3a928062c20baf64f098f5f41ec } from "../../../src/cms-ui/web-studio/navigation/document/NavigationNativeEditViewServer.tsx";
 import { NavigationNativeListView as NavigationNativeListView_2a580cedc1cf71d6ae56d8fa0fc5ec54 } from "../../../src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx";
 import { FormBuilder as FormBuilder_b8b4f8b8433adf8ab40d01b321474e96 } from "../../../src/cms-ui/web-studio/forms/FormBuilder.tsx";
 import { ConfirmationPage as ConfirmationPage_b8b4f8b8433adf8ab40d01b321474e96 } from "../../../src/cms-ui/web-studio/forms/FormBuilder.tsx";
-import { FormsEditView as FormsEditView_21aa9ccbe91d90e31ecaba5794520783 } from "../../../src/cms-ui/web-studio/forms/FormsViews.tsx";
+import { FormsEditViewServer as FormsEditViewServer_5dc564161fa4f5993a4db090ced0400b } from "../../../src/cms-ui/web-studio/forms/FormsEditViewServer.tsx";
 import { FormsListView as FormsListView_21aa9ccbe91d90e31ecaba5794520783 } from "../../../src/cms-ui/web-studio/forms/FormsViews.tsx";
 import { MediaNativeEditViewServer as MediaNativeEditViewServer_e4e9b86582ef29e7590c7b5bf57a6116 } from "../../../src/cms-ui/web-studio/media/document/MediaNativeEditViewServer.tsx";
 import { MediaNativeListView as MediaNativeListView_88d2de41d45d5c84317084fa2fc7dd66 } from "../../../src/cms-ui/web-studio/media/list/MediaNativeListView.tsx";
@@ -120,8 +120,8 @@ export const importMap = {
     FormPicker_adbc35f2a47f995137d4d70bdee36386,
   "/src/cms-ui/web-studio/pages/document/UndoSectionRemoval.tsx#UndoSectionRemoval":
     UndoSectionRemoval_5bf925761002555dcfa39dee1ca54021,
-  "/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx#PagesNativeEditView":
-    PagesNativeEditView_d2240ecf8805c7d12a67f984df1014cc,
+  "/src/cms-ui/web-studio/pages/document/PagesNativeEditViewServer.tsx#PagesNativeEditViewServer":
+    PagesNativeEditViewServer_13bd7a671d93d889774d19df81b8430d,
   "/src/cms-ui/web-studio/shell/studio-document-tab.tsx#StudioDocumentTab":
     StudioDocumentTab_267daf9b03f9c933ce8e6b3bd0d45b20,
   "/src/cms-ui/web-studio/pages/document/PageHistory.tsx#PageHistory":
@@ -132,16 +132,16 @@ export const importMap = {
     StandardPageFromTemplateView_49a7f949c7c0ce9ac71739fa03761464,
   "/src/cms-ui/web-studio/navigation/document/NavigationItemsField.tsx#NavigationItemsField":
     NavigationItemsField_5afe007d0e758901e48500f99222bf94,
-  "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView":
-    NavigationNativeEditView_89733a0d11a108be918b6cb74b6e73aa,
+  "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditViewServer.tsx#NavigationNativeEditViewServer":
+    NavigationNativeEditViewServer_4fd8a3a928062c20baf64f098f5f41ec,
   "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView":
     NavigationNativeListView_2a580cedc1cf71d6ae56d8fa0fc5ec54,
   "/src/cms-ui/web-studio/forms/FormBuilder.tsx#FormBuilder":
     FormBuilder_b8b4f8b8433adf8ab40d01b321474e96,
   "/src/cms-ui/web-studio/forms/FormBuilder.tsx#ConfirmationPage":
     ConfirmationPage_b8b4f8b8433adf8ab40d01b321474e96,
-  "/src/cms-ui/web-studio/forms/FormsViews.tsx#FormsEditView":
-    FormsEditView_21aa9ccbe91d90e31ecaba5794520783,
+  "/src/cms-ui/web-studio/forms/FormsEditViewServer.tsx#FormsEditViewServer":
+    FormsEditViewServer_5dc564161fa4f5993a4db090ced0400b,
   "/src/cms-ui/web-studio/forms/FormsViews.tsx#FormsListView":
     FormsListView_21aa9ccbe91d90e31ecaba5794520783,
   "/src/cms-ui/web-studio/media/document/MediaNativeEditViewServer.tsx#MediaNativeEditViewServer":

@@ -33,9 +33,9 @@ import { CopyDialog, CopyMenuItem } from "./PageCopyMenu";
 import { NativeCollectionEditView } from "../../collections/shared/document-workspace/NativeCollectionEditView";
 import { useSitePages } from "../shared/use-site-pages";
 
-import type { DocumentViewClientProps } from "payload";
+import type { StudioEditViewProps } from "../../collections/shared/document-workspace/NativeCollectionEditView";
 
-export function PagesNativeEditView(props: DocumentViewClientProps) {
+export function PagesNativeEditView(props: StudioEditViewProps) {
   const { id, data, hasSavePermission, isTrashed } = useDocumentInfo();
   const article = data?.family === "article";
   const ordinary = article || data?.family === "standard";

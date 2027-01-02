@@ -4,7 +4,7 @@ import { CreateRetryEditView } from "../collections/shared/document-workspace/Cr
 import { NativeCollectionListView } from "../collections/shared/list-workspace/NativeCollectionListView";
 
 import type { NativeCollectionListViewProps } from "../collections/shared/list-workspace/NativeCollectionListView";
-import type { DocumentViewClientProps } from "payload";
+import type { StudioEditViewProps } from "../collections/shared/document-workspace/NativeCollectionEditView";
 
 export function FormsListView(
   props: Omit<NativeCollectionListViewProps, "collectionSlug">,
@@ -12,6 +12,6 @@ export function FormsListView(
   return <NativeCollectionListView {...props} collectionSlug="forms" />;
 }
 
-export function FormsEditView(props: DocumentViewClientProps) {
+export function FormsEditView(props: StudioEditViewProps) {
   return <CreateRetryEditView {...props} collection="forms" />;
 }

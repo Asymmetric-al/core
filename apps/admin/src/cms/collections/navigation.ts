@@ -105,7 +105,7 @@ export const Navigation: CollectionConfig = tenantScoped(
               "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView",
           },
           edit: studioDocumentEditViews(
-            "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView",
+            "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditViewServer.tsx#NavigationNativeEditViewServer",
           ),
         },
       },

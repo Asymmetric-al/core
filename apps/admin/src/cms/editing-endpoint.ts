@@ -1,6 +1,7 @@
 import { commitTransaction, initTransaction, killTransaction } from "payload";
 import { z } from "zod";
 
+import { readEditingActor } from "./access/tenant-context";
 import { canLockDocument } from "./document-locks";
 import { EDITING_PATH, editingAnswer } from "./editor-calls";
 import { readPayloadJsonBody } from "./payload-request-json";
@@ -9,7 +10,9 @@ import { readEditing, takeOverEditing } from "./ports/service-port";
 import { SAVE_CHECKED_COLLECTIONS } from "./stale-document";
 
 import type { JsonBodyValue } from "../../lib/value-guards";
-import type { Endpoint } from "payload";
+import type { Editing } from "./editor-calls";
+import type { SaveCheckedCollection } from "./stale-document";
+import type { Endpoint, PayloadRequest } from "payload";
 
 const editedDocument = z.object({
   collection: z.enum(SAVE_CHECKED_COLLECTIONS),
@@ -30,6 +33,39 @@ function answer(body: JsonBodyValue, status = 200) {
 const unavailable = () =>
   answer({ error: "This document is unavailable." }, 404);
 
+async function editingFor(
+  req: PayloadRequest,
+  document: z.infer<typeof editedDocument>,
+): Promise<Editing | null> {
+  return (await canLockDocument(req, document.collection, document.id))
+    ? await readEditing(req, document)
+    : null;
+}
+
+export async function whoElseEdits(
+  req: PayloadRequest,
+  collection: SaveCheckedCollection,
+  id: string,
+): Promise<Editing | null> {
+  const asked = editedDocument.safeParse({ collection, id });
+
+  if (!asked.success || !readEditingActor(req)) {
+    return null;
+  }
+
+  try {
+    const editing = await editingFor(req, asked.data);
+
+    return editing?.state === "another" ? editing : null;
+  } catch {
+    req.payload.logger.warn(
+      "Could not read who is editing the document that opens.",
+    );
+
+    return null;
+  }
+}
+
 export const webStudioEditingReadEndpoint: Endpoint = {
   method: "get",
   path: EDITING_PATH,
@@ -46,11 +82,7 @@ export const webStudioEditingReadEndpoint: Endpoint = {
       return answer({ error: "Choose a document." }, 400);
     }
 
-    const { collection, id } = asked.data;
-
-    const editing = (await canLockDocument(req, collection, id))
-      ? await readEditing(req, asked.data)
-      : null;
+    const editing = await editingFor(req, asked.data);
 
     return editing ? answer(editing) : unavailable();
   },

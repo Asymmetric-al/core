@@ -135,6 +135,7 @@ import type {
   JsonBodyObject,
   JsonBodyValue,
 } from "../../../../../../lib/value-guards";
+import type { Editing } from "../../../../../cms/editor-calls";
 import type { DocumentText } from "./document-page-data";
 import type { NativeDocumentStateTone } from "./editor-state";
 import type {
@@ -155,7 +156,11 @@ function warnPreferenceDev(context: string, cause: unknown) {
   }
 }
 
-export type NativeCollectionEditViewProps = DocumentViewClientProps & {
+export type StudioEditViewProps = DocumentViewClientProps & {
+  otherEditor?: Editing | null;
+};
+
+export type NativeCollectionEditViewProps = StudioEditViewProps & {
   documentPanel?: ReactNode;
   documentActions?: ReactNode;
   documentSummary?: ReactNode;
@@ -934,6 +939,7 @@ function NativeDocumentFormBridge({
   adviceTarget,
   releaseHead,
   inspectorOpen,
+  otherEditor,
   stateTarget,
   statusTarget,
   stripCompactTarget,
@@ -948,6 +954,7 @@ function NativeDocumentFormBridge({
   adviceTarget: HTMLDivElement | null;
   releaseHead: ReturnType<typeof useDocumentReleaseHead>;
   inspectorOpen: boolean;
+  otherEditor: Editing | null;
   stateTarget: HTMLDivElement | null;
   statusTarget: HTMLSpanElement | null;
   stripCompactTarget: HTMLDivElement | null;
@@ -1030,11 +1037,12 @@ function NativeDocumentFormBridge({
     documentId,
     documentUpdatedAt,
     isPublishableCollection ? documentData : null,
+    otherEditor,
   );
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
-  const isHeld = loadedSave?.isHeld ?? false;
+  const isHeld = loadedSave?.isHeld ?? otherEditor !== null;
   const deletion = loadedSave?.deletion ?? null;
 
   useDocumentLockRelease({
@@ -1253,6 +1261,7 @@ function NativeCollectionEditor({
   documentSummary,
   hideMediaPreview,
   inspectorPanel,
+  otherEditor = null,
   studioCollection,
   ...props
 }: NativeCollectionEditViewProps) {
@@ -1312,7 +1321,7 @@ function NativeCollectionEditor({
       documentId && isSaveCheckedCollection(studioCollection)
         ? loadedSaveKey(studioCollection, documentId)
         : null,
-    )?.isHeld ?? false;
+    )?.isHeld ?? otherEditor !== null;
 
   useLayoutEffect(() => {
     if (studioCollection !== "media" && isCreateForm(id) && documentId) {
@@ -1580,6 +1589,7 @@ function NativeCollectionEditor({
                       publishTarget={publishTarget}
                       releaseHead={releaseHead}
                       inspectorOpen={workspace.inspectorOpen}
+                      otherEditor={otherEditor}
                       stateTarget={stateTarget}
                       statusTarget={statusTarget}
                       stripCompactTarget={stripCompactTarget}

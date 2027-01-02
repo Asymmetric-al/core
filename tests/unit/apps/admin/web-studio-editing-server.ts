@@ -562,6 +562,17 @@ export function startEditingServer(me: Person) {
     },
     holder: (collection: EditedCollection, id: string) =>
       activeRow(keyOf(collection, id))?.holder,
+    knownWhenOpened: (
+      collection: EditedCollection,
+      id: string,
+    ): Editing | null => {
+      const editing = editingNow(keyOf(collection, id), {
+        person: me,
+        session: "no-tab",
+      });
+
+      return editing.state === "another" ? editing : null;
+    },
     meet: (method: string, path: string, meeting: Meeting) => {
       meetings.push({ answer: meeting, method, path });
     },

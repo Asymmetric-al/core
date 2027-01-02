@@ -108,6 +108,7 @@ export function connectEditing(): Connected {
 
     return {
       fields: await realFields(collection, id, values),
+      otherEditor: editing.knownWhenOpened(collection, id),
       pageData: { updatedAt, values },
     };
   };
@@ -129,7 +130,7 @@ export async function openDocument(
   { before, canSave, inside, values }: Opening = {},
 ) {
   const load = async () => {
-    const { fields, pageData } =
+    const { fields, otherEditor, pageData } =
       (await formStateServer.load?.(collection, DOC)) ?? {};
 
     const link = fields?.[collection === "pages" ? "summary" : "credit"];
@@ -140,7 +141,7 @@ export async function openDocument(
       };
     }
 
-    return { fields, pageData };
+    return { fields, otherEditor, pageData };
   };
 
   server().store(

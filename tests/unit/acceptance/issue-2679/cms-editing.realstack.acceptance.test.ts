@@ -1,6 +1,6 @@
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { editingAnswer } from "../../../../apps/admin/src/cms/editor-calls";
 import {
@@ -21,6 +21,25 @@ const keepsSessions = (kind: EditedKind) =>
   kind === "pages" || kind === "navigation";
 
 const addressOf = ({ id }: Person) => `${id}@e2e.asym.local`;
+
+const EDIT_VIEWS = {
+  forms: async () =>
+    (
+      await import("../../../../apps/admin/src/cms-ui/web-studio/forms/FormsEditViewServer")
+    ).FormsEditViewServer,
+  media: async () =>
+    (
+      await import("../../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditViewServer")
+    ).MediaNativeEditViewServer,
+  navigation: async () =>
+    (
+      await import("../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditViewServer")
+    ).NavigationNativeEditViewServer,
+  pages: async () =>
+    (
+      await import("../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditViewServer")
+    ).PagesNativeEditViewServer,
+};
 
 test.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
   expect(ADMIN_URL).not.toBe("");
@@ -116,6 +135,88 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
       holder: null,
       state: "nobody",
     });
+  });
+
+  const opens = async (person: Person, kind: EditedKind, id?: string) => {
+    const view = await EDIT_VIEWS[kind]();
+
+    return await view({
+      doc: { id },
+      documentSubViewType: "default",
+      formState: {},
+      initPageResult: { req: await s.reqFor(person) },
+      viewType: "document",
+    });
+  };
+
+  it.each(KINDS)(
+    "opens a %s document with the other person's name already in it",
+    async (kind) => {
+      const { id } = await make[kind]();
+      await expect(opens(ben, kind, id)).resolves.toHaveProperty(
+        "props.otherEditor",
+        null,
+      );
+
+      await types(ana, kind, id, randomUUID());
+      const shown = await seenBy(ben, kind, id);
+      expect(shown.email).toBe(addressOf(ana));
+      await expect(opens(ben, kind, id)).resolves.toHaveProperty(
+        "props.otherEditor",
+        shown,
+      );
+
+      const stranger = await s.person(randomUUID());
+      const reader = { ...ben, staffRole: null };
+
+      for (const person of [ana, stranger, reader]) {
+        await expect(opens(person, kind, id)).resolves.toHaveProperty(
+          "props.otherEditor",
+          null,
+        );
+      }
+
+      for (const none of [undefined, "no-id", randomUUID()]) {
+        await expect(opens(ben, kind, none)).resolves.toHaveProperty(
+          "props.otherEditor",
+          null,
+        );
+      }
+
+      const { name } = await EDIT_VIEWS[kind]();
+      expect(
+        s.payload.collections[kind].config.admin.components?.views?.edit,
+      ).toHaveProperty(
+        "default.Component",
+        expect.stringMatching(new RegExp(`#${name}$`, "u")),
+      );
+    },
+  );
+
+  it("opens a document when the question who is editing it fails", async () => {
+    const { id } = await make.pages();
+    await types(ana, "pages", id, randomUUID());
+
+    const offline = vi
+      .spyOn(s.payload, "find")
+      .mockRejectedValueOnce(new Error("offline"));
+
+    const warned = vi.spyOn(s.payload.logger, "warn").mockReturnValue();
+
+    await expect(opens(ben, "pages", id)).resolves.toHaveProperty(
+      "props.otherEditor",
+      null,
+    );
+    expect(offline).toHaveBeenCalledOnce();
+    expect(warned).toHaveBeenCalledExactlyOnceWith(
+      "Could not read who is editing the document that opens.",
+    );
+    offline.mockRestore();
+    warned.mockRestore();
+    await expect(opens(ben, "pages", id)).resolves.toHaveProperty(
+      "props.otherEditor.email",
+      addressOf(ana),
+    );
   });
 
   it.each(KINDS)("hands a %s document over once", async (kind) => {
