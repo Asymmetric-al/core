@@ -1906,6 +1906,7 @@ export async function lockDeletedDocument(
   req: PayloadRequest,
   document: EditedDraft,
 ) {
+  requireLimit("save.editLockSeconds");
   const { db } = await saveTransaction(req);
   await lockEditingRows(db, document);
 

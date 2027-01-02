@@ -177,6 +177,40 @@ test.each(["pages", "navigation", "forms", "media"] as const)(
   },
 );
 
+test.each(["pages", "navigation", "forms"] as const)(
+  "deleting in %s is refused while the time an editing turn lasts is broken",
+  async (collection) => {
+    const { refuseEditedDelete } = await loadWithLimits(
+      [["save.editLockSeconds", 0]],
+      () => import("../../../../apps/admin/src/cms/tenancy/stale-save"),
+    );
+
+    const { req, payload } = await fakePayload();
+    const { config } = payload.collections.pages ?? {};
+
+    if (!config) {
+      throw new Error("Missing the page collection.");
+    }
+
+    const execute = vi.fn(async () => ({ rows: [] }));
+
+    Reflect.set(payload, "db", {
+      drizzle: { execute },
+      sessions: { save: { db: { execute } } },
+    });
+    req.transactionID = "save";
+
+    await expect(
+      refuseEditedDelete(collection)({
+        collection: config,
+        context: req.context,
+        id: LATEST_PAGE,
+        req,
+      }),
+    ).rejects.toThrow("save.editLockSeconds");
+  },
+);
+
 test("leaving a page still works and deletes no note while the clean-up time is broken", async () => {
   const { lockEditorDeparture } = await loadWithLimits(
     [["save.departureMinutes", 0]],
