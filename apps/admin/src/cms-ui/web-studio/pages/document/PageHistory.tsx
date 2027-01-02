@@ -587,7 +587,7 @@ function HistoryList({
       {query.hasNextPage ? (
         <Button
           type="button"
-          className="w-fit"
+          className="justify-self-start"
           variant="outline"
           focusableWhenDisabled
           aria-busy={query.isFetchingNextPage}
@@ -775,7 +775,7 @@ function History({
           <Button
             type="button"
             variant="outline"
-            className="w-fit"
+            className="justify-self-start"
             onClick={() => {
               setReturnTo(version);
               select();
