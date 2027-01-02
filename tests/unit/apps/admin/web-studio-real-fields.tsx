@@ -14,6 +14,7 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { isCallable } from "../../../../apps/admin/lib/value-guards";
 import {
   ConfirmationPage,
   FormBuilder,
@@ -48,7 +49,7 @@ registerHooks({
 });
 
 const components = new Map(
-  Object.entries({
+  Object.entries<unknown>({
     ...richTextClient,
     ArticleDateField,
     ConfirmationPage,
@@ -70,11 +71,11 @@ const importedName = (path: string | symbol) =>
 function importedComponent(path: string | symbol) {
   const component = components.get(importedName(path));
 
-  return component === undefined || component === RscEntryLexicalField
-    ? component
-    : Object.assign(component, {
+  return isCallable(component) && component !== RscEntryLexicalField
+    ? Object.assign(component, {
         $$typeof: Symbol.for("react.client.reference"),
-      });
+      })
+    : component;
 }
 
 const payload = new BasePayload();
