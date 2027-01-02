@@ -1,3 +1,4 @@
+import { lostPosting } from "./lost-posting-harness";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
@@ -1531,6 +1532,43 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
+    it("keeps one bank charge if the form is filled in again after the bank was renamed", async () => {
+      await inBooks(db, async (books) => {
+        const { org, bank, general } = books;
+
+        const rent = entryOf(books, {
+          lines: spending(books, general, 50_003),
+        });
+
+        const command = await posting(db, org, rent);
+        const lost = lostPosting(command);
+        const first = readRow(await send(db, org, lost.first));
+        expect(first).toMatchObject(APPLIED);
+        await expect(
+          change(db, org, changing(org, bank, { p_name: "Main bank" })),
+        ).resolves.toMatchObject(APPLIED);
+        const newer = await posting(db, org, rent);
+        expect(newer.p_preview_sha256).not.toBe(command.p_preview_sha256);
+        await expect(send(db, org, lost.retry(newer))).resolves.toEqual({
+          ...first,
+          outcome: "exact_replay",
+        });
+        await expect(stored(db, org)).resolves.toEqual({
+          entries: 1,
+          lines: 2,
+        });
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `SELECT sum(COALESCE(debit_amount, -credit_amount))::int AS bank
+             FROM private.accounting_entry_lines WHERE tenant_id=$1 AND account_id=$2`,
+          [org.tenant, bank.id],
+        );
+
+        expect(rows).toEqual([{ bank: -50_003 }]);
+      });
+    });
+
     it("answers with the first entry when the same command comes with a newer preview", async () => {
       await inBooks(db, async (books) => {
         const { org, bank } = books;
@@ -2638,7 +2676,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         const { org, general } = books;
         const { s1, s2, pid } = sessions;
         const one = await posting(s1, org, entryOf(books));
-        const two = await posting(s1, org, entryOf(books));
+
+        const two = await posting(
+          s1,
+          org,
+          entryOf(books, { reference: "INV-205" }),
+        );
+
         const first = readRow(await send(s1, org, one));
         const waiting = send(s2, org, two);
         await expect(blockedBy(db, pid)).resolves.toBe(true);
@@ -2691,6 +2735,29 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           await expect(idsOf(db, org)).resolves.toEqual([
             second.entry_id,
             first.entry_id,
+          ]);
+        });
+      });
+    });
+
+    it("asks the second session to check again after an identical hand entry is posted", async () => {
+      await twoSessions(async ({ books, ...sessions }) => {
+        const { org } = books;
+        const first = await posting(sessions.s1, org, entryOf(books));
+        const second = await posting(sessions.s1, org, entryOf(books));
+        expect(first.p_command_id).not.toBe(second.p_command_id);
+
+        const [one, two] = await race(
+          send(sessions.s1, org, first),
+          async () => await send(sessions.s2, org, second),
+          sessions,
+        );
+
+        expect(one).toMatchObject(APPLIED);
+        expect(two).toMatchObject({ outcome: "stale" });
+        await inTx(db, async () => {
+          await expect(idsOf(db, org)).resolves.toEqual([
+            readRow(one).entry_id,
           ]);
         });
       });

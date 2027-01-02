@@ -30,9 +30,13 @@ import { JournalImport } from "./journal-import";
 import { Day, useDayName, useMonthName } from "./moment";
 import { ACT_WORDS } from "./named-entries-words";
 import { NamedWriter } from "./named-writer";
+import type { NamedToPost } from "./named-entries-api";
+import type { Reviewed } from "./journal-import";
 import { payoutName } from "./payout-release-words";
 import { PayoutTakingBack } from "./payouts-by-hand";
 import { TransferWriter } from "./transfer-writer";
+import { unansweredPostings } from "./unanswered-postings";
+import type { PostingAttempts } from "./unanswered-postings";
 import { useBookHold } from "./use-book-check";
 import {
   LoadingChoice,
@@ -42,11 +46,13 @@ import {
 } from "./use-entries";
 import { usePeriods } from "./use-periods";
 
-import type { EntryFilters } from "./accounting-api";
+import type { EntryFilters, EntryToPost } from "./accounting-api";
 import type { Choice } from "./choice-field";
 import type { Writing } from "./entry-form";
 import type { NamedWriting } from "./named-writer";
 import type { BookedStep } from "./payouts-by-hand";
+import type { PayoutToPost } from "./payouts-by-hand-api";
+import type { TransferToPost } from "./transfers-api";
 
 type View =
   | { at: "list" }
@@ -55,7 +61,7 @@ type View =
   | { at: "named"; writing: NamedWriting }
   | { at: "import" }
   | { at: "move"; repayment?: FundLoan }
-  | { at: "takeBack"; step: BookedStep };
+  | { at: "takeBack"; step: BookedStep; tries: PostingAttempts<PayoutToPost> };
 
 const LIST: View = { at: "list" };
 
@@ -247,6 +253,15 @@ export function Entries({
   const [importing, setImporting] = useState(false);
   const [filters, setFilters] = useState<EntryFilters>({});
   const waitsId = useId();
+  const [unanswered] = useState(unansweredPostings<EntryToPost>);
+
+  const [unsureReturns] = useState(
+    () => new Map<string, PostingAttempts<PayoutToPost>>(),
+  );
+
+  const [unsureMoves] = useState(unansweredPostings<TransferToPost>);
+  const [unsureNamed] = useState(unansweredPostings<NamedToPost>);
+  const [unsureImports] = useState(unansweredPostings<Reviewed>);
   const held = useBookHold() !== null;
   const { legalEntityId } = chart;
   const reading = useEntries({ legalEntityId }, filters);
@@ -400,12 +415,20 @@ export function Entries({
       </div>
       {view.at === "form" && canManage && first ? (
         <EntryWriter
+          unanswered={unanswered}
           writing={view.writing}
           chart={chart}
           entries={first}
           heading={heading}
-          onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, posted: "The entry was posted" })
+          onPosted={({ entryId, outcome }) =>
+            setView({
+              at: "entry",
+              entryId,
+              posted:
+                outcome === "exact_replay"
+                  ? "The entry was already posted"
+                  : "The entry was posted",
+            })
           }
           onCancel={() => {
             const { original } = view.writing;
@@ -421,13 +444,21 @@ export function Entries({
       ) : null}
       {view.at === "named" && canManage && first ? (
         <NamedWriter
+          unanswered={unsureNamed}
           writing={view.writing}
           chart={chart}
           canDecide={canDecide}
           entries={first}
           heading={heading}
-          onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, posted: "The entry was posted" })
+          onPosted={({ entryId, outcome }) =>
+            setView({
+              at: "entry",
+              entryId,
+              posted:
+                outcome === "exact_replay"
+                  ? "The entry was already posted"
+                  : "The entry was posted",
+            })
           }
           onCancel={() => {
             if ("entryId" in view.writing) {
@@ -442,6 +473,7 @@ export function Entries({
       {importing && canManage && first ? (
         <div hidden={view.at !== "import"}>
           <JournalImport
+            attempts={unsureImports}
             entries={first}
             chart={chart}
             heading={heading}
@@ -453,21 +485,30 @@ export function Entries({
       {view.at === "move" && canManage && first ? (
         <TransferWriter
           repayment={view.repayment}
+          unanswered={unsureMoves}
           chart={chart}
           heading={heading}
-          onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, posted: "The money was moved" })
+          onPosted={({ entryId, outcome }) =>
+            setView({
+              at: "entry",
+              entryId,
+              posted:
+                outcome === "exact_replay"
+                  ? "The money was already moved"
+                  : "The money was moved",
+            })
           }
           onCancel={() => show(LIST)}
         />
       ) : null}
       {view.at === "takeBack" && canManage ? (
         <PayoutTakingBack
+          unanswered={view.tries}
           key={view.step.entryId}
           legalEntityId={legalEntityId}
           step={view.step}
           heading={heading}
-          onPosted={async () => {
+          onPosted={async ({ outcome }) => {
             const scope = { legalEntityId };
             const key = entryQueryKey(scope, view.step.entryId);
 
@@ -484,7 +525,10 @@ export function Entries({
             setView({
               at: "entry",
               entryId: view.step.entryId,
-              posted: "The payout step was taken back",
+              posted:
+                outcome === "exact_replay"
+                  ? "The payout step was already taken back"
+                  : "The payout step was taken back",
             });
           }}
           onCancel={() => open(view.step.entryId)}
@@ -500,7 +544,14 @@ export function Entries({
           onOpen={open}
           onCorrect={write}
           onWrite={(writing) => setView({ at: "named", writing })}
-          onTakeBack={(step) => setView({ at: "takeBack", step })}
+          onTakeBack={(step) => {
+            const tries =
+              unsureReturns.get(step.entryId) ??
+              unansweredPostings<PayoutToPost>();
+
+            unsureReturns.set(step.entryId, tries);
+            setView({ at: "takeBack", step, tries });
+          }}
           backLabel={importing ? "Back to import" : undefined}
           onBack={() => show(importing ? { at: "import" } : LIST)}
         />

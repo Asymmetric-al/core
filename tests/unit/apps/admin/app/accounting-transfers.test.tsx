@@ -798,6 +798,63 @@ describe("AL-3702: moving money to another fund", () => {
     expect(view.queryByRole("button", { name: /forgive/iu })).toBeNull();
   });
 
+  it.each(["loan", "repayment"])(
+    "remembers a %s after Cancel and another check",
+    async (movement) => {
+      const view = mount("entries");
+
+      for (const repeat of [false, true]) {
+        await view.findByText("This loan is overdue.");
+
+        if (movement === "loan") {
+          click(view, "Move money between funds");
+          await pick(view, "How should the money move?", "As a loan");
+          await pick(view, "From fund", "Clean water");
+          await pick(view, "To fund", "Relief");
+          type(view, "Amount to move", "500");
+        } else {
+          click(view, /Pay back/u);
+        }
+
+        type(view, REASON, WHY);
+        answers.preview = json({
+          state: "found",
+          preview: {
+            ...LINES,
+            previewSha256: repeat ? "b".repeat(64) : SHA,
+            amountCents: movement === "loan" ? 50_000 : 30_000,
+            restrictedAmountCents: 0,
+            refusals: [],
+          },
+        });
+        click(view, "Check move");
+        await view.findByRole("heading", { name: "Check this move" });
+        answers.post = repeat
+          ? json({
+              outcome: "exact_replay",
+              legalEntityId: ENTITY,
+              entryId: MOVE,
+            })
+          : lost;
+        click(view, "Move the money");
+
+        if (!repeat) {
+          await view.findByText("The move isn’t confirmed");
+          click(view, "Cancel");
+        }
+      }
+
+      const ids = () =>
+        sent.mock.calls.flatMap(([path, { commandId }]) =>
+          path === "" ? [commandId] : [],
+        );
+
+      await vi.waitFor(() => expect(ids()).toHaveLength(2));
+      expect(new Set(ids()).size).toBe(1);
+      await view.findByText("The money was already moved");
+    },
+  );
+
   it("lends with an optional date and explains the protected amount before posting", async () => {
     answers.preview = json({
       state: "found",
@@ -1101,6 +1158,45 @@ describe("AL-3702: moving money to another fund", () => {
       expect(view.queryByRole("button", { name: "Check move" })).toBeNull();
     },
   );
+
+  it("recognizes the first move after Cancel and a new check", async () => {
+    const view = await movingWells();
+
+    for (const repeat of [false, true]) {
+      if (repeat) {
+        fireEvent.click(await view.findByRole("button", { name: MOVE_WELLS }));
+        await view.findByLabelText("To fund");
+        type(view, REASON, WHY);
+      }
+
+      await pick(view, "To fund", "Relief");
+      fireEvent.click(await view.findByRole("checkbox", { name: TICK }));
+      click(view, "Check move");
+      await view.findByRole("heading", { name: "Check this move" });
+      answers.post = repeat
+        ? json({
+            outcome: "exact_replay",
+            legalEntityId: ENTITY,
+            entryId: MOVE,
+          })
+        : lost;
+      click(view, "Move the money");
+
+      if (!repeat) {
+        await view.findByText("The move isn’t confirmed");
+        click(view, "Cancel");
+      }
+    }
+
+    await view.findByText("The money was already moved");
+
+    const commands = sent.mock.calls.flatMap(([path, { commandId }]) =>
+      path === "" ? [commandId] : [],
+    );
+
+    expect(commands).toHaveLength(2);
+    expect(new Set(commands).size).toBe(1);
+  });
 
   it("sends a move whose answer was lost again as the same command", async () => {
     const view = await movingWells();

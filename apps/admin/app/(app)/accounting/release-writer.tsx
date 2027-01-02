@@ -34,7 +34,7 @@ import { accountWords, dueWords, restsOnLines } from "./restrictions-words";
 import { TextField } from "./text-field";
 
 import type { ReleaseToPost } from "./restrictions-api";
-import type { Sending } from "./use-change";
+import type { Attempts, Sending } from "./use-change";
 
 interface DraftUse {
   key: string;
@@ -391,6 +391,7 @@ export function ReleaseWriter({
   funds,
   today,
   heading,
+  unanswered,
   onPosted,
   onCancel,
 }: {
@@ -400,6 +401,7 @@ export function ReleaseWriter({
   funds: readonly ShownFund[];
   today: string;
   heading: RefObject<HTMLHeadingElement | null>;
+  unanswered: Attempts<ReleaseToPost>;
   onPosted: (posted: EntryPosted) => void;
   onCancel: () => void;
 }) {
@@ -417,6 +419,7 @@ export function ReleaseWriter({
       })}
       rules={RELEASE}
       heading={heading}
+      unanswered={unanswered}
       onPosted={onPosted}
       renderForm={(sending, problem, refused) => (
         <ReleaseForm

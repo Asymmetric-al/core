@@ -34,7 +34,7 @@ export function EntryWriter({
   chart: AccountingChart;
   entries: AccountingEntries;
   heading: RefObject<HTMLHeadingElement | null>;
-  unanswered?: Attempts<EntryToPost>;
+  unanswered: Attempts<EntryToPost>;
   onPosted: (posted: EntryPosted) => void;
   onCancel: () => void;
   onOpen?: (entryId: string) => void;

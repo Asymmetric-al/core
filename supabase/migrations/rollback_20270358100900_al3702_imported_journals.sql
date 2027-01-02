@@ -1,6 +1,16 @@
 -- AL-3702. Never erase evidence of a posted journal.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- Fee rules use the journal plan. Named entries and loans use its entry writer.
+DO $dependents$
+BEGIN
+  IF pg_catalog.to_regprocedure('private.fund_pays_processing_fees(uuid,uuid)') IS NOT NULL
+     OR pg_catalog.to_regclass('private.accounting_entry_subjects') IS NOT NULL
+     OR pg_catalog.to_regclass('private.accounting_fund_loans') IS NOT NULL THEN
+    RAISE EXCEPTION 'journal_writers_still_installed' USING ERRCODE = '23514';
+  END IF;
+END;
+$dependents$;
 LOCK TABLE private.accounting_journal_imports IN ACCESS EXCLUSIVE MODE;
 DO $empty$
 BEGIN
@@ -21,6 +31,19 @@ BEGIN
            pg_catalog.array_agg(v.old_text ORDER BY v.place) AS old_texts,
            pg_catalog.array_agg(v.new_text ORDER BY v.place) AS new_texts
       FROM (VALUES
+      ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 60,
+       $old$    ) || CASE WHEN p_origin IN ('by_hand', 'restriction_release', 'fund_transfer') THEN pg_catalog.jsonb_build_object(
+      -- Restoring the exact balances by reversal does not restore an earlier approval.$old$,
+       $new$    ) || CASE WHEN p_origin IN ('restriction_release', 'fund_transfer') THEN pg_catalog.jsonb_build_object(
+      -- Restoring the exact balances by reversal does not restore an earlier approval.$new$),
+      ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 61,
+       $old$           AND prior.request_sha256 = entry.request_sha256
+      )) ELSE '{}'::JSONB END
+    || CASE WHEN p_origin IN ('restriction_release', 'fund_transfer') THEN pg_catalog.jsonb_build_object(
+      'restrictions', ($old$,
+       $new$           AND prior.request_sha256 = entry.request_sha256
+      ),
+      'restrictions', ($new$),
       ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 9,
        $old$        'restrictions', private.accounting_entry_classes() -> v_role -> 'restrictions',$old$,
        $new$        'restrictions', (

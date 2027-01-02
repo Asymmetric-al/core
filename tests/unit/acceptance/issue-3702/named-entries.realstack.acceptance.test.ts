@@ -1,3 +1,4 @@
+import { lostPosting } from "./lost-posting-harness";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -25,6 +26,7 @@ import {
   previewed,
   readEntry,
   reversing,
+  stored,
 } from "./accounting-entries-harness";
 import { accountFor } from "./chart-of-accounts-harness";
 import { disputeTold, stepsBooked } from "./dispute-books-harness";
@@ -163,6 +165,40 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "refused",
           reason: "nothing_stands",
         });
+      }));
+
+    it("refuses the old preview when a met condition was reversed", () =>
+      inTx(db, async () => {
+        const books = await namedBooks(db);
+        const { org } = books;
+        const { general } = await conditionalGift(db, books);
+        const met = conditionMet([{ line: general, cents: 6000 }]);
+        const old = await postingNamed(db, org, met);
+        const id = await named(db, org, met);
+        await posted(db, org, reversing(id, { entry_date: dayIn(-1, 20) }));
+        await expect(sendNamed(db, org, old)).resolves.toMatchObject({
+          outcome: "stale",
+        });
+        await named(db, org, met);
+      }));
+
+    it("keeps one entry when a lost answer changes the amount still held before the next preview", () =>
+      inTx(db, async () => {
+        const books = await namedBooks(db);
+        const { org } = books;
+        const { general } = await conditionalGift(db, books);
+        const ask = conditionMet([{ line: general, cents: 1000 }]);
+        const command = await postingNamed(db, org, ask);
+        const lost = lostPosting(command);
+        const first = await sendNamed(db, org, lost.first);
+        expect(first).toMatchObject({ outcome: "applied" });
+        const once = await stored(db, org);
+        const newer = await postingNamed(db, org, ask);
+        expect(newer.p_preview_sha256).not.toEqual(command.p_preview_sha256);
+        await expect(
+          sendNamed(db, org, lost.retry(newer)),
+        ).resolves.toMatchObject({ ...first, outcome: "exact_replay" });
+        await expect(stored(db, org)).resolves.toEqual(once);
       }));
 
     it("1: asks for another look when the gift moved since the preview, though the amount still fits", () =>

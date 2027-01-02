@@ -1,5 +1,6 @@
+import { lostPosting } from "./lost-posting-harness";
 import { workerFund } from "./openings-harness";
-import { accountFor } from "./chart-of-accounts-harness";
+import { accountFor, change, changing } from "./chart-of-accounts-harness";
 import { randomUUID } from "node:crypto";
 import { dayIn } from "../issue-1091/refunds-harness";
 import { financialPosition } from "../../../../packages/api/src/admin/accounting/reports-figures";
@@ -24,6 +25,8 @@ import {
   previewed,
   readEntry,
   reversing,
+  plant,
+  stored,
 } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
 import {
@@ -169,6 +172,86 @@ describe.skipIf(!ADMIN_URL)("AL-3702: loans between Funds", () => {
       }),
   );
 
+  it("refuses old previews after a loan and its repayment were both reversed", () =>
+    inTx(db, async () => {
+      const books = await restrictionBooks(db);
+      const { org, general, relief } = books;
+
+      const loan = transferOf(books, free(general), relief, 50_000, {
+        act: "loan",
+        entry_date: month(-3),
+        due_on: month(-2),
+      });
+
+      const oldLoan = await transferring(db, org, loan);
+      const id = await moved(db, org, loan);
+
+      const pay = transferOf(books, free(relief), general, 20_000, {
+        act: "repayment",
+        loan_id: id,
+        entry_date: month(-1),
+      });
+
+      const oldPay = await transferring(db, org, pay);
+      const repayment = await moved(db, org, pay);
+      await posted(db, org, reversing(repayment, { entry_date: month(0) }));
+      await expect(sendTransfer(db, org, oldPay)).resolves.toMatchObject({
+        outcome: "stale",
+      });
+      await posted(db, org, reversing(id, { entry_date: month(0) }));
+      await expect(sendTransfer(db, org, oldLoan)).resolves.toMatchObject({
+        outcome: "stale",
+      });
+      await moved(db, org, loan);
+    }));
+
+  it("keeps one loan and one repayment through lost answers and two changes of bank name", () =>
+    inTx(db, async () => {
+      const books = await restrictionBooks(db);
+      const { org, general, relief } = books;
+
+      const retry = async (
+        request: ReturnType<typeof transferOf>,
+        name: string,
+      ) => {
+        const command = await transferring(db, org, request);
+        const lost = lostPosting(command);
+        const first = await sendTransfer(db, org, lost.first);
+        expect(first).toMatchObject({ outcome: "applied" });
+        const once = await stored(db, org);
+        const bank = await accountFor(db, org, "bank");
+        await expect(
+          change(db, org, changing(org, bank, { p_name: name })),
+        ).resolves.toMatchObject({ outcome: "applied" });
+        const newer = await transferring(db, org, request);
+        expect(newer.p_preview_sha256).not.toEqual(command.p_preview_sha256);
+        await expect(
+          sendTransfer(db, org, lost.retry(newer)),
+        ).resolves.toMatchObject({ ...first, outcome: "exact_replay" });
+        await expect(stored(db, org)).resolves.toEqual(once);
+
+        return readText(first.entry_id);
+      };
+
+      const id = await retry(
+        transferOf(books, free(general), relief, 50_000, {
+          act: "loan",
+          entry_date: month(-3),
+          due_on: month(-1),
+        }),
+        "First bank",
+      );
+
+      await retry(
+        transferOf(books, free(relief), general, 10_000, {
+          act: "repayment",
+          loan_id: id,
+          entry_date: month(-2),
+        }),
+        "Second bank",
+      );
+    }));
+
   it("needs another preview when the pay back day changes", () =>
     inTx(db, async () => {
       const books = await restrictionBooks(db);
@@ -226,6 +309,45 @@ describe.skipIf(!ADMIN_URL)("AL-3702: loans between Funds", () => {
       await expect(
         askTransfers(db, org.finance, "post_fund_transfer", back),
       ).resolves.toMatchObject({ error: { code: "42501" } });
+    }));
+
+  it("does not lend a cent of money held for others", () =>
+    inTx(db, async () => {
+      const books = await restrictionBooks(db);
+      const { org, general, relief, bank } = books;
+      const held = await accountFor(db, org, "agent_gift_liability");
+
+      const owed = await plant(db, org, {
+        preparation: 2,
+        origin: "source_fact",
+        kind: "release",
+        date: month(-1),
+        lines: [
+          { account: bank, fund: general, debit: 7000 },
+          { account: held, fund: general, credit: 7000 },
+        ],
+      });
+
+      expect(owed.ok, owed.message).toBe(true);
+
+      const loan = transferOf(books, free(general), relief, 1_000_000, {
+        act: "loan",
+      });
+
+      await expect(previewTransfer(db, org, loan)).resolves.toMatchObject({
+        refusals: [],
+      });
+      await expect(
+        previewTransfer(db, org, { ...loan, amount: 1_000_001 }),
+      ).resolves.toMatchObject({
+        refusals: [
+          {
+            reason: "fund_money_restricted",
+            amount: 1_000_000,
+            fund_id: general,
+          },
+        ],
+      });
     }));
 
   it("keeps donor terms in place, reserves debt and shows what a lender would lend from a restriction", () =>

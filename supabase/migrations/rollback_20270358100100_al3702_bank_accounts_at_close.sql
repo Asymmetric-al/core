@@ -52,10 +52,10 @@ BEGIN
            pg_catalog.array_agg(v.new_text ORDER BY v.place) AS new_texts,
            pg_catalog.array_agg(v.old_text ORDER BY v.place) AS old_texts
       FROM (VALUES
-      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 1,
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 1,
        $new$difference bigint, may_accept boolean, changes_sha256 text, changes jsonb, bank_account_id uuid, open_items bigint, taken_back bigint, unexplained jsonb, total bigint)$new$,
        $old$difference bigint, may_accept boolean, changes_sha256 text, changes jsonb)$old$),
-      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 2,
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 2,
        $new$    SELECT a.account_id, a.number, k.bank_account_id,
            CASE WHEN k.bank_account_id IS NULL AND a.retired_at IS NOT NULL
                 THEN 'account_retired' ELSE s.status END AS status, h.held
@@ -66,7 +66,7 @@ $new$,
                 THEN 'account_retired' ELSE s.status END AS status
       FROM private.accounting_accounts AS a
 $old$),
-      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 3,
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 3,
        $new$       p_tenant_id, p_legal_entity_id, a.account_id, p_month) AS s
      -- What an account without a bank account holds: each Fund's balance, added up without
      -- signs, so that one Fund's debt to another is never evened out.
@@ -89,7 +89,7 @@ $new$,
        $old$       p_tenant_id, p_legal_entity_id, a.account_id, p_month) AS s
      WHERE a.tenant_id = p_tenant_id
 $old$),
-      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 4,
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 4,
        $new$       AND (k.bank_account_id IS NOT NULL OR h.held <> 0)
 $new$,
        $old$       AND (k.bank_account_id IS NOT NULL OR EXISTS (
@@ -103,24 +103,24 @@ $new$,
          HAVING pg_catalog.count(*) > 0 AND (a.retired_at IS NULL
            OR pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) <> 0)))
 $old$),
-      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 5,
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 5,
        $new$    SELECT a.account_id, a.number, a.bank_account_id, a.held, v.number AS covers,$new$,
        $old$    SELECT a.account_id, a.number, a.bank_account_id, v.number AS covers,$old$),
-      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 6,
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 6,
        $new$  ), own AS MATERIALIZED (
     SELECT n.account_id, n.status, n.bank_account_id,
 $new$,
        $old$  ), known AS MATERIALIZED (
     SELECT n.account_id, n.number, n.status,
 $old$),
-      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 7,
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 7,
        $new$           CASE WHEN n.status = 'reconciled' THEN 0
              WHEN n.status IN ('account_not_linked', 'account_retired') THEN n.held
              ELSE (
 $new$,
        $old$           CASE WHEN n.status = 'reconciled' THEN 0 ELSE (
 $old$),
-      ('private.close_bank_account_states(uuid,uuid,bigint,date)', 9,
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 9,
        $new$      FROM stand AS n
   ),
   -- The items of a first statement that nothing explains. What the books still miss counts in
@@ -227,6 +227,18 @@ $new$,
          pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(k.changes::TEXT, 'UTF8')), 'hex'),
          COALESCE(k.changes, '[]'::JSONB)
 $old$),
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 10,
+       $new$p_native_preparation bigint, p_month date, p_details boolean DEFAULT true)$new$,
+       $old$p_native_preparation bigint, p_month date)$old$),
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 11,
+       $new$           CASE WHEN p_details THEN (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object($new$,
+       $old$           (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object($old$),
+      ('private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', 12,
+       $new$AND r.counts = (r.group_id IS NULL)) END AS changes,$new$,
+       $old$AND r.counts = (r.group_id IS NULL)) AS changes,$old$),
+      ('private.close_bank_accounts(uuid,uuid,bigint,date)', 3,
+       $new$p_tenant_id, p_legal_entity_id, p_native_preparation, p_month, FALSE) AS s$new$,
+       $old$p_tenant_id, p_legal_entity_id, p_native_preparation, p_month) AS s$old$),
       ('private.close_bank_accounts(uuid,uuid,bigint,date)', 1,
        $new$         CASE WHEN pg_catalog.bool_and(o.total IS NOT NULL)
               THEN pg_catalog.sum(o.total) END::BIGINT,
@@ -431,7 +443,7 @@ $old$)
       ) AS v(target, place, new_text, old_text)
      GROUP BY v.target
      -- The others read what this one answers.
-     ORDER BY v.target <> 'private.close_bank_account_states(uuid,uuid,bigint,date)', v.target
+     ORDER BY v.target <> 'private.close_bank_account_states(uuid,uuid,bigint,date,boolean)', v.target
   LOOP
     v_definition := pg_catalog.pg_get_functiondef(change.target::REGPROCEDURE);
 
@@ -451,7 +463,7 @@ $old$)
     END IF;
 
     -- What a function answers with can't change in place.
-    IF change.target = 'private.close_bank_account_states(uuid,uuid,bigint,date)' THEN
+    IF change.target = 'private.close_bank_account_states(uuid,uuid,bigint,date,boolean)' THEN
       EXECUTE 'DROP FUNCTION ' || change.target;
     END IF;
 

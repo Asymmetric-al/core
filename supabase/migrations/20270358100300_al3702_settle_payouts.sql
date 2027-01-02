@@ -740,10 +740,18 @@ BEGIN
            'correction_rules', p_facts -> 'correction_rules',
            'source_month', p_facts -> 'source_month',
            'treatment', p_facts -> 'treatment',
+           'asked_treatment', p_facts -> 'asked_treatment',
            'period', pg_catalog.jsonb_build_object(
              'start', p_facts -> 'period_start', 'state', p_facts -> 'period_state'),
            'currency', 'usd',
            'accounts', v_accounts.accounts,
+           'payout_rounds', pg_catalog.jsonb_agg(
+             CASE WHEN i.intent ->> 'event' <> 'payout_taken_back' THEN (
+               SELECT pg_catalog.count(*) + 1 FROM private.accounting_posting_intents AS b
+                WHERE b.tenant_id = p_tenant_id
+                  AND b.settlement_account_id = (i.intent ->> 'settlement_account_id')::UUID
+                  AND b.payout_id = i.intent ->> 'payout_id'
+                  AND b.source_event = i.intent ->> 'event') END ORDER BY i.place),
            'payouts', pg_catalog.jsonb_agg(
              pg_catalog.jsonb_build_object(
                'fact_id', i.intent -> 'fact_id',
@@ -1242,6 +1250,7 @@ BEGIN
           'source_month', pg_catalog.date_trunc(
             'month', v_step.accounting_date::TIMESTAMP)::DATE,
           'treatment', decision -> 'treatment',
+          'asked_treatment', p_payout -> 'treatment',
           'period_start', period_start,
           'period_state', period_state)) AS w;
 
@@ -1444,6 +1453,8 @@ BEGIN
       v_release.released_by = v_ctx.actor_id
       AND v_release.legal_entity_id = v_entity
       AND v_release.review_sha256 = p_review_sha256
+      AND (v_release.review_content::JSONB ->> 'asked_treatment')
+            IS NOT DISTINCT FROM (p_payout ->> 'treatment')
       AND v_release.reason = v_reason
       AND EXISTS (
         SELECT 1
@@ -1565,6 +1576,22 @@ BEGIN
            pg_catalog.array_agg(v.old_text ORDER BY v.place) AS old_texts,
            pg_catalog.array_agg(v.new_text ORDER BY v.place) AS new_texts
       FROM (VALUES
+      ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 1,
+       $old$      'restrictions', (
+        SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(n)$old$,
+       $new$      -- Restoring the exact balances by reversal does not restore an earlier approval.
+      'previous_postings', (
+        SELECT pg_catalog.count(*)
+          FROM private.accounting_entries AS prior
+         WHERE prior.tenant_id = p_tenant_id
+           AND prior.legal_entity_id = p_legal_entity_id
+           AND prior.native_preparation = v_gate.native_preparation
+           AND prior.entry_date = entry.entry_date
+           AND prior.origin = p_origin
+           AND prior.request_sha256 = entry.request_sha256
+      ),
+      'restrictions', (
+        SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(n)$new$),
       ('private.accounting_payout_candidate(uuid,uuid,tenant_guard.command_context,date,uuid,uuid[],text,text)', 1,
        $old$p_treatment text, p_reason text, OUT blocks jsonb$old$,
        $new$p_treatment text, p_reason text, p_by_hand jsonb DEFAULT NULL::jsonb, OUT blocks jsonb$new$),
@@ -1890,6 +1917,7 @@ $old$,
         'correction_rules', v_month.corrections,
         'source_month', month_start,
         'treatment', decision -> 'treatment',
+        'asked_treatment', CASE WHEN p_by_hand IS NOT NULL THEN p_treatment END,
         'period_start', period_start,
         'period_state', period_state));
   blocks := v_review.blocks;
@@ -2088,7 +2116,9 @@ $old$,
     SELECT j.id, j.net, j.cost, j.in_the_opening,
            -- What another payout took is booked for that one.
            CASE WHEN j.taken THEN '{}' ELSE j.intent_ids END AS intent_ids,
-           NOT (j.taken OR j.before) AND j.currency = 'usd' AS costs_count,
+           -- With ids alone we already read the newest cost. A payout list may be older.
+           NOT (j.taken OR j.before) AND j.currency = 'usd'
+             AND (p_component_ids IS NULL OR NOT j.cost_agrees) AS costs_count,
          CASE
 $new$),
       ('private.accounting_payout_members(uuid,uuid,uuid,text,integer,date,uuid,text[])', 5,
@@ -2452,7 +2482,9 @@ $new$),
       ('private.accounting_payout_release_complete(private.accounting_releases)', 2,
        $old$    AND r.content -> 'lines' = (
 $old$,
-       $new$    -- What a person booked or took back stands alone, so its reason is about nothing else.
+       $new$    AND r.content -> 'payout_rounds' = (
+      SELECT pg_catalog.jsonb_agg(b.payout_round ORDER BY b.ordinal) FROM booked AS b)
+    -- What a person booked or took back stands alone, so its reason is about nothing else.
     AND ((p_release).gift_count = 1 OR NOT EXISTS (
       SELECT 1 FROM booked AS b
        WHERE b.payout_by_hand OR b.source_event = 'payout_taken_back'))

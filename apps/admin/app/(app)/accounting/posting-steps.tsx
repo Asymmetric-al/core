@@ -27,7 +27,7 @@ import { CHANGE_NOTHING, KIND_WORDS, refusalWords } from "./entries-words";
 import { EntryLines } from "./entry-lines";
 import { Day } from "./moment";
 import { useBookHold } from "./use-book-check";
-import { unansweredPostings, usePosting } from "./use-entries";
+import { usePosting } from "./use-entries";
 
 import type { Attempts, Sending } from "./use-change";
 import type { PostingRules } from "./use-entries";
@@ -69,11 +69,13 @@ export interface ShownRefusal {
 const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
 
 function CheckedCard({
+  earlier = false,
   title,
   refusals,
   onOpen,
   children,
 }: {
+  earlier?: boolean;
   title: string;
   refusals: readonly ShownRefusal[];
   onOpen: ((entryId: string) => void) | undefined;
@@ -95,9 +97,11 @@ function CheckedCard({
         >
           {title}
         </h3>
-        <p className="text-muted-foreground">
-          Nothing is posted yet. {CHANGE_NOTHING}
-        </p>
+        {earlier ? null : (
+          <p className="text-muted-foreground">
+            Nothing is posted yet. {CHANGE_NOTHING}
+          </p>
+        )}
       </div>
       {refusals.length > 0 ? (
         <Alert variant="destructive">
@@ -170,7 +174,7 @@ interface StepsOf<Asked, Preview, Body, Posted> {
   bodyOf: (asked: Asked, previewSha256: string) => Body;
   rules: PostingRules<Body, Posted>;
   heading: RefObject<HTMLHeadingElement | null>;
-  unanswered?: Attempts<Body>;
+  unanswered: Attempts<Body> & { pending?: (change: Body) => Body | undefined };
   onPosted: (posted: Posted) => void | Promise<void>;
   onCancel: () => void;
   onOpen?: (entryId: string) => void;
@@ -203,14 +207,7 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
   const formBox = useRef<HTMLDivElement>(null);
   const held = useBookHold() !== null;
   const waitsId = useId();
-  const [ownUnanswered] = useState(unansweredPostings<Body>);
-
-  const posting = usePosting(
-    rules,
-    heading,
-    onPosted,
-    unanswered ?? ownUnanswered,
-  );
+  const posting = usePosting(rules, heading, onPosted, unanswered);
 
   const [checked, setChecked] = useState<Checked<Asked, Preview> | null>(null);
   const [last, setLast] = useState<Preview | null>(null);
@@ -269,9 +266,20 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
 
   const busy = posting.sending.pending || check.isPending;
 
+  const pending =
+    check.variables !== undefined && !check.isPending && !posting.lastTryRefused
+      ? unanswered.pending?.(bodyOf(check.variables, ""))
+      : undefined;
+
+  const earlier =
+    (check.isError && !isNotAllowed(check.error)) ||
+    (checked !== null && sha256 === null && !check.isError)
+      ? pending
+      : undefined;
+
   return (
     <>
-      <div ref={formBox} hidden={checked !== null}>
+      <div ref={formBox} hidden={checked !== null || earlier !== undefined}>
         {renderForm(
           {
             pending: checked === null && check.isPending,
@@ -279,13 +287,63 @@ export function CheckedSteps<Asked, Preview extends Checkable, Body, Posted>({
             stored: null,
             onStored: () => undefined,
           },
-          checked === null ? checkProblem : null,
+          checked === null && earlier === undefined ? (
+            <>
+              {checkProblem}
+              {posting.problem}
+            </>
+          ) : null,
           last,
         )}
       </div>
-      {checked ? (
+      {earlier === undefined ? null : (
+        <CheckedCard
+          key="earlier"
+          title="An earlier posting isn’t confirmed"
+          refusals={[]}
+          onOpen={onOpen}
+          earlier
+        >
+          <p>
+            Asym couldn’t check this again. You can retry the exact posting you
+            already reviewed. If it went through, it won’t be posted twice.
+          </p>
+          {checkProblem}
+          {posting.problem}
+          <WaitsForCheck id={waitsId} />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={busy || held}
+              focusableWhenDisabled
+              aria-describedby={held ? waitsId : undefined}
+              onClick={() => posting.sending.send(earlier)}
+            >
+              {busy ? "Posting…" : "Try the original posting again"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={goBack}
+            >
+              Change it
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+          </div>
+        </CheckedCard>
+      )}
+      {checked && earlier === undefined ? (
         <CheckedCard
           key={checked.key}
+          earlier={pending !== undefined}
           title={words.checked}
           refusals={stale ? [] : refusalsOf(checked.preview, checked.asked)}
           onOpen={onOpen}

@@ -43,6 +43,7 @@ import {
 } from "./restrictions-words";
 import { SECTIONS } from "./section-ids";
 import { TransferWriter } from "./transfer-writer";
+import { unansweredPostings } from "./unanswered-postings";
 import { useBookHold } from "./use-book-check";
 import { ReadingStatus } from "./use-entries";
 import {
@@ -53,6 +54,8 @@ import {
 } from "./use-restrictions";
 
 import type { ReviewAsked } from "./restriction-review";
+import type { ReleaseToPost } from "./restrictions-api";
+import type { TransferToPost } from "./transfers-api";
 
 type View =
   | { at: "list" }
@@ -225,6 +228,8 @@ export function Restrictions({
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<View>(LIST);
   const waitsId = useId();
+  const [unanswered] = useState(unansweredPostings<ReleaseToPost>);
+  const [unsureMoves] = useState(unansweredPostings<TransferToPost>);
   const held = useBookHold() !== null;
   const dayName = useDayName();
   const shownTerms = useTermsShown();
@@ -480,6 +485,7 @@ export function Restrictions({
       {view.at === "list" ? list : null}
       {view.at === "release" && canManage && first ? (
         <ReleaseWriter
+          unanswered={unanswered}
           key={restrictionId(view.restriction)}
           name={nameOf(view.restriction)}
           legalEntityId={legalEntityId}
@@ -487,11 +493,14 @@ export function Restrictions({
           funds={chart.funds}
           today={first.today}
           heading={heading}
-          onPosted={({ entryId }) =>
+          onPosted={({ entryId, outcome }) =>
             setView({
               at: "entry",
               entryId,
-              posted: "The release was posted",
+              posted:
+                outcome === "exact_replay"
+                  ? "The release was already posted"
+                  : "The release was posted",
             })
           }
           onCancel={() => show(LIST)}
@@ -499,6 +508,7 @@ export function Restrictions({
       ) : null}
       {view.at === "move" && canManage && first ? (
         <TransferWriter
+          unanswered={unsureMoves}
           key={restrictionId(view.restriction)}
           chart={chart}
           held={{
@@ -506,8 +516,15 @@ export function Restrictions({
             name: nameOf(view.restriction),
           }}
           heading={heading}
-          onPosted={({ entryId }) =>
-            setView({ at: "entry", entryId, posted: "The money was moved" })
+          onPosted={({ entryId, outcome }) =>
+            setView({
+              at: "entry",
+              entryId,
+              posted:
+                outcome === "exact_replay"
+                  ? "The money was already moved"
+                  : "The money was moved",
+            })
           }
           onCancel={() => show(LIST)}
         />

@@ -272,6 +272,37 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it(
+      "reads the same bank totals without building every line again for the summary",
+      () =>
+        inTx(db, async () => {
+          const {
+            books: { org },
+          } = await grown(1);
+
+          await role(db, null);
+
+          const { rows } = await db.query(
+            `WITH details AS (
+             SELECT * FROM private.close_bank_account_states($1,$2,1,$3)
+           ), summary AS (
+             SELECT * FROM private.close_bank_account_states($1,$2,1,$3,false)
+           )
+           SELECT bool_and((to_jsonb(d) - ARRAY['changes','changes_sha256']) =
+                           (to_jsonb(s) - ARRAY['changes','changes_sha256'])) AS same,
+                  sum(jsonb_array_length(d.changes))::int AS counted,
+                  sum(jsonb_array_length(s.changes))::int AS copied
+             FROM details d FULL JOIN summary s USING (account_id)`,
+            [org.tenant, org.entity, YEAR_END],
+          );
+
+          expect(rows).toEqual([
+            { same: true, counted: LINES_EACH, copied: 0 },
+          ]);
+        }),
+      120_000,
+    );
+
+    it(
       `does as much for each of ${MANY} bank accounts with ${LINES_EACH} lines as for each of ${FEW}, and no more beside another organization`,
       async () =>
         await inTx(db, async () => {

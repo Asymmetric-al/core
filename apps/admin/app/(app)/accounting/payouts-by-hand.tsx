@@ -37,6 +37,7 @@ import { TextField } from "./text-field";
 
 import type { PayoutToPost } from "./payouts-by-hand-api";
 import type { CheckedStep } from "./posting-steps";
+import type { PostingAttempts } from "./unanswered-postings";
 import type { Sending } from "./use-change";
 
 export type PayoutFunds = readonly Omit<ShownFund, "restrictionClass">[];
@@ -66,7 +67,10 @@ interface Part {
 interface Writing {
   legalEntityId: string;
   heading: RefObject<HTMLHeadingElement | null>;
-  onPosted: () => void | Promise<void>;
+  unanswered: PostingAttempts<PayoutToPost>;
+  onPosted: (
+    answer: Awaited<ReturnType<typeof postPayout>>,
+  ) => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -347,7 +351,11 @@ function PayoutSteps({
         reason,
         previewSha256,
       })}
-      rules={{ send: postPayout, titles }}
+      rules={{
+        send: (body, commandId) =>
+          postPayout(steps.unanswered.pending(body) ?? body, commandId),
+        titles,
+      }}
       refusalsOf={(preview) =>
         preview.refusals.map((refusal) => ({
           key: `${refusal.reason}-${refusal.fundId}`,

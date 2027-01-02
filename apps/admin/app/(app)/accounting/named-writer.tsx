@@ -39,7 +39,7 @@ import { useHistoryGifts } from "./use-named-entries";
 import type { AskTerms } from "./ask-terms";
 import type { NamedToPost } from "./named-entries-api";
 import type { GiftAct } from "./named-entries-words";
-import type { Sending } from "./use-change";
+import type { Attempts, Sending } from "./use-change";
 
 export type NamedWriting =
   | { act: GiftAct; entryId: string; parts: readonly GiftPart[] }
@@ -49,6 +49,7 @@ export type NamedWriting =
 type NamesById = ReadonlyMap<string, string>;
 
 interface WriterProps {
+  unanswered: Attempts<NamedToPost>;
   chart: AccountingChart;
   canDecide: boolean;
   heading: RefObject<HTMLHeadingElement | null>;

@@ -17,6 +17,8 @@ import {
   stepsCounted,
 } from "./payout-release-words";
 import { PayoutReviewSteps } from "./payout-review";
+import type { PayoutToPost } from "./payouts-by-hand-api";
+import { unansweredPostings } from "./unanswered-postings";
 import { PayoutSettling } from "./payouts-by-hand";
 import type { PayoutFunds } from "./payouts-by-hand";
 import { SECTIONS } from "./section-ids";
@@ -49,7 +51,8 @@ export function PayoutReleases({
 }) {
   const walk = useEvidencePlace();
   const [settling, setSettling] = useState<ReviewedPayout | null>(null);
-  const [posted, setPosted] = useState(false);
+  const [unanswered] = useState(unansweredPostings<PayoutToPost>);
+  const [posted, setPosted] = useState<string | null>(null);
   const reading = usePayoutReview({ legalEntityId, ...walk.place });
   const { releases } = useReleaseList(legalEntityId);
 
@@ -68,7 +71,7 @@ export function PayoutReleases({
 
   const review = answer?.state === "found" ? answer.review : null;
 
-  const clearPosted = () => setPosted(false);
+  const clearPosted = () => setPosted(null);
 
   const reset = () => {
     clearPosted();
@@ -93,7 +96,7 @@ export function PayoutReleases({
           {posted ? (
             <Alert role="status">
               <CircleCheck aria-hidden="true" />
-              <AlertTitle>The payout was posted</AlertTitle>
+              <AlertTitle>{posted}</AlertTitle>
             </Alert>
           ) : null}
           <PayoutDestinations legalEntityId={legalEntityId} />
@@ -102,14 +105,19 @@ export function PayoutReleases({
       instead={
         settling && canManage ? (
           <PayoutSettling
+            unanswered={unanswered}
             key={settling.factId}
             legalEntityId={legalEntityId}
             step={settling}
             funds={funds}
             heading={walk.heading}
-            onPosted={() => {
+            onPosted={({ outcome }) => {
               setSettling(null);
-              setPosted(true);
+              setPosted(
+                outcome === "exact_replay"
+                  ? "The payout was already posted"
+                  : "The payout was posted",
+              );
               walk.startAgain();
             }}
             onCancel={() => {

@@ -219,6 +219,32 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("shares an older hold over the cents left after an uneven refund", async () => {
+      await inTx(db, async () => {
+        const { org, gift, stage } = await disputedGift(0, [5000, 5000]);
+        await giving.refund(org, stage, {
+          status: "succeeded",
+          cents: 1,
+          at: "2025-09-01T12:00:00Z",
+        });
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `SELECT l.line_number, (s.shares ->> l.id::text)::int AS held
+             FROM public.posted_gift_lines AS l
+             CROSS JOIN (SELECT private.accounting_opening_dispute_shares(
+               $1,$2,$3,$4,9999,'{}'::jsonb) AS shares) AS s
+            WHERE l.tenant_id=$1 AND l.posted_gift_id=$3 ORDER BY l.line_number`,
+          [org.tenant, org.entity, gift, OPENING],
+        );
+
+        expect(rows).toEqual([
+          { line_number: 1, held: 4999 },
+          { line_number: 2, held: 5000 },
+        ]);
+      });
+    });
+
     it.each([
       [[6000, 4000], 1000, 5000],
       [[3333, 6667], 101, 777],

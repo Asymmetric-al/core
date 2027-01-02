@@ -786,23 +786,28 @@ describe("AL-3702: a person says whose money a payout is", () => {
     expect(third).not.toBe(first);
   });
 
-  it("sends a new command after a lost try when another check gives a different result", async () => {
+  it("keeps the first command after a lost try when another check gives a different result", async () => {
     const view = await checkedPayout();
     answers.post = lost;
     click(view, "Post this payout");
     await view.findByText("The payout isn’t confirmed");
     answers.check = checked({ previewSha256: "b".repeat(64) });
-    answers.post = applied;
+    answers.post = json({
+      outcome: "exact_replay",
+      legalEntityId: ENTITY,
+      releaseId: "release-four",
+      sequence: 4,
+    });
     click(view, "Change it");
     click(view, "Check payout");
     await checking(view);
     click(view, "Post this payout");
-    await view.findByText("The payout was posted");
+    await view.findByText("The payout was already posted");
     const [first, second] = sent.mock.calls.map(([body]) => body.commandId);
-    expect(second).not.toBe(first);
+    expect(second).toBe(first);
   });
 
-  it("sends a new command when the step is closed and opened again after a lost try", async () => {
+  it("keeps the first command when the step is closed and opened again after a lost try", async () => {
     const view = await checkedPayout();
     answers.post = lost;
     click(view, "Post this payout");
@@ -811,13 +816,49 @@ describe("AL-3702: a person says whose money a payout is", () => {
     await settling(view);
     await choose(view, "Add another fund", "School meals");
     write(view, HOW, LETTER);
-    answers.post = applied;
+    answers.post = json({
+      outcome: "exact_replay",
+      legalEntityId: ENTITY,
+      releaseId: "release-four",
+      sequence: 4,
+    });
     click(view, "Check payout");
     await checking(view);
     click(view, "Post this payout");
-    await view.findByText("The payout was posted");
+    await view.findByText("The payout was already posted");
     const [first, second] = sent.mock.calls.map(([body]) => body.commandId);
-    expect(second).not.toBe(first);
+    expect(second).toBe(first);
+  });
+
+  it("offers the saved request when the payout is no longer waiting after a lost answer", async () => {
+    const view = await checkedPayout();
+    answers.post = lost;
+    click(view, "Post this payout");
+    await view.findByText("The payout isn’t confirmed");
+    click(view, "Cancel");
+    await settling(view);
+    await choose(view, "Add another fund", "School meals");
+    write(view, HOW, LETTER);
+    answers.post = json({
+      outcome: "exact_replay",
+      legalEntityId: ENTITY,
+      releaseId: "release-four",
+      sequence: 4,
+    });
+    answers.check = json(
+      { code: "stale", error: BY_HAND_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Check payout");
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: "Try the original posting again",
+      }),
+    );
+    await view.findByText("The payout was already posted");
+    const [first, second] = sent.mock.calls.map(([body]) => body.commandId);
+    expect(second).toBe(first);
+    expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
   });
 
   it("goes back to the list without posting anything", async () => {
@@ -958,6 +999,47 @@ describe("AL-3702: a person says whose money a payout is", () => {
       expect(view.queryByText("The payout was posted")).toBeNull();
     });
   });
+
+  it.each(["opening_holds_less", "amount_differs", "balance_differs"] as const)(
+    "offers the by-hand step alone for %s",
+    async (reason) => {
+      answers.review = reviewed({
+        payouts: [
+          {
+            ...WAITING,
+            reason,
+            byHand: { because: reason, known: [] },
+            waits: [],
+          },
+        ],
+      });
+      const view = mount();
+      await view.findByRole("button", { name: /^Say whose money it is/u });
+      expect(says(view)).not.toContain("Contact support");
+    },
+  );
+
+  it.each(["movement_not_ready", "dispute_above_gift"] as const)(
+    "leads to the gift first when it waits next to %s",
+    async (reason) => {
+      answers.review = reviewed({
+        payouts: [
+          {
+            ...WAITING,
+            byHand: null,
+            waits: [
+              { reason, count: 1, amount: 2000 },
+              { reason: "gift_not_released", count: 1, amount: 9700 },
+            ],
+          },
+        ],
+      });
+      const view = mount();
+      await view.findByText(/1 gift isn’t released yet/u);
+      expect(says(view)).toContain("Your team releases gifts");
+      expect(says(view)).not.toContain("Nothing for your team to do");
+    },
+  );
 
   it("explains why Asym can't work out a by-hand payout without saying nothing to do or that the team can't settle it", async () => {
     const reversalCrossing: ReviewedPayout = {

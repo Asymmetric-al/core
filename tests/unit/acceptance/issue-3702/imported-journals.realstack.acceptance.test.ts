@@ -1,3 +1,4 @@
+import { lostPosting } from "./lost-posting-harness";
 import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
@@ -45,6 +46,7 @@ import {
   posting,
   send,
   reversing,
+  stored,
 } from "./accounting-entries-harness";
 import type { Books } from "./accounting-entries-harness";
 import {
@@ -74,7 +76,7 @@ async function call(
   db: Client,
   { org }: Books,
   request: JsonObject,
-  command = randomUUID(),
+  command: string = randomUUID(),
 ) {
   const answer = await asCaller(db, org.finance, sql, [
     org.tenant,
@@ -737,6 +739,55 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       });
     }));
 
+  it("refuses the old preview after a journal was imported and reversed with the same mapping", async () =>
+    await run(async (b) => {
+      await expect(
+        postFile(db, b, fileOf(b, [rent("Other", 1000)])),
+      ).resolves.toMatchObject({ outcome: "applied" });
+      const file = { ...fileOf(b), version: 1 };
+      const plan = await preview(db, b, file);
+      const first = await postFile(db, b, file);
+      await posted(db, b.org, reversing(idOf(first)));
+      await expect(
+        call(db, b, { action: "post", file, preview: readText(plan.preview) }),
+      ).resolves.toEqual({ outcome: "stale" });
+      await expect(postFile(db, b, file)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+    }));
+
+  it("keeps one journal when a second check finds the file already posted after a lost answer", async () =>
+    await run(async (b) => {
+      const file = fileOf(b);
+      const plan = await preview(db, b, file);
+      const request = { action: "post", file, preview: readText(plan.preview) };
+
+      const lost = lostPosting({
+        source,
+        file,
+        p_preview_sha256: request.preview,
+      });
+
+      const first = await call(db, b, request, lost.first.p_command_id);
+      expect(first).toMatchObject({ outcome: "applied" });
+      const once = await stored(db, b.org);
+      const seen = await preview(db, b, file);
+      expect(seen).toMatchObject({
+        outcome: "exact_replay",
+        entries: first.entries,
+      });
+      const retry = lost.retry({ source, file, p_preview_sha256: "" });
+      await expect(
+        call(
+          db,
+          b,
+          { ...request, preview: "0".repeat(64) },
+          retry.p_command_id,
+        ),
+      ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+      await expect(stored(db, b.org)).resolves.toEqual(once);
+    }));
+
   it("a lost reply, a different request on the same command, and a file mixing an old journal with a new one", async () =>
     await run(async (b) => {
       const file = fileOf(b);
@@ -1014,6 +1065,20 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
         ],
       };
 
+      const oneCentShort = {
+        ...journal,
+        lines: [
+          line(2, "cost", 4999, "A", "P"),
+          { ...line(3, "cash", -4999), fact: "payment", factId },
+        ],
+      };
+
+      await expect(
+        preview(db, b, fileOf(b, [oneCentShort])),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        problems: [{ row: 3, reason: "payment_unknown" }],
+      });
       const file = fileOf(b, [journal]);
       await expect(
         preview(db, b, { ...file, journals: [{ ...journal, date: LAST }] }),
@@ -1039,6 +1104,16 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       ).resolves.toMatchObject({
         outcome: "refused",
         problems: [{ reason: "payment_booked" }],
+      });
+    }));
+
+  it("does not undo journals before the writers that use them", async () =>
+    await inTx(db, async () => {
+      await expect(
+        db.query(sqlOf("rollback_20270358100900_al3702_imported_journals.sql")),
+      ).rejects.toMatchObject({
+        code: "23514",
+        message: "journal_writers_still_installed",
       });
     }));
 

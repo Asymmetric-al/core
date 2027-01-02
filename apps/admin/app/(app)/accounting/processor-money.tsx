@@ -162,7 +162,7 @@ function Compared({ money }: { money: Money }) {
     <>
       {same ? (
         <p className="text-sm">
-          Your books and your payment processor say the same.
+          The totals match. Check the amounts for each Fund separately.
         </p>
       ) : null}
       {MONEY_PLACES.map((place) => (
@@ -211,7 +211,8 @@ export function ProcessorMoney({ legalEntityId }: { legalEntityId: string }) {
         </h2>
         <p className="text-sm text-muted-foreground">
           What your books say your payment processor holds for you, beside its
-          own records. Once everything is released, both say the same.
+          own records. Asym lists each remaining difference below with its
+          cause, when known.
         </p>
       </div>
       {isError ? (

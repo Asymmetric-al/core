@@ -53,10 +53,11 @@ import { journalWords } from "./journal-words";
 import { LockedFields } from "./locked-fields";
 import { TextField } from "./text-field";
 import { useBookHold } from "./use-book-check";
-import { unansweredPostings, usePosting } from "./use-entries";
+import type { Attempts } from "./use-change";
+import { usePosting } from "./use-entries";
 import { writeRoute } from "@/features/mission-control/route-answer";
 
-interface Reviewed {
+export interface Reviewed {
   legalEntityId: string;
   file: JournalFile;
   source: string;
@@ -71,6 +72,7 @@ interface Loaded {
 }
 
 interface Props {
+  attempts: Attempts<Reviewed>;
   entries: AccountingEntries;
   chart: AccountingChart;
   heading: RefObject<HTMLHeadingElement | null>;
@@ -561,6 +563,7 @@ function JournalOptions({
 }
 
 export function JournalImport({
+  attempts,
   entries,
   chart,
   heading,
@@ -601,7 +604,6 @@ export function JournalImport({
   };
 
   const [omitted, omit] = useState(new Set<string>());
-  const [attempts] = useState(unansweredPostings<Reviewed>);
   const posting = usePosting(rules, heading, setAnswer, attempts);
 
   const choose = useMutation({

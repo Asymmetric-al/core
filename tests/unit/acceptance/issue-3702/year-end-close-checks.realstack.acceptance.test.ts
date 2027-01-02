@@ -24,7 +24,12 @@ import {
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { line, posted } from "./accounting-entries-harness";
-import { month, periodAt, softClose } from "./accounting-periods-harness";
+import {
+  month,
+  periodAt,
+  softClose,
+  tenantAdmin,
+} from "./accounting-periods-harness";
 import {
   applied,
   bankId,
@@ -576,6 +581,36 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(answer).toStrictEqual(STALE);
+        }));
+
+      it("saves one decision when two people accept the same bank difference at once", () =>
+        withSessions(async (sessions) => {
+          const { books, third } = await closedBooks();
+          const { org } = books;
+
+          const { first, second, other } = await committed(async () => ({
+            first: await accepting(db, org, third.id),
+            second: await accepting(db, org, third.id),
+            other: await tenantAdmin(db, org),
+          }));
+
+          expect(other.user).not.toBe(org.finance.user);
+          await expect(
+            race(
+              sessions,
+              async (session) => await sendAcceptance(session, org, first),
+              async (session) =>
+                await sendAcceptance(session, org, second, other),
+            ),
+          ).resolves.toMatchObject([
+            { outcome: "applied" },
+            { outcome: "refused", reason: "already_accepted" },
+          ]);
+          await inTx(db, async () => {
+            await expect(changesOf(db, org, third.id)).resolves.toMatchObject({
+              exceptions: [{ sequence: 1 }],
+            });
+          });
         }));
 
       it("one request that arrives twice is accepted once", () =>

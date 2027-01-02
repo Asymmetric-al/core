@@ -139,7 +139,29 @@ const rowsOf = (one: Awaited<ReturnType<typeof section>>) =>
     );
 
 describe("the money at the payment processor on the Accounting page", () => {
-  it("shows each Fund's money and says that the books and the processor agree", async () => {
+  it("does not promise that releases alone will make both totals agree", async () => {
+    answers.money = found(DIFFERS);
+    const one = await section(show());
+    expect(one.queryByText(/Once everything is released/u)).toBeNull();
+    expect(one.getByText(/lists each remaining difference/u)).toBeTruthy();
+  });
+
+  it("does not claim that the Funds agree when opposite amounts cancel", async () => {
+    answers.money = found({
+      funds: MONEY.funds.map((fund, index) => ({
+        ...fund,
+        there: index === 0 ? -2000 : 2000,
+        onItsWay: 0,
+      })),
+      there: same(0),
+      onItsWay: same(0),
+    });
+    const one = await section(show());
+    expect(one.queryByText(/say the same/u)).toBeNull();
+    expect(one.getByText(/totals match/u)).toBeTruthy();
+  });
+
+  it("shows each Fund's money and distinguishes matching totals from agreement by Fund", async () => {
     const one = await section(show());
     expect(rowsOf(one)).toStrictEqual([
       ["Fund", "At your payment processor", "On its way to your bank"],
@@ -150,7 +172,9 @@ describe("the money at the payment processor on the Accounting page", () => {
       ["Difference", "$0.00", "$0.00"],
     ]);
     expect(
-      one.getByText("Your books and your payment processor say the same."),
+      one.getByText(
+        "The totals match. Check the amounts for each Fund separately.",
+      ),
     ).toBeTruthy();
     expect(one.queryByRole("list")).toBeNull();
     expect(
@@ -194,9 +218,7 @@ describe("the money at the payment processor on the Accounting page", () => {
         "Your team releases payouts under “Payouts to your bank”.",
       ],
     ]);
-    expect(
-      one.queryByText("Your books and your payment processor say the same."),
-    ).toBeNull();
+    expect(one.queryByText(/totals match/u)).toBeNull();
   });
 
   it("never hides an amount that it can't explain", async () => {
@@ -207,9 +229,7 @@ describe("the money at the payment processor on the Accounting page", () => {
     expect(
       one.getByText("Asym can’t say what the other -$1.00 is"),
     ).toBeTruthy();
-    expect(
-      one.queryByText("Your books and your payment processor say the same."),
-    ).toBeNull();
+    expect(one.queryByText(/totals match/u)).toBeNull();
   });
 
   it("compares nothing while the processor's records don't reach the opening", async () => {

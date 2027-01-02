@@ -949,6 +949,19 @@ BEGIN
            pg_catalog.array_agg(v.old_text ORDER BY v.place) AS old_texts,
            pg_catalog.array_agg(v.new_text ORDER BY v.place) AS new_texts
       FROM (VALUES
+      ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 60,
+       $old$    ) || CASE WHEN p_origin IN ('restriction_release', 'fund_transfer') THEN pg_catalog.jsonb_build_object(
+      -- Restoring the exact balances by reversal does not restore an earlier approval.$old$,
+       $new$    ) || CASE WHEN p_origin IN ('by_hand', 'restriction_release', 'fund_transfer') THEN pg_catalog.jsonb_build_object(
+      -- Restoring the exact balances by reversal does not restore an earlier approval.$new$),
+      ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 61,
+       $old$           AND prior.request_sha256 = entry.request_sha256
+      ),
+      'restrictions', ($old$,
+       $new$           AND prior.request_sha256 = entry.request_sha256
+      )) ELSE '{}'::JSONB END
+    || CASE WHEN p_origin IN ('restriction_release', 'fund_transfer') THEN pg_catalog.jsonb_build_object(
+      'restrictions', ($new$),
       ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 9,
        $old$        'restrictions', (
           SELECT pg_catalog.to_jsonb(r.donor_restrictions)

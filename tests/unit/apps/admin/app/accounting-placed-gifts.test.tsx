@@ -262,6 +262,17 @@ const save = (view: View) =>
   fireEvent.click(view.getByRole("button", { name: "Save decision" }));
 
 describe("AL-3702: Accounting asks about each gift that staff placed", () => {
+  it("announces which gifts are loading", async () => {
+    const view = await placed();
+    answers.read = () => Promise.withResolvers<Response>().promise;
+    fireEvent.click(
+      view.getByRole("button", { name: "Show the gifts in Relief" }),
+    );
+    expect(
+      view.getByRole("status", { name: "Loading gifts in Relief" }),
+    ).toBeTruthy();
+  });
+
   it("lists the gifts by fund, says why it asks, and shows what the donor gave as text", async () => {
     const view = await opened();
     expect(view.getByText("2 to decide")).toBeTruthy();

@@ -40,6 +40,7 @@ import {
   heardOf,
   holding,
   messageHeardAfterTheApproval,
+  stepHeardAfterTheApproval,
 } from "./disputes-at-the-opening-harness";
 import { findingOf } from "./hard-close-harness";
 import { givingKit } from "./openings-harness";
@@ -72,6 +73,79 @@ describe.skipIf(!ADMIN_URL)(
 
     const ended = async (org: Books) =>
       await findingOf(db, org, THIRD, "ended_disputes");
+
+    it.each([true, false])(
+      "reserves the opening for the known dispute when the late ID sorts first (%s)",
+      (lateFirst) =>
+        inTx(db, async () => {
+          const known = disputeId();
+          const late = disputeId();
+
+          const nextId = async (first: boolean) => {
+            await role(db, null);
+
+            const id = first
+              ? "00000000-0000-4000-8000-000000000001"
+              : "ffffffff-ffff-4fff-8fff-ffffffffffff";
+
+            await db.query(
+              `ALTER TABLE public.gift_disputes ALTER COLUMN id SET DEFAULT '${id}'::uuid`,
+            );
+          };
+
+          const { org, stage } = await booksOpenedWith(db, async (books) => {
+            const posted = await givingKit(db).posted(books, noonOf(GIVEN_ON), [
+              { amount: 10_000, fund: books.fund },
+            ]);
+
+            await nextId(!lateFirst);
+            await disputeTold(db, books, posted, {
+              status: "needs_response",
+              cents: 1000,
+              on: STILL_BEFORE,
+              id: known,
+            });
+
+            return {
+              lines: holding(
+                books.fund,
+                { gift_id: posted.gift },
+                { owed: 1000 },
+              ),
+              stage: posted.stage,
+            };
+          });
+
+          await nextId(lateFirst);
+          await disputeTold(
+            db,
+            org,
+            { stage },
+            {
+              status: "needs_response",
+              cents: 4000,
+              on: BEFORE,
+              id: late,
+            },
+          );
+          await stepHeardAfterTheApproval(db, org, late);
+          await role(db, null);
+
+          const { rows } = await db.query(
+            `SELECT d.dispute_id, o.amount::int AS amount
+               FROM private.accounting_opening_disputes($1, $2, NULL) AS o
+               JOIN public.gift_disputes AS d ON d.tenant_id=$1 AND d.id=o.gift_dispute_id`,
+            [org.tenant, org.entity],
+          );
+
+          expect(rows).toStrictEqual([{ dispute_id: known, amount: 1000 }]);
+          await expect(ended(org)).resolves.toMatchObject({
+            state: "open",
+            found: 1,
+            amount: 4000,
+          });
+        }),
+    );
 
     describe("the provider said an end twice, and the earlier message came last", () => {
       it("asks for no line when both came before the approval", () =>

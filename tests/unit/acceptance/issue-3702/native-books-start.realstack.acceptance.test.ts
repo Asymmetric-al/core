@@ -1377,7 +1377,7 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               `SELECT action, user_id, resource_type, resource_id, details FROM public.audit_logs
-                WHERE tenant_id = $1 AND action LIKE 'native_books_%' ORDER BY action, created_at`,
+                WHERE tenant_id = $1 AND action LIKE 'native_books_%' ORDER BY action, created_at, cmin::text::int`,
               [org.tenant],
             )
           ).rows,

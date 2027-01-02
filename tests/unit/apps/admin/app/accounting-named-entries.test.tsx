@@ -800,6 +800,56 @@ describe("AL-3702: entries that name the gift they are about", () => {
     expect(view.queryByText(ENTRY_REFUSED.evidence_missing)).toBeNull();
   });
 
+  it("remembers a gift in kind after Cancel and another check", async () => {
+    answers.made = json({ entry: madeEntry(GIVEN) });
+    const view = await startsWith("Record a gift in kind");
+
+    for (const repeat of [false, true]) {
+      if (repeat) {
+        fireEvent.click(
+          await view.findByRole("button", { name: "Record a gift in kind" }),
+        );
+      }
+
+      type(view, "What was given?", "Two hundred blankets");
+      type(view, "How did you find its value?", "Shop price");
+      type(view, "Value", "450");
+      await pick(view, "Fund", "Clean water");
+      await pick(view, "What is it in your books?", "1500 Goods to give away");
+      await pick(view, "Did donors restrict it?", "Without donor restrictions");
+      type(view, "Why are you making this entry?", WHY);
+      type(view, "Reference", "LETTER-7");
+      answers.preview = previewWith({
+        named: GIVEN,
+        previewSha256: repeat ? "b".repeat(64) : SHA,
+      });
+      answers.post = repeat
+        ? json({
+            outcome: "exact_replay",
+            legalEntityId: ENTITY,
+            entryId: MADE,
+          })
+        : () => Promise.reject(new TypeError("Failed to fetch"));
+      click(view, "Check entry");
+      await view.findByRole("heading", { name: "Check this entry" });
+      click(view, "Post entry");
+
+      if (!repeat) {
+        await view.findByText("The entry isn’t confirmed");
+        click(view, "Cancel");
+      }
+    }
+
+    const ids = () =>
+      sent.mock.calls.flatMap(([, body]) =>
+        body.commandId ? [body.commandId] : [],
+      );
+
+    await vi.waitFor(() => expect(ids()).toHaveLength(2));
+    expect(new Set(ids()).size).toBe(1);
+    await view.findByText("The entry was already posted");
+  });
+
   it("records a gift in kind with what was given, how its value was found and a file, and asks what an expense was for only of an expense", async () => {
     answers.made = json({ entry: madeEntry(GIVEN) });
     const view = await startsWith("Record a gift in kind");
