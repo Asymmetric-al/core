@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 
 const SEARCH_WAIT_MS = 300;
 
-export function useValueSearch() {
-  const [typed, setTyped] = useState("");
-  const [search, setSearch] = useState("");
+export function useValueSearch(initial = "") {
+  const [typed, setTyped] = useState(initial);
+  const [search, setSearch] = useState(initial);
 
   useEffect(() => {
     const timer = setTimeout(() => {

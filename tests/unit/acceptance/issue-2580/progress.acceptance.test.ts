@@ -65,6 +65,18 @@ describe("#2580 the progress of an import", () => {
     ).toEqual({ done: 70, rows: 150, words: "Saving 70 of 150 rows" });
   });
 
+  it("counts only the original work when held rows are reviewed later", () => {
+    expect(
+      progressOf(
+        seen(
+          "done",
+          { written: 2, filledIn: 2, notFilledIn: 1, kept: 1, inReview: 2 },
+          { new: 2, updates: 2 },
+        ),
+      ),
+    ).toEqual({ done: 4, rows: 4, words: "4 of 4 rows finished" });
+  });
+
   it("uses the singular for one row", () => {
     expect(
       progressOf(seen("importing", {}, { new: 1, updates: 0 })).words,
