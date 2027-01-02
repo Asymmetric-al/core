@@ -681,7 +681,7 @@ describe("AL-3702: money at the payment processor that no gift explains", () => 
     ],
     [
       4000,
-      "Nobody had posted this payment when your books opened. Its money came back since, and your opening balances don’t have that.",
+      "Nobody had posted this payment when your books opened. Your opening balances show that the payment processor owed you this money. It has now paid you back.",
     ],
   ])(
     "says how the opening balances differ from a payment nobody had posted: %d",
