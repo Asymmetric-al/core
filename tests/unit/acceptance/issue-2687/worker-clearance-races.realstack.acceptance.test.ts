@@ -169,6 +169,58 @@ describe.skipIf(!ADMIN_URL)(
       expect(reads.rowCount).toBe(0);
     });
 
+    it("refuses a reveal whose emergency grant runs out between the access check and the identity read", async () => {
+      const one = clearanceCalls(first, id);
+      const two = clearanceCalls(second, id);
+      await first.query("begin");
+
+      const grant = grantId(
+        await one.must(one.people.finance, one.emergency(id.pV)),
+      );
+
+      await first.query(
+        `update authz.identity_access_grants
+            set requested_at = requested_at - left_out, decided_at = decided_at - left_out,
+                granted_at = granted_at - left_out, expires_at = expires_at - left_out
+           from (select interval '24 hours' - interval '3 seconds' as left_out) as shift
+          where id = $1`,
+        [grant],
+      );
+      await first.query("commit");
+
+      await observer.query("begin");
+      await observer.query(
+        "lock table private.party_restricted in access exclusive mode",
+      );
+      await second.query("begin");
+      const opening = two.reveal(two.people.finance, id.pV);
+
+      const expireWhilePaused = async () => {
+        try {
+          await waitsOn(observer, waiter, await backendPid(observer));
+          await observer.query(
+            `select pg_catalog.pg_sleep_until(expires_at + interval '50 milliseconds')
+               from authz.identity_access_grants where id = $1`,
+            [grant],
+          );
+        } finally {
+          await observer.query("commit");
+        }
+      };
+
+      await expireWhilePaused();
+      const late = await opening;
+      await second.query("commit");
+
+      const reads = await observer.query(
+        "select 1 from private.sensitive_read_audit where grant_id=$1",
+        [grant],
+      );
+
+      expect(late.code).toBe("42501");
+      expect(reads.rowCount).toBe(0);
+    });
+
     it("refuses a reveal that waited for the emergency grant to end and be reviewed", async () => {
       const one = clearanceCalls(first, id);
       const two = clearanceCalls(second, id);

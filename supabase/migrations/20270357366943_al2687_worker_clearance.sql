@@ -1385,6 +1385,7 @@ DECLARE
   v_reason TEXT;
   v_party_id UUID;
   v_identity RECORD;
+  v_read_at TIMESTAMPTZ;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.dashboard.access');
   PERFORM tenant_guard.lock_live_staff(v_ctx);
@@ -1434,13 +1435,20 @@ BEGIN
     RAISE EXCEPTION 'No private identity for that worker' USING ERRCODE = 'P0002';
   END IF;
 
+  -- The grant may have run out while the identity read waited. Clearance and a
+  -- grant until revoked have no end, so v_expires_at is null for them.
+  v_read_at := pg_catalog.clock_timestamp();
+  IF v_expires_at <= v_read_at THEN
+    RAISE EXCEPTION 'tenant_guard: the access to this identity has just changed' USING ERRCODE = '42501';
+  END IF;
+
   INSERT INTO private.sensitive_read_audit (
     tenant_id, sensitivity_category, actor_user_id, membership_id, record_ref,
-    action, access_basis, grant_id, reason, origin
+    action, access_basis, grant_id, reason, origin, read_at
   )
   VALUES (
     v_ctx.tenant_id, 'security', v_ctx.actor_id, v_ctx.assignment_id, v_party_id,
-    'view', v_basis, v_grant_id, v_reason, 'reveal_worker_identity'
+    'view', v_basis, v_grant_id, v_reason, 'reveal_worker_identity', v_read_at
   );
 
   INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)

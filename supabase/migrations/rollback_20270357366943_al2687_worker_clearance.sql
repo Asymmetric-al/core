@@ -25,7 +25,7 @@ DO $check$
 BEGIN
   IF (SELECT pg_catalog.md5(p.prosrc)
         FROM pg_catalog.pg_proc AS p
-       WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.reveal_worker_identity(uuid,uuid,text)')) IS DISTINCT FROM 'c0f7c9c82e2f9b7312021a7973877c8f' THEN
+       WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.reveal_worker_identity(uuid,uuid,text)')) IS DISTINCT FROM '652d4e3c5e838898113ec13253eea0dc' THEN
     RAISE EXCEPTION 'Unexpected definition of tenant_guard.reveal_worker_identity(uuid,uuid,text)';
   END IF;
 END
