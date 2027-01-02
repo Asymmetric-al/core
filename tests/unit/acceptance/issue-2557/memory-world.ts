@@ -137,28 +137,45 @@ const linkIn = (plan: Plan, leavesOut: LeavesOut) => {
       : samePersonAs(item);
 };
 
-const askedOfPeople = (plan: Plan) =>
-  restrictionsBy(plan.content, plan.rows.values(), (staged) =>
+const askedOfNew = (plan: Plan) => {
+  const firstOf = ({ personRow, content }: StagedRow) =>
+    personRow ?? content.ordinal;
+
+  const asked = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
+    ["new", "fill_in", "no_change", "kept"].includes(staged.planned)
+      ? firstOf(staged)
+      : null,
+  );
+
+  return (staged: StagedRow | undefined) =>
+    staged?.planned === "new" || (staged && restores(staged))
+      ? (asked.get(firstOf(staged)) ?? [])
+      : [];
+};
+
+const askedOfPeople = (plan: Plan): ReadonlyMap<string, readonly string[]> => {
+  const ofNew = askedOfNew(plan);
+
+  const own = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
     staged.planned === "fill_in" || staged.planned === "kept"
       ? staged.record_id
       : null,
   );
 
-const askedOfNew = (plan: Plan) => {
-  const firstOf = (row: number): number => {
-    const earlier = samePersonAs(plan.rows.get(row));
+  const asked = new Map(own);
 
-    return earlier === undefined ? row : firstOf(earlier);
-  };
+  for (const staged of plan.rows.values()) {
+    if (staged.record_id !== null && restores(staged)) {
+      const known = asked.get(staged.record_id) ?? [];
 
-  const asked = restrictionsBy(plan.content, plan.rows.values(), (staged) =>
-    staged.planned === "new" ? firstOf(staged.content.ordinal) : null,
-  );
+      asked.set(
+        staged.record_id,
+        [...new Set([...known, ...ofNew(staged)])].toSorted(),
+      );
+    }
+  }
 
-  return (row: number) =>
-    plan.rows.get(row)?.planned === "new"
-      ? (asked.get(firstOf(row)) ?? [])
-      : [];
+  return asked;
 };
 
 const askedIn = (plan: Plan) => {
@@ -168,7 +185,7 @@ const askedIn = (plan: Plan) => {
   return (staged: StagedRow) =>
     restores(staged) && staged.record_id !== null
       ? (ofPeople.get(staged.record_id) ?? [])
-      : ofNew(staged.content.ordinal);
+      : ofNew(staged);
 };
 
 const writableIn = (plan: Plan, keys: readonly string[]) => {
@@ -902,7 +919,8 @@ const peopleRestrictions = (
       rows: [...new Set(asked.p_row_numbers)]
         .toSorted((one, other) => one - other)
         .flatMap((number) => {
-          const wanted = ofNew(number);
+          const staged = plan.rows.get(number);
+          const wanted = staged?.planned === "new" ? ofNew(staged) : [];
 
           return wanted.length === 0
             ? []

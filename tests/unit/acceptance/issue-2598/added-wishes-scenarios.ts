@@ -93,6 +93,9 @@ export function describeAddedWishes(
 
       await file.run(id);
 
+      expect(
+        s.asked.map(({ restrictions }) => restrictions.toSorted()),
+      ).toEqual([["no_contact", "no_mail"], []]);
       expect(wishesOf(id, 2)).toEqual(["no_contact", "no_mail"]);
       expect(wishesOf(id, 5)).toEqual([]);
       await expect(file.kindsIn(id)).resolves.toEqual([

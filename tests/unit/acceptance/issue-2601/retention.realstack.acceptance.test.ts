@@ -562,6 +562,13 @@ describeRun(
       "keep the old and new value of a correction while a held row is being brought in, until that $end",
       async ({ saves, answers }) => {
         const { db, world } = suite;
+        const { id: other } = await finishedImport(world);
+        await addCorrection(db, other);
+        await changeImport(
+          db,
+          other,
+          "finished_at = clock_timestamp() - interval '31 days', reversal_deadline = null",
+        );
         const s = await startedImport(world, ["Held", "Fresh"]);
         refuseEveryone(s);
         await s.drain();
@@ -574,6 +581,9 @@ describeRun(
         await sweeps.startDeleting(CORRECTED);
         await sweeps.sweep();
         await expect(correctionOf(s.id)).resolves.toEqual(before);
+        await expect(correctionOf(other)).resolves.toMatchObject({
+          values: undefined,
+        });
 
         if (!saves) {
           s.answers.mayEdit = () => false;

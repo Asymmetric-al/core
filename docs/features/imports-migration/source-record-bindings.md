@@ -162,9 +162,15 @@ of them fails, neither stays. Its other rules:
   person, and so do rows with the same email and an agreeing first name when one of them
   has no source ID. The first of these rows that can add the person does so, and the others
   end as `same_person_in_file`. `restrictions` of that one request holds what all of these
-  rows ask for, so nobody comes in without a wish that only a later row names. When one of
-  these restrictions can't be saved, none of the rows adds the person, and the results say
-  so for each of them.
+  rows ask for, so nobody comes in without a wish that only a later row names. For these
+  wishes Core follows the rows all the way: when row 2 belongs to row 1 and row 3 to row 2,
+  the wishes of all three hold for whoever comes in. The order of the rows makes no
+  difference. The rows of somebody who is in Asym already count too, also when they change
+  nothing there. If another row adds a second person beside them, for example when the
+  source ID can't be saved, that person comes in with the wishes of both. The person in Asym
+  gets only what their own rows ask for. A row that is left out asks for nothing, but it
+  still says which of the other rows belong together. When one of these restrictions can't be
+  saved, none of the rows adds the person, and the results say so for each of them.
 - **A person who lost the right.** The answer is `authority_lost`, and nothing is
   written.
 
@@ -292,9 +298,10 @@ A wish not to be contacted counts wherever it stands in the file. When several r
 to one archived person, the import saves the restrictions of all of these rows before the
 first of them restores the person. Every row of the person that the import may write
 counts, also one that staff matched by hand and one that the person who pressed Confirm
-can't open. A row that needs fixing, is held or is left out asks for nothing. When one of
-these restrictions can't be saved, the person stays archived. None of their rows is written,
-and the results say so for each of them.
+can't open. So does a row that would add somebody but stands for the same person in the
+file, such as one with the same email and no source ID. A row that needs fixing, is held or
+is left out asks for nothing. When one of these restrictions can't be saved, the person
+stays archived. None of their rows is written, and the results say so for each of them.
 
 A held row restores nobody. While its person is archived, the reviewer sees no value to
 fill in. A reversal of the later import archives a restored person again if nothing else

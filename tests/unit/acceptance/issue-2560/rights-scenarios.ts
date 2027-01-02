@@ -1025,7 +1025,29 @@ export function describeRights(
       it("ignores a blocked update when checking a retained source ID", async () => {
         const { id, bindings, importPeople } = await withSourceRows([
           cy,
+          { first_name: "Ana", donor: "D-1", employer: "North" },
+        ]);
+
+        s.answers.mayEdit = locking("employer");
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+          cannotConfirm: undefined,
+        });
+        await importPeople(id, ["employer"]);
+        expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual([
+          "D-1",
+        ]);
+        await expect(stored(id)).resolves.toMatchObject([
+          [2, "added", null],
+          [3, "not_filled_in", "fields_not_editable"],
+        ]);
+      });
+
+      it("adds nobody under a source ID when a contact block of another row with it can't be saved", async () => {
+        const { id, bindings, importPeople } = await withSourceRows([
+          cy,
           restrictAna,
+          { first_name: "Dan", donor: "D-2" },
         ]);
 
         s.answers.mayEdit = locking("no_mail");
@@ -1035,11 +1057,12 @@ export function describeRights(
         });
         await importPeople(id, ["no_mail"]);
         expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual([
-          "D-1",
+          "D-2",
         ]);
         await expect(stored(id)).resolves.toMatchObject([
-          [2, "added", null],
+          [2, "not_added", "restriction_not_saved"],
           [3, "not_filled_in", "restriction_not_saved"],
+          [4, "added", null],
         ]);
       });
 

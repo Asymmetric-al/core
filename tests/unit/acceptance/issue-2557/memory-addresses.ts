@@ -11,6 +11,7 @@ export interface Link {
   chosenBy?: string | undefined;
   relation?: string;
   related?: number;
+  personRow?: number;
 }
 
 const own = (r: StagedRow) => {
@@ -29,6 +30,21 @@ const value = (r: StagedRow, field: string) =>
     ?.value.trim()
     .toLowerCase()
     .replaceAll(/\s+/gu, " ");
+
+const nameOf = (r: StagedRow) =>
+  [value(r, "first_name"), value(r, "last_name")].filter(Boolean).join(" ");
+
+const agrees = (earlier: StagedRow, later: StagedRow) => {
+  const first = value(later, "first_name");
+  const whole = nameOf(earlier);
+
+  return (
+    first !== undefined &&
+    (whole === nameOf(later) ||
+      (whole.startsWith(`${first} `) &&
+        !whole.slice(first.length + 1).includes(" ")))
+  );
+};
 
 const fresh = (r: StagedRow) => ["new", "needs_decision"].includes(own(r));
 
@@ -243,22 +259,7 @@ function relate(rows: StagedRow[]) {
 
     const word = first.split(" ")[0] ?? "";
     const group = words.get(word) ?? [];
-    const last = value(r, "last_name");
-
-    const before = group.find((candidate) => {
-      const whole = [
-        value(candidate, "first_name"),
-        value(candidate, "last_name"),
-      ]
-        .filter(Boolean)
-        .join(" ");
-
-      return (
-        whole === [first, last].filter(Boolean).join(" ") ||
-        (whole.startsWith(`${first} `) &&
-          !whole.slice(first.length + 1).includes(" "))
-      );
-    });
+    const before = group.find((candidate) => agrees(candidate, r));
 
     if (
       !r.relation &&
@@ -275,6 +276,47 @@ function relate(rows: StagedRow[]) {
     if (group.length < 10) {
       group.push(r);
       words.set(word, group);
+    }
+  }
+}
+
+const namesSomebody = (r: StagedRow) => placed(r) || r.reason_code !== null;
+
+const isSamePerson = (one: StagedRow, other: StagedRow) =>
+  one.source_id && other.source_id
+    ? one.source_id === other.source_id
+    : one.addressKey !== undefined &&
+      one.addressKey === other.addressKey &&
+      (agrees(one, other) || agrees(other, one));
+
+function joinPeople(rows: readonly StagedRow[]) {
+  const near = new Map<string, StagedRow[]>();
+
+  const keysOf = ({ source_id: id, addressKey }: StagedRow) => [
+    ...(id ? [`id ${id}`] : []),
+    ...(addressKey ? [`address ${addressKey}`] : []),
+  ];
+
+  for (const r of rows) {
+    for (const key of keysOf(r)) {
+      near.set(key, [...(near.get(key) ?? []), r]);
+    }
+  }
+
+  for (const first of rows) {
+    const together = first.personRow === undefined ? [first] : [];
+
+    for (const one of together) {
+      for (const other of keysOf(one).flatMap((key) => near.get(key) ?? [])) {
+        if (
+          other !== first &&
+          other.personRow === undefined &&
+          isSamePerson(one, other)
+        ) {
+          other.personRow = numberOf(first);
+          together.push(other);
+        }
+      }
     }
   }
 }
@@ -326,6 +368,10 @@ export function linkRows(
     const set = sets.get(key) ?? [];
     set.push(r);
     sets.set(key, set);
+  }
+
+  if (!touched) {
+    joinPeople([...plan.rows.values()].filter(namesSomebody));
   }
 
   const affected = new Set<string | undefined>();

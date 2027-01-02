@@ -10933,6 +10933,7 @@ export type Database = {
           match_planned: string | null;
           matched_by: string | null;
           omitted_at_confirmation: boolean;
+          person_row: number | null;
           plan_revision: number;
           planned: string;
           position: number;
@@ -10967,6 +10968,7 @@ export type Database = {
           match_planned?: string | null;
           matched_by?: string | null;
           omitted_at_confirmation?: boolean;
+          person_row?: number | null;
           plan_revision: number;
           planned: string;
           position: number;
@@ -11000,6 +11002,7 @@ export type Database = {
           match_planned?: string | null;
           matched_by?: string | null;
           omitted_at_confirmation?: boolean;
+          person_row?: number | null;
           plan_revision?: number;
           planned?: string;
           position?: number;

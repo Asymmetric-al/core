@@ -459,8 +459,8 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
 
       try {
         await db.query(
-          `insert into ${STAGED} (tenant_id,environment,import_id,plan_revision,row_number,position,planned,content,content_key,retention_class,record_id,record_revision,matched_by,match_planned,changes,address_key)
-        select tenant_id,environment,import_id,plan_revision,n,n,'fill_in',jsonb_set(content,'{ordinal}',to_jsonb(n)),content_key,retention_class,gen_random_uuid(),'r','source_id','fill_in',$2::jsonb,private.import_address_key('x@e.org')
+          `insert into ${STAGED} (tenant_id,environment,import_id,plan_revision,row_number,position,planned,content,content_key,retention_class,file_source_id,record_id,record_revision,matched_by,match_planned,changes,address_key)
+        select tenant_id,environment,import_id,plan_revision,n,n,'fill_in',jsonb_set(content,'{ordinal}',to_jsonb(n)),content_key,retention_class,'D-'||n,gen_random_uuid(),'r','source_id','fill_in',$2::jsonb,private.import_address_key('x@e.org')
         from ${STAGED} cross join generate_series(4,504) n where import_id=$1 and row_number=2`,
           [
             id,

@@ -214,10 +214,71 @@ export function importingAgain(
     });
   };
 
+  const takeBack = async (importId: string, row: number) => {
+    const { plan: known } = await readImport(s, importId);
+    const left = await rowsIn(importId, "left_out");
+
+    return saved(
+      await s.commands.decideRow(s.caller(), {
+        operationId: randomUUID(),
+        importId,
+        planRevision: known?.revision,
+        row,
+        seenDecision: left.rows.find((each) => each.row === row)?.decision?.id,
+        choice: "add_as_new",
+      }),
+    );
+  };
+
+  const keepAddress = async (importId: string, row: number) => {
+    const open = await rowsIn(importId, "needs_decision");
+
+    return saved(
+      await s.commands.decideHolder(s.caller(), {
+        operationId: randomUUID(),
+        importId,
+        planRevision: (await readImport(s, importId)).plan?.revision,
+        row,
+        seenAddress: open.rows.find((each) => each.row === row)?.sharedAddress
+          ?.seen,
+        keepsAddress: true,
+      }),
+    );
+  };
+
+  const checkAgain = async (importId: string) =>
+    await checkRows(s, target(await readImport(s, importId)));
+
+  const checkWithout = async (
+    importId: string,
+    rows: readonly Row[],
+    left: string,
+  ) =>
+    await checkRows(
+      s,
+      target(
+        saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(await readImport(s, importId)),
+            columns: csv(rows).columns.map((column) =>
+              column.field === left
+                ? { column: column.column, field: null, reason: "not_needed" }
+                : column,
+            ),
+            source: { name: "Sitestacker" },
+          }),
+        ),
+      ),
+    );
+
   const groupsOf = async (importId: string) =>
     (await readImport(s, importId)).plan?.groups;
 
-  const stored = async (importId: string) =>
+  const stored = async (
+    importId: string,
+  ): Promise<
+    readonly (readonly [row: number, outcome: string, reason: string | null])[]
+  > =>
     (await world.outcomes(importId)).map(
       ({ row_number: row, outcome, reason_code: reason }) => [
         row,
@@ -262,6 +323,10 @@ export function importingAgain(
     rowsIn,
     decide,
     decideOne,
+    takeBack,
+    keepAddress,
+    checkAgain,
+    checkWithout,
     groupsOf,
     stored,
     restoredIn,

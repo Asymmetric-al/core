@@ -19,7 +19,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { drain } from "../issue-2547/harness";
 import { T } from "../issue-2555/sweep-world";
-import { startCheck, target } from "../issue-2557/harness";
+import { saved, startCheck, target } from "../issue-2557/harness";
 import {
   committedRows,
   realWorld,
@@ -39,6 +39,8 @@ import {
   importsAgain,
 } from "./importing-again";
 import { describeAddedWishes } from "./added-wishes-scenarios";
+import { describeGroups } from "./one-person-groups";
+import { describeOnePerson } from "./one-person-scenarios";
 import { describeReimport } from "./reimport-scenarios";
 import { describeRestoredWishes } from "./restored-wishes-scenarios";
 
@@ -87,6 +89,14 @@ const WRONG_ROWS: readonly JsonObject[] = [
 const planRows = z.array(
   z.object({ row_number: z.number() }).catchall(z.json()),
 );
+
+const ASKING: readonly Readonly<Record<string, string>>[] = [
+  ANA,
+  { ...ANA, no_contact: "yes", no_mail: "yes" },
+  BEN,
+  { ...CARA, no_mail: "yes" },
+  { first_name: "Kim", donor: "D-6", employer: "North", no_mail: "yes" },
+];
 
 const outcomeRows = z.array(
   z
@@ -167,6 +177,10 @@ describe.skipIf(!ADMIN_URL)(
       "a new person with more than one row in the file",
       makeWorld,
     );
+
+    describeOnePerson("the rows that stand for one new person", makeWorld);
+
+    describeGroups("random rows", makeWorld, db);
 
     describe("what the database itself accepts", () => {
       const opened = async () => {
@@ -411,6 +425,56 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
 
+      it("never changes which rows stand for one person once the file was checked", async () => {
+        const { world, file } = await opened();
+        file.inAsym.know("Dora");
+
+        const { id } = await file.plan([
+          { first_name: "Nora", donor: "N-77" },
+          { first_name: "Nora", donor: "N-77" },
+          { first_name: "Olaf", donor: "N-78" },
+          { first_name: "Dora", donor: "N-79" },
+        ]);
+
+        saved(await file.decideOne(id, 5, "add_as_new"));
+
+        const peopleIn = async () =>
+          (await recordOf(db, T("staged_rows"), "t.import_id = $1", [id]))
+            .map((row) => [z.number().parse(row.row_number), row.person_row])
+            .toSorted(([one], [other]) => Number(one) - Number(other));
+
+        const people = await peopleIn();
+
+        expect(people).toEqual([
+          [2, null],
+          [3, 2],
+          [4, null],
+          [5, null],
+        ]);
+
+        for (const role of ["postgres", "tenant_guard"]) {
+          for (const [row, person] of [
+            [3, null],
+            [4, 2],
+            [5, 2],
+          ]) {
+            await db.query("begin");
+            await db.query(`set local role ${role}`);
+            await db.query("select tenant_guard.enter($1)", [world.A]);
+            await expect(
+              db.query(
+                `update ${T("staged_rows")} set person_row = $3 where import_id = $1 and row_number = $2`,
+                [id, row, person],
+              ),
+              `row ${row} by ${role}`,
+            ).rejects.toThrow("imports_migration_staged_row_is_fixed");
+            await db.query("rollback");
+          }
+        }
+
+        await expect(peopleIn()).resolves.toEqual(people);
+      });
+
       it("counts somebody who is only restored as somebody the import writes to", async () => {
         const { file } = await opened();
         file.inAsym.know("Dora", { phone: DORA.phone });
@@ -496,16 +560,12 @@ describe.skipIf(!ADMIN_URL)(
 
       const decided = async () => {
         const world = await makeWorld();
-        const { file } = await importsAgain(world);
+        const { s, file } = await importsAgain(world);
+        const kim = file.inAsym.know("Kim", { employer: "South" });
+        s.crm.personOf(kim).restrictions.add("no_mail");
+        const own = world.assignmentOf(world.A);
 
-        const people = await file.again([
-          ANA,
-          { ...ANA, no_contact: "yes", no_mail: "yes" },
-          BEN,
-          { ...CARA, no_mail: "yes" },
-        ]);
-
-        return { world, file, own: world.assignmentOf(world.A), ...people };
+        return { world, file, own, kim, ...(await file.again(ASKING)) };
       };
 
       const inOrder = <Row extends { readonly record_id: string }>(
@@ -516,16 +576,21 @@ describe.skipIf(!ADMIN_URL)(
         );
 
       it("names what the rows of each person ask for, and the rows that restored somebody", async () => {
-        const { world, file, own, ana, ben, cara, id } = await decided();
-        const everybody = [cara, ana, ben, ana, randomUUID()];
-        const silent = { record_id: cara, restrictions: ["no_mail"] };
+        const { world, file, own, ana, ben, cara, kim, id } = await decided();
+        const everybody = [cara, ana, kim, ben, ana, randomUUID()];
+
+        const silent = [cara, kim].map((person) => ({
+          record_id: person,
+          restrictions: ["no_mail"],
+          restored_in: [],
+        }));
 
         await expect(ask(own, id, everybody)).resolves.toEqual({
           data: {
             outcome: "found",
             tenant_id: world.A,
             rows: [],
-            people: [{ ...silent, restored_in: [] }],
+            people: inOrder(silent),
           },
         });
 
@@ -539,10 +604,16 @@ describe.skipIf(!ADMIN_URL)(
             rows: [],
             people: inOrder([
               { record_id: ana, restrictions: wishes, restored_in: [] },
-              { ...silent, restored_in: [] },
+              ...silent,
             ]),
           },
         });
+        await expect(
+          db.query(
+            `select w.record_id from ${IMPORTS} i cross join lateral tenant_guard.import_person_restrictions(i, $2) w where i.id = $1`,
+            [id, [ana]],
+          ),
+        ).resolves.toMatchObject({ rows: [{ record_id: ana }], rowCount: 1 });
 
         await file.run(id);
 
@@ -554,7 +625,7 @@ describe.skipIf(!ADMIN_URL)(
             people: inOrder([
               { record_id: ana, restrictions: wishes, restored_in: [2] },
               { record_id: ben, restrictions: [], restored_in: [4] },
-              { ...silent, restored_in: [] },
+              ...silent,
             ]),
           },
         });
@@ -564,10 +635,13 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("says nothing about another check of the file or another organization", async () => {
-        const { world, file, own, ana, id } = await decided();
+        const { world, file, own, ana, cara, id } = await decided();
         await file.decide(id, "use_match");
         const stranger = world.assignmentOf(world.B);
 
+        await expect(ask(own, id, [ana])).resolves.toMatchObject({
+          data: { people: [{ record_id: ana }] },
+        });
         await expect(ask(own, id, [ana], 2)).resolves.toEqual(CHANGED);
 
         for (const [who, importId] of [
@@ -589,10 +663,85 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
+        await file.checkWithout(id, ASKING, "donor");
+
+        await expect(ask(own, id, [ana])).resolves.toEqual(CHANGED);
+        await expect(ask(own, id, [ana, cara], 2)).resolves.toMatchObject({
+          data: { outcome: "found", people: [] },
+        });
+
         await world.endAssignment(world.A);
-        await expect(ask(own, id, [ana])).resolves.toMatchObject({
+        await expect(ask(own, id, [ana], 2)).resolves.toMatchObject({
           code: "42501",
         });
+      });
+
+      it("names only their own rows for somebody whom the file doesn't restore", async () => {
+        const world = await makeWorld();
+        const { file } = await importsAgain(world);
+        const dora = file.inAsym.know("Dora");
+
+        const { id } = await file.plan([
+          { ...DORA, no_mail: "yes" },
+          { first_name: "D.", donor: DORA.donor, no_contact: "yes" },
+        ]);
+
+        const answer = async () =>
+          await ask(world.assignmentOf(world.A), id, [dora], 1, [2, 3]);
+
+        await expect(answer()).resolves.toMatchObject({
+          data: {
+            rows: [{ row: 3, restrictions: ["no_contact"] }],
+            people: [],
+          },
+        });
+
+        saved(await file.decideOne(id, 2, "use_match"));
+
+        await expect(answer()).resolves.toMatchObject({
+          data: {
+            rows: [{ row: 3, restrictions: ["no_contact", "no_mail"] }],
+            people: [{ record_id: dora, restrictions: ["no_mail"] }],
+          },
+        });
+      });
+
+      it("names nothing for somebody whom the file leaves archived, whatever another row of theirs asks for", async () => {
+        const world = await makeWorld();
+        const { file } = await importsAgain(world);
+        const own = world.assignmentOf(world.A);
+        const email = "ana@example.org";
+
+        const { ana, id } = await file.again([
+          { ...ANA, email },
+          { first_name: ANA.first_name, email, no_contact: "yes" },
+        ]);
+
+        const other = { row: 3, restrictions: ["no_contact"] };
+
+        await expect(ask(own, id, [ana], 1, [2, 3])).resolves.toMatchObject({
+          data: { rows: [other], people: [] },
+        });
+
+        saved(await file.decide(id, "leave_out"));
+
+        await expect(ask(own, id, [ana], 1, [2, 3])).resolves.toMatchObject({
+          data: { rows: [other], people: [] },
+        });
+      });
+
+      it("names nobody for a row that adds somebody instead", async () => {
+        const { file } = await importsAgain(await makeWorld());
+        const dora = file.inAsym.know("Dora");
+        const { id } = await file.plan([{ ...DORA, no_contact: "yes" }]);
+        saved(await file.decideOne(id, 2, "add_as_new"));
+
+        await expect(
+          db.query(
+            `select w.* from ${IMPORTS} i cross join lateral tenant_guard.import_person_restrictions(i, $2) w where i.id = $1`,
+            [id, [dora]],
+          ),
+        ).resolves.toMatchObject({ rows: [] });
       });
 
       it("names what all rows of a new person ask for", async () => {
@@ -704,9 +853,15 @@ describe.skipIf(!ADMIN_URL)(
           replaced && prosrc.includes(ARCHIVED) ? [name] : [],
         );
 
+      const namingPersonRow = async () =>
+        (await installed()).flatMap(({ name, prosrc }) =>
+          prosrc.includes("person_row") ? [name.split("(")[0]] : [],
+        );
+
       const givenAMinute = async () =>
-        (await installed()).flatMap(({ name, proconfig, replaced }) =>
-          replaced && proconfig?.includes("statement_timeout=60s") === true
+        (await installed()).flatMap(({ name, proconfig }) =>
+          /^public\.(?:decide|finish)_import_/u.test(name) &&
+          proconfig?.includes("statement_timeout=60s") === true
             ? [name.split("(")[0]]
             : [],
         );
@@ -716,12 +871,24 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("set local search_path = ''");
         const now = await installed();
         await expect(about()).resolves.toHaveLength(REPLACED.length);
+        await expect(namingPersonRow()).resolves.toEqual([
+          "private.guard_imports_migration_staged_row",
+          "tenant_guard.count_writable_import_people",
+          "tenant_guard.import_new_person_restrictions",
+          "tenant_guard.join_address_people",
+          "tenant_guard.relate_source_rows",
+        ]);
         await expect(givenAMinute()).resolves.toEqual([
           "public.decide_import_review_rows",
+          "public.finish_import_file_read",
+          "public.finish_import_plan",
         ]);
         await db.query(steps().back);
         await expect(about()).resolves.toEqual([]);
-        await expect(givenAMinute()).resolves.toEqual([]);
+        await expect(namingPersonRow()).resolves.toEqual([]);
+        await expect(givenAMinute()).resolves.toEqual([
+          "public.finish_import_file_read",
+        ]);
         await db.query(steps().forward);
         await expect(installed()).resolves.toEqual(now);
       });

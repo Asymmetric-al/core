@@ -16,6 +16,204 @@ BEGIN
 END;
 $check$;
 
+CREATE OR REPLACE FUNCTION private.guard_imports_migration_staged_row()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+BEGIN
+  IF NEW.omitted_at_confirmation IS DISTINCT FROM OLD.omitted_at_confirmation THEN
+    IF current_user <> 'tenant_guard' OR OLD.omitted_at_confirmation
+       OR OLD.planned NOT IN ('new', 'fill_in', 'kept')
+       OR NOT EXISTS (
+         SELECT FROM public.imports_migration_imports AS i
+          WHERE i.tenant_id = OLD.tenant_id
+            AND i.environment = OLD.environment
+            AND i.id = OLD.import_id
+            AND i.plan_revision = OLD.plan_revision
+            AND i.confirmed_at IS NULL) THEN
+      RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+    END IF;
+
+    -- Compare the complete staged row with just the new flag put back.
+    NEW.omitted_at_confirmation := OLD.omitted_at_confirmation;
+    IF NEW IS DISTINCT FROM OLD THEN
+      RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+    END IF;
+    NEW.omitted_at_confirmation := true;
+    RETURN NEW;
+  END IF;
+
+  IF (NEW.tenant_id, NEW.environment, NEW.import_id, NEW.plan_revision, NEW.row_number, NEW.position,
+      NEW.file_source_id, NEW.content_key, NEW.household_key, NEW.retention_class, NEW.address_key)
+     IS DISTINCT FROM
+     (OLD.tenant_id, OLD.environment, OLD.import_id, OLD.plan_revision, OLD.row_number, OLD.position,
+      OLD.file_source_id, OLD.content_key, OLD.household_key, OLD.retention_class, OLD.address_key) THEN
+    RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  IF OLD.planned <> 'checking' AND NEW.address_claims IS DISTINCT FROM OLD.address_claims THEN
+    RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  -- Who keeps a shared address, and which earlier row a row goes with: nothing else of the row may change.
+  -- The relation is a fact of the file and is written once, before the plan can be seen.
+  IF OLD.planned <> 'checking' AND current_user = 'tenant_guard' AND NEW.decision IS NOT DISTINCT FROM OLD.decision
+     -- Choosing a different match resets the address before its new holder is calculated.
+     -- Check that change against the stored match options below, like the first choice.
+     AND NOT (NEW.decision IS NOT DISTINCT FROM 'use_match'
+              AND NEW.record_id IS DISTINCT FROM OLD.record_id AND NEW.address_role IS NULL)
+     AND (NEW.planned, NEW.address_role, NEW.address_basis, NEW.address_revision, NEW.related_row)
+         IS DISTINCT FROM (OLD.planned, OLD.address_role, OLD.address_basis, OLD.address_revision, OLD.related_row)
+     AND pg_catalog.num_nonnulls(NEW.address_revision, OLD.address_revision, NEW.related_row) > 0 THEN
+    IF (NEW.content, NEW.reason_code, NEW.record_id, NEW.record_revision, NEW.matched_by, NEW.match_planned, NEW.changes,
+        NEW.refused_choice, NEW.refused_fields, NEW.fitted_record_ids, NEW.left_out_fields)
+       IS DISTINCT FROM
+       (OLD.content, OLD.reason_code, OLD.record_id, OLD.record_revision, OLD.matched_by, OLD.match_planned, OLD.changes,
+        OLD.refused_choice, OLD.refused_fields, OLD.fitted_record_ids, OLD.left_out_fields)
+       OR NEW.planned IS DISTINCT FROM (CASE
+            WHEN NEW.address_role = 'open' THEN 'needs_decision'
+            WHEN OLD.address_role IS DISTINCT FROM 'open' THEN OLD.planned
+            WHEN OLD.reason_code IS NULL THEN coalesce(OLD.match_planned, 'new')
+            WHEN OLD.decision = 'add_as_new' THEN 'new'
+            ELSE OLD.match_planned END)
+       OR NOT EXISTS (
+         SELECT FROM public.imports_migration_imports AS i
+          WHERE i.tenant_id = NEW.tenant_id AND i.environment = NEW.environment AND i.id = NEW.import_id
+            AND i.confirmed_at IS NULL
+            AND CASE WHEN (NEW.related_row, NEW.relation) IS DISTINCT FROM (OLD.related_row, OLD.relation)
+                     THEN OLD.related_row IS NULL AND i.checking_revision = NEW.plan_revision
+                     ELSE NEW.plan_revision IN (i.plan_revision, i.checking_revision) END) THEN
+      RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF (NEW.relation, NEW.related_row) IS DISTINCT FROM (OLD.relation, OLD.related_row)
+     OR ((NEW.address_role, NEW.address_revision, NEW.address_basis)
+          IS DISTINCT FROM (OLD.address_role, OLD.address_revision, OLD.address_basis)
+         AND (current_user <> 'tenant_guard' OR NEW.address_role IS NOT NULL)) THEN
+    RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  IF OLD.planned = 'checking' THEN
+    IF NEW.planned = 'checking'
+       OR (NEW.planned <> 'needs_fixing' AND NEW.content <> OLD.content AND
+           (current_user <> 'tenant_guard' OR NEW.reason_code IS NULL
+            OR NEW.content - 'match_options' <> OLD.content OR OLD.content ? 'match_options'))
+       OR NOT EXISTS (
+         SELECT FROM public.imports_migration_imports AS i
+          WHERE i.tenant_id = NEW.tenant_id
+            AND i.environment = NEW.environment
+            AND i.id = NEW.import_id
+            AND i.checking_revision = NEW.plan_revision) THEN
+      RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF OLD.reason_code IS NULL AND NEW.reason_code IS NULL AND OLD.decision IS NULL AND NEW.decision IS NULL
+     AND (pg_catalog.to_jsonb(NEW) - 'planned' - 'content') = (pg_catalog.to_jsonb(OLD) - 'planned' - 'content')
+     AND ((OLD.planned = 'needs_fixing' AND NEW.planned = 'left_out'
+           AND NEW.content = OLD.content || '{"disposition":"proposed","excluded":true}'::jsonb)
+       OR (OLD.planned = 'left_out' AND OLD.content ? 'excluded' AND NEW.planned = 'needs_fixing'
+           AND NEW.content = (OLD.content - 'excluded') || '{"disposition":"needs_correction"}'::jsonb))
+     AND EXISTS (
+       SELECT FROM public.imports_migration_imports AS i
+        WHERE i.tenant_id = NEW.tenant_id AND i.environment = NEW.environment AND i.id = NEW.import_id
+          AND i.plan_revision = NEW.plan_revision AND i.confirmed_at IS NULL AND i.kind = 'people_import') THEN
+    RETURN NEW;
+  END IF;
+
+  IF OLD.reason_code IS NULL OR NEW.decision IS NULL
+     OR (NEW.content, NEW.reason_code, NEW.matched_by, NEW.refused_choice, NEW.refused_fields, NEW.fitted_record_ids,
+         NEW.left_out_fields)
+        IS DISTINCT FROM
+        (OLD.content, OLD.reason_code, OLD.matched_by, OLD.refused_choice, OLD.refused_fields, OLD.fitted_record_ids,
+         OLD.left_out_fields)
+     OR ((NEW.record_id, NEW.record_revision, NEW.match_planned, NEW.changes)
+         IS DISTINCT FROM (OLD.record_id, OLD.record_revision, OLD.match_planned, OLD.changes)
+         AND (current_user <> 'tenant_guard' OR NEW.decision <> 'use_match'
+          OR NOT EXISTS (
+            SELECT FROM pg_catalog.jsonb_array_elements(OLD.content -> 'match_options') AS o (item)
+             WHERE o.item = pg_catalog.jsonb_build_object(
+               'record_id', NEW.record_id, 'record_revision', NEW.record_revision,
+               'match_planned', NEW.match_planned, 'changes', NEW.changes))))
+     OR NOT EXISTS (
+       SELECT FROM public.imports_migration_imports AS i
+        WHERE i.tenant_id = NEW.tenant_id
+          AND i.environment = NEW.environment
+          AND i.id = NEW.import_id
+          AND i.plan_revision = NEW.plan_revision
+          AND i.confirmed_at IS NULL) THEN
+    RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.relate_source_rows(p_tenant uuid, p_env text, p_import uuid, p_plan integer, p_rows integer[])
+ RETURNS integer LANGUAGE sql SET search_path TO '' SET jit TO 'off' SET plan_cache_mode TO 'force_generic_plan' SET enable_sort TO 'off' AS $f$
+  WITH found AS MATERIALIZED (
+    SELECT r.place, e.row_number AS earlier
+      FROM (
+        SELECT s.ctid AS place, s.row_number, s.file_source_id
+          FROM public.imports_migration_staged_rows AS s
+         WHERE s.tenant_id = p_tenant AND s.environment = p_env AND s.import_id = p_import AND s.plan_revision = p_plan
+           AND s.row_number = ANY (p_rows) AND s.file_source_id IS NOT NULL
+           AND s.planned IN ('new', 'needs_decision', 'fill_in', 'no_change', 'kept')
+         ORDER BY s.row_number OFFSET 0) AS r
+     CROSS JOIN LATERAL (
+       -- The first row with this source ID; it is the given row itself when there is no earlier one.
+       SELECT f.row_number FROM public.imports_migration_staged_rows AS f
+        WHERE f.tenant_id = p_tenant AND f.environment = p_env AND f.import_id = p_import AND f.plan_revision = p_plan
+          AND f.file_source_id BETWEEN r.file_source_id AND r.file_source_id
+          AND f.planned IN ('new', 'needs_decision', 'fill_in', 'no_change', 'kept')
+        ORDER BY f.file_source_id, f.row_number LIMIT 1) AS e
+     WHERE e.row_number < r.row_number
+  ), written AS (
+    UPDATE public.imports_migration_staged_rows AS s SET related_row = f.earlier, relation = 'same_source_id'
+      FROM found AS f
+     WHERE s.ctid = f.place
+       AND (s.tenant_id, s.environment, s.import_id, s.plan_revision) IS NOT DISTINCT FROM (p_tenant, p_env, p_import, p_plan)
+    RETURNING 1
+  )
+  SELECT pg_catalog.count(*)::integer FROM written;
+$f$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.link_address_slice(p_tenant uuid, p_env text, p_import uuid, p_plan integer, p_from integer, p_low text, p_high text,
+  p_revision integer, p_operation uuid)
+ RETURNS boolean LANGUAGE plpgsql SET search_path TO '' SET jit TO 'off' SET plan_cache_mode TO 'force_generic_plan' SET enable_sort TO 'off' AS $f$
+DECLARE v_keys text[]; v_most bigint; v_written integer; v_emails jsonb;
+BEGIN
+  SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) INTO v_emails
+    FROM public.imports_migration_plan_revisions AS p
+   WHERE p.tenant_id = p_tenant AND p.environment = p_env AND p.import_id = p_import AND p.revision = p_plan;
+
+  SELECT pg_catalog.array_agg(k.address_key), pg_catalog.max(k.wanted) INTO v_keys, v_most
+    FROM (SELECT r.address_key,
+                 pg_catalog.count(*) FILTER (WHERE r.relation IS NULL AND tenant_guard.import_row_wants_address(r.planned, r.changes, v_emails, r.address_key)) AS wanted
+            FROM (SELECT s.address_key, s.planned, s.changes, s.relation, s.address_role
+                    FROM public.imports_migration_staged_rows AS s
+                   WHERE s.tenant_id = p_tenant AND s.environment = p_env AND s.import_id = p_import AND s.plan_revision = p_plan
+                     AND s.address_key >= p_low AND s.address_key < p_high
+                   ORDER BY s.address_key, s.row_number OFFSET 0) AS r
+           GROUP BY r.address_key
+          HAVING pg_catalog.count(*) > 1 AND pg_catalog.count(r.address_role) = 0
+             AND pg_catalog.count(*) FILTER (WHERE r.relation IN ('same_person', 'possible_duplicate')) = 0) AS k;
+  IF v_keys IS NULL THEN RETURN true; END IF;
+  IF v_most > 500 THEN RETURN false; END IF;
+  PERFORM tenant_guard.relate_address_rows(p_tenant, p_env, p_import, p_plan, v_keys);
+  v_written := tenant_guard.set_address_roles(p_tenant, p_env, p_import, p_plan, v_keys, p_revision, false);
+  IF p_from IS NOT NULL AND v_written > 0 THEN
+    PERFORM tenant_guard.keep_address_holders(p_tenant, p_env, p_import, p_plan, p_from, v_keys, p_revision, p_operation);
+  END IF;
+  RETURN true;
+END $f$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import public.imports_migration_imports, p_left_out_fields text[])
  RETURNS jsonb
  LANGUAGE sql
@@ -277,6 +475,8 @@ BEGIN
   RETURN tenant_guard.decide_import_review_rows(v_tenant, p_membership_id, p_actor_user_id, p_operation_id, p_import_id, p_plan_revision, p_choice, p_reason_code, p_rows, p_seen_decision, p_skip_changed);
 END;
 $function$;
+
+ALTER FUNCTION public.finish_import_plan(uuid, bigint) RESET statement_timeout;
 
 CREATE OR REPLACE FUNCTION private.check_crm_people(p_tenant_id uuid, p_rows jsonb)
  RETURNS jsonb
@@ -1157,7 +1357,14 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 DROP FUNCTION public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[]);
 DROP FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[]);
 DROP FUNCTION tenant_guard.import_person_restrictions(public.imports_migration_imports, uuid[]);
-DROP INDEX public.imports_migration_staged_rows_related_idx;
-DROP INDEX public.imports_migration_staged_rows_restrictions_idx;
+DROP FUNCTION tenant_guard.join_address_people(uuid, text, uuid, integer, text[]);
+
+DELETE FROM public.field_policies
+ WHERE record_type = 'imports_migration_staged_rows' AND field_key = 'person_row';
+DROP INDEX public.imports_migration_staged_rows_person_idx, public.imports_migration_staged_rows_person_restrictions_idx,
+           public.imports_migration_staged_rows_restrictions_idx;
+ALTER TABLE public.imports_migration_staged_rows
+  DROP CONSTRAINT imports_migration_staged_rows_person_check,
+  DROP COLUMN person_row;
 
 COMMIT;

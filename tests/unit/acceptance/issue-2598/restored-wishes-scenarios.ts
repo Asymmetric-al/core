@@ -11,7 +11,12 @@ import type { ImportingAgain } from "./importing-again";
 
 const { chunkRows: BATCH } = importProfiles.current("staff-import");
 
-const SILENT = { ...ANA, no_contact: "yes" };
+type Row = Readonly<Record<string, string>>;
+
+const WISH = { no_contact: "yes" };
+const SILENT = { ...ANA, ...WISH };
+const SAME_ADDRESS = { first_name: "Ana", email: "ana@example.org" };
+const AT_HOME = { ...ANA, ...SAME_ADDRESS };
 
 const NOT_EDITABLE = "This row won't be written: you can't edit No contact.";
 
@@ -37,7 +42,7 @@ export function describeRestoredWishes(
       ({ s, file } = await importsAgain(world));
     });
 
-    const archivedAna = async (row: Readonly<Record<string, string>> = ANA) => {
+    const archivedAna = async (row: Row = ANA) => {
       const [ana = ""] = await file.importedBefore([row]);
       s.crm.archive(ana, "import_reversal");
 
@@ -93,6 +98,24 @@ export function describeRestoredWishes(
         ]);
       },
     );
+
+    test("saves each wish once before it restores a person, whichever rows ask for it", async () => {
+      const ana = await archivedAna();
+      const { id } = await file.plan([SILENT, { ...SILENT, no_mail: "yes" }]);
+      await file.decide(id, "use_match");
+      await file.run(id);
+
+      const ports = file.portsFor(ana);
+
+      expect(ports.slice(0, ports.indexOf("restorePerson"))).toEqual([
+        "restrictPerson",
+        "restrictPerson",
+      ]);
+      expect([...s.crm.personOf(ana).restrictions].toSorted()).toEqual([
+        "no_contact",
+        "no_mail",
+      ]);
+    });
 
     test("leaves a person archived for all of their rows when one of them asks for what can't be saved", async () => {
       const ana = await archivedAna();
@@ -315,6 +338,106 @@ export function describeRestoredWishes(
         [4, "added", null],
       ]);
       expect([...s.crm.personOf(ana).restrictions]).toEqual(["no_mail"]);
+      expect(file.isArchived(ana)).toBe(true);
+    });
+
+    test.each([
+      ["saves", [], "Add 2 people and update 1", "added", null],
+      [
+        "can't save",
+        ["no_contact"],
+        "Add 1 person and update 1",
+        "not_added",
+        "restriction_not_saved",
+      ],
+    ] as const)(
+      "restores a person whose other row adds somebody new, when it %s what that row asks for",
+      async (_, locked, confirm, outcome, reason) => {
+        const ana = await archivedAna();
+        const { find } = s.answers;
+
+        s.answers.find = (person) =>
+          person.values.some(({ value }) => value === "Ana")
+            ? {
+                found: "one_person",
+                record: { id: ana, revision: "r1", firstName: "differs" },
+              }
+            : (find?.(person) ?? { found: "nobody" });
+
+        const { id } = await file.plan([
+          ANA,
+          { first_name: "Ana", ...WISH },
+          BEN,
+        ]);
+
+        await file.decide(id, "use_match");
+        saved(await file.decideOne(id, 3, "add_as_new"));
+        lock(...locked);
+
+        await expect(
+          s.queries.readImport(s.caller(), id),
+        ).resolves.toMatchObject({ confirm });
+
+        await file.run(id, locked);
+
+        await expect(file.stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, outcome, reason],
+          [4, "added", null],
+        ]);
+        expect(file.isArchived(ana)).toBe(false);
+        expect(isSilent(ana)).toBe(false);
+      },
+    );
+
+    test.each<readonly [string, readonly Row[]]>([
+      ["that row asks for it", [AT_HOME, { ...SAME_ADDRESS, ...WISH }]],
+      ["their own row asks for it", [{ ...AT_HOME, ...WISH }, SAME_ADDRESS]],
+    ])(
+      "shares a wish with a row that has only their name and email: %s",
+      async (_, rows) => {
+        const ana = await archivedAna();
+        const silent = whenRestored(ana);
+        const { id } = await file.plan(rows);
+        await file.decide(id, "use_match");
+        await file.keepAddress(id, 2);
+        await file.run(id);
+
+        await expect(file.stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "added", null],
+        ]);
+        expect(silent[0]).toBe(true);
+        expect(isSilent(file.personIn(id, 3))).toBe(true);
+      },
+    );
+
+    test("leaves a person archived when a row with only their name and email asks for what can't be saved", async () => {
+      const ana = await archivedAna();
+
+      const { id } = await file.plan([
+        AT_HOME,
+        { ...SAME_ADDRESS, ...WISH },
+        BEN,
+      ]);
+
+      await file.decide(id, "use_match");
+      await file.keepAddress(id, 2);
+      lock("no_contact");
+
+      await expect(noticesIn(id)).resolves.toEqual([[2, NOT_EDITABLE]]);
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        {
+          confirm: "Add 1 person",
+        },
+      );
+      await file.run(id, ["no_contact"]);
+
+      await expect(file.stored(id)).resolves.toEqual([
+        [2, "not_filled_in", "restriction_not_saved"],
+        [3, "not_added", "restriction_not_saved"],
+        [4, "added", null],
+      ]);
       expect(file.isArchived(ana)).toBe(true);
     });
 
