@@ -21,7 +21,7 @@ import {
   watchSessionEnd,
 } from "@asym/database/session-hold";
 
-import { readEditingTurn, readLoadedSave } from "./web-studio-loaded-save";
+import { readLoadedSave } from "./web-studio-loaded-save";
 import { runDetached } from "../../../../lib/detached";
 import { isString } from "../../../../lib/value-guards";
 import {
@@ -37,7 +37,6 @@ import {
   EDITING_PATH,
   EDITOR_CALL_HEADER,
   EDITOR_LEFT_HEADER,
-  LOCK_GENERATION_HEADER,
 } from "../../../cms/editor-calls";
 import {
   createPreferenceSender,
@@ -365,12 +364,6 @@ export function installWebStudioDocumentFetch(
 
     if (save || pathname.endsWith(EDITING_PATH)) {
       headers.set(EDITOR_CALL_HEADER, editorCall());
-    }
-
-    const turn = save ? readEditingTurn(save.key) : undefined;
-
-    if (turn !== undefined) {
-      headers.set(LOCK_GENERATION_HEADER, String(turn));
     }
 
     const isRelease = leavesWithThePage(method, pathname, init);

@@ -306,6 +306,31 @@ describe("taking back after my own saves", () => {
     },
   );
 
+  it.each(KEPT_IN_TURNS)(
+    "sends my save of the %s again that never arrived",
+    async (collection) => {
+      await openDocument(collection);
+      editing.meet("PATCH", `/api/${collection}/`, () => {
+        throw new TypeError("Failed to fetch");
+      });
+      type(KIND[collection].text, "My words");
+      await pass(700);
+
+      if (collection === "navigation") {
+        fireEvent.click(saveButton());
+      }
+
+      await pass(2000);
+      expect(saves(collection)).toHaveLength(1);
+      river(collection).takesOver();
+      comeBackToTab();
+      await pass(1000);
+      expect(noticeText()).toContain("river@example.org is editing this");
+      await takeOver(collection);
+      expect(stored(collection)).toBe("My words");
+    },
+  );
+
   it("says so when somebody saved after my save whose answer was lost", async () => {
     await openDocument();
     editing.meet("PATCH", "/api/pages/", (serve) => {

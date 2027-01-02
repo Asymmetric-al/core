@@ -18,11 +18,13 @@ import {
 } from "../../../cms/stale-document";
 import { isJsonBodyRecord } from "../../../../lib/value-guards";
 import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
+import { LOCK_GENERATION_HEADER } from "../../../cms/editor-calls";
 import {
   advanceLoadedSave,
   afterPendingSave,
   isOutdatedRestore,
   loadedSaveKey,
+  readEditingTurn,
   readLoadedSave,
   refuseEditing,
   refuseLoadedSave,
@@ -219,6 +221,7 @@ function currentScope({
 }
 
 function readAnswer(
+  key: string,
   command: PendingSave,
   { send, request }: Submission,
   scope: DocumentScope,
@@ -233,6 +236,12 @@ function readAnswer(
         copy.headers.delete(SCOPE_GENERATION_HEADER);
       } else {
         copy.headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
+      }
+
+      const turn = readEditingTurn(key);
+
+      if (turn !== undefined) {
+        copy.headers.set(LOCK_GENERATION_HEADER, String(turn));
       }
 
       const response = await send(copy);
@@ -488,6 +497,7 @@ export function sendDocumentSave(
       }
 
       const read = await readAnswer(
+        key,
         command,
         submission,
         current,
