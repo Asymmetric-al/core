@@ -16,6 +16,12 @@ export const columnModesSchema = z.array(
 
 type StoredModes = z.output<typeof columnModesSchema>;
 
+export const columnClearsSchema = z.array(
+  z.object({ column: z.int().positive(), field: z.string() }),
+);
+
+type StoredClears = z.output<typeof columnClearsSchema>;
+
 export type AlwaysUsed = "required" | "restriction";
 
 type Fields = readonly Pick<
@@ -50,14 +56,19 @@ export const canReplace = ({
 export const withModes = (
   columns: readonly ImportColumn[],
   modes: StoredModes,
+  clears: StoredClears,
 ): ImportColumn[] =>
   columns.map((column) => {
-    const chosen = modes.find(
-      ({ column: number, field }) =>
-        number === column.column && field === column.field,
-    );
+    const fits = (each: StoredClears[number]) =>
+      each.column === column.column && each.field === column.field;
 
-    return chosen === undefined ? column : { ...column, mode: chosen.mode };
+    const chosen = modes.find(fits);
+
+    return {
+      ...column,
+      ...(chosen !== undefined && { mode: chosen.mode }),
+      ...(clears.some(fits) && { clears: true as const }),
+    };
   });
 
 export function alwaysUsed(
@@ -84,6 +95,23 @@ export const isIgnored = (column: ImportColumn, fields: Fields): boolean =>
   column.field !== null &&
   alwaysUsed(column, fields) === undefined;
 
+export const isClearing = (column: ImportColumn, fields: Fields): boolean =>
+  column.clears === true &&
+  column.field !== null &&
+  alwaysUsed(column, fields) === undefined;
+
+const sharesField = (
+  column: ImportColumn,
+  columns: readonly ImportColumn[],
+  fields: Fields,
+) =>
+  columns.some(
+    (other) =>
+      other.column !== column.column &&
+      other.field === column.field &&
+      !isIgnored(other, fields),
+  );
+
 export type NotReplaceable = "another_column" | "not_replaceable";
 
 export function whyNotReplace(
@@ -101,14 +129,27 @@ export function whyNotReplace(
     return "not_replaceable";
   }
 
-  return columns.some(
-    (other) =>
-      other.column !== column.column &&
-      other.field === column.field &&
-      !isIgnored(other, fields),
-  )
-    ? "another_column"
-    : undefined;
+  return sharesField(column, columns, fields) ? "another_column" : undefined;
+}
+
+export type NotClearable = "another_column" | "not_clearable";
+
+export function whyNotClear(
+  column: ImportColumn,
+  columns: readonly ImportColumn[],
+  fields: Fields,
+): NotClearable | undefined {
+  const field = fields.find(({ key }) => key === column.field);
+
+  if (
+    field === undefined ||
+    !canReplace(field) ||
+    alwaysUsed(column, fields) !== undefined
+  ) {
+    return "not_clearable";
+  }
+
+  return sharesField(column, columns, fields) ? "another_column" : undefined;
 }
 
 export function modeOf(
@@ -116,6 +157,10 @@ export function modeOf(
   columns: readonly ImportColumn[],
   fields: Fields,
 ): ColumnMode {
+  if (isClearing(column, fields)) {
+    return "fill_empty";
+  }
+
   if (isIgnored(column, fields)) {
     return "ignore";
   }
@@ -146,12 +191,26 @@ export const replacedFields = (
       : [],
   );
 
+export const clearedFields = (
+  columns: readonly ImportColumn[],
+  fields: Fields,
+): string[] =>
+  columns.flatMap((column) =>
+    column.field !== null &&
+    isClearing(column, fields) &&
+    whyNotClear(column, columns, fields) === undefined
+      ? [column.field]
+      : [],
+  );
+
 export const columnsToWrite = (
   columns: readonly ImportColumn[],
   fields: Fields,
 ): readonly ImportColumn[] =>
   columns.map((column) =>
-    isIgnored(column, fields) ? { ...column, field: null } : column,
+    isClearing(column, fields) || isIgnored(column, fields)
+      ? { ...column, field: null }
+      : column,
   );
 
 export const columnsToRead = (
@@ -159,7 +218,8 @@ export const columnsToRead = (
   fields: Fields,
 ): readonly ImportColumn[] =>
   columns.map((column) =>
-    isIgnored(column, fields) && !findsPeople(column, fields)
+    isClearing(column, fields) ||
+    (isIgnored(column, fields) && !findsPeople(column, fields))
       ? { ...column, field: null }
       : column,
   );

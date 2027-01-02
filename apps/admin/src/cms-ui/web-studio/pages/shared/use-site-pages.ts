@@ -1,11 +1,11 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useConfig } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { z } from "zod";
 
-import { MAX_SITE_PAGES } from "../../../../cms/page-limits";
 import { buildPageAddressMap } from "../../../../cms/page-address";
 import { documentReferenceId } from "../../collections/shared/document-workspace/use-document-release-head";
 
@@ -19,11 +19,14 @@ export const SITE_PAGE_ORDERS_QUERY_KEY = [
   "site-page-orders",
 ] as const;
 
-const PAGE_BATCH_LIMIT = 500;
-const MAX_BATCHES = MAX_SITE_PAGES / PAGE_BATCH_LIMIT;
+const PAGE_BATCH_LIMIT = budgetLimit("studio.listRows");
+const MAX_SITE_PAGES = budgetLimit("studio.sitePages");
+
+const MAX_BATCHES =
+  PAGE_BATCH_LIMIT > 0 ? Math.ceil(MAX_SITE_PAGES / PAGE_BATCH_LIMIT) : 0;
 
 const rawPageSchema = z.object({
-  id: z.union([z.string(), z.number().transform(String)]),
+  id: z.union([z.string(), z.number().transform(String)]).nullable(),
   site: documentReferenceId.optional().catch(null),
   title: z.string().nullish().catch(null),
   slug: z.string().nullish().catch(null),
@@ -33,7 +36,7 @@ const rawPageSchema = z.object({
 });
 
 const pagesResponseSchema = z.object({
-  docs: z.array(rawPageSchema).catch([]),
+  docs: z.array(rawPageSchema),
   hasNextPage: z.boolean().optional().catch(false),
   nextPage: z.number().nullable().optional().catch(null),
 });
@@ -70,6 +73,7 @@ export async function fetchSitePages({
       page: String(page),
       sort: "-createdAt,id",
       "where[site][equals]": siteId,
+      "select[site]": "true",
       "select[title]": "true",
       "select[slug]": "true",
       "select[family]": "true",
@@ -87,17 +91,37 @@ export async function fetchSitePages({
       throw new Error("Couldn’t load the website’s pages.");
     }
 
-    const parsed = pagesResponseSchema.parse(await response.json());
+    const parsed = pagesResponseSchema.safeParse(await response.json()).data;
+
+    if (!parsed) {
+      throw new Error("Couldn’t load the website’s pages.");
+    }
 
     for (const doc of parsed.docs) {
-      collected.push({
+      if (doc.id === null || (doc.site && doc.site !== siteId)) {
+        continue;
+      }
+
+      const title = doc.title?.trim();
+
+      const summary: SitePageSummary = {
         id: doc.id,
-        title: doc.title?.trim() || doc.slug?.trim() || doc.id,
+        title: title || doc.slug?.trim() || doc.id,
         slug: doc.slug?.trim() || "",
         family: doc.family?.trim() || "standard",
         parentPage: doc.parentPage ?? null,
         updatedAt: doc.updatedAt ?? "",
-      });
+      };
+
+      if (!title) {
+        summary.untitled = true;
+      }
+
+      collected.push(summary);
+
+      if (collected.length >= MAX_SITE_PAGES) {
+        return collected;
+      }
     }
 
     if (
@@ -152,7 +176,7 @@ export async function fetchSitePageOrders({
       await response.json(),
     ).data;
 
-    if (!parsed) {
+    if (!parsed || positions.size + parsed.docs.length > MAX_SITE_PAGES) {
       throw new Error("Couldn’t load the page order.");
     }
 

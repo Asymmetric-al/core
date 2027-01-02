@@ -35,7 +35,7 @@ const titles = () => savedTitles(network);
 const versions = () => [
   ...new Set(
     screen
-      .getAllByText("Versions", { selector: "dt" })
+      .getAllByText("Versions including autosaves", { selector: "dt" })
       .map((term) => term.nextElementSibling?.textContent),
   ),
 ];

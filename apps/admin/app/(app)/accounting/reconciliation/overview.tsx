@@ -157,8 +157,17 @@ function PastReconciliations({
   const standingOf = ({
     state,
     evidenceChanged,
+    evidenceAccepted,
     earlierChangedTo,
   }: (typeof account.reconciliations)[number]) => {
+    if (evidenceChanged && evidenceAccepted === undefined) {
+      return "The bank evidence changed. This record doesn’t say whether anyone accepted the change.";
+    }
+
+    if (evidenceChanged && evidenceAccepted) {
+      return "The bank evidence changed, and it was accepted";
+    }
+
     if (evidenceChanged) {
       return "The bank evidence changed";
     }

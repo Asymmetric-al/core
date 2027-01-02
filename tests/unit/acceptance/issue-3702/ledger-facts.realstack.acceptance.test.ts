@@ -75,4 +75,17 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the facts behind the ledger", () => {
       },
     ]);
   });
+
+  it("uses the balance for a payout with no attribution and does not guess from missing evidence", async () => {
+    const { rows } = await db.query(
+      `SELECT private.accounting_payout_goes_by_balance(account, 'po_test', 'not_attributable', 1) AS unattributed,
+              NOT private.accounting_payout_goes_by_balance(account, 'po_test', 'exact', 1) AS exact,
+              NOT private.accounting_payout_goes_by_balance(account, 'po_test', 'differs', 1) AS unmatched
+         FROM (SELECT gen_random_uuid() AS account) a`,
+    );
+
+    expect(rows).toEqual([
+      { unattributed: true, exact: true, unmatched: true },
+    ]);
+  });
 });

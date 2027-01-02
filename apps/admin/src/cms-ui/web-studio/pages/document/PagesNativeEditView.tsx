@@ -26,6 +26,7 @@ import {
   useDocumentReleaseHead,
 } from "../../collections/shared/document-workspace/use-document-release-head";
 import { usePagePublication } from "../../collections/shared/list-workspace/page-publication";
+import { PageFolderCard } from "../folders/PageFolderCard";
 import { PageAddressInspectorTarget } from "./PageAddressField";
 import { PageMenus } from "./MenuPositions";
 import { CopyDialog, CopyMenuItem } from "./PageCopyMenu";
@@ -145,19 +146,23 @@ export function PagesNativeEditView(props: DocumentViewClientProps) {
                   <PageMenus siteId={siteId} pageId={id} />
                 ) : null
               }
+              documentPanel={<PageFolderCard isBelowText />}
               inspectorPanel={
-                <section aria-labelledby={addressHeadingId}>
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>
-                        <h2 id={addressHeadingId}>Page address</h2>
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div ref={setAddressPanelTarget} />
-                    </CardContent>
-                  </Card>
-                </section>
+                <>
+                  <section aria-labelledby={addressHeadingId}>
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>
+                          <h2 id={addressHeadingId}>Page address</h2>
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <div ref={setAddressPanelTarget} />
+                      </CardContent>
+                    </Card>
+                  </section>
+                  <PageFolderCard />
+                </>
               }
               EditMenuItems={
                 canCopy ? (

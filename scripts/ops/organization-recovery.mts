@@ -6,6 +6,11 @@ import { z } from "zod";
 
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import {
+  fileReport,
+  receiptsWithoutFile,
+  verifyOrganizationFiles,
+} from "./organization-recovery/files.mts";
 import { compareOrganization } from "./organization-recovery/compare.mts";
 import { connectDatabase } from "./organization-recovery/database.mts";
 import type { Database } from "./organization-recovery/database.mts";
@@ -13,26 +18,67 @@ import {
   missingUpdates,
   planSchema,
   putBackUpdates,
+  requireOrganization,
 } from "./organization-recovery/updates.mts";
 import type { Plan } from "./organization-recovery/updates.mts";
+import { assertSecondStoreBucket } from "./stored-file-copy/kinds.mts";
+import type { S3Settings } from "./stored-file-copy/signed-address.mts";
+import { connectSnapshotSource } from "./stored-file-copy/snapshot.mts";
+import {
+  assertNoOutsideProxy,
+  createS3Store,
+  loopbackEndpoint,
+} from "./stored-file-copy/store.mts";
 
-const USAGE = `Usage: node scripts/ops/organization-recovery.mts <compare|put-back> [options]
+const USAGE = `Usage: node scripts/ops/organization-recovery.mts <compare|put-back|verify-files> [options]
 
 compare   --organization ID, --plan FILE, --copy-url-env NAME, --live-url-env NAME
 put-back  --plan FILE, --copy-url-env NAME, --live-url-env NAME, [--apply]
+verify-files  --organization ID, --copy-url-env NAME, --files-*,
+              --confirm-offline-copy
 
 The copy is a backup, restored into a database that nothing uses.
 Options that end in -env name a variable that holds the database's address.
 compare changes nothing. It writes the missing ministry updates to the plan.
 Take out of the plan what was deleted on purpose, then run put-back.
-Without --apply, put-back changes nothing and says what it would do.`;
+Without --apply, put-back changes nothing and says what it would do.
+verify-files changes nothing. It reads every media file and receipt that the
+organization's records in the copy need, from the second store on this machine:
+  --files-endpoint URL     --files-region NAME (us-east-1)
+  --files-key-id-env NAME  --files-key-env NAME  --files-bucket NAME
+--confirm-offline-copy says that the copy is not a database in use.`;
 
 const text = { type: "string" } as const;
+const flag = { type: "boolean" } as const;
 
-function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
+const DATABASES = {
+  plan: text,
+  "copy-url-env": text,
+  "live-url-env": text,
+};
+
+const COMMANDS = {
+  compare: { ...DATABASES, organization: text },
+  "put-back": { ...DATABASES, apply: flag },
+  "verify-files": {
+    organization: text,
+    "copy-url-env": text,
+    "files-endpoint": text,
+    "files-region": text,
+    "files-key-id-env": text,
+    "files-key-env": text,
+    "files-bucket": text,
+    "confirm-offline-copy": flag,
+  },
+};
+
+const isCommand = (value: string | undefined): value is keyof typeof COMMANDS =>
+  value !== undefined && Object.hasOwn(COMMANDS, value);
+
+function readOptions(argv: string[], env: Record<string, string | undefined>) {
   const [command, ...args] = argv;
 
-  if (command !== "compare" && command !== "put-back") {
+  if (!isCommand(command)) {
     throw new Error(USAGE);
   }
 
@@ -40,13 +86,7 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
     args,
     strict: true,
     tokens: true,
-    options: {
-      plan: text,
-      "copy-url-env": text,
-      "live-url-env": text,
-      ...(command === "compare" && { organization: text }),
-      ...(command === "put-back" && { apply: { type: "boolean" } as const }),
-    },
+    options: COMMANDS[command],
   });
 
   const names = tokens.flatMap((token) =>
@@ -82,6 +122,49 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
     return value;
   };
 
+  const organizationId = () => {
+    const organization = required("organization");
+
+    if (!planSchema.shape.organization.safeParse(organization).success) {
+      throw new Error("--organization must be the id of an organization.");
+    }
+
+    return organization.toLowerCase();
+  };
+
+  if (command === "verify-files") {
+    const options = {
+      command,
+      organization: organizationId(),
+      copyUrl: fromEnv("copy-url-env"),
+      files: {
+        endpoint: loopbackEndpoint(
+          "--files-endpoint",
+          required("files-endpoint"),
+        ),
+        region: given.has("files-region")
+          ? required("files-region")
+          : "us-east-1",
+        accessKeyId: fromEnv("files-key-id-env"),
+        secretAccessKey: fromEnv("files-key-env"),
+        bucket: required("files-bucket"),
+      },
+    };
+
+    if (!given.has("confirm-offline-copy")) {
+      throw new Error(`--confirm-offline-copy is missing.\n\n${USAGE}`);
+    }
+
+    if (!isLoopbackDatabaseUrl(options.copyUrl)) {
+      throw new Error("The copy must be on this machine.");
+    }
+
+    assertNoOutsideProxy(env);
+    assertSecondStoreBucket("--files-bucket", options.files.bucket);
+
+    return options;
+  }
+
   const databases = {
     plan: required("plan"),
     copyUrl: fromEnv("copy-url-env"),
@@ -99,13 +182,7 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
     return { command, ...databases, apply: given.has("apply") };
   }
 
-  const organization = required("organization");
-
-  if (!planSchema.shape.organization.safeParse(organization).success) {
-    throw new Error("--organization must be the id of an organization.");
-  }
-
-  return { command, ...databases, organization };
+  return { command, ...databases, organization: organizationId() };
 }
 
 async function readPlan(file: string) {
@@ -178,14 +255,63 @@ async function putBack(
   return { lines, status: failed.length > 0 ? 1 : 0 };
 }
 
+async function verifyFiles({
+  organization,
+  copyUrl,
+  files,
+}: {
+  organization: string;
+  copyUrl: string;
+  files: S3Settings & { bucket: string };
+}) {
+  const copy = await connectDatabase(copyUrl);
+
+  try {
+    await requireOrganization(copy, organization);
+    const unfinished = await receiptsWithoutFile(copy, organization);
+    const source = await connectSnapshotSource(copyUrl);
+
+    try {
+      const outcome = await verifyOrganizationFiles({
+        organization,
+        source,
+        copy: createS3Store(files),
+      });
+
+      const lines = [
+        `# Files of organization ${organization}: the database copy against the second store`,
+        ...fileReport(outcome),
+        `Receipt records without a finished file, so nothing to verify: ${unfinished}`,
+        "Nothing was changed.",
+      ];
+
+      return { lines, status: outcome.failures.length > 0 ? 1 : 0 };
+    } finally {
+      await source.close().catch(() => undefined);
+    }
+  } finally {
+    await copy.close().catch(() => undefined);
+  }
+}
+
 export async function runCli(
   argv: string[],
   {
     env = process.env,
     log = console.log,
-  }: { env?: NodeJS.ProcessEnv; log?: (text: string) => void } = {},
+  }: {
+    env?: Record<string, string | undefined>;
+    log?: (text: string) => void;
+  } = {},
 ) {
   const options = readOptions(argv, env);
+
+  if (options.command === "verify-files") {
+    const { lines, status } = await verifyFiles(options);
+    log(lines.join("\n"));
+
+    return status;
+  }
 
   const work =
     options.command === "compare"

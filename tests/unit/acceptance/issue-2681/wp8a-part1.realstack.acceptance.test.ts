@@ -854,7 +854,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("R31: a person records an intent and names no provider account; a second submission returns the same intent (D-18, AL-2681 PR 2a: the anonymous checkout config read returns a connected account and takes none, so only input arguments count; AL-1086: a bank statement names the organization's own bank account by the UUID of its row, which is no provider account)", () =>
+    it("R31: a person records an intent and names no provider account; a second submission returns the same intent (D-18, AL-2681 PR 2a: the anonymous checkout config read returns a connected account and takes none, so only input arguments count; AL-1086: a bank statement names the organization's own bank account by the UUID of its row, which is no provider account. AL-3702 also identifies a payout destination's settlement account by its local UUID)", () =>
       withTwoTenants(async (fx) => {
         const accountArgs = await db.query(
           `SELECT p.oid::regprocedure::text AS fn
@@ -865,7 +865,9 @@ describe.skipIf(!ADMIN_URL)(
               AND EXISTS (SELECT 1 FROM unnest(p.proargnames, p.proargmodes, coalesce(p.proallargtypes, p.proargtypes::oid[])) AS a(name, mode, type)
                            WHERE a.name ILIKE '%account%'
                              AND (a.mode IS NULL OR a.mode IN ('i', 'b', 'v'))
-                             AND (a.name, a.type) IS DISTINCT FROM ('p_bank_account_id', 'uuid'::regtype::oid))
+                             AND (a.name, a.type) IS DISTINCT FROM ('p_bank_account_id', 'uuid'::regtype::oid)
+                             AND (p.proname, a.name, a.type) IS DISTINCT FROM
+                                 ('link_payout_destination', 'p_settlement_account_id', 'uuid'::regtype::oid))
             ORDER BY 1`,
         );
 

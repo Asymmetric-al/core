@@ -415,13 +415,22 @@ describe.skipIf(!ADMIN_URL)(
         const sites = await s.restAs(
           editorA,
           "GET",
-          "/web-studio/api/site-presentations?limit=0&depth=0",
+          "/web-studio/api/site-presentations?limit=100&depth=0",
         );
 
         expect(sites.status).toBe(200);
         const ids = readDocs(sites.json?.docs).map(readRowId);
         expect(ids).toEqual(expect.arrayContaining([siteA.id, siteA2.id]));
         expect(ids).not.toContain(siteB.id);
+
+        const named = await s.restAs(
+          editorA,
+          "GET",
+          `/web-studio/api/site-presentations?limit=100&depth=0&where[id][equals]=${siteB.id}`,
+        );
+
+        expect(named.status).toBe(200);
+        expect(readDocs(named.json?.docs)).toEqual([]);
 
         const { sameTenantOptions, sameSitePageOptions } =
           await import("../../../../apps/admin/src/cms/collections/page-builders");

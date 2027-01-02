@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -11,7 +12,7 @@ import {
 
 export const SITES_CAPABILITY = "sites.manage";
 
-export const NAME_MAX_CODE_POINTS = 160;
+export const NAME_MAX_CODE_POINTS = budgetLimit("public.siteNameCharacters");
 
 const NAME_EDGE = /^[\p{White_Space}\p{Cf}]|[\p{White_Space}\p{Cf}]$/u;
 const NAME_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;

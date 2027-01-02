@@ -213,7 +213,7 @@ function buildNativeInspectorItems({
 
   if (studioConfig.hasVersions) {
     inspectorItems.push({
-      label: "Versions",
+      label: "Versions including autosaves",
       value: String(versionCount ?? 0),
     });
   }
@@ -245,9 +245,11 @@ function resolveNativeCollectionEditModel({
   versionCount: number | undefined;
 }) {
   const authenticatedPreviewURL =
-    previewSupported && documentId
+    previewSupported &&
+    documentId &&
+    (studioCollection === "navigation" || studioCollection === "pages")
       ? buildWebStudioAuthenticatedPreviewPath({
-          collectionSlug: "pages",
+          collectionSlug: studioCollection,
           id: documentId,
         })
       : null;
@@ -997,6 +999,7 @@ function NativeDocumentFormBridge({
     saveCheckedSlug,
     documentId,
     documentUpdatedAt,
+    saveCheckedSlug === "pages" ? documentData : null,
   );
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
@@ -1299,7 +1302,7 @@ function NativeCollectionEditor({
 
   const headerPreviewLinks = resolvePreviewLinks({
     previewSupported,
-    previewURL,
+    previewURL: model.authenticatedPreviewURL ?? undefined,
     publicPreviewURL: model.publicPreviewURL,
   });
 
@@ -1359,7 +1362,9 @@ function NativeCollectionEditor({
                       publishedURL={headerPreviewLinks.publishedHref}
                     />
                   }
-                  versionCount={versionCount}
+                  versionCount={
+                    studioCollection === "pages" ? undefined : versionCount
+                  }
                   versionsHref={model.versionsHref}
                 />
               </>
@@ -1426,6 +1431,7 @@ function NativeCollectionEditor({
           ) : null}
 
           <div
+            data-inspector={workspace.inspectorOpen ? "open" : undefined}
             className={cn(
               "flex flex-col gap-6",
               workspace.inspectorOpen && "xl:flex-row xl:items-start",
@@ -1481,7 +1487,7 @@ function NativeCollectionEditor({
                   hideMediaPreview ? null : model.mediaPreviewUrl
                 }
                 previewSupported={previewSupported}
-                previewURL={previewURL}
+                previewURL={model.authenticatedPreviewURL ?? undefined}
                 publicPreviewURL={model.publicPreviewURL}
                 setStateTarget={setStateTarget}
               />

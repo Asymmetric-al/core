@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { createHash } from "node:crypto";
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { pictureRefusal } from "@asym/api/cms/media/picture-use";
@@ -198,7 +199,7 @@ const withdrawBodySchema = z
     docKind: z.enum(["page", "navigation"]),
     docId: uuid,
     locale: z.string().trim().min(1).max(32).optional(),
-    reason: z.string().min(1).max(500),
+    reason: z.string().min(1).max(budgetLimit("publish.reasonCharacters")),
     expectedReleaseId: uuid,
     replacementReleaseId: uuid.optional(),
   })
@@ -672,9 +673,18 @@ function publishHandler({
       (confirmation && (await previousReceipt(session, confirmation))) ??
       response;
 
-    const serializationRefusal = (message: string | null) =>
+    const picturesUnavailable = new Error(
+      "We couldn’t check the pictures. Try publishing again.",
+    );
+
+    const serializationRefusal = (error: Error | null) =>
       draftRefusal(
-        json({ error: message ?? "Document is not publishable." }, 400),
+        json(
+          {
+            error: error?.message ?? "Document is not publishable.",
+          },
+          error === picturesUnavailable ? 503 : 400,
+        ),
       );
 
     let ownHosts: ReadonlySet<string>;
@@ -722,8 +732,7 @@ function publishHandler({
       documents: Extract<Awaited<ReturnType<typeof read>>, { ok: true }>,
       livePages: Map<string, string>,
     ) {
-      const { pageVersion, navigationDoc, mediaAltById, sitePageSubjects } =
-        documents;
+      const { pageVersion, navigationDoc, sitePageSubjects } = documents;
 
       const resolved = await publicationAddresses({
         req,
@@ -743,9 +752,11 @@ function publishHandler({
         sitePagePaths.set(pageVersion.parent, resolved.path);
       }
 
-      return {
-        serializedPage: resolved.page
-          ? serializePageForPublish(resolved.page, {
+      const pageDocument = resolved.page;
+
+      const serializePage = (mediaAltById: ReadonlyMap<string, string>) =>
+        pageDocument
+          ? serializePageForPublish(pageDocument, {
               parentPath: resolved.parentPath,
               oldLinks: resolved.oldLinks,
               mediaAltById,
@@ -753,7 +764,24 @@ function publishHandler({
               sitePageSubjects,
               ownHosts,
             })
-          : null,
+          : null;
+
+      let serialized = serializePage(new Map());
+
+      if (serialized && serialized.mediaAssetIds.length > 0) {
+        let descriptions: ReadonlyMap<string, string>;
+
+        try {
+          descriptions = await documents.readMediaAlt(serialized.mediaAssetIds);
+        } catch {
+          throw picturesUnavailable;
+        }
+
+        serialized = serializePage(descriptions);
+      }
+
+      return {
+        serializedPage: serialized,
         serializedNav: navigationDoc
           ? serializeNavigationForPublish(
               navigationDoc,
@@ -778,9 +806,7 @@ function publishHandler({
         liveSitePages,
       ));
     } catch (error) {
-      return await serializationRefusal(
-        error instanceof Error ? error.message : null,
-      );
+      return await serializationRefusal(error instanceof Error ? error : null);
     }
 
     const { data: intentData, error: intentError } = await session.client.rpc(
@@ -890,9 +916,7 @@ function publishHandler({
         verifiedLiveSitePages,
       ));
     } catch (error) {
-      return await serializationRefusal(
-        error instanceof Error ? error.message : null,
-      );
+      return await serializationRefusal(error instanceof Error ? error : null);
     }
 
     const contentDigest = computePublishDigest({
@@ -1494,7 +1518,7 @@ function headsHandler({
   };
 }
 
-const PAGE_PUBLICATION_MAX_IDS = 100;
+const PAGE_PUBLICATION_MAX_IDS = budgetLimit("publish.standingRows");
 
 function parsePageIds(raw: string | null): string[] | null {
   const ids = [
@@ -1563,8 +1587,16 @@ function pagePublicationHandler({
 const reviewQuery = z.object({
   siteId: uuid,
   docId: uuid,
-  search: z.string().max(200).default(""),
-  offset: z.coerce.number().int().min(0).max(1001).default(0),
+  search: z
+    .string()
+    .max(budgetLimit("publish.branchSearchCharacters"))
+    .default(""),
+  offset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(budgetLimit("publish.branchPages") + 1)
+    .default(0),
 });
 
 async function branchPictureAdvice(

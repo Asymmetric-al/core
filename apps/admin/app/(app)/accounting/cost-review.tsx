@@ -1,102 +1,32 @@
 "use client";
 
 import { COST_RELEASE_BLOCKED } from "@asym/api/admin/accounting/cost-releases-answer";
-import type {
-  CostDecision,
-  CostReview,
-  CostTreatment,
-} from "@asym/api/admin/accounting/cost-releases-answer";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
-import { AlertCircle } from "lucide-react";
-import { useId } from "react";
+import type { CostReview } from "@asym/api/admin/accounting/cost-releases-answer";
 import type { ReactNode } from "react";
 
 import { inDollars } from "./amounts";
-import { ChoiceField } from "./choice-field";
 import {
-  COST_TREATMENT_WORDS,
+  COSTS,
+  LATE_COST_WORDS,
   costChanges,
   costGroups,
   costLineInWords,
   costsCounted,
   costsIn,
   costsInWords,
-  decisionInWords,
   revisedInWords,
   unreadGroups,
 } from "./cost-words";
-import { Day, useMonthName } from "./moment";
+import { Day } from "./moment";
+import { MonthDecided } from "./month-decision";
 import { RecordedLines } from "./release-lines";
 import { ReviewSteps, isSettling } from "./review-steps";
 
 import type { CostGroup } from "./cost-words";
+import type { EvidenceStep } from "./evidence-releases";
+import type { MonthChoosing } from "./month-decision";
 import type { CostReleaseAsked } from "./releases-api";
 import type { Sending } from "./use-change";
-
-const LATER = "later";
-
-const isTreatment = (value: string): value is CostTreatment =>
-  Object.hasOwn(COST_TREATMENT_WORDS, value);
-
-function MonthChoice({
-  decision: { treatments, firstOpenMonth },
-  chosen,
-  disabled,
-  onChoose,
-}: {
-  decision: CostDecision;
-  chosen: CostTreatment | null;
-  disabled: boolean;
-  onChoose: (treatment: CostTreatment | null) => void;
-}) {
-  const id = useId();
-  const month = useMonthName();
-
-  return (
-    <fieldset disabled={disabled} className="sm:max-w-md">
-      <ChoiceField
-        id={`${id}-month`}
-        label="Where do these fees go in your books?"
-        choices={[
-          { value: LATER, label: "Not chosen yet" },
-          ...treatments.map((value) => ({
-            value,
-            label: COST_TREATMENT_WORDS[value](
-              firstOpenMonth && month(firstOpenMonth),
-            ),
-          })),
-        ]}
-        value={chosen ?? LATER}
-        onChange={(value) => onChoose(isTreatment(value) ? value : null)}
-      />
-    </fieldset>
-  );
-}
-
-function WhereTheyGo({ review }: { review: CostReview }) {
-  const { decision, monthStart, periodStart } = review;
-
-  if (decision?.state !== "ready" || costsIn(review).length === 0) {
-    return null;
-  }
-
-  return (
-    <p className="text-sm text-muted-foreground">
-      {decision.treatment === "first_open_month" && periodStart ? (
-        <>
-          They go into your books on <Day on={periodStart} />, the first day of
-          the first open month.
-        </>
-      ) : (
-        `Each fee goes into your books on its own day${monthStart === periodStart ? "" : ", in its own month"}.`
-      )}
-    </p>
-  );
-}
 
 function Revised(given: Parameters<typeof revisedInWords>[0]) {
   const words = revisedInWords(given);
@@ -150,39 +80,22 @@ function CostGroups({
 
 function Happened({
   review,
-  chosen,
-  disabled,
-  onChoose,
-}: {
-  review: CostReview;
-  chosen: CostTreatment | null;
-  disabled: boolean;
-  onChoose: (treatment: CostTreatment | null) => void;
-}) {
-  const { decision, mayChoose, costs } = review;
-  const words = decision && decisionInWords(decision, mayChoose);
-  const asks = decision?.state === "choose" || chosen !== null;
-
+  ...choosing
+}: MonthChoosing & { review: CostReview }) {
   return (
     <>
-      {words ? (
-        <Alert role="note">
-          <AlertCircle aria-hidden="true" />
-          <AlertTitle>{words.title}</AlertTitle>
-          <AlertDescription>{words.who}</AlertDescription>
-        </Alert>
-      ) : null}
-      {decision && asks && mayChoose && decision.treatments.length > 0 ? (
-        <MonthChoice
-          decision={decision}
-          chosen={chosen}
-          disabled={disabled}
-          onChoose={onChoose}
-        />
-      ) : null}
-      <WhereTheyGo review={review} />
-      <CostGroups label="Fees not released yet" groups={costGroups(costs)} />
-      <CostGroups label="Fees that wait" groups={unreadGroups(costs)} />
+      <MonthDecided
+        {...choosing}
+        names={COSTS}
+        words={LATE_COST_WORDS}
+        review={review}
+        anyIncluded={costsIn(review).length > 0}
+      />
+      <CostGroups
+        label="Fees not released yet"
+        groups={costGroups(review.costs)}
+      />
+      <CostGroups label="Fees that wait" groups={unreadGroups(review.costs)} />
     </>
   );
 }
@@ -230,14 +143,9 @@ export function CostReviewSteps({
   chosen,
   onChoose,
   ...steps
-}: {
+}: EvidenceStep & {
   review: CostReview;
-  checking: boolean;
-  chosen: CostTreatment | null;
-  onChoose: (treatment: CostTreatment | null) => void;
-  onCheck: (review: CostReview) => void;
   sending: Sending<CostReleaseAsked>;
-  onStartOver: () => void;
   children?: ReactNode;
 }) {
   return (

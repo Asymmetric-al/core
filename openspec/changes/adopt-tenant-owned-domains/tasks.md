@@ -236,4 +236,9 @@ package and returns to the owner.
       organization-owned domain confirming public website serving and refusal of
       the login page, auth callback, session-cookie-setting and session-cookie-refresh routes and
       signed-in pages (item 61), plus a successful sign-in check on Core's own
-      name, beside the three project health checks on Core's own names.
+      name, beside the three project health checks on Core's own names. (The command
+      is `scripts/release/vercel-release.mjs check-domains`, described in
+      `docs/ops/release-job.md`, "The domain release check". Open until it has
+      passed against a hosted test domain with `--require-sign-in`,
+      `RELEASE_SUPABASE_PROJECT_REF` and all three
+      `VERCEL_<APP>_AUTOMATION_BYPASS_SECRET` values.)

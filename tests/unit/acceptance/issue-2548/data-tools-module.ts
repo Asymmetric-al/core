@@ -2,6 +2,8 @@ import type {
   AccessGrant,
   AccessPorts,
   AccessSubject,
+  BudgetAnswer,
+  ExportUse,
   HeldPermission,
   SensitiveUse,
 } from "../../../../packages/api/src/admin/imports-migration/data-tools-access";
@@ -40,10 +42,14 @@ export function dataToolsModule({
   const people = new Map<string, AccessGrant[]>();
   const asymIdentities = new Set<string>();
   const uses: SensitiveUse[] = [];
+  const charges: ExportUse[] = [];
 
   let clock = now;
   let state: "present" | "absent" | "unavailable" = "present";
   let auditWorks = true;
+
+  let budget = async (_use: ExportUse): Promise<BudgetAnswer> =>
+    await Promise.resolve("within");
 
   const grantsOf = (personId: string): readonly AccessGrant[] => [
     ...(people.get(personId) ?? []),
@@ -82,6 +88,11 @@ export function dataToolsModule({
         uses.push(use);
       }
     },
+    charge: async (use) => {
+      charges.push(use);
+
+      return await budget(use);
+    },
   };
 
   const give = (
@@ -112,6 +123,7 @@ export function dataToolsModule({
   return {
     ports,
     uses: uses as readonly SensitiveUse[],
+    charges: charges as readonly ExportUse[],
     grant: (personId: string, permission: HeldPermission, terms: GrantTerms) =>
       give(personId, { permission }, terms),
     grantLevel: (personId: string, level: DataToolsLevel, terms: GrantTerms) =>
@@ -128,6 +140,9 @@ export function dataToolsModule({
     },
     setState: (next: typeof state) => {
       state = next;
+    },
+    setBudget: (next: typeof budget) => {
+      budget = next;
     },
     breakAudit: () => {
       auditWorks = false;
