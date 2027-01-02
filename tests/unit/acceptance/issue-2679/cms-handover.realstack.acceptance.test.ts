@@ -61,8 +61,10 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
   const make = editedDocuments(() => s, { site, tenant });
 
   const {
+    ask,
     changesAll,
     deletes,
+    deletesAll,
     leaves,
     locksOf,
     saves,
@@ -171,6 +173,9 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
     }
   };
 
+  const checksTheLock = ({ req, sort }: Parameters<Find>[0]) =>
+    !req && sort === "-updatedAt";
+
   async function beginBefore(
     which: Parameters<typeof stopAfterReading>[0],
     act: Call,
@@ -223,11 +228,7 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
 
       const [saved, taken] = await (when === "during"
         ? beginDuring(kind, save, handOver)
-        : beginBefore(
-            ({ req, sort }) => !req && sort === "-updatedAt",
-            save,
-            handOver,
-          ));
+        : beginBefore(checksTheLock, save, handOver));
 
       expect(taken).toMatchObject({ status: 200 });
       expect(saved).toMatchObject({
@@ -263,11 +264,7 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
 
       const [changed, taken] = await (when === "during"
         ? beginDuring(kind, change, handOver)
-        : beginBefore(
-            ({ req, sort }) => !req && sort === "-updatedAt",
-            change,
-            handOver,
-          ));
+        : beginBefore(checksTheLock, change, handOver));
 
       expect(taken).toMatchObject({ status: 200 });
       expect(changed).toMatchObject({
@@ -330,6 +327,95 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
       status: 423,
     });
   });
+
+  const DELETED = ["pages", "navigation", "forms"] as const;
+
+  it.each(DELETED)(
+    "never hands over a %s document that is being deleted",
+    async (kind) => {
+      const { id } = await make[kind]();
+      await types(ana, kind, id, randomUUID());
+      const shown = await seenBy(ben, kind, id);
+
+      const [deleted, taken] = await beginBefore(
+        checksTheLock,
+        async () => await deletes(ana, kind, id),
+        async () => await takeOver(ben, kind, id, shown),
+      );
+
+      expect([deleted.status, taken.status]).toEqual([200, 409]);
+      await expect(ask(ben, kind, id)).resolves.toMatchObject({ status: 404 });
+    },
+  );
+
+  it.each(DELETED)(
+    "refuses a Delete of a %s document that arrives during the handover",
+    async (kind) => {
+      const { id } = await make[kind]();
+      const mine = randomUUID();
+      await types(ana, kind, id, randomUUID());
+      const shown = await seenBy(ben, kind, id);
+
+      const [deleted, taken] = await beginDuring(
+        kind,
+        async () => await deletes(ana, kind, id),
+        async () => await takeOver(ben, kind, id, shown, mine),
+      );
+
+      expect([deleted.status, taken.status]).toEqual([423, 200]);
+      const now = await seenBy(ben, kind, id, mine);
+      expect(now).toMatchObject({ holder: ben.id, state: "mine" });
+      await expect(saves(ben, kind, id, now, mine)).resolves.toMatchObject({
+        status: 200,
+      });
+    },
+  );
+
+  it.each(DELETED)(
+    "leaves a %s document that was just handed over out of a bulk Delete",
+    async (kind) => {
+      const { id } = await make[kind]();
+      const mine = randomUUID();
+      await types(ana, kind, id, randomUUID());
+      const shown = await seenBy(ben, kind, id);
+
+      const [deleted, taken] = await beginBefore(
+        checksTheLock,
+        async () => await deletesAll(ana, kind, [id]),
+        async () => await takeOver(ben, kind, id, shown, mine),
+      );
+
+      expect(taken).toMatchObject({ status: 200 });
+      expect(deleted).toMatchObject({
+        status: 400,
+        json: { docs: [], errors: [{ id }] },
+      });
+      expect((await locksOf(id)).map(({ holder }) => holder)).toEqual([ben.id]);
+      const now = await seenBy(ben, kind, id, mine);
+      expect(now).toMatchObject({ holder: ben.id, state: "mine" });
+      await expect(saves(ben, kind, id, now, mine)).resolves.toMatchObject({
+        status: 200,
+      });
+    },
+  );
+
+  it.each(DELETED)(
+    "answers a save of a %s document that is being deleted",
+    async (kind) => {
+      const { id } = await make[kind]();
+      const tab = randomUUID();
+      await types(ana, kind, id, tab);
+      const shown = await seenBy(ana, kind, id, tab);
+
+      const [deleted, saved] = await beginBefore(
+        checksTheLock,
+        async () => await deletes(ana, kind, id),
+        async () => await saves(ana, kind, id, shown, tab),
+      );
+
+      expect([deleted.status, saved.status]).toEqual([200, 404]);
+    },
+  );
 
   it.each(
     KINDS.flatMap((kind) => [

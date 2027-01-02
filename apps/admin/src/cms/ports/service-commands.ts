@@ -461,6 +461,18 @@ export const SERVICE_COMMANDS = {
     expiry: transaction,
     callers: ["tenancy/stale-save"],
   }),
+  lockDeletedDocument: command({
+    purpose: "Delete nothing that somebody else is editing",
+    collection: "pages, navigation, forms, payload-locked-documents",
+    scope: "One document the editing actor may delete",
+    effect: "write",
+    input: "One document of three kinds.",
+    expectedState: "Nobody else is editing the document.",
+    repeat: "Keep the same lock and expiry",
+    retry: "Read who is editing again, then decide.",
+    expiry: transaction,
+    callers: ["tenancy/stale-save"],
+  }),
   protectPageDraft: command({
     purpose: "Keep a draft before somebody else replaces it",
     collection: "pages, page_checkpoints",

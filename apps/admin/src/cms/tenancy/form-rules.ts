@@ -5,7 +5,7 @@ import {
   formProblem,
   publicFormDefinition,
 } from "@asym/lib/cms/public-form";
-import { APIError } from "payload";
+import { APIError, NotFound } from "payload";
 import { z } from "zod";
 
 import {
@@ -163,13 +163,16 @@ export const checkForm: DocumentRule = async ({
       false,
     );
 
+    if (!state) {
+      throw new NotFound(req.t);
+    }
+
     const before = publicFormDefinition.safeParse(originalDoc.definition);
 
     if (
-      !state ||
-      (state.locked &&
-        (!before.success ||
-          before.data.purpose !== parsed.data.definition.purpose))
+      state.locked &&
+      (!before.success ||
+        before.data.purpose !== parsed.data.definition.purpose)
     ) {
       return [
         {

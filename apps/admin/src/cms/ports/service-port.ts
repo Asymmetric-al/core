@@ -1872,6 +1872,16 @@ async function checkEditorLock(
   }
 }
 
+export async function lockDeletedDocument(
+  req: PayloadRequest,
+  document: EditedDraft,
+) {
+  const { db } = await saveTransaction(req);
+  await lockEditingRows(db, document);
+  await lockSavedDocument(req, document.collection, document.id);
+  await checkEditorLock(db, req, document);
+}
+
 export async function checkEditorLease(
   req: PayloadRequest,
   document: EditedDraft,

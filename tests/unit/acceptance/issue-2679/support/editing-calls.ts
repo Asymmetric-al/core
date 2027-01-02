@@ -45,6 +45,9 @@ const checkForm = withOrganizationLocks(
   ) => (args.returnLockStatus ? await handleFormStateLocking(args) : null),
 );
 
+const chosen = (ids: readonly string[]) =>
+  ids.map((id, index) => `where[id][in][${index}]=${id}`).join("&");
+
 const signedInAs = (person: Person) =>
   `__Host-sb-example-auth-token=base64-${Buffer.from(
     JSON.stringify({
@@ -97,9 +100,7 @@ export function editingCalls(stack: () => CmsStack) {
       await stack().restAs(
         person,
         "PATCH",
-        `/web-studio/api/${kind}?depth=0&limit=0&${ids
-          .map((id, index) => `where[id][in][${index}]=${id}`)
-          .join("&")}`,
+        `/web-studio/api/${kind}?depth=0&limit=0&${chosen(ids)}`,
         { [TEXT[kind]]: text },
       ),
     deletes: async (person: Person, kind: EditedKind, id: string) =>
@@ -107,6 +108,18 @@ export function editingCalls(stack: () => CmsStack) {
         person,
         "DELETE",
         `/web-studio/api/${kind}/${id}?depth=0`,
+        undefined,
+        { extraCookie: signedInAs(person) },
+      ),
+    deletesAll: async (
+      person: Person,
+      kind: EditedKind,
+      ids: readonly string[],
+    ) =>
+      await stack().restAs(
+        person,
+        "DELETE",
+        `/web-studio/api/${kind}?depth=0&${chosen(ids)}`,
         undefined,
         { extraCookie: signedInAs(person) },
       ),

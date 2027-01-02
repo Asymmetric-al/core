@@ -34,6 +34,7 @@ import {
   onePagePlacement,
 } from "../tenancy/page-tree";
 import { checkpointPage, checkpointConflict } from "../tenancy/page-history";
+import { refuseEditedDelete } from "../tenancy/stale-save";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
@@ -59,7 +60,7 @@ export const Pages: CollectionConfig = tenantScoped(
             ? { ...data, articleDate: new Date().toISOString().slice(0, 10) }
             : data,
       ],
-      beforeDelete: [keepPageChildren],
+      beforeDelete: [keepPageChildren, refuseEditedDelete("pages")],
     },
     admin: {
       baseFilter: pagesBaseFilter,

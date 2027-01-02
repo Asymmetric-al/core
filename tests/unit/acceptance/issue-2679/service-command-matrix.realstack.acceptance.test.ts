@@ -672,6 +672,15 @@ async function takeover() {
     locks: [{ holder: editor.id }],
   });
   await expect(take(editor)).resolves.toMatchObject({ status: 409 });
+
+  const startDelete = async (who: Person) => {
+    await transaction({ ...who, selectedWebsite: site }, (req) =>
+      s.service.lockDeletedDocument(req, { collection: "pages", id }),
+    );
+  };
+
+  await expect(startDelete(holder)).rejects.toMatchObject({ status: 423 });
+  await expect(startDelete(editor)).resolves.toBeUndefined();
   await expect(state()).resolves.toEqual(after);
   await s.admin.query("delete from cms.payload_kv where key=$1", [key]);
 }
@@ -1144,7 +1153,7 @@ const matrix: Proof[] = [
   {
     name: "A takeover keeps the draft and moves the lock and the turn together",
     reads: ["readEditing"],
-    writes: ["takeOverEditing"],
+    writes: ["takeOverEditing", "lockDeletedDocument"],
     exercise: takeover,
     evidence: [
       {

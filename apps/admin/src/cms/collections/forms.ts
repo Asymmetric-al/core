@@ -7,6 +7,7 @@ import {
   pagesWithForm,
   protectPlacedForm,
 } from "../tenancy/form-rules";
+import { refuseEditedDelete } from "../tenancy/stale-save";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 import { sameSitePageOptions } from "./page-builders";
 import { siteField } from "./site-field";
@@ -56,7 +57,7 @@ export const Forms: CollectionConfig = tenantScoped(
         },
       },
     ],
-    hooks: { beforeDelete: [protectPlacedForm] },
+    hooks: { beforeDelete: [refuseEditedDelete("forms"), protectPlacedForm] },
     fields: [
       siteField(),
       {
