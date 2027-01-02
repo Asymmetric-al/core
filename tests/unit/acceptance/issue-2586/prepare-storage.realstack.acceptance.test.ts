@@ -3688,7 +3688,52 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       });
     });
 
-    it("cannot be prepared while a held row is brought in, and that review ends a page", async () => {
+    const bringIn = async ({ id: importId }: { readonly id: string }) => {
+      const reviewer = await world.addColleague(world.A);
+
+      const review = {
+        p_membership_id: reviewer.assignmentId,
+        p_actor_user_id: reviewer.userId,
+        p_import_id: importId,
+        p_plan_revision: 1,
+      };
+
+      const { data } = z
+        .object({
+          data: z.object({
+            outcome: z.literal("recorded"),
+            review_id: z.guid(),
+          }),
+        })
+        .parse(
+          await world.work.rpc("bring_in_held_import_row", {
+            ...review,
+            p_operation_id: randomUUID(),
+            p_probe: false,
+            p_items: [
+              {
+                row_number: 3,
+                record_id: recordIdOf("Held3x"),
+                prior_request_id: null,
+                changes: [],
+                household_rows: 0,
+                may_replace: false,
+              },
+            ],
+          }),
+        );
+
+      return async () => {
+        await expect(
+          world.work.rpc("stop_held_review", {
+            ...review,
+            p_request_id: data.review_id,
+          }),
+        ).resolves.toMatchObject({ data: { outcome: "recorded" } });
+      };
+    };
+
+    it("cannot be prepared while a held row is brought in, and a preparation ends then because of that", async () => {
       const stage = await finishedWithHeld(world);
       const before = await ending(stage);
 
@@ -3697,38 +3742,82 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
 
       const held = await before.own.claim(request);
       const { units } = await before.own.unitsOf(held);
-      const reviewer = await world.addColleague(world.A);
-
-      await expect(
-        world.work.rpc("bring_in_held_import_row", {
-          p_membership_id: reviewer.assignmentId,
-          p_actor_user_id: reviewer.userId,
-          p_operation_id: randomUUID(),
-          p_import_id: stage.id,
-          p_plan_revision: 1,
-          p_probe: false,
-          p_items: [
-            {
-              row_number: 3,
-              record_id: recordIdOf("Held3x"),
-              prior_request_id: null,
-              changes: [],
-              household_rows: 0,
-              may_replace: false,
-            },
-          ],
-        }),
-      ).resolves.toMatchObject({ data: { outcome: "recorded" } });
+      await bringIn(stage);
 
       const now = await ending(stage);
       await expect(now.own.ask({ revision: now.revision })).resolves.toEqual(
         answered("still_writing"),
       );
+      await expect(before.own.job(request)).resolves.toMatchObject({
+        data: { refusal: "still_writing", state: "preparing" },
+      });
       await expect(
         before.own.record(held, units.map(passing)),
-      ).resolves.toEqual(abandoned("superseded"));
+      ).resolves.toEqual(abandoned("still_writing"));
       await expect(attemptOf(reversalId)).resolves.toMatchObject({
-        abandon_code: "superseded",
+        abandon_code: "still_writing",
+      });
+      await expect(stepsOf(reversalId)).resolves.toEqual([
+        ["prepare", null, "preparing"],
+        ["abandoned", "still_writing", "abandoned"],
+      ]);
+      await expect(
+        before.own.interrupt(held, "still_writing"),
+      ).resolves.toEqual(abandoned("still_writing"));
+    });
+
+    const preparedWithHeld = async () => {
+      const stage = await finishedWithHeld(world);
+      const { own, revision: asked } = await ending(stage);
+      await own.publish(asked);
+
+      const shown = async () => {
+        const { data } = z
+          .object({
+            data: z.object({
+              imports: z.tuple([z.looseObject({})]),
+              reversals: z.tuple([z.looseObject({})]),
+            }),
+          })
+          .parse(await own.summary());
+
+        const [{ still_writes: writes }] = data.imports;
+        const [{ closed, counts }] = data.reversals;
+
+        return { writes, closed, counts };
+      };
+
+      return { stage, shown };
+    };
+
+    it("keeps a prepared page back while a held row is brought in, and gives it back when nothing was saved", async () => {
+      const { stage, shown } = await preparedWithHeld();
+      const first = await shown();
+      expect(first).toMatchObject({ writes: false, closed: null });
+      expect(first.counts).not.toBeNull();
+
+      const stop = await bringIn(stage);
+      await expect(shown()).resolves.toEqual({
+        writes: true,
+        closed: "still_writing",
+        counts: null,
+      });
+
+      await stop();
+      await expect(shown()).resolves.toEqual(first);
+    });
+
+    it("closes a prepared page for good as soon as a held row has saved something", async () => {
+      const { stage, shown } = await preparedWithHeld();
+      await bringIn(stage);
+      await addEffects(db, stage.id, [
+        { row: 3, place: "held_review", effects: [wrote(ANA, "city")] },
+      ]);
+
+      await expect(shown()).resolves.toEqual({
+        writes: true,
+        closed: "superseded",
+        counts: null,
       });
     });
   });

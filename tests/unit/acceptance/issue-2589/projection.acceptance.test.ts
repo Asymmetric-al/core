@@ -15,14 +15,17 @@ import {
   RECORD_FAMILIES,
   REVERSAL_BUCKETS,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-groups";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { abandonCode } from "../../../../packages/api/src/admin/imports-migration/reversal-job-records";
 import {
+  canPrepareAgain,
   CLOSED_CODES,
   closedWords,
   reasonWords,
 } from "../../../../packages/api/src/admin/imports-migration/reversal-words";
 import { routesWith, WORKING_OWNERS } from "./owners";
 import {
+  DEADLINE,
   kept,
   owned,
   projectionWorld,
@@ -68,6 +71,48 @@ const everyFamily = (person: string, item = randomUUID()): readonly Stored[] =>
       ),
     ),
   );
+
+const STILL_SAVING =
+  "This import is still saving rows. It can be reversed once they are saved.";
+
+const STANDS_IN_THE_WAY: readonly (readonly [
+  string,
+  (world: ProjectionWorld) => void,
+  string,
+])[] = [
+  [
+    "it is switched off",
+    (world) => {
+      world.grant("imports.view", "imports.reverse");
+      world.state.isOn = false;
+    },
+    "Import reversal isn't available for your ministry right now. Ask Asym when it will be available again.",
+  ],
+  [
+    "nobody can tell whether it is on",
+    (world) => {
+      world.grant("imports.view", "imports.reverse");
+      world.state.failing = "read_imports_switches";
+    },
+    "We couldn't check whether this is switched on. Try again in a few minutes.",
+  ],
+  [
+    "it is switched off, the import saves rows and the person may not reverse",
+    (world) => {
+      world.grant("imports.view");
+      world.state.isOn = false;
+      world.state.opened = { still_writes: true };
+    },
+    "Import reversal isn't available for your ministry right now. Ask Asym when it will be available again.",
+  ],
+  [
+    "the person may not reverse",
+    (world) => {
+      world.grant("imports.view");
+    },
+    "Ask a colleague who can prepare it again.",
+  ],
+];
 
 describe("#2589 the summary of a prepared page", () => {
   let w: ProjectionWorld;
@@ -212,7 +257,7 @@ describe("#2589 the summary of a prepared page", () => {
       "the import still saves rows",
       (world) => {
         world.grant("imports.view", "imports.reverse");
-        world.state.opened = { status: "importing" };
+        world.state.opened = { still_writes: true };
       },
     ],
     [
@@ -259,6 +304,7 @@ describe("#2589 the summary of a prepared page", () => {
       offers: { prepare: false },
       deadline: null,
       hint: null,
+      changesAt: null,
     });
   });
 
@@ -303,13 +349,19 @@ describe("#2589 the summary of a prepared page", () => {
     [
       "the import changed after it was prepared",
       { state: "expired", closed: "superseded" },
-      "Check the new numbers before you continue.",
+      "Prepare again.",
       true,
     ],
     [
       "the import changed while it was prepared",
       { state: "preparing", abandon_code: "superseded" },
-      "Check the new numbers before you continue.",
+      "Prepare again.",
+      true,
+    ],
+    [
+      "the import saved rows while it was prepared",
+      { state: "preparing", abandon_code: "still_writing" },
+      "Prepare again.",
       true,
     ],
     [
@@ -372,6 +424,31 @@ describe("#2589 the summary of a prepared page", () => {
       },
     ],
     [
+      "it is still off, for a person who may not prepare it",
+      (world) => {
+        world.grant("imports.view");
+        world.state.isOn = false;
+      },
+      {
+        happened:
+          "Import reversal isn't available for your ministry right now.",
+        nextStep: "Ask Asym when it will be available again.",
+      },
+    ],
+    [
+      "it is still off, and the import goes on",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.isOn = false;
+        world.state.opened = { still_writes: true };
+      },
+      {
+        happened:
+          "Import reversal isn't available for your ministry right now.",
+        nextStep: "Ask Asym when it will be available again.",
+      },
+    ],
+    [
       "nobody can tell whether it is on",
       (world) => {
         world.grant("imports.view", "imports.reverse");
@@ -392,6 +469,18 @@ describe("#2589 the summary of a prepared page", () => {
         nextStep: "Ask a colleague who can prepare it again.",
       },
     ],
+    [
+      "it is on again, and the import goes on",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.opened = { still_writes: true };
+      },
+      {
+        happened: "Import reversal was switched off while we prepared this.",
+        nextStep:
+          "This import is still saving rows. Try again when it has finished.",
+      },
+    ],
   ])(
     "says what is true now of a preparation that the switch ended: %s",
     async (_reason, change, problem) => {
@@ -409,6 +498,196 @@ describe("#2589 the summary of a prepared page", () => {
       });
     },
   );
+
+  it.each(
+    (
+      [
+        ["expired", { state: "prepared", closed: "expired" }],
+        ["superseded", { state: "expired", closed: "superseded" }],
+        ...(
+          ["still_writing", "authority_lost", "repeated_failure"] as const
+        ).map(
+          (code) => [code, { state: "preparing", abandon_code: code }] as const,
+        ),
+      ] as const
+    ).flatMap(([code, closing]) =>
+      STANDS_IN_THE_WAY.map(
+        ([why, change, nextStep]) =>
+          [why, code, closing, change, nextStep] as const,
+      ),
+    ),
+  )(
+    "says what stands in the way of preparing again when %s (%s)",
+    async (_why, _code, closing, change, nextStep) => {
+      const world = projectionWorld();
+      change(world);
+      world.prepared([restored(randomUUID())], { counts: null, ...closing });
+
+      const { state, problem, offers } = await world.summary();
+
+      expect({ state, offers }).toEqual({ state: "closed", offers: NO_OFFER });
+      expect(problem?.nextStep).toBe(nextStep);
+    },
+  );
+
+  it.each(["expired", "superseded", "authority_lost", "repeated_failure"])(
+    "tells everybody after %s that the import must finish first",
+    async (code) => {
+      w.grant("imports.view");
+      w.state.opened = { still_writes: true };
+      w.prepared([], { state: "expired", closed: code, counts: null });
+
+      await expect(w.summary()).resolves.toMatchObject({
+        state: "closed",
+        problem: {
+          nextStep:
+            "This import is still saving rows. Try again when it has finished.",
+        },
+        waiting: STILL_SAVING,
+        offers: NO_OFFER,
+      });
+    },
+  );
+
+  it("says that nobody can prepare again while the correction of people isn't connected", async () => {
+    const live = projectionWorld({ hasPeople: false });
+    live.grant("imports.view");
+    live.prepared([restored(randomUUID())], {
+      closed: "expired",
+      counts: null,
+    });
+
+    await expect(live.summary()).resolves.toMatchObject({
+      state: "closed",
+      problem: {
+        happened: "This page expired.",
+        nextStep:
+          "Data Tools isn't available right now. Try again in a few minutes.",
+      },
+      offers: NO_OFFER,
+    });
+  });
+
+  it("keeps a prepared page back while the import saves rows, and then shows it again", async () => {
+    w.grant("imports.view", "imports.reverse");
+    w.state.opened = { still_writes: true };
+    w.prepared([restored(randomUUID())], {
+      closed: "still_writing",
+      counts: null,
+    });
+
+    await expect(w.summary()).resolves.toMatchObject({
+      state: "closed",
+      label: null,
+      counts: null,
+      problem: {
+        happened: "This import is still saving rows.",
+        nextStep: "Try again when it has finished.",
+      },
+      waiting: STILL_SAVING,
+      offers: NO_OFFER,
+    });
+
+    w.state.opened = {};
+    w.prepared([restored(randomUUID())]);
+
+    await expect(w.summary()).resolves.toMatchObject({
+      state: "prepared",
+      problem: null,
+      waiting: null,
+      offers: { confirm: true },
+    });
+  });
+
+  it("says in the past why a preparation ended that met a saving import", async () => {
+    w.grant("imports.view", "imports.reverse");
+    w.prepared([], {
+      state: "preparing",
+      abandon_code: "still_writing",
+      counts: null,
+    });
+
+    await expect(w.summary()).resolves.toMatchObject({
+      state: "closed",
+      problem: {
+        happened:
+          "This import was still saving rows, so we couldn't prepare this.",
+        nextStep: "Prepare again.",
+      },
+      waiting: null,
+      offers: { prepare: true },
+    });
+  });
+
+  it.each<[string, JsonObject]>([
+    ["a page is kept back", { state: "prepared", closed: "still_writing" }],
+    [
+      "a preparation ended",
+      { state: "preparing", abandon_code: "still_writing" },
+    ],
+  ])(
+    "says in the present that the import saves rows after %s, also while it is switched off",
+    async (_what, attempt) => {
+      w.grant("imports.view", "imports.reverse");
+      w.state.isOn = false;
+      w.state.opened = { still_writes: true };
+      w.prepared([restored(randomUUID())], { ...attempt, counts: null });
+
+      await expect(w.summary()).resolves.toMatchObject({
+        state: "closed",
+        problem: {
+          happened: "This import is still saving rows.",
+          nextStep:
+            "Import reversal isn't available for your ministry right now. Ask Asym when it will be available again.",
+        },
+        waiting: null,
+        offers: NO_OFFER,
+      });
+    },
+  );
+
+  it("tells a person who may reverse that the import must finish first", async () => {
+    w.grant("imports.view", "imports.reverse");
+    w.state.opened = { still_writes: true };
+
+    await expect(w.summary()).resolves.toMatchObject({
+      state: "none",
+      problem: null,
+      waiting: STILL_SAVING,
+      offers: NO_OFFER,
+    });
+  });
+
+  it.each<[string, (world: ProjectionWorld) => void]>([
+    [
+      "the person may not reverse",
+      (world) => {
+        world.grant("imports.view", "imports.prepare");
+      },
+    ],
+    [
+      "import reversal is switched off",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.isOn = false;
+      },
+    ],
+    [
+      "the time to reverse is over",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.permissions.moveClockTo(new Date("2027-04-02T00:00:00Z"));
+      },
+    ],
+  ])("promises nothing after a saving import when %s", async (_why, change) => {
+    w.state.opened = { still_writes: true };
+    change(w);
+
+    await expect(w.summary()).resolves.toMatchObject({
+      waiting: null,
+      offers: NO_OFFER,
+    });
+  });
 
   it("shows the past date and no action when the time is over", async () => {
     w.grant("imports.view", "imports.reverse");
@@ -429,6 +708,57 @@ describe("#2589 the summary of a prepared page", () => {
       offers: { prepare: false, items: false },
     });
   });
+
+  it.each<[string, (world: ProjectionWorld) => void, string | null]>([
+    [
+      "the end of a prepared page",
+      (world) => {
+        world.prepared([restored(randomUUID())]);
+      },
+      "2027-03-05T09:00:00.000000Z",
+    ],
+    [
+      "the end of the time to reverse, while nobody prepared one",
+      () => undefined,
+      DEADLINE,
+    ],
+    [
+      "the end of the time to reverse, also after a page expired",
+      (world) => {
+        world.prepared([], { closed: "expired", counts: null });
+      },
+      DEADLINE,
+    ],
+    [
+      "nothing once that time is over",
+      (world) => {
+        world.state.opened = { deadline: "2027-03-04T09:00:00Z" };
+      },
+      null,
+    ],
+    [
+      "nothing when the import changed nothing",
+      (world) => {
+        world.state.opened = { deadline: null };
+      },
+      null,
+    ],
+    [
+      "nothing once somebody confirmed",
+      (world) => {
+        world.confirmed([restored(randomUUID())]);
+      },
+      null,
+    ],
+  ])(
+    "names %s as the moment from which it says something else",
+    async (_moment, change, changesAt) => {
+      w.grant("imports.view");
+      change(w);
+
+      await expect(w.summary()).resolves.toMatchObject({ changesAt });
+    },
+  );
 
   it("gives a person with Reverse alone everything that the next press needs, and reads nothing else of the import", async () => {
     w.grant("imports.reverse");
@@ -958,16 +1288,42 @@ describe("#2589 words", () => {
   });
 
   it.each(CLOSED_CODES)("tells everybody one next step after %s", (code) => {
-    for (const off of [undefined, "switch_unreadable"] as const) {
-      for (const mayPrepare of [true, false]) {
+    for (const isWriting of [true, false]) {
+      for (const barrier of [undefined, "right_missing"] as const) {
         const { nextStep } = closedWords(code, {
-          mayPrepare,
+          barrier,
+          isWriting,
           deadline: null,
-          off,
         });
 
         expect(nextStep.match(/[.!?]/g)).toHaveLength(1);
       }
     }
   });
+
+  it.each(CLOSED_CODES)(
+    "says once what stands in the way after %s, and then the next step",
+    (code) => {
+      for (const barrier of [
+        "import_reversal_off",
+        "switch_unreadable",
+        "temporarily_unavailable",
+        "reversal_still_writing",
+      ] as const) {
+        const { happened, nextStep } = closedWords(code, {
+          barrier,
+          isWriting: barrier === "reversal_still_writing",
+          deadline: null,
+        });
+
+        const { reason } = OUTCOMES[barrier];
+        const isLost = !canPrepareAgain(code);
+
+        expect(`${happened} ${nextStep}`.split(reason)).toHaveLength(
+          isLost ? 1 : 2,
+        );
+        expect(nextStep.endsWith(OUTCOMES[barrier].nextStep)).toBe(!isLost);
+      }
+    },
+  );
 });

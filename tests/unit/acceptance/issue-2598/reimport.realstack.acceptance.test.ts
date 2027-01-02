@@ -491,7 +491,6 @@ describe.skipIf(!ADMIN_URL)(
             p_plan_revision: planRevision,
             p_people: people,
             p_row_numbers: rows,
-            p_left_out_fields: [],
           }),
         );
 
@@ -596,7 +595,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("names what all rows of a new person ask for, as long as they may be linked", async () => {
+      it("names what all rows of a new person ask for", async () => {
         const world = await makeWorld();
         const { file } = await importsAgain(world);
         const nora = { first_name: "Nora", email: "nora@example.org" };
@@ -608,7 +607,7 @@ describe.skipIf(!ADMIN_URL)(
           { first_name: "Olaf", donor: "N-78" },
         ]);
 
-        const askRows = async (numbers: number[], ...leftOut: string[]) => {
+        const askRows = async (numbers: number[]) => {
           const { assignmentId, userId } = world.assignmentOf(world.A);
 
           const { data } = z
@@ -623,7 +622,6 @@ describe.skipIf(!ADMIN_URL)(
                   p_plan_revision: 1,
                   p_people: [],
                   p_row_numbers: numbers,
-                  p_left_out_fields: leftOut,
                 }),
               ),
             );
@@ -640,19 +638,6 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await expect(askRows([2])).resolves.toEqual([
           { row: 2, restrictions: both },
-        ]);
-        await expect(askRows([2, 3, 4], "email")).resolves.toEqual([
-          { row: 3, restrictions: both },
-          { row: 4, restrictions: both },
-        ]);
-        await expect(askRows([2, 3, 4], "donor")).resolves.toEqual([
-          { row: 2, restrictions: ["no_mail"] },
-          { row: 3, restrictions: ["no_mail"] },
-          { row: 4, restrictions: ["no_contact"] },
-        ]);
-        await expect(askRows([2, 3, 4], "donor", "email")).resolves.toEqual([
-          { row: 3, restrictions: ["no_mail"] },
-          { row: 4, restrictions: ["no_contact"] },
         ]);
       });
 

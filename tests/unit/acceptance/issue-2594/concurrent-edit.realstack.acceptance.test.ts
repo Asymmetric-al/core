@@ -155,6 +155,40 @@ describe.skipIf(!ADMIN_URL)(
       };
     };
 
+    const withHousehold = async () => {
+      const world = await realWorld(db, { commits: true });
+      worlds.push(world);
+      await turnOn(world);
+      const people = peopleOf(db, world.A);
+      const imported = await importedBy(db, world, people);
+      const dan = await people.record("person");
+      const ana = await imported.writes.person();
+      const { id, effects } = await imported.writes.household(ana.id);
+      const link = await imported.writes.link(ana.id, id);
+      await imported.wrote(...ana.effects, ...effects, ...link.effects);
+      const reversalId = await imported.prepared(imported.revision);
+      await imported.confirm(reversalId);
+
+      const correction = correcting(
+        job,
+        world.A,
+        imported.id,
+        preparing(world, imported.id),
+      );
+
+      return {
+        page: async () => await correction.page(reversalId),
+        addMember: async () =>
+          await peopleOf(staff, world.A).add(dan, "link", { parent: id }),
+        taken: async () => ({
+          code: (await imported.outcomes(reversalId, ana.id))[
+            `household_created/${id}`
+          ],
+          isArchived: (await people.life(id)).is_archived,
+        }),
+      };
+    };
+
     const whatHappened = (history: readonly { readonly what: string }[]) =>
       history.map(({ what }) => what);
 
@@ -285,6 +319,39 @@ describe.skipIf(!ADMIN_URL)(
       await expect(s.taken()).resolves.toMatchObject({
         results: 3,
         cem: { person: "edited" },
+      });
+    });
+
+    it("keeps a household that somebody is joining", async () => {
+      const s = await withHousehold();
+      await inOrder(
+        { first: staff, second: job, watcher: db },
+        s.addMember,
+        s.page,
+      );
+
+      await expect(s.taken()).resolves.toEqual({
+        code: "member_remains",
+        isArchived: false,
+      });
+    });
+
+    it("lets nobody join a household that it has just archived", async () => {
+      const s = await withHousehold();
+
+      await inOrder(
+        { first: job, second: staff, watcher: db },
+        s.page,
+        async () => {
+          await expect(s.addMember()).rejects.toThrow(
+            "nobody joins an archived household",
+          );
+        },
+      );
+
+      await expect(s.taken()).resolves.toEqual({
+        code: "household_archived",
+        isArchived: true,
       });
     });
   },

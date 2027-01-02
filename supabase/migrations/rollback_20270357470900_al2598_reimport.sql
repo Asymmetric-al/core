@@ -1149,12 +1149,13 @@ BEGIN
 END;
 $function$;
 
+DROP FUNCTION tenant_guard.read_import_people_restrictions(uuid, uuid, uuid, uuid, integer, uuid[], integer[]);
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-DROP FUNCTION public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[], text[]);
-DROP FUNCTION tenant_guard.read_import_people_restrictions(uuid, uuid, uuid, uuid, integer, uuid[], integer[], text[]);
-DROP FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[], text[]);
+DROP FUNCTION public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[]);
+DROP FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[]);
 DROP FUNCTION tenant_guard.import_person_restrictions(public.imports_migration_imports, uuid[]);
 DROP INDEX public.imports_migration_staged_rows_related_idx;
 DROP INDEX public.imports_migration_staged_rows_restrictions_idx;

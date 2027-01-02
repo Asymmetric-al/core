@@ -62,6 +62,7 @@ export const summary = (
   expires: null,
   deadline: UNTIL,
   hint: "in 27 days",
+  changesAt: null,
   counts: null,
   steps: [],
   offers: offering("prepare"),

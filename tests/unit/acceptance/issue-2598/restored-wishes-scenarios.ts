@@ -202,7 +202,12 @@ export function describeRestoredWishes(
       };
 
       test("counts only the people they can open and it'll restore", async () => {
-        const { id, people } = await withoutCara([ANA, SILENT, BEN, CARA]);
+        const { id, people } = await withoutCara([
+          ANA,
+          SILENT,
+          { ...BEN, no_mail: "yes" },
+          CARA,
+        ]);
 
         await expect(
           s.queries.readImport(s.caller(), id),
@@ -277,6 +282,41 @@ export function describeRestoredWishes(
         expect(file.isArchived(ana)).toBe(staysArchived);
       },
     );
+
+    test("saves what a row matched by hand asks for, also while the person stays archived", async () => {
+      const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);
+      await file.alsoBind({ sourceId: "D-9" });
+      await file.alsoBind({
+        sourceId: "D-9",
+        bindingRole: "contact",
+        target: { kind: "person", id: ben },
+      });
+      s.crm.archive(ana, "import_reversal");
+
+      const { id } = await file.plan([
+        SILENT,
+        { ...ANA, donor: "D-9", no_mail: "yes" },
+        CARA,
+      ]);
+
+      await file.decide(id, "use_match");
+      saved(await file.decideOne(id, 3, "use_match", ana));
+      lock("no_contact");
+
+      await expect(noticesIn(id)).resolves.toEqual([
+        [2, NOT_EDITABLE],
+        [3, undefined],
+      ]);
+      await file.run(id, ["no_contact"]);
+
+      await expect(file.stored(id)).resolves.toEqual([
+        [2, "not_filled_in", "restriction_not_saved"],
+        [3, "filled_in", null],
+        [4, "added", null],
+      ]);
+      expect([...s.crm.personOf(ana).restrictions]).toEqual(["no_mail"]);
+      expect(file.isArchived(ana)).toBe(true);
+    });
 
     test("asks for nothing that another person's row asks for", async () => {
       const [ana = "", ben = ""] = await file.importedBefore([ANA, BEN]);

@@ -291,6 +291,18 @@ export function describeReimport(
       });
     });
 
+    test("says so as well when the rows were checked more than once", async () => {
+      const { id } = await file.again();
+      await checkRows(s, target(await readImport(s, id)));
+      await file.decide(id, "use_match");
+      await file.run(id);
+
+      await expect(notesIn(id, "filled_in")).resolves.toEqual([
+        [2, [RESTORED]],
+        [3, [RESTORED]],
+      ]);
+    });
+
     test("says only of the row that restored a person that they were restored", async () => {
       const [ana = ""] = await file.importedBefore([ANA]);
       s.crm.archive(ana, "import_reversal");

@@ -9,8 +9,9 @@
 -- Lock order: request, lease, organization, assignment, import, operation, attempt, switches. The lock
 -- of the queue comes last. Under it nobody takes another import, locks another request or sends.
 --
--- Nothing opens a turn yet. Until then every command answers as before, with one difference: the first
--- importer no longer starts in front of an import that waits.
+-- Nothing opens a turn yet. Until then only imports, held rows and the first importer use the queue. Three
+-- things are new for them: the first importer no longer starts in front of an import that waits, a start that
+-- has to wait also asks for the one at the head, and what waits says how many jobs are in front of it.
 --
 -- Recovery. A second run stops at CREATE FUNCTION tenant_guard.hold_heavy_queue (42723) and changes
 -- nothing. This check is true after commit:

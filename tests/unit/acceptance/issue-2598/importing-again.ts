@@ -284,9 +284,12 @@ export async function importsAgain(
     work: {
       ...made.work,
       rpc: async (name, args) => {
-        if (name.startsWith("read_import_review_r")) {
+        if (
+          name.startsWith("read_import_review_r") ||
+          name === "read_import_people_restrictions"
+        ) {
           reads.push([
-            name.replace("read_import_review_", ""),
+            name.replace(/^read_import_(?:review_)?/u, ""),
             args.p_group ?? args.p_reason_code ?? null,
             args.p_limit ?? null,
           ]);

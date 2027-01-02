@@ -1983,7 +1983,7 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
   IF (p_code IN (
-        'superseded', 'window_closed', 'authority_lost', 'organization_suspended',
+        'superseded', 'still_writing', 'window_closed', 'authority_lost', 'organization_suspended',
         'import_reversal_off', 'switch_unknown', 'owner_unavailable', 'evidence_unavailable')) IS NOT TRUE THEN
     RAISE EXCEPTION 'imports: this code does not interrupt the reversal' USING ERRCODE = '22023';
   END IF;
@@ -2011,7 +2011,8 @@ BEGIN
     END IF;
     v_code := coalesce(v_work.refusal,
       CASE WHEN p_code = 'organization_suspended' THEN 'authority_lost' ELSE p_code END);
-    IF v_code NOT IN ('superseded', 'window_closed', 'authority_lost', 'import_reversal_off', 'evidence_unavailable') THEN
+    IF v_code NOT IN ('superseded', 'still_writing', 'window_closed', 'authority_lost', 'import_reversal_off',
+                      'evidence_unavailable') THEN
       RAISE EXCEPTION 'imports: this code does not end the preparation' USING ERRCODE = '22023';
     END IF;
     RETURN tenant_guard.end_reversal_chunk(v_attempt, p_dispatch_request_id, p_fencing_token, v_code);
@@ -2263,7 +2264,7 @@ BEGIN
   END IF;
 
   v_time_zone := private.imports_ministry_time_zone(p_tenant_id);
-  -- Persons, steps and final counts belong to the page of one import. A list shows none of them.
+  -- Persons, steps, final counts and whether it still writes belong to the page of one import. A list shows none.
   v_one := pg_catalog.cardinality(p_import_ids) = 1;
 
   SELECT CASE WHEN pg_catalog.count(*) = 0 THEN pg_catalog.jsonb_build_object('outcome', 'not_found')
@@ -2277,6 +2278,7 @@ BEGIN
                'revision', i.revision,
                'kind', i.kind,
                'deadline', tenant_guard.reversal_time(i.reversal_deadline),
+               'still_writes', CASE WHEN v_one THEN tenant_guard.import_still_writes(i.line) END,
                'time_zone', v_time_zone) ORDER BY i.place), '[]'::jsonb),
              'reversals', coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                'import_id', i.id, 'reversal_id', a.reversal_id, 'state', a.state, 'version', a.version,

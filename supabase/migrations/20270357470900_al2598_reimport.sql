@@ -1,3 +1,4 @@
+-- LOCK-REVIEWED: issue=AL-2598 People import is inactive, so the table of rows is empty while its two indexes are built.
 -- AL-2598 (P30-R04). The same file again after an Import reversal. The check finds by their source ID the
 -- people whom the reversal archived, and asks once for all of them: restore them or leave their rows out.
 -- Without that decision nobody is restored, and nobody is added a second time.
@@ -86,11 +87,12 @@ REVOKE ALL ON FUNCTION tenant_guard.import_person_restrictions(public.imports_mi
 GRANT EXECUTE ON FUNCTION tenant_guard.import_person_restrictions(public.imports_migration_imports, uuid[]) TO tenant_guard;
 
 -- What all rows of the same new person ask for, for each given row that adds somebody. A row that names an
--- earlier one stands for the same person as long as the field that links them may be used. These links only go
--- up, so first follows them to the top, and together comes back down to every row of that person. Each row is
--- read once, and the last step puts both lists side by side instead of joining them: a person can have
--- thousands of rows.
-CREATE OR REPLACE FUNCTION tenant_guard.import_new_person_restrictions(p_import public.imports_migration_imports, p_rows integer[], p_left_out_fields text[])
+-- earlier one stands for the same person. That stays so when the field that links them may not be saved: then
+-- each of these rows can add somebody, and the file asks the same for all of them. The links only go up, so
+-- first follows them to the top, and together comes back down to every row of that person. Each row is read
+-- once, and the last step puts both lists side by side instead of joining them: a person can have thousands of
+-- rows.
+CREATE OR REPLACE FUNCTION tenant_guard.import_new_person_restrictions(p_import public.imports_migration_imports, p_rows integer[])
  RETURNS TABLE(row_number integer, fields text[])
  LANGUAGE sql
  STABLE STRICT
@@ -100,9 +102,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.import_new_person_restrictions(p_import 
  SET enable_sort TO 'off'
 AS $function$
   WITH RECURSIVE plan AS MATERIALIZED (
-    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
-           NOT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['source_id']) ?| p_left_out_fields AS by_source,
-           NOT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) ?| p_left_out_fields AS by_address
+    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions
       FROM public.imports_migration_plan_revisions AS p
      WHERE p.tenant_id = p_import.tenant_id
        AND p.environment = p_import.environment
@@ -113,8 +113,7 @@ AS $function$
       FROM plan
      CROSS JOIN LATERAL (
        SELECT s.row_number,
-              CASE WHEN (s.relation = 'same_source_id' AND plan.by_source)
-                     OR (s.relation = 'same_person' AND plan.by_address) THEN s.related_row END AS earlier,
+              CASE WHEN s.relation IN ('same_source_id', 'same_person') THEN s.related_row END AS earlier,
               tenant_guard.import_row_restrictions(s.content, plan.restrictions) AS asks
          FROM public.imports_migration_staged_rows AS s
         WHERE s.tenant_id = p_import.tenant_id
@@ -130,8 +129,7 @@ AS $function$
      CROSS JOIN plan
      CROSS JOIN LATERAL (
        SELECT s.row_number,
-              CASE WHEN (s.relation = 'same_source_id' AND plan.by_source)
-                     OR (s.relation = 'same_person' AND plan.by_address) THEN s.related_row END AS earlier,
+              CASE WHEN s.relation IN ('same_source_id', 'same_person') THEN s.related_row END AS earlier,
               CASE WHEN s.planned = 'new'
                    THEN tenant_guard.import_row_restrictions(s.content, plan.restrictions) END AS asks
          FROM public.imports_migration_staged_rows AS s
@@ -159,8 +157,7 @@ AS $function$
           AND s.import_id = p_import.id
           AND s.plan_revision = p_import.plan_revision
           AND s.related_row BETWEEN t.row_number AND t.row_number
-          AND ((s.relation = 'same_source_id' AND plan.by_source)
-            OR (s.relation = 'same_person' AND plan.by_address))
+          AND s.relation IN ('same_source_id', 'same_person')
         ORDER BY s.related_row OFFSET 0) AS r
   )
   SELECT pg_catalog.unnest(a.asked_rows), a.fields
@@ -177,9 +174,9 @@ AS $function$
    WHERE a.fields IS NOT NULL;
 $function$;
 
-REVOKE ALL ON FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[], text[])
+REVOKE ALL ON FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[], text[]) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_new_person_restrictions(public.imports_migration_imports, integer[]) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import public.imports_migration_imports, p_left_out_fields text[])
  RETURNS jsonb
@@ -238,7 +235,7 @@ AS $function$
                 AND r.environment = p_import.environment
                 AND r.import_id = p_import.id
                 AND r.plan_revision = p_import.plan_revision
-                AND r.related_row IS NOT NULL) END, p_left_out_fields) AS w
+                AND r.related_row IS NOT NULL) END) AS w
      WHERE w.fields && p_left_out_fields
   ), every_row AS MATERIALIZED (
     SELECT r.row_number, r.planned, r.record_id, r.address_role, r.address_basis, r.relation, r.related_row,
@@ -1289,7 +1286,7 @@ BEGIN
          AND s.plan_revision = v_import.plan_revision
          AND s.position > v_from
          AND s.position <= v_from + v_lease.chunk_size
-         AND s.planned = 'new'), v_left_out) AS w;
+         AND s.planned = 'new')) AS w;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
@@ -1425,7 +1422,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.read_import_people_restrictions(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_people uuid[], p_row_numbers integer[], p_left_out_fields text[])
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_people_restrictions(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_people uuid[], p_row_numbers integer[])
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1443,8 +1440,7 @@ BEGIN
     CASE WHEN 'imports.prepare' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
          THEN 'imports.prepare' ELSE 'imports.view' END);
 
-  IF (pg_catalog.cardinality(p_people) <= 1000 AND pg_catalog.cardinality(p_row_numbers) <= 1000
-      AND p_left_out_fields IS NOT NULL) IS NOT TRUE THEN
+  IF (pg_catalog.cardinality(p_people) <= 1000 AND pg_catalog.cardinality(p_row_numbers) <= 1000) IS NOT TRUE THEN
     RAISE EXCEPTION 'imports: ask about at most 1000 people and 1000 rows at once' USING ERRCODE = '22023';
   END IF;
 
@@ -1469,7 +1465,7 @@ BEGIN
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                'row', w.row_number, 'restrictions', w.fields) ORDER BY w.row_number), '[]'::jsonb)
-        FROM tenant_guard.import_new_person_restrictions(v_import, p_row_numbers, p_left_out_fields) AS w),
+        FROM tenant_guard.import_new_person_restrictions(v_import, p_row_numbers) AS w),
     'people', (
       SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                'record_id', person.id,
@@ -1491,14 +1487,14 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION tenant_guard.read_import_people_restrictions(uuid, uuid, uuid, uuid, integer, uuid[], integer[], text[])
+REVOKE ALL ON FUNCTION tenant_guard.read_import_people_restrictions(uuid, uuid, uuid, uuid, integer, uuid[], integer[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_import_people_restrictions(uuid, uuid, uuid, uuid, integer, uuid[], integer[], text[]) TO service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_import_people_restrictions(uuid, uuid, uuid, uuid, integer, uuid[], integer[]) TO service_role;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE OR REPLACE FUNCTION public.read_import_people_restrictions(p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_people uuid[], p_row_numbers integer[], p_left_out_fields text[])
+CREATE OR REPLACE FUNCTION public.read_import_people_restrictions(p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_people uuid[], p_row_numbers integer[])
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO ''
@@ -1515,12 +1511,12 @@ BEGIN
   END IF;
 
   RETURN tenant_guard.read_import_people_restrictions(
-    v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_plan_revision, p_people, p_row_numbers, p_left_out_fields);
+    v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_plan_revision, p_people, p_row_numbers);
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[], text[])
+REVOKE ALL ON FUNCTION public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[], text[]) TO service_role;
+GRANT EXECUTE ON FUNCTION public.read_import_people_restrictions(uuid, uuid, uuid, integer, uuid[], integer[]) TO service_role;
 
 COMMIT;

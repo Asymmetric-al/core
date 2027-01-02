@@ -816,7 +816,8 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  IF (p_code IN ('superseded', 'window_closed', 'authority_lost', 'import_reversal_off', 'evidence_unavailable')) IS NOT TRUE THEN
+  IF (p_code IN ('superseded', 'still_writing', 'window_closed', 'authority_lost', 'import_reversal_off',
+                 'evidence_unavailable')) IS NOT TRUE THEN
     RAISE EXCEPTION 'imports: this code does not end the preparation' USING ERRCODE = '22023';
   END IF;
 

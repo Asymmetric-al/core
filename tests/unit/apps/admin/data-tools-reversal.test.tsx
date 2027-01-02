@@ -176,9 +176,9 @@ describe("#2589 the page of an Import reversal", () => {
     "says what happened and one next step after %s (may prepare: %s)",
     async (code, prepare) => {
       const problem = closedWords(code, {
-        mayPrepare: prepare,
+        barrier: prepare ? undefined : "right_missing",
+        isWriting: false,
         deadline: UNTIL,
-        off: undefined,
       });
 
       shows(
@@ -563,6 +563,18 @@ describe("#2589 the itemised results", () => {
     expect(screen.getByText("Cleo")).toBeDefined();
   });
 
+  it("asks for no more items once they were refused", async () => {
+    shows(prepared());
+    server.on("GET reversal/items", () => refuse("access_refused"));
+    await open();
+    expect(screen.getByText(OUTCOMES.access_refused.reason)).toBeDefined();
+
+    const read = server.askedFor("GET reversal/items").length;
+    await comeBack();
+    await pass(20_000);
+    expect(server.askedFor("GET reversal/items")).toHaveLength(read);
+  });
+
   it("starts the list again when the page was prepared again", async () => {
     let current = prepared();
     server.on("GET reversal", () => answer(current));
@@ -721,6 +733,24 @@ describe("#2589 a person who can only reverse", () => {
     expect(screen.getByText(PAGE_WORDS.hiddenName)).toBeDefined();
   });
 
+  it("keeps the summary when a later answer is refused for another reason", async () => {
+    shows(prepared());
+    await mountPage();
+    server.on("GET reversal", () => refuse("request_refused"));
+    await comeBack();
+
+    expect(part("Can be reversed now")).toBeDefined();
+    expect(screen.getByText(OUTCOMES.request_refused.reason)).toBeDefined();
+  });
+
+  it("is told only that they have no right when the summary is refused for another reason", async () => {
+    server.on("GET reversal", () => refuse("request_refused"));
+    await mountPage();
+
+    expect(screen.getByText(OUTCOMES.access_refused.reason)).toBeDefined();
+    expect(screen.queryByText(OUTCOMES.request_refused.reason)).toBeNull();
+  });
+
   it("sees the refusal of the import when the summary is refused as well", async () => {
     server.on("GET reversal", () => refuse("access_refused"));
     await mountPage();
@@ -729,6 +759,10 @@ describe("#2589 a person who can only reverse", () => {
     expect(
       screen.queryByRole("region", { name: "Import reversal" }),
     ).toBeNull();
+
+    server.shows(finished({ startedBy: "Jo Rivers" }));
+    await press(button(PAGE_WORDS.tryAgain));
+    expect(shownText()).toContain("Jo Rivers");
   });
 });
 

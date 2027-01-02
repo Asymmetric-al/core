@@ -30,6 +30,7 @@ export const REFUSED = {
 
 export const STOPPED_AS = {
   superseded: "reversal_out_of_date",
+  still_writing: "reversal_still_writing",
   window_closed: "reversal_window_closed",
   authority_lost: "authority_lost",
   organization_suspended: "organization_suspended",

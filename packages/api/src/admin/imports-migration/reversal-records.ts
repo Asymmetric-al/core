@@ -111,10 +111,10 @@ export type StoredReversal = z.output<typeof storedReversal>;
 
 const reversedImport = z.object({
   import_id: z.guid(),
-  status: z.string(),
   revision: z.int().positive(),
   kind: z.string(),
   deadline: z.string().nullable(),
+  still_writes: z.boolean().nullable(),
 });
 
 export type ReversedImport = z.output<typeof reversedImport>;

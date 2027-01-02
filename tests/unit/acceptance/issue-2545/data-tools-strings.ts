@@ -226,6 +226,7 @@ import {
   happensWords,
   itemsIn,
   itemsShown,
+  nextStepPast,
   ownerLinkWords,
   pageExpires,
   reasonWords,
@@ -299,6 +300,15 @@ const changesSeen = [
   }),
 );
 
+const BARRIERS = [
+  undefined,
+  "temporarily_unavailable",
+  "import_reversal_off",
+  "switch_unreadable",
+  "reversal_still_writing",
+  "right_missing",
+] as const;
+
 const REVERSAL_STRINGS: readonly string[] = [
   ...[REVERSAL_WORDS, BUCKET_WORDS, TARGET_WORDS].flatMap((words) =>
     Object.values(words),
@@ -322,15 +332,13 @@ const REVERSAL_STRINGS: readonly string[] = [
   itemsShown(0, false),
   pageExpires("4 December 2026, 10:42 AM Indochina Time"),
   ...CLOSED_CODES.flatMap((code) =>
-    [true, false].flatMap((mayPrepare) =>
+    [true, false].flatMap((isWriting) =>
       [null, "4 December 2026, 10:42 AM Indochina Time"].flatMap((deadline) =>
-        (
-          [undefined, "import_reversal_off", "switch_unreadable"] as const
-        ).flatMap((off) => {
+        BARRIERS.flatMap((barrier) => {
           const { happened, nextStep } = closedWords(code, {
-            mayPrepare,
+            barrier,
+            isWriting,
             deadline,
-            off,
           });
 
           return [happened, nextStep];
@@ -338,6 +346,7 @@ const REVERSAL_STRINGS: readonly string[] = [
       ),
     ),
   ),
+  ...BARRIERS.map((barrier) => nextStepPast(barrier, RESUME_IT, ASK_TO_RESUME)),
   ...[
     "prepare",
     "prepared",

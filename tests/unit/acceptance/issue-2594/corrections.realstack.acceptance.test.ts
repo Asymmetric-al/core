@@ -432,6 +432,45 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
         is_wrong: true,
       });
     });
+
+    it("is removed although an earlier one of the same field was removed before", async () => {
+      const ana = await people.record("person");
+
+      for (const imported of [older, newer]) {
+        const { id, effects } = await imported.writes.mailbox(ana);
+        await imported.wrote(...effects);
+
+        await expect((await undone(imported)).outcomes(ana)).resolves.toEqual({
+          "m/email": "removed",
+        });
+        await expect(people.detail(id)).resolves.toMatchObject({
+          is_wrong: true,
+        });
+      }
+    });
+
+    it("is removed without the one that staff added to the same field", async () => {
+      const ana = await people.record("person");
+      const { id, effects } = await newer.writes.mailbox(ana);
+      await newer.wrote(...effects);
+      const added: string[] = [];
+
+      const late = await preparedThen(people, newer, async () => {
+        const own = await people.add(ana, "mailbox", { field: "email" });
+        await people.happened(ana, "sent", { detail: own.id });
+        added.push(own.id);
+      });
+
+      await expect(late.outcomes(ana)).resolves.toEqual({
+        "m/email": "removed",
+      });
+      await expect(people.detail(id)).resolves.toMatchObject({
+        is_wrong: true,
+      });
+      await expect(people.detail(added[0] ?? "")).resolves.toMatchObject({
+        is_wrong: false,
+      });
+    });
   });
 
   describe("an address", () => {

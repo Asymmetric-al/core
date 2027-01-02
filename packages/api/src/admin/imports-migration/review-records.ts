@@ -566,7 +566,6 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
     readRestrictions: async (
       { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
       { people, rows }: AskedAbout,
-      leftOut: Iterable<string>,
     ): Promise<
       ({ readonly outcome: "found" } & AskedRestrictions) | Refused
     > => {
@@ -583,7 +582,6 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
               p_plan_revision: planRevision,
               p_people: ids.slice(first, first + ROWS_AT_ONCE),
               p_row_numbers: rows.slice(first, first + ROWS_AT_ONCE),
-              p_left_out_fields: [...leftOut],
             }),
           ),
         );

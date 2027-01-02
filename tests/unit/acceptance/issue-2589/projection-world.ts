@@ -400,10 +400,10 @@ export function projectionWorld({
           imports: [
             {
               import_id: importId,
-              status: "done",
               revision: 7,
               kind: "people_import",
               deadline,
+              still_writes: false,
               time_zone: ZONE,
               ...state.opened,
             },

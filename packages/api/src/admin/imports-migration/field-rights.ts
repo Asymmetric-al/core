@@ -223,7 +223,7 @@ export async function lockedRestrictions(
     return new Map();
   }
 
-  const found = await review.readRestrictions(wanted, asked, locked);
+  const found = await review.readRestrictions(wanted, asked);
 
   if (found.outcome === "refused") {
     return found;
@@ -248,7 +248,7 @@ export const restoredPeople = (rows: readonly ReviewRow[]) =>
 
 export const askedAbout = (rows: readonly ReviewRow[]): AskedAbout => ({
   people: restoredPeople(rows),
-  rows: rows.flatMap(({ group, row }) => (group === "new" ? [row] : [])),
+  rows: rows.map(({ row }) => row),
 });
 
 export function blockingFields(

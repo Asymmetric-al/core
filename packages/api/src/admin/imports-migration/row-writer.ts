@@ -194,7 +194,6 @@ export function createProgress(
       }
     }
 
-    saved.delete(identity);
     saved.set(identity, inRow(identity, receipt.effects));
   };
 

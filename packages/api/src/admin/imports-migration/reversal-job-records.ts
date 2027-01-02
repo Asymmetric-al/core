@@ -11,6 +11,7 @@ import { importFailure } from "./telemetry";
 
 export const abandonCode = z.enum([
   "superseded",
+  "still_writing",
   "window_closed",
   "authority_lost",
   "import_reversal_off",

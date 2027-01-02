@@ -3615,13 +3615,14 @@ export function createImportQueries({
 
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
+      const lockedHere = mayDecide ? locked : new Set<string>();
 
       const lacking = await lockedRestrictions(
         review,
         request.data,
-        askedAbout(mayDecide ? found.listed.map(({ row }) => row) : []),
+        askedAbout(found.listed.map(({ row }) => row)),
         fields,
-        locked,
+        lockedHere,
       );
 
       if ("outcome" in lacking) {
@@ -3666,7 +3667,7 @@ export function createImportQueries({
             known,
             protectedColumns,
             fitting,
-            mayDecide ? locked : new Set(),
+            lockedHere,
             hiddenOnes,
           ),
         ),
@@ -3766,7 +3767,6 @@ export function createImportQueries({
       ).readRestrictions(
         { importId, planRevision: plan?.revision ?? 0 },
         { people: restoredPeople(listed.map(({ row }) => row)), rows: [] },
-        [],
       );
 
       if (restored.outcome === "refused") {

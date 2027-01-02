@@ -73,6 +73,8 @@ export const tagSet = (...tags: readonly string[]): Stored => ({
 
 const writtenSchema = z.object({ write_id: z.guid(), before: storedSchema });
 
+const addedSchema = z.object({ id: z.guid(), write_id: z.guid() });
+
 const lifeSchema = z.object({
   is_archived: z.boolean(),
   donor_status: z.string(),
@@ -171,15 +173,12 @@ export function peopleOf(db: Client, tenant: string) {
       readonly importId?: string | null;
     } = {},
   ) => {
-    const id = randomUUID();
-    const writeId = randomUUID();
-
-    await happened(person, "edit", { detail: id, importId });
-    await db.query(
-      `insert into people_owner.details (tenant_id, id, record_id, kind, field_key, parent_id, write_id)
-       values ($1, $2, $3, $4, $5, $6, $7)`,
-      [tenant, id, person, kind, field, parent, writeId],
+    const { rows } = await db.query(
+      "select id, write_id from people_owner.add_detail($1, $2, $3, $4, $5, $6)",
+      [tenant, person, kind, field, parent, importId],
     );
+
+    const { id, write_id: writeId } = addedSchema.parse(rows[0]);
 
     return { id, writeId };
   };

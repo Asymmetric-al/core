@@ -459,15 +459,23 @@ describe("#2598 the page of an import reversal that stopped or failed", () => {
     ],
     [
       "import reversal is switched off",
-      "Ask Asym when it will be available again.",
+      "Import reversal isn't available for your ministry right now. Ask Asym when it will be available again.",
       (world) => {
         world.grant("imports.reverse");
         world.state.isOn = false;
       },
     ],
     [
+      "import reversal is switched off, and the person may not reverse",
+      "Import reversal isn't available for your ministry right now. Ask Asym when it will be available again.",
+      (world) => {
+        world.grant("imports.view");
+        world.state.isOn = false;
+      },
+    ],
+    [
       "nobody can tell whether it is on",
-      "Try again in a few minutes.",
+      "We couldn't check whether this is switched on. Try again in a few minutes.",
       (world) => {
         world.grant("imports.reverse");
         world.state.failing = "read_imports_switches";
@@ -490,7 +498,10 @@ describe("#2598 the page of an import reversal that stopped or failed", () => {
     live.confirmed(items, { state: "stopped", cause: "asked" });
 
     await expect(live.summary()).resolves.toMatchObject({
-      problem: { nextStep: "Try again in a few minutes." },
+      problem: {
+        nextStep:
+          "Data Tools isn't available right now. Try again in a few minutes.",
+      },
       offers: { resume: false },
     });
   });

@@ -10,8 +10,6 @@ import { refusedBy } from "./import-commands";
 import type { ImportCommandPorts, ReviewCaller } from "./import-commands";
 import { LIVE_IMPORT_OWNERS } from "./import-owners";
 import type { RecordSight } from "./import-owners";
-import { OUTCOMES } from "./outcome-codes";
-import type { OutcomeCode } from "./outcome-codes";
 import { LIVE_PEOPLE_CORRECTION } from "./people-reversal";
 import { readSights } from "./record-sight";
 import type {
@@ -27,11 +25,7 @@ import { readOwnerSights } from "./reversal-links";
 import type { OwnedItem, OwnerSight } from "./reversal-links";
 import { createReversalRecords } from "./reversal-records";
 import type { ItemsWanted, StoredItem } from "./reversal-records";
-import {
-  ALIAS_DONE,
-  ASK_TO_RESUME,
-  standingOfItem,
-} from "./reversal-run-words";
+import { ALIAS_DONE, standingOfItem } from "./reversal-run-words";
 import type { ItemStanding } from "./reversal-run-words";
 import {
   MADE_BY_PEOPLE_IMPORTS,
@@ -39,7 +33,6 @@ import {
   secondLabelOf,
   standingOf,
   summaryOf,
-  wasSwitchedOff,
 } from "./reversal-summary";
 import {
   ALIAS_WORDS,
@@ -47,6 +40,7 @@ import {
   ownerLinkWords,
   TARGET_WORDS,
 } from "./reversal-words";
+import type { ReversalBarrier } from "./reversal-words";
 import { ROWS_AT_ONCE } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -252,31 +246,29 @@ export function createReversalQueries({
     };
   };
 
-  const switchedOff = async ({
-    subject,
-    client,
-  }: ReviewCaller): Promise<OutcomeCode | undefined> => {
-    const isOn = await checkImportReversal(
+  const barrierTo = async (
+    { subject, client }: ReviewCaller,
+    { reverse }: Rights,
+    isWriting: boolean,
+  ): Promise<ReversalBarrier | undefined> => {
+    if (people === undefined) {
+      return "temporarily_unavailable";
+    }
+
+    const reversal = await checkImportReversal(
       staffSwitchReader(client),
       subject.tenantId,
     );
 
-    return isOn.on ? undefined : isOn.code;
-  };
-
-  const barrierTo = (
-    { reverse }: Rights,
-    off: OutcomeCode | undefined,
-  ): string | undefined => {
-    if (!reverse) {
-      return ASK_TO_RESUME;
+    if (!reversal.on) {
+      return reversal.code;
     }
 
-    if (people === undefined) {
-      return OUTCOMES.temporarily_unavailable.nextStep;
+    if (isWriting) {
+      return "reversal_still_writing";
     }
 
-    return off === undefined ? undefined : OUTCOMES[off].nextStep;
+    return reverse ? undefined : "right_missing";
   };
 
   const showItems = async (
@@ -385,17 +377,12 @@ export function createReversalQueries({
         opened.deadline !== null && new Date(opened.deadline) <= now,
       );
 
-      const press = nextPress(standing, opened, stored, now);
+      const press = nextPress(standing, opened, stored);
 
-      const isPossible =
-        press !== undefined && rights.reverse && people !== undefined;
-
-      const off =
-        isPossible || wasSwitchedOff(standing)
-          ? await switchedOff(caller)
-          : undefined;
-
-      const barrier = press === undefined ? undefined : barrierTo(rights, off);
+      const barrier =
+        press === undefined
+          ? undefined
+          : await barrierTo(caller, rights, opened.still_writes === true);
 
       return {
         outcome: "found",
@@ -406,10 +393,9 @@ export function createReversalQueries({
           viewer: { userId: caller.assignment.userId, hidden },
           isConnected: people !== undefined,
           mayFollow: rights.reverse || rights.prepare,
-          mayStop: rights.reverse,
+          mayReverse: rights.reverse,
           press: barrier === undefined ? press : undefined,
           barrier,
-          off,
           timeZone: found.time_zone,
           now,
           routes,

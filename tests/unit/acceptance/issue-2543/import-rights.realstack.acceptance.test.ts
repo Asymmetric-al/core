@@ -481,7 +481,6 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         "read_reversal_items.p_limit": 20,
         "read_import_people_restrictions.p_people": [randomUUID()],
         "read_import_people_restrictions.p_row_numbers": [2],
-        "read_import_people_restrictions.p_left_out_fields": ["no_contact"],
       }),
     );
 

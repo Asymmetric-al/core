@@ -444,6 +444,15 @@ describe("#2586 the receipt of the fields of a person who was there", () => {
     expect(fits(MATCHED, ["added"], [tagged()], {}, ["employer"])).toBe(false);
   });
 
+  it("is refused when its change of the tags names a column that added none", () => {
+    const interest = [tagged("interest")];
+    const both = ["already_there", "added"] as const;
+
+    expect(fits(MATCHED, ["added"], interest, {}, ["interest"])).toBe(true);
+    expect(fits(MATCHED, ["added"], interest, {}, ["tag"])).toBe(false);
+    expect(fits(MATCHED, both, interest, {}, ["interest", "tag"])).toBe(false);
+  });
+
   const phone = (primary: boolean): PersonAddition => ({
     add: "contact",
     field: "phone",

@@ -1,8 +1,9 @@
 import { importProfiles } from "@asym/lib/import/profiles";
 import { beforeEach, describe, expect, test } from "vitest";
 
+import { pressConfirm } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
-import { importsAgain } from "./importing-again";
+import { CARA, importsAgain } from "./importing-again";
 import type { ImportingAgain } from "./importing-again";
 
 const { chunkRows: BATCH } = importProfiles.current("staff-import");
@@ -164,6 +165,64 @@ export function describeAddedWishes(
       );
     });
 
+    test("isn't named any more once the import was confirmed", async () => {
+      const { id } = await file.plan([NORA, SILENT]);
+      await file.start(id);
+      lock("no_contact");
+
+      expect(
+        (await file.rowsIn(id, "new")).rows.map(({ row, notice }) => [
+          row,
+          notice,
+        ]),
+      ).toEqual([
+        [2, undefined],
+        [3, undefined],
+      ]);
+    });
+
+    test("is held back only by the wishes that can't be saved", async () => {
+      const { id } = await file.plan([NORA, { ...SILENT, no_mail: "yes" }]);
+      lock("no_contact");
+
+      expect((await file.rowsIn(id, "new")).rows).toMatchObject([
+        { row: 2, notice: NOT_EDITABLE },
+        { row: 3, notice: NOT_EDITABLE },
+      ]);
+    });
+
+    test("is offered to nobody who can't open the other people and can't save that wish", async () => {
+      await file.importedBefore([CARA]);
+
+      const { id } = await file.plan([
+        NORA,
+        SILENT,
+        { ...CARA, employer: "North" },
+      ]);
+
+      await s.handToColleague();
+      s.answers.sight = () => ({ sight: "hidden" });
+
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        { confirm: "Add or update people you can access" },
+      );
+
+      lock("no_contact");
+
+      await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
+        {
+          confirm: undefined,
+          cannotConfirm: { happened: "There are no rows you can write." },
+        },
+      );
+      await expect(
+        pressConfirm(s, id, { notWritten: ["no_contact"] }),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        code: "no_writable_rows",
+      });
+    });
+
     test("asks for nothing by a row that was left out", async () => {
       file.inAsym.know("Dora");
 
@@ -180,13 +239,57 @@ export function describeAddedWishes(
       expect(wishesOf(id, 2)).toEqual([]);
     });
 
-    test("is two people when the source ID can't be used, each with their own wish", async () => {
-      const { id } = await file.plan([NORA, SILENT]);
-      lock("donor");
-      await file.run(id, ["donor"]);
+    test.each<readonly [string, readonly Row[], string]>([
+      ["a source ID", [NORA, SILENT], "donor"],
+      [
+        "a source ID and an address",
+        [
+          { ...NORA, ...AT_ADDRESS },
+          { ...SILENT, ...AT_ADDRESS },
+        ],
+        "donor",
+      ],
+      [
+        "an address",
+        [AT_ADDRESS, { ...AT_ADDRESS, no_contact: "yes" }],
+        "email",
+      ],
+    ])(
+      "keeps the wish of every row that names them by %s, also when that can't be saved",
+      async (_, rows, locked) => {
+        const { id } = await file.plan(rows);
+        lock(locked);
+        await file.run(id, [locked]);
 
-      expect(wishesOf(id, 2)).toEqual([]);
-      expect(wishesOf(id, 3)).toEqual(["no_contact"]);
+        const added = (await file.stored(id)).flatMap(([row, outcome]) =>
+          outcome === "added" ? [wishesOf(id, row)] : [],
+        );
+
+        expect(added.length).toBeGreaterThan(0);
+        expect(new Set(added.map((wishes) => wishes.join(",")))).toEqual(
+          new Set(["no_contact"]),
+        );
+      },
+    );
+
+    test("doesn't come in by any row when neither the source ID nor the wish can be saved", async () => {
+      const { id } = await file.plan([NORA, SILENT, OLAF]);
+      const locked = ["donor", "no_contact"];
+      lock(...locked);
+
+      expect((await file.rowsIn(id, "new")).rows).toMatchObject([
+        { row: 2, notice: NOT_EDITABLE },
+        { row: 3, notice: NOT_EDITABLE },
+        { row: 4 },
+      ]);
+
+      await file.run(id, locked);
+
+      await expect(file.stored(id)).resolves.toEqual([
+        [2, "not_added", "restriction_not_saved"],
+        [3, "not_added", "restriction_not_saved"],
+        [4, "added", null],
+      ]);
     });
   });
 }

@@ -12,6 +12,8 @@ export const REVERSAL_WORDS = {
   canLeave: "You can leave this page.",
   nothing: "There is nothing to reverse.",
   notPrepared: "Nobody has prepared an Import reversal for this import.",
+  stillSaving:
+    "This import is still saving rows. It can be reversed once they are saved.",
   items: "Itemised results",
   showItems: "Show each item",
   hideItems: "Hide items",
@@ -67,8 +69,6 @@ export const BUCKET_WORDS: Readonly<Record<ReversalBucket, string>> = {
   owner: "Needs its owner's correction",
   stays: "Stays as it is",
 };
-
-const SOMEBODY_ELSE = "Ask a colleague who can prepare it again.";
 
 export function familyWords(family: RecordFamily): string {
   switch (family) {
@@ -416,6 +416,7 @@ export const windowClosedOn = (moment: string): string =>
 export const CLOSED_CODES = [
   "expired",
   "superseded",
+  "still_writing",
   "window_closed",
   "import_reversal_off",
   "authority_lost",
@@ -430,10 +431,30 @@ export interface ReversalProblem {
   readonly nextStep: string;
 }
 
-const outcomeWords = (
-  code: OutcomeCode,
-  nextStep: string = OUTCOMES[code].nextStep,
-): ReversalProblem => ({ happened: OUTCOMES[code].reason, nextStep });
+const outcomeWords = (code: OutcomeCode): ReversalProblem => ({
+  happened: OUTCOMES[code].reason,
+  nextStep: OUTCOMES[code].nextStep,
+});
+
+export type ReversalBarrier = OutcomeCode | "right_missing";
+
+export function nextStepPast(
+  barrier: ReversalBarrier | undefined,
+  own: string,
+  colleague: string,
+): string {
+  if (barrier === undefined) {
+    return own;
+  }
+
+  if (barrier === "right_missing") {
+    return colleague;
+  }
+
+  const { happened, nextStep } = outcomeWords(barrier);
+
+  return `${happened} ${nextStep}`;
+}
 
 export const canPrepareAgain = (code: ClosedCode): boolean =>
   code !== "window_closed" && code !== "evidence_unavailable";
@@ -441,16 +462,20 @@ export const canPrepareAgain = (code: ClosedCode): boolean =>
 export function closedWords(
   code: ClosedCode,
   {
-    mayPrepare,
+    barrier,
+    isWriting,
     deadline,
-    off,
   }: {
-    readonly mayPrepare: boolean;
+    readonly barrier: ReversalBarrier | undefined;
+    readonly isWriting: boolean;
     readonly deadline: string | null;
-    readonly off: OutcomeCode | undefined;
   },
 ): ReversalProblem {
-  const prepareAgain = mayPrepare ? "Prepare again." : SOMEBODY_ELSE;
+  const prepareAgain = nextStepPast(
+    barrier,
+    "Prepare again.",
+    "Ask a colleague who can prepare it again.",
+  );
 
   switch (code) {
     case "expired": {
@@ -458,10 +483,23 @@ export function closedWords(
     }
 
     case "superseded": {
-      return outcomeWords(
-        "reversal_out_of_date",
-        mayPrepare ? undefined : SOMEBODY_ELSE,
-      );
+      return {
+        happened: OUTCOMES.reversal_out_of_date.reason,
+        nextStep: prepareAgain,
+      };
+    }
+
+    case "still_writing": {
+      if (barrier === "reversal_still_writing") {
+        return outcomeWords(barrier);
+      }
+
+      return {
+        happened: isWriting
+          ? OUTCOMES.reversal_still_writing.reason
+          : "This import was still saving rows, so we couldn't prepare this.",
+        nextStep: prepareAgain,
+      };
     }
 
     case "window_closed": {
@@ -475,13 +513,14 @@ export function closedWords(
     }
 
     case "import_reversal_off": {
-      return off === undefined
-        ? {
+      return barrier === "import_reversal_off" ||
+        barrier === "switch_unreadable"
+        ? outcomeWords(barrier)
+        : {
             happened:
               "Import reversal was switched off while we prepared this.",
             nextStep: prepareAgain,
-          }
-        : outcomeWords(off);
+          };
     }
 
     case "authority_lost": {

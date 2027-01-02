@@ -384,6 +384,7 @@ describe("#2586 the job that prepares an Import reversal", () => {
 
   it.each([
     ["superseded", "reversal_out_of_date"],
+    ["still_writing", "reversal_still_writing"],
     ["window_closed", "reversal_window_closed"],
     ["authority_lost", "authority_lost"],
     ["import_reversal_off", "import_reversal_off"],
@@ -401,6 +402,7 @@ describe("#2586 the job that prepares an Import reversal", () => {
 
   it.each([
     ["superseded", "reversal_out_of_date"],
+    ["still_writing", "reversal_still_writing"],
     ["window_closed", "reversal_window_closed"],
     ["evidence_unavailable", "reversal_evidence_missing"],
     ["repeated_failure", "repeated_failure"],

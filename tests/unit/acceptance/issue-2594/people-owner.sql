@@ -141,7 +141,7 @@ BEGIN
   IF v_target IN ('contact', 'address', 'list', 'mailbox', 'link') THEN
     SELECT d.* INTO v_detail FROM people_owner.details AS d
      WHERE d.tenant_id = p_tenant AND d.record_id = v_id AND d.kind = v_target
-       AND CASE WHEN v_target = 'mailbox' THEN d.field_key = p_change ->> 'field_key'
+       AND CASE WHEN v_target = 'mailbox' THEN d.field_key = p_change ->> 'field_key' AND d.write_id = v_write
              ELSE d.id = (p_change ->> 'item_id')::uuid END;
     SELECT f.* INTO v_main FROM people_owner.fields AS f
      WHERE f.tenant_id = p_tenant AND f.record_id = v_id AND f.field_key = 'main/' || v_detail.field_key;
@@ -223,6 +223,7 @@ DECLARE
   v_target text := p_change ->> 'target';
   v_id uuid := (CASE WHEN v_target = 'household' THEN p_change ->> 'item_id' ELSE p_change ->> 'record_id' END)::uuid;
   v_detail uuid := (p_change ->> 'item_id')::uuid;
+  v_removed integer;
   v_before jsonb := p_change -> 'before';
   v_action text;
   v_code text;
@@ -273,7 +274,13 @@ BEGIN
     UPDATE people_owner.details AS d
        SET entered_in_error_at = clock_timestamp()
      WHERE d.tenant_id = p_tenant AND d.record_id = v_id AND d.kind = v_target
-       AND CASE WHEN v_target = 'mailbox' THEN d.field_key = p_change ->> 'field_key' ELSE d.id = v_detail END;
+       AND CASE WHEN v_target = 'mailbox'
+                THEN d.field_key = p_change ->> 'field_key' AND d.write_id = (p_change ->> 'write_id')::uuid
+                ELSE d.id = v_detail END;
+    GET DIAGNOSTICS v_removed = ROW_COUNT;
+    IF v_removed <> 1 THEN
+      RAISE EXCEPTION 'people_owner: one correction removed % details', v_removed;
+    END IF;
     UPDATE people_owner.fields AS f
        SET state = m.before ->> 'state', value_type = m.before ->> 'type', value = m.before ->> 'value',
            write_id = (m.before ->> 'write_id')::uuid
@@ -323,6 +330,31 @@ BEGIN
   INSERT INTO people_owner.history (tenant_id, record_id, what, write_id, origin, import_id)
   VALUES (p_tenant, p_record, 'edit', v_write, p_origin, p_import);
   RETURN QUERY SELECT v_write, coalesce(v_before, '{"state": "absent"}'::jsonb);
+END;
+$$;
+
+-- Whoever joins a household holds it as well, in the order of the IDs, and joins it only while it is there.
+CREATE FUNCTION people_owner.add_detail(p_tenant uuid, p_record uuid, p_kind text, p_field text, p_parent uuid, p_import uuid)
+ RETURNS people_owner.details
+ LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_added people_owner.details%ROWTYPE;
+BEGIN
+  PERFORM FROM people_owner.records AS r
+    WHERE r.tenant_id = p_tenant AND r.id IN (p_record, p_parent) ORDER BY r.id FOR UPDATE OF r;
+  IF p_kind = 'link' AND NOT EXISTS (
+       SELECT FROM people_owner.records AS r
+        WHERE r.tenant_id = p_tenant AND r.id = p_parent AND r.import_archived_at IS NULL) THEN
+    RAISE EXCEPTION 'people_owner: nobody joins an archived household';
+  END IF;
+
+  INSERT INTO people_owner.details (tenant_id, id, record_id, kind, field_key, parent_id, write_id)
+  VALUES (p_tenant, gen_random_uuid(), p_record, p_kind, p_field, p_parent, gen_random_uuid())
+  RETURNING * INTO v_added;
+  INSERT INTO people_owner.history (tenant_id, record_id, detail_id, what, origin, import_id)
+  VALUES (p_tenant, p_record, v_added.id, 'edit', CASE WHEN p_import IS NULL THEN 'staff' ELSE 'import' END, p_import);
+  RETURN v_added;
 END;
 $$;
 

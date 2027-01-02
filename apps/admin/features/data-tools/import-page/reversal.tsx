@@ -230,7 +230,7 @@ function useIsPreparedAgain(shown: ReversalAnswer): boolean {
   if (seen.preparation !== preparation) {
     setSeen({
       preparation,
-      isAgain: seen.preparation !== undefined && preparation !== undefined,
+      isAgain: seen.preparation !== null && preparation !== null,
     });
   }
 
@@ -384,6 +384,7 @@ export function ImportReversal({
   if (
     shown.state === "none" &&
     !shown.offers.prepare &&
+    shown.waiting === null &&
     pressing.error === null
   ) {
     return null;

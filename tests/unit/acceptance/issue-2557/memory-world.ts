@@ -121,15 +121,20 @@ const heldSchema = z.object({
 
 type LeavesOut = (field: string) => boolean;
 
+const samePersonAs = (item: StagedRow | undefined) =>
+  item?.relation === "same_source_id" || item?.relation === "same_person"
+    ? item.related
+    : undefined;
+
 const linkIn = (plan: Plan, leavesOut: LeavesOut) => {
   const source = sourceFieldsIn(plan.content).some(leavesOut);
   const email = leavesOut("email");
 
   return (item: StagedRow | undefined) =>
-    (item?.relation === "same_source_id" && !source) ||
-    (item?.relation === "same_person" && !email)
-      ? item.related
-      : undefined;
+    (item?.relation === "same_source_id" && source) ||
+    (item?.relation === "same_person" && email)
+      ? undefined
+      : samePersonAs(item);
 };
 
 const askedOfPeople = (plan: Plan) =>
@@ -139,11 +144,9 @@ const askedOfPeople = (plan: Plan) =>
       : null,
   );
 
-const askedOfNew = (plan: Plan, leavesOut: LeavesOut) => {
-  const linked = linkIn(plan, leavesOut);
-
+const askedOfNew = (plan: Plan) => {
   const firstOf = (row: number): number => {
-    const earlier = linked(plan.rows.get(row));
+    const earlier = samePersonAs(plan.rows.get(row));
 
     return earlier === undefined ? row : firstOf(earlier);
   };
@@ -158,9 +161,9 @@ const askedOfNew = (plan: Plan, leavesOut: LeavesOut) => {
       : [];
 };
 
-const askedIn = (plan: Plan, leavesOut: LeavesOut) => {
+const askedIn = (plan: Plan) => {
   const ofPeople = askedOfPeople(plan);
-  const ofNew = askedOfNew(plan, leavesOut);
+  const ofNew = askedOfNew(plan);
 
   return (staged: StagedRow) =>
     restores(staged) && staged.record_id !== null
@@ -170,7 +173,7 @@ const askedIn = (plan: Plan, leavesOut: LeavesOut) => {
 
 const writableIn = (plan: Plan, keys: readonly string[]) => {
   const leftOut = new Set(keys);
-  const askedFor = askedIn(plan, (key) => leftOut.has(key));
+  const askedFor = askedIn(plan);
 
   const mayWrite = (staged: StagedRow) =>
     isWritable(
@@ -863,7 +866,6 @@ const peoplePage = (stored: Stored, args: Arguments): Json => {
 const askedAbout = z.object({
   p_people: z.array(z.guid()).max(1000),
   p_row_numbers: z.array(whole).max(1000),
-  p_left_out_fields: z.array(text),
 });
 
 const peopleRestrictions = (
@@ -882,10 +884,7 @@ const peopleRestrictions = (
   }
 
   const restrictions = askedOfPeople(plan);
-
-  const ofNew = askedOfNew(plan, (key) =>
-    asked.p_left_out_fields.includes(key),
-  );
+  const ofNew = askedOfNew(plan);
 
   const restoredIn = (person: string) =>
     captured
@@ -3632,7 +3631,7 @@ export function memoryWorld(
         stored.row = { ...stored.row, handed_out_to: from + size };
       }
 
-      const askedFor = askedIn(plan, (key) => stored.leftOut.has(key));
+      const askedFor = askedIn(plan);
 
       return {
         data: {

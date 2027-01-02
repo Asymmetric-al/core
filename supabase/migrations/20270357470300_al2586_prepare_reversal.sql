@@ -69,7 +69,8 @@ CREATE TABLE public.imports_migration_import_reversals (
   expires_at timestamptz,
   abandoned_at timestamptz,
   abandon_code text CHECK (abandon_code IN (
-    'superseded', 'window_closed', 'authority_lost', 'import_reversal_off', 'evidence_unavailable', 'repeated_failure')),
+    'superseded', 'still_writing', 'window_closed', 'authority_lost', 'import_reversal_off', 'evidence_unavailable',
+    'repeated_failure')),
   total bigint NOT NULL CHECK (total >= 0),
   effects bigint NOT NULL CHECK (effects >= 0),
   ready bigint NOT NULL CHECK (ready >= 0),
@@ -279,7 +280,7 @@ CREATE TABLE public.imports_migration_reversal_steps (
   generation integer NOT NULL CHECK (generation > 0),
   version bigint NOT NULL CHECK (version > 0),
   cause text CHECK (cause IN (
-    'expired', 'window_closed', 'superseded', 'asked', 'authority_lost', 'organization_suspended',
+    'expired', 'window_closed', 'superseded', 'still_writing', 'asked', 'authority_lost', 'organization_suspended',
     'import_reversal_off', 'switch_unknown', 'owner_unavailable', 'evidence_unavailable', 'repeated_failure')),
   operation_id uuid CHECK (operation_id <> '00000000-0000-0000-0000-000000000000'),
   expected_version bigint CHECK (expected_version > 0),
@@ -803,7 +804,8 @@ REVOKE ALL ON FUNCTION tenant_guard.reversal_evidence_fits(public.imports_migrat
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.reversal_evidence_fits(public.imports_migration_imports) TO tenant_guard;
 
--- Why an attempt that nobody confirmed no longer counts at this moment, or null.
+-- Why an attempt that nobody confirmed no longer counts at this moment, or null. Only still_writing can go away
+-- again: a prepared page counts once more when what the import still had to do has changed nothing.
 CREATE FUNCTION tenant_guard.reversal_closed(p_attempt public.imports_migration_import_reversals, p_import public.imports_migration_imports, p_now timestamptz)
  RETURNS text
  LANGUAGE sql
@@ -815,7 +817,7 @@ AS $function$
   SELECT CASE
     WHEN p_now >= p_import.reversal_deadline THEN 'window_closed'
     WHEN p_now >= p_attempt.expires_at THEN 'expired'
-    WHEN p_import.reversal_deadline IS NULL OR tenant_guard.import_still_writes(p_import)
+    WHEN p_import.reversal_deadline IS NULL
          OR EXISTS (
            SELECT FROM public.imports_migration_import_steps AS s
             WHERE s.tenant_id = p_import.tenant_id AND s.environment = p_import.environment
@@ -825,7 +827,8 @@ AS $function$
              FROM public.imports_migration_import_effects AS e
             WHERE e.tenant_id = p_import.tenant_id AND e.environment = p_import.environment
               AND e.import_id = p_import.id
-            ORDER BY e.write_order DESC LIMIT 1) > p_attempt.through_write THEN 'superseded' END;
+            ORDER BY e.write_order DESC LIMIT 1) > p_attempt.through_write THEN 'superseded'
+    WHEN tenant_guard.import_still_writes(p_import) THEN 'still_writing' END;
 $function$;
 REVOKE ALL ON FUNCTION tenant_guard.reversal_closed(public.imports_migration_import_reversals, public.imports_migration_imports, timestamptz)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -1875,7 +1878,8 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  IF (p_code IN ('superseded', 'window_closed', 'authority_lost', 'import_reversal_off', 'evidence_unavailable')) IS NOT TRUE THEN
+  IF (p_code IN ('superseded', 'still_writing', 'window_closed', 'authority_lost', 'import_reversal_off',
+                 'evidence_unavailable')) IS NOT TRUE THEN
     RAISE EXCEPTION 'imports: this code does not end the preparation' USING ERRCODE = '22023';
   END IF;
 

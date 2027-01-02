@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { reversalOf } from "./import-list-words";
 import { reversalMoment } from "./import-words";
-import type { OutcomeCode } from "./outcome-codes";
 import type {
   ReversalAnswer,
   SecondLabel,
@@ -14,6 +13,7 @@ import { RECORD_FAMILIES, REVERSAL_BUCKETS } from "./reversal-groups";
 import type { RecordFamily, ReversalBucket } from "./reversal-groups";
 import type { ReversedImport, StoredReversal } from "./reversal-records";
 import {
+  ASK_TO_RESUME,
   confirmLabel,
   NOT_FINISHED,
   PRESSED_STEPS,
@@ -31,20 +31,15 @@ import {
   canPrepareAgain,
   closedWords,
   familyWords,
+  nextStepPast,
   reasonWords,
   REVERSAL_WORDS,
 } from "./reversal-words";
-import type { ClosedCode } from "./reversal-words";
+import type { ClosedCode, ReversalBarrier } from "./reversal-words";
 
 export const MADE_BY_PEOPLE_IMPORTS: ReadonlySet<RecordFamily> = new Set([
   "people",
   "protections",
-]);
-
-const STILL_WRITING: ReadonlySet<string> = new Set([
-  "waiting_to_start",
-  "importing",
-  "stopping",
 ]);
 
 const knownCause = z.enum(STOP_CAUSES).nullable().catch(null);
@@ -96,9 +91,6 @@ export function standingOf(
   }
 }
 
-export const wasSwitchedOff = (standing: ReversalStanding): boolean =>
-  standing.state === "closed" && standing.code === "import_reversal_off";
-
 function labelCodeOf(state: ReversalAnswer["state"]): SecondLabelCode | null {
   switch (state) {
     case "prepared": {
@@ -140,30 +132,20 @@ export function secondLabelOf({ state }: ReversalStanding): SecondLabel | null {
 
 export type ReversalPress = "prepare" | "confirm" | "resume";
 
-const canStart = (
-  { kind, status, deadline }: ReversedImport,
-  now: Date,
-): boolean =>
-  kind === "people_import" &&
-  !STILL_WRITING.has(status) &&
-  deadline !== null &&
-  new Date(deadline) > now;
-
 export function nextPress(
   standing: ReversalStanding,
-  opened: ReversedImport,
+  { kind, deadline }: ReversedImport,
   stored: StoredReversal | undefined,
-  now: Date,
 ): ReversalPress | undefined {
   switch (standing.state) {
     case "none": {
-      return canStart(opened, now) ? "prepare" : undefined;
+      return kind === "people_import" && deadline !== null
+        ? "prepare"
+        : undefined;
     }
 
     case "closed": {
-      return canPrepareAgain(standing.code) && canStart(opened, now)
-        ? "prepare"
-        : undefined;
+      return canPrepareAgain(standing.code) ? "prepare" : undefined;
     }
 
     case "prepared": {
@@ -284,30 +266,31 @@ export interface ReversalView {
   readonly viewer: ReversalViewer;
   readonly isConnected: boolean;
   readonly mayFollow: boolean;
-  readonly mayStop: boolean;
+  readonly mayReverse: boolean;
   readonly press: ReversalPress | undefined;
-  readonly barrier: string | undefined;
-  readonly off: OutcomeCode | undefined;
+  readonly barrier: ReversalBarrier | undefined;
   readonly timeZone: string;
   readonly now: Date;
   readonly routes: FamilyRoutes;
 }
 
 function problemOf(
-  { stored, standing, viewer, press, off, barrier = RESUME_IT }: ReversalView,
+  { stored, opened, standing, viewer, barrier }: ReversalView,
   deadline: string | null,
 ): ReversalAnswer["problem"] {
+  const resumeIt = nextStepPast(barrier, RESUME_IT, ASK_TO_RESUME);
+
   switch (standing.state) {
     case "closed": {
       return closedWords(standing.code, {
-        mayPrepare: press === "prepare",
+        barrier,
+        isWriting: opened.still_writes === true,
         deadline,
-        off,
       });
     }
 
     case "failed": {
-      return { happened: NOT_FINISHED, nextStep: barrier };
+      return { happened: NOT_FINISHED, nextStep: resumeIt };
     }
 
     case "stopped": {
@@ -318,7 +301,7 @@ function problemOf(
           isViewer: stored?.acting_user === userId,
           name: hidden ? null : (stored?.acting_user_name ?? null),
         }),
-        nextStep: barrier,
+        nextStep: resumeIt,
       };
     }
 
@@ -337,6 +320,15 @@ function problemOf(
     }
   }
 }
+
+const savingIn = ({
+  standing: { state },
+  barrier,
+  mayReverse,
+}: ReversalView): string | null =>
+  barrier === "reversal_still_writing" && (mayReverse || state === "closed")
+    ? REVERSAL_WORDS.stillSaving
+    : null;
 
 const progressOf = (
   { examined, applied, skipped }: StoredReversal,
@@ -399,18 +391,24 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
 
   const counts = isPrepared || isConfirmed ? (stored?.counts ?? null) : null;
 
-  const { reversalDeadline: deadline, reversalHint: hint } = reversalOf(
+  const { reversalDeadline: deadline, reversalHint } = reversalOf(
     opened.deadline,
     timeZone,
     now,
     isConfirmed,
   );
 
+  const hint = view.isConnected ? reversalHint : null;
+  const expiresAt = isPrepared ? (stored?.expires_at ?? null) : null;
+
   return {
     state,
     label: secondLabelOf(standing),
     problem: problemOf(view, deadline),
-    waiting: run === undefined ? null : waitingWords(run.schedule, run.blocker),
+    waiting:
+      run === undefined
+        ? savingIn(view)
+        : waitingWords(run.schedule, run.blocker),
     progress:
       run === undefined || counts === null
         ? null
@@ -424,12 +422,10 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
     version: stored?.version ?? null,
     stopVersion: run?.stop_version ?? null,
     revision: opened.revision,
-    expires:
-      isPrepared && stored?.expires_at
-        ? reversalMoment(stored.expires_at, timeZone)
-        : null,
+    expires: expiresAt === null ? null : reversalMoment(expiresAt, timeZone),
     deadline: view.isConnected ? deadline : null,
-    hint: view.isConnected ? hint : null,
+    hint,
+    changesAt: expiresAt ?? (hint === null ? null : opened.deadline),
     counts:
       counts === null
         ? null
@@ -452,7 +448,7 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
       prepare: press === "prepare",
       items: view.mayFollow && (isPrepared || isConfirmed),
       confirm: press === "confirm",
-      stop: view.mayStop && state === "running",
+      stop: view.mayReverse && state === "running",
       resume: press === "resume",
     },
   };

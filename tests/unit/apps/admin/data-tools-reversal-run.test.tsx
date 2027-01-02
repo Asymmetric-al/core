@@ -698,6 +698,17 @@ describe("#2601 until when an import can be reversed", () => {
     expect(
       screen.queryByRole("button", { name: "Prepare reversal" }),
     ).toBeNull();
+    expect(server.askedFor("GET")).toHaveLength(1);
+  });
+
+  it("is told from the import itself while nobody can read its reversal", async () => {
+    server.on("GET reversal", () => refuse("temporarily_unavailable"));
+    server.shows(
+      finished({ reversalDeadline: UNTIL, reversalHint: "in 27 days" }),
+    );
+    await openReview(server);
+
+    expect(shownText()).toContain(LINE);
   });
 
   it.each([
@@ -805,6 +816,7 @@ describe("#2598 losing the right while it runs", () => {
     await pass(10_000);
     const afterRefusal = asked();
     await pass(30_000);
+    await comeBack();
     expect(asked()).toBe(afterRefusal);
   });
 });

@@ -16,12 +16,18 @@ interface LostChange {
   readonly isConfirm: boolean;
 }
 
+interface FailedPress {
+  readonly at: string;
+  readonly error: Error;
+}
+
 type Access = "open" | "refused" | "signed_out";
 
 interface OwnChanges {
   readonly savedIn: number;
   readonly lost: readonly LostChange[];
   readonly access: Access;
+  readonly press?: FailedPress | undefined;
 }
 
 const NONE: OwnChanges = { savedIn: 0, lost: [], access: "open" };
@@ -51,6 +57,14 @@ export const keepSavedIn = (
   const { savedIn } = known(client, importId);
 
   keep(client, importId, { savedIn: Math.max(savedIn, revision) });
+};
+
+export const keepPress = (
+  client: QueryClient,
+  importId: string,
+  press: FailedPress | undefined,
+) => {
+  keep(client, importId, { press });
 };
 
 const accessAfter = (ended: Error | null): Access => {
@@ -243,17 +257,25 @@ export const showsOwnChanges = (
 export const useIsChanging = (importId: string): boolean =>
   useIsMutating(changesOf(importId)) > 0;
 
+function useKnown(importId: string): OwnChanges {
+  const { data = NONE } = useQuery<OwnChanges>({
+    queryKey: keyOf(importId),
+    queryFn: skipToken,
+    gcTime: Number.POSITIVE_INFINITY,
+  });
+
+  return data;
+}
+
+export const useFailedPress = (importId: string): FailedPress | undefined =>
+  useKnown(importId).press;
+
 export function useOwnChanges({
   id,
   confirmed,
 }: Pick<ImportAnswer, "confirmed" | "id">) {
   const isChanging = useIsChanging(id);
-
-  const { data = NONE } = useQuery<OwnChanges>({
-    queryKey: keyOf(id),
-    queryFn: skipToken,
-    gcTime: Number.POSITIVE_INFINITY,
-  });
+  const data = useKnown(id);
 
   const lost = data.lost.filter(({ isConfirm }) => !(isConfirm && confirmed));
 
