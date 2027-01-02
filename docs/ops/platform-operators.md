@@ -484,9 +484,11 @@ The archive is a `.tar` file: `manifest.json` with every digest, `rows/<table>/<
 
 - every Member Care record, ordinary and sealed: notes, activities, goals and requirements;
 - the pictures in those notes, the care editor's pictures and the files of sealed cases, with the rows that describe them;
-- tasks, reminders and attention items made from Member Care;
-- mail that moved into sealed care with its replies, and mail Support Hub had not finished sorting;
+- tasks, reminders and attention items made from Member Care, or made when Core failed to process mail that is left out;
+- mail that moved into sealed care with its replies, and mail Support Hub had not finished sorting, with the workflow runs, Support audit lines and claims that name it;
 - any picture in Storage that no ordinary picture record names, because nobody can tell whether it came from care.
+
+**One trace stays: a bounced sealed reply.** When a reply from sealed care bounces or draws a complaint, Core adds the address to `email_suppressions`. That row belongs to the address and says nothing about care, so nothing can tell it from an ordinary delivery bounce. These rows therefore remain in the export.
 
 The manifest's `notIncluded` says so in the same words for every organization. It never says whether an organization has such records or how many. Don't add that yourself when you tell the recipient. To hand over Member Care records, the owner must first decide who may receive them and with what clearance. No command does it today, so don't copy them by another way.
 

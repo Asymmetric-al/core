@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import { readColumn } from "../../../fixtures/pg-results";
 import { createCheckedFetch } from "../../packages/api/checked-fetch";
 import { OffboardingWorld, offboardingEnv } from "./offboarding-export-harness";
 
@@ -123,6 +124,88 @@ describe.skipIf(!ADMIN_URL)(
     const rowsOf = (manifest: z.infer<typeof manifestSchema>, name: string) =>
       manifest.tables.find((table) => table.name === name)?.rows;
 
+    async function deadLetter(dispatchId: string, reason: string) {
+      await db.query("select public.claim_workflow_dispatch_request($1)", [
+        dispatchId,
+      ]);
+
+      const { rows } = await db.query(
+        `select public.record_workflow_dispatch_failure($1, 1, 'failed', $2, false) ->> 'task_id' as task`,
+        [dispatchId, reason],
+      );
+
+      const task = z.guid().parse(readColumn(rows[0], "task"));
+      await plant(`
+        insert into public.mission_control_attention_items (tenant_id, dedupe_key, issue_type, summary, task_id)
+          values ('${world.uuid("TA")}', 'task-attention:${task}', 'workflow_dispatch_dead_letter', '${reason}', '${task}');
+        insert into public.mission_control_task_comments (tenant_id, task_id, body)
+          values ('${world.uuid("TA")}', '${task}', '${reason}');
+        insert into public.mission_control_task_events (tenant_id, task_id, event_type)
+          values ('${world.uuid("TA")}', '${task}', '${reason}');
+        insert into public.mission_control_task_reminders (tenant_id, task_id, remind_at)
+          values ('${world.uuid("TA")}', '${task}', now());`);
+
+      return task;
+    }
+
+    async function plantDeadLetteredCareMail(id: Record<string, string>) {
+      const ta = `'${world.uuid("TA")}'`;
+      const q = (name: string) => `'${id[name]}'`;
+
+      await plant(`
+        insert into public.email_inbound_messages
+          (id, tenant_id, resend_email_id, from_email, subject, body_retrieval_status, initial_dispatch_request_id)
+          values (${q("sealedMail")}, ${ta}, 'sealed mail', 'care@example.test', '${sealed} subject', 'available', ${q("sealedDispatch")}),
+                 (${q("unsortedMail")}, ${ta}, 'unsorted mail', 'care@example.test', '${sealed} subject', 'pending', ${q("unsortedDispatch")});
+        insert into public.workflow_dispatch_requests
+          (id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
+          values (${q("sealedDispatch")}, ${ta}, 'email', 'email/inbound-email.process.requested', 'email_inbound_message', ${q("sealedMail")}, 'sealed dispatch'),
+                 (${q("unsortedDispatch")}, ${ta}, 'email', 'email/inbound-email.process.requested', 'email_inbound_message', ${q("unsortedMail")}, 'unsorted dispatch');
+        insert into private.sealed_care_intake_messages
+          (tenant_id, intake_id, message_no, kind, body_text, posted_at, arrived_after, inbound_email_id, original)
+          values (${ta}, ${q("intake")}, 1, 'received', '${sealed}', now(), false, ${q("sealedMail")}, '{}');
+        insert into public.mission_control_tasks (id, tenant_id, title, source_module, issue_type)
+          values (${q("linkedTask")}, ${ta}, '${sealed} follow-up', 'manual', 'follow_up');
+        insert into public.mission_control_task_links (tenant_id, task_id, record_type, record_id)
+          values (${ta}, ${q("linkedTask")}, 'email_inbound_message', ${q("unsortedMail")});
+        insert into public.mission_control_attention_items (tenant_id, dedupe_key, issue_type, summary, details)
+          values (${ta}, 'mail without a task', 'other', 'Mail', jsonb_build_object('mail', ${q("sealedMail")})),
+                 (${ta}, 'dispatch without a task', 'other', 'Dispatch ' || ${q("unsortedDispatch")}, '{}');
+        insert into public.support_audit_log (tenant_id, verb, body, metadata)
+          values (${ta}, 'inbound_route_resume_queued', 'Queued',
+            jsonb_build_object('inboundEmailId', ${q("unsortedMail")}));
+        insert into public.workflow_work_claims (tenant_id, subject_type, subject_id, claimed_by, expires_at)
+          values (${ta}, 'inbound_email_body_retry', ${q("sealedMail")}, 'retry', now()),
+                 (${ta}, 'email_inbound_message', ${q("unsortedMail")}, 'recovery', now());`);
+
+      const sealedTask = await deadLetter(
+        String(id.sealedDispatch),
+        `${sealed} handler failed`,
+      );
+
+      const unsortedTask = await deadLetter(
+        String(id.unsortedDispatch),
+        `${sealed} handler failed`,
+      );
+
+      await db.query("select set_config('app.current_tenant_id', $1, true)", [
+        world.uuid("TA"),
+      ]);
+      await db.query("select private.withdraw_sealed_mail($1, $2)", [
+        world.uuid("TA"),
+        id.intake,
+      ]);
+
+      const { rows } = await db.query(
+        "select withdrawn_at is not null as withdrawn from public.email_inbound_messages where id = $1",
+        [id.sealedMail],
+      );
+
+      expect(rows).toEqual([{ withdrawn: true }]);
+
+      return { sealedTask, unsortedTask };
+    }
+
     async function plantCare() {
       const ta = `'${world.uuid("TA")}'`;
       const carer = `'${world.uuid("UFC")}'`;
@@ -142,6 +225,12 @@ describe.skipIf(!ADMIN_URL)(
           "case",
           "mail",
           "reply",
+          "intake",
+          "sealedMail",
+          "unsortedMail",
+          "sealedDispatch",
+          "unsortedDispatch",
+          "linkedTask",
         ].map((name) => [name, randomUUID()]),
       );
 
@@ -232,29 +321,45 @@ describe.skipIf(!ADMIN_URL)(
         `${sealed} case file`,
       );
 
-      return [
+      return {
         sealed,
-        ...Object.values(id),
-        ...["picture", "unfinished", "linked", "orphan"].map(hash),
-      ];
+        ...id,
+        ...(await plantDeadLetteredCareMail(id)),
+        ...Object.fromEntries(
+          ["picture", "unfinished", "linked", "orphan"].map((name) => [
+            `${name} digest`,
+            hash(name),
+          ]),
+        ),
+      };
     }
 
-    it("holds no Member Care record, picture or trace, and its manifest is the same as without them", async () => {
+    it("holds no Member Care record, picture or trace, and its manifest is the same as without them except for the audit rows each export writes", async () => {
       await world.close("TA");
       const operator = await world.operator();
       const before = await exported(operator, "before");
       const traces = await plantCare();
       const { archive, manifest } = await exported(operator, "after");
 
-      for (const trace of traces) {
-        expect(archive, trace).not.toContain(trace);
-      }
+      const leaked = Object.entries(traces)
+        .filter(([, trace]) => archive.includes(trace))
+        .map(([name]) => name);
+
+      expect(leaked).toEqual([]);
 
       const asked = world.storage.reads.join("\n");
 
-      for (const trace of [...traces, "document-uploads", "private-files"]) {
+      for (const trace of [
+        ...Object.values(traces),
+        "document-uploads",
+        "private-files",
+      ]) {
         expect(asked, trace).not.toContain(trace);
       }
+
+      const tablesExcludingExportOwnAuditLogs = (
+        found: z.infer<typeof manifestSchema>,
+      ) => found.tables.filter(({ name }) => name !== "public.audit_logs");
 
       const facts = ({ manifest: found }: typeof before) => ({
         files: found.files,
@@ -263,7 +368,7 @@ describe.skipIf(!ADMIN_URL)(
         refusedFiles: found.refusedFiles,
         refusedFileCount: found.refusedFileCount,
         notIncluded: found.notIncluded,
-        tables: found.tables.filter(({ name }) => name !== "public.audit_logs"),
+        tables: tablesExcludingExportOwnAuditLogs(found),
       });
 
       expect(facts({ exportId: "", archive, manifest })).toEqual(facts(before));
@@ -339,6 +444,21 @@ describe.skipIf(!ADMIN_URL)(
           values ('${ta}', '${reply}', 'email.delivered', now());`);
       await world.store("cms-media", `${ta}/${shared}`, "Ordinary picture");
 
+      const dispatch = randomUUID();
+      await plant(`
+        insert into public.workflow_dispatch_requests
+          (id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
+          values ('${dispatch}', '${ta}', 'email', 'email/inbound-email.process.requested', 'email_inbound_message', '${mail}', 'ordinary dispatch');
+        insert into public.support_audit_log (tenant_id, verb, body, metadata)
+          values ('${ta}', 'inbound_routing_failed', 'Failed', '{"inboundEmailId": "${mail}", "dispatchRequestId": "${dispatch}"}'),
+                 ('${ta}', 'status_changed', 'Changed', '{}');
+        insert into public.workflow_work_claims (tenant_id, subject_type, subject_id, claimed_by, expires_at)
+          values ('${ta}', 'inbound_email_body_retry', '${mail}', 'retry', now()),
+                 ('${ta}', 'donation', '${randomUUID()}', 'retry', now());
+        insert into public.mission_control_attention_items (tenant_id, dedupe_key, issue_type, summary)
+          values ('${ta}', 'ordinary 3', 'other', 'Mail ${mail}');`);
+      const failedTask = await deadLetter(dispatch, "Ordinary failure");
+
       const { archive, manifest } = await exported(
         await world.operator(),
         "ordinary",
@@ -349,21 +469,33 @@ describe.skipIf(!ADMIN_URL)(
         manifest.files.filter(({ bucket }) => bucket === "cms-media"),
       ).toMatchObject([{ key: `${ta}/${shared}`, missing: false }]);
 
-      for (const table of [
-        "media_assets",
-        "media_storage_generations",
-        "mission_control_tasks",
-        "mission_control_task_comments",
-        "email_inbound_messages",
-        "email_send_logs",
-        "email_events",
-      ]) {
-        expect(rowsOf(manifest, `public.${table}`), table).toBe(1);
-      }
+      expect(archive).toContain(failedTask);
 
-      expect(rowsOf(manifest, "public.mission_control_attention_items")).toBe(
-        2,
-      );
+      const kept = {
+        media_assets: 1,
+        media_storage_generations: 1,
+        mission_control_tasks: 2,
+        mission_control_task_comments: 2,
+        mission_control_task_links: 1,
+        mission_control_task_events: 1,
+        mission_control_task_reminders: 1,
+        mission_control_attention_items: 4,
+        workflow_dispatch_requests: 1,
+        workflow_work_claims: 2,
+        support_audit_log: 2,
+        email_inbound_messages: 1,
+        email_send_logs: 1,
+        email_events: 1,
+      };
+
+      expect(
+        Object.fromEntries(
+          Object.keys(kept).map((table) => [
+            table,
+            rowsOf(manifest, `public.${table}`),
+          ]),
+        ),
+      ).toEqual(kept);
     });
 
     it("refuses a planted key that climbs to another organization, names it by digest and never asks for it", async () => {
@@ -531,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("refuses the download to a banned recipient whose session still lives, and allows it once the ban is over", async () => {
+    it("refuses the download to a banned or deleted recipient whose session still lives, and allows it once the ban is over", async () => {
       await world.close("TA");
       const operator = await world.operator();
       const { exportId } = await exported(operator, "banned");
@@ -543,14 +675,15 @@ describe.skipIf(!ADMIN_URL)(
       const source = String(rows[0]?.source);
       expect(source).toContain("auth.users");
       await db.query(
-        "create table private.acc2683_logins (id uuid primary key, banned_until timestamptz)",
+        "create table private.acc2683_logins (id uuid primary key, banned_until timestamptz, deleted_at timestamptz)",
       );
       await db.query(source.replaceAll("auth.users", "private.acc2683_logins"));
 
-      const download = async (bannedUntil: string) => {
+      const download = async (bannedUntil: string, deletedAt = "null") => {
         await db.query(
-          `insert into private.acc2683_logins values ($1, ${bannedUntil})
-             on conflict (id) do update set banned_until = excluded.banned_until`,
+          `insert into private.acc2683_logins values ($1, ${bannedUntil}, ${deletedAt})
+             on conflict (id) do update
+               set banned_until = excluded.banned_until, deleted_at = excluded.deleted_at`,
           [world.uuid("UADM")],
         );
 
@@ -561,8 +694,15 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const reads = world.storage.reads.length;
-      const refused = await download("now() + interval '1 day'");
-      expect(refused.status).toBe(401);
+
+      for (const [bannedUntil, deletedAt] of [
+        ["now() + interval '1 day'", "null"],
+        ["null", "now()"],
+      ] as const) {
+        const refused = await download(bannedUntil, deletedAt);
+        expect(refused.status).toBe(401);
+      }
+
       expect(world.storage.reads).toHaveLength(reads);
       await expect(world.list(operator)).resolves.toMatchObject([
         { downloadCount: 0 },

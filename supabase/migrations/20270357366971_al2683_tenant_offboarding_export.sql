@@ -27,8 +27,9 @@
 -- Nothing here deletes a row or an object. What it leaves out of every organization, and
 -- names in every manifest whether or not the organization has any:
 --   Member Care, ordinary and sealed: its tables, the pictures of its notes, the tasks made
---     from it, and mail that moved into it or is not sorted yet. An organization's own
---     administrators cannot read these, so an export cannot hand them over
+--     from it, and mail that moved into it or is not sorted yet, with its workflow runs and
+--     the tasks, audit lines and claims that name it. An organization's own administrators
+--     cannot read these, so an export cannot hand them over
 --     (private.offboarding_sources, offboarding_row_filter and offboarding_files_page);
 --   what a payment or mail provider sent, whole or by column;
 --   link verifiers, sealed credentials and the mail provider key, by column
@@ -215,6 +216,40 @@ COMMENT ON FUNCTION private.offboarding_ordinary_pictures(uuid) IS
   'The pictures of an organization that were neither uploaded for Member Care nor used in it. '
   'An offboarding export holds these and no others.';
 
+CREATE FUNCTION private.offboarding_ordinary_mail(p_tenant_id uuid)
+RETURNS TABLE (mail_id uuid)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT m.id
+    FROM public.email_inbound_messages AS m
+   WHERE m.tenant_id = p_tenant_id AND m.withdrawn_at IS NULL
+     AND m.body_retrieval_status NOT IN ('pending', 'processing');
+$$;
+
+COMMENT ON FUNCTION private.offboarding_ordinary_mail(uuid) IS
+  'The received mail an offboarding export holds: sorted, and never moved to sealed care. Every '
+  'filter that follows a message asks this, so a trace of any other message is left out.';
+
+CREATE FUNCTION private.offboarding_excluded_dispatches(p_tenant_id uuid)
+RETURNS TABLE (dispatch_id uuid)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT d.id
+    FROM public.workflow_dispatch_requests AS d
+   WHERE d.tenant_id = p_tenant_id AND d.subject_type = 'email_inbound_message'
+     AND d.subject_id NOT IN (
+       SELECT o.mail_id::text FROM private.offboarding_ordinary_mail(p_tenant_id) AS o)
+  UNION
+  SELECT d.id
+    FROM public.email_inbound_messages AS m
+   CROSS JOIN LATERAL (VALUES (m.initial_dispatch_request_id), (m.routing_failure_dispatch_id)) AS d (id)
+   WHERE m.tenant_id = p_tenant_id AND d.id IS NOT NULL
+     AND m.id NOT IN (SELECT o.mail_id FROM private.offboarding_ordinary_mail(p_tenant_id) AS o);
+$$;
+
+COMMENT ON FUNCTION private.offboarding_excluded_dispatches(uuid) IS
+  'The workflow runs for received mail that an offboarding export leaves out.';
+
 CREATE FUNCTION private.offboarding_care_tasks(p_tenant_id uuid)
 RETURNS TABLE (task_id uuid)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
@@ -228,11 +263,24 @@ AS $$
   SELECT i.task_id
     FROM public.mission_control_attention_items AS i
    WHERE i.tenant_id = p_tenant_id AND i.task_id IS NOT NULL
-     AND pg_catalog.starts_with(i.issue_type, 'member_care');
+     AND pg_catalog.starts_with(i.issue_type, 'member_care')
+  UNION
+  SELECT l.task_id
+    FROM public.mission_control_task_links AS l
+   WHERE l.tenant_id = p_tenant_id
+     AND ((l.record_type = 'email_inbound_message' AND l.record_id NOT IN (
+            SELECT o.mail_id::text FROM private.offboarding_ordinary_mail(p_tenant_id) AS o))
+       OR (l.metadata ->> 'subject_type' = 'email_inbound_message'
+         AND COALESCE(l.metadata ->> 'subject_id', '') NOT IN (
+            SELECT o.mail_id::text FROM private.offboarding_ordinary_mail(p_tenant_id) AS o))
+       OR l.record_id IN (
+            SELECT d.dispatch_id::text FROM private.offboarding_excluded_dispatches(p_tenant_id) AS d));
 $$;
 
 COMMENT ON FUNCTION private.offboarding_care_tasks(uuid) IS
-  'The tasks an organization made from Member Care. Their titles name a person in care.';
+  'The tasks an organization made from Member Care, whose titles name a person in care, and the '
+  'tasks linked to received mail the export leaves out or to a workflow run for it. A run that '
+  'failed for good writes such a task, and moving the message to sealed care leaves it behind.';
 
 CREATE FUNCTION private.offboarding_row_filter(p_source_name text)
 RETURNS text
@@ -267,28 +315,31 @@ AS $$
       ('public.mission_control_attention_items',
        'NOT pg_catalog.starts_with(t.issue_type, ''member_care'')
         AND (t.task_id IS NULL
-          OR t.task_id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c))'),
+          OR t.task_id NOT IN (SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c))
+        AND NOT EXISTS (
+          SELECT 1 FROM pg_catalog.regexp_matches(t::text, ''[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'', ''g'') AS named (id)
+           WHERE named.id[1] IN (
+             SELECT m.id::text FROM public.email_inbound_messages AS m
+              WHERE m.tenant_id = $1
+                AND m.id NOT IN (SELECT o.mail_id FROM private.offboarding_ordinary_mail($1) AS o)
+             UNION ALL
+             SELECT d.dispatch_id::text FROM private.offboarding_excluded_dispatches($1) AS d))'),
       ('public.mission_control_automation_activity_logs',
        'pg_catalog.strpos(t::text, ''member_care'') = 0
         AND NOT t.created_tasks OPERATOR(pg_catalog.&&)
           ARRAY(SELECT c.task_id FROM private.offboarding_care_tasks($1) AS c)'),
       ('public.email_inbound_messages',
-       't.withdrawn_at IS NULL AND t.body_retrieval_status NOT IN (''pending'', ''processing'')'),
+       't.id IN (SELECT o.mail_id FROM private.offboarding_ordinary_mail($1) AS o)'),
       ('public.support_inbound_routing_reviews',
-       't.inbound_email_id IN (
-          SELECT m.id FROM public.email_inbound_messages AS m
-           WHERE m.tenant_id = $1 AND m.withdrawn_at IS NULL
-             AND m.body_retrieval_status NOT IN (''pending'', ''processing''))'),
+       't.inbound_email_id IN (SELECT o.mail_id FROM private.offboarding_ordinary_mail($1) AS o)'),
+      ('public.support_audit_log',
+       '(t.metadata ->> ''inboundEmailId'' IS NULL OR t.metadata ->> ''inboundEmailId'' IN (
+          SELECT o.mail_id::text FROM private.offboarding_ordinary_mail($1) AS o))'),
       ('public.workflow_dispatch_requests',
-       '(t.subject_type IS DISTINCT FROM ''email_inbound_message'' OR t.subject_id IN (
-          SELECT m.id::text FROM public.email_inbound_messages AS m
-           WHERE m.tenant_id = $1 AND m.withdrawn_at IS NULL
-             AND m.body_retrieval_status NOT IN (''pending'', ''processing'')))
-        AND t.id NOT IN (
-          SELECT d.id FROM public.email_inbound_messages AS m
-           CROSS JOIN LATERAL (VALUES (m.initial_dispatch_request_id), (m.routing_failure_dispatch_id)) AS d (id)
-           WHERE m.tenant_id = $1 AND d.id IS NOT NULL
-             AND (m.withdrawn_at IS NOT NULL OR m.body_retrieval_status IN (''pending'', ''processing'')))'),
+       't.id NOT IN (SELECT d.dispatch_id FROM private.offboarding_excluded_dispatches($1) AS d)'),
+      ('public.workflow_work_claims',
+       '(t.subject_type !~ ''^(email_inbound_message$|inbound_email_)'' OR t.subject_id IN (
+          SELECT o.mail_id::text FROM private.offboarding_ordinary_mail($1) AS o))'),
       ('public.email_send_logs',
        '(t.purpose IS DISTINCT FROM ''support_reply'' OR t.id IN (
           SELECT r.outbound_send_log_id FROM public.support_messages AS r WHERE r.tenant_id = $1))'),
@@ -1192,6 +1243,12 @@ REVOKE ALL ON FUNCTION private.offboarding_cms_scope(oid, text, integer)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 ALTER FUNCTION private.offboarding_ordinary_pictures(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.offboarding_ordinary_pictures(uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_ordinary_mail(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_ordinary_mail(uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.offboarding_excluded_dispatches(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.offboarding_excluded_dispatches(uuid)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 ALTER FUNCTION private.offboarding_care_tasks(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.offboarding_care_tasks(uuid)

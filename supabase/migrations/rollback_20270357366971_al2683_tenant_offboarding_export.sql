@@ -46,6 +46,8 @@ DROP FUNCTION private.offboarding_omitted_columns(text);
 DROP FUNCTION private.offboarding_sources();
 DROP FUNCTION private.offboarding_row_filter(text);
 DROP FUNCTION private.offboarding_care_tasks(uuid);
+DROP FUNCTION private.offboarding_excluded_dispatches(uuid);
+DROP FUNCTION private.offboarding_ordinary_mail(uuid);
 DROP FUNCTION private.offboarding_ordinary_pictures(uuid);
 DROP FUNCTION private.offboarding_cms_scope(oid, text, integer);
 DROP TABLE private.tenant_offboarding_export_steps;

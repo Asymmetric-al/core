@@ -24,6 +24,8 @@
 | `private.offboarding_omitted_columns(text)`                                              | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_reason(text)`                                                       | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_ordinary_pictures(uuid)`                                            | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_ordinary_mail(uuid)`                                                | INVOKER  | `postgres` (owner)                  |
+| `private.offboarding_excluded_dispatches(uuid)`                                          | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_care_tasks(uuid)`                                                   | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_row_filter(text)`                                                   | INVOKER  | `postgres` (owner)                  |
 | `private.offboarding_folders(uuid)`                                                      | INVOKER  | `postgres` (owner)                  |
