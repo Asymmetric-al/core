@@ -54,7 +54,7 @@ import {
   retiring,
 } from "./chart-of-accounts-harness";
 import { confirmNativePolicy } from "./native-books-harness";
-import { NET_ASSETS, carried, opened, saved } from "./openings-harness";
+import { BANK, NET_ASSETS, carried, opened, saved } from "./openings-harness";
 import { released } from "./posted-gifts-harness";
 
 export const PAYOUTS_MIGRATION = "20270357366890_al3702_payouts.sql";
@@ -102,10 +102,12 @@ export async function booksOpenedWith(
   {
     processor = {},
     transit = {},
+    bank = {},
     meanwhile,
   }: {
     processor?: OpeningShares;
     transit?: OpeningShares;
+    bank?: OpeningShares;
     meanwhile?: (books: PayoutBooks) => Promise<void>;
   },
 ): Promise<PayoutBooks> {
@@ -118,6 +120,7 @@ export async function booksOpenedWith(
   const lines = [
     { account: AT_THE_PROCESSOR, shares: processor },
     { account: ON_ITS_WAY, shares: transit },
+    { account: BANK, shares: bank },
   ].flatMap(({ account, shares }) =>
     (["operating", "water", "meals", "teachers"] as const).flatMap((fund) => {
       const cents = shares[fund] ?? 0;

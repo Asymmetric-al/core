@@ -5,6 +5,7 @@ import {
   RECONCILIATION_REFUSED,
 } from "@asym/api/admin/accounting/reconciliation-answer";
 import type {
+  MissingFrom,
   OpeningItem,
   OpeningItemInput,
 } from "@asym/api/admin/accounting/reconciliation-answer";
@@ -13,14 +14,15 @@ import { useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 import { z } from "zod";
 
-import { centsOf, inDollars, plainAmount } from "../amounts";
+import { centsOf, inDollars, plainAmount, signedCentsOf } from "../amounts";
 import { useProblems } from "../bank-forms";
-import { focusSoon } from "../books-form";
+import { TickBox, focusSoon } from "../books-form";
 import { ChoiceField } from "../choice-field";
 import { oneLine, referenceProblem } from "../entries-words";
 import { useDayName } from "../moment";
 import { TextField } from "../text-field";
-import { signedCentsOf } from "./reconciliation-words";
+
+import { AT_BANK } from "./reconciliation-words";
 
 import type { ReconciliationAsked } from "./reconciliation-api";
 import type { Sending } from "../use-change";
@@ -34,9 +36,11 @@ interface DraftItem {
   reference: string;
   amount: string;
   kind: "payment" | "deposit";
+  missingFrom: MissingFrom;
 }
 
 export interface Opening {
+  fromNothing: boolean;
   openingDate: string;
   bookCents: number;
   items: readonly OpeningItem[];
@@ -46,6 +50,22 @@ const ITEM_KINDS = [
   { value: "payment", label: "A payment not cashed yet" },
   { value: "deposit", label: "A deposit on the way" },
 ];
+
+const AT_BANK_KINDS = [
+  { value: "payment", label: "Money the bank had received" },
+  { value: "deposit", label: "Money the bank had paid out" },
+];
+
+const PLACES = [
+  {
+    value: "bank",
+    label: "Not at the bank yet: a check or a deposit on its way",
+  },
+  { value: "books", label: AT_BANK },
+];
+
+const placeOf = (value: string): MissingFrom =>
+  value === "bank" || value === "books" ? value : null;
 
 const isDay = (text: string) => z.iso.date().safeParse(text).success;
 
@@ -61,6 +81,7 @@ const draftOf = (item?: OpeningItem): DraftItem => ({
   reference: item?.reference ?? "",
   amount: item ? plainAmount(Math.abs(item.amountCents)) : "",
   kind: item && item.amountCents > 0 ? "deposit" : "payment",
+  missingFrom: item?.missingFrom ?? null,
 });
 
 function itemOf(draft: DraftItem): OpeningItemInput | null {
@@ -73,6 +94,7 @@ function itemOf(draft: DraftItem): OpeningItemInput | null {
         date: draft.date,
         reference,
         amountCents: draft.kind === "payment" ? -cents : cents,
+        missingFrom: draft.missingFrom,
       }
     : null;
 }
@@ -80,6 +102,7 @@ function itemOf(draft: DraftItem): OpeningItemInput | null {
 const amountMissing = ({ amount }: DraftItem) => (centsOf(amount) ?? 0) === 0;
 
 const itemIds = (id: string, { key }: DraftItem) => ({
+  place: `${id}-${key}-place`,
   date: `${id}-${key}-date`,
   reference: `${id}-${key}-reference`,
   kind: `${id}-${key}-kind`,
@@ -90,7 +113,7 @@ function itemProblems(
   id: string,
   draft: DraftItem,
   place: number,
-  openingDate: string,
+  { fromNothing, openingDate }: Opening,
 ) {
   const ids = itemIds(id, draft);
 
@@ -100,6 +123,13 @@ function itemProblems(
   const tooLong = referenceProblem(draft.reference);
 
   return [
+    {
+      id: ids.place,
+      message: needs(
+        fromNothing && draft.missingFrom === null,
+        "Say whether it was already at the bank.",
+      ),
+    },
     {
       id: ids.date,
       message:
@@ -124,6 +154,7 @@ function itemProblems(
 
 function ItemFields({
   id,
+  fromNothing,
   draft,
   place,
   isNew,
@@ -132,6 +163,7 @@ function ItemFields({
   onRemove,
 }: {
   id: string;
+  fromNothing: boolean;
   draft: DraftItem;
   place: number;
   isNew: boolean;
@@ -163,10 +195,26 @@ function ItemFields({
         aria-labelledby={titleId}
         className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-4"
       >
+        {fromNothing ? (
+          <div className="sm:col-span-2 lg:col-span-4">
+            <ChoiceField
+              id={ids.place}
+              label="Where was it when your books began?"
+              placeholder="Choose one"
+              choices={PLACES}
+              value={draft.missingFrom ?? ""}
+              onChange={(value) =>
+                onChange({ ...draft, missingFrom: placeOf(value) })
+              }
+              problem={problemOf(ids.place)}
+              autoFocus={isNew}
+            />
+          </div>
+        ) : null}
         <ChoiceField
           id={ids.kind}
           label="What is it?"
-          choices={ITEM_KINDS}
+          choices={draft.missingFrom === "books" ? AT_BANK_KINDS : ITEM_KINDS}
           value={draft.kind}
           onChange={(kind) =>
             onChange({
@@ -174,7 +222,7 @@ function ItemFields({
               kind: kind === "deposit" ? "deposit" : "payment",
             })
           }
-          autoFocus={isNew}
+          autoFocus={isNew && !fromNothing}
           required
         />
         <TextField
@@ -243,7 +291,9 @@ function OpeningFields({
           When your books began
         </h4>
         <p className="text-sm text-muted-foreground">
-          {`Your books began on ${dayName(opening.openingDate)} with ${inDollars(opening.bookCents)} in this account. The bank may have said another amount, because of payments not cashed yet and deposits still on the way. List each one here. You match it when the bank shows it.`}
+          {opening.fromNothing
+            ? `Your books began on ${dayName(opening.openingDate)} with nothing in this account. List here what the bank’s balance from before is made of. A check or a deposit on its way waits until the bank shows it. What was already at the bank you enter in your books, and then you match the two.`
+            : `Your books began on ${dayName(opening.openingDate)} with ${inDollars(opening.bookCents)} in this account. The bank may have said another amount, because of payments not cashed yet and deposits still on the way. List each one here. You match it when the bank shows it.`}
         </p>
       </div>
       <div className="w-full sm:w-72">
@@ -267,6 +317,7 @@ function OpeningFields({
             <ItemFields
               key={draft.key}
               id={id}
+              fromNothing={opening.fromNothing}
               draft={draft}
               place={index + 1}
               isNew={draft.key === added}
@@ -314,7 +365,7 @@ export function StatementForm({
   bankAccountId,
   today,
   after,
-  opening,
+  opening: before,
   existing,
   closedWords = null,
   sending,
@@ -346,16 +397,21 @@ export function StatementForm({
     balanceText(existing?.closingCents ?? null),
   );
 
-  const [before, setBefore] = useState(
+  const [balance, setBalance] = useState(
     balanceText(existing?.beforeCents ?? null),
   );
 
   const [items, setItems] = useState(
-    () => opening?.items.map((item) => draftOf(item)) ?? [],
+    () => before?.items.map((item) => draftOf(item)) ?? [],
   );
 
+  const [hadBalance, setHadBalance] = useState(
+    Boolean(existing?.beforeCents) || items.length > 0,
+  );
+
+  const opening = before?.fromNothing && !hadBalance ? null : before;
   const closingCents = signedCentsOf(closing);
-  const openingCents = opening ? signedCentsOf(before) : null;
+  const openingCents = opening ? signedCentsOf(balance) : null;
 
   const dateProblem = () => {
     if (!isDay(endDate)) {
@@ -386,7 +442,7 @@ export function StatementForm({
                 : undefined,
           },
           ...items.flatMap((draft, index) =>
-            itemProblems(id, draft, index + 1, opening.openingDate),
+            itemProblems(id, draft, index + 1, opening),
           ),
         ]
       : []),
@@ -459,14 +515,24 @@ export function StatementForm({
           required
         />
       </div>
+      {before?.fromNothing ? (
+        <TickBox
+          id={`${id}-had-balance`}
+          checked={hadBalance}
+          onChange={setHadBalance}
+          problem={undefined}
+        >
+          The bank account already had a balance when your books began
+        </TickBox>
+      ) : null}
       {opening ? (
         <OpeningFields
           id={id}
           opening={opening}
-          balance={before}
+          balance={balance}
           items={items}
           problemOf={problems.problemOf}
-          onBalance={setBefore}
+          onBalance={setBalance}
           onItems={setItems}
         />
       ) : null}

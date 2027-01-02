@@ -36,6 +36,8 @@ const TRANSACTIONAL_FILES = [
   "20270357366893_al3702_payout_own_costs.sql",
   "20270357366908_al3702_hard_close.sql",
   "20270357366909_al3702_year_end_close.sql",
+  "20270357366921_al3702_instant_payouts.sql",
+  "20270357366922_al3702_late_payouts.sql",
 ] as const;
 
 export const UNCLAIMED_MAIL_INDEX =
@@ -45,6 +47,15 @@ const SUPPORT_CYCLE_FILES = [
   "20270357366928_al1148_support_cycle_close.sql",
   "20270357366929_al1144_gifts_at_the_start.sql",
   "20270357366931_al1150_field_account_integrity.sql",
+] as const;
+
+const BOOKS_FILES = [
+  "20270357366933_al3702_disputes_at_the_opening.sql",
+  "20270357366934_al3702_bank_accounts_at_close.sql",
+  "20270357366936_al3702_settle_payouts.sql",
+  "20270357366937_al3702_money_at_the_processor.sql",
+  "20270357366938_al3702_payout_own_costs.sql",
+  "20270357366939_al3702_gift_terms_and_kinds.sql",
 ] as const;
 
 const OPENING_FILES = [
@@ -64,6 +75,7 @@ const OPENING_FILES = [
 const ALL_FILES = [
   ...TRANSACTIONAL_FILES,
   ...SUPPORT_CYCLE_FILES,
+  ...BOOKS_FILES,
   ...OPENING_FILES,
 ] as const;
 

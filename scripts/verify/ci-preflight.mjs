@@ -133,6 +133,10 @@ const stages = [
     script: "verify:cms-public-sole-entry",
   },
   {
+    id: "verify-publication-firewall",
+    script: "verify:publication-firewall",
+  },
+  {
     id: "verify-message-census",
     script: "verify:message-census",
   },
@@ -332,6 +336,13 @@ const STAGE_INPUTS = {
     "apps/donor/",
     "packages/",
     "scripts/verify/cms-public-sole-entry.mjs",
+  ],
+  "verify-publication-firewall": [
+    "apps/admin/",
+    "apps/donor/",
+    "packages/",
+    "scripts/verify/cms-public-sole-entry.mjs",
+    "scripts/verify/publication-firewall-sole-entry.mjs",
   ],
   "verify-message-census": MESSAGE_CENSUS_INPUTS,
   "verify-cms-override-inventory": [

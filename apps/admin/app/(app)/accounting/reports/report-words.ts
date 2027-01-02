@@ -125,6 +125,7 @@ export function gapsInWords(gaps: ReportGaps) {
     giftsNotReleased,
     giftsChanged,
     termsNotDecided,
+    placedGiftsNotDecided,
     giftsWithoutTerms,
     sharedCostMonths,
     feesNotReleased,
@@ -141,8 +142,14 @@ export function gapsInWords(gaps: ReportGaps) {
     termsNotDecided > 0
       ? `${counted(termsNotDecided, "set of donor terms isn’t", "sets of donor terms aren’t")} decided yet, so gifts under them wait.`
       : null,
+    waitingCount(
+      placedGiftsNotDecided,
+      "This report doesn’t say how many gifts your team placed are waiting for a decision.",
+      (count) =>
+        `${counted(count, "gift your team placed isn’t", "gifts your team placed aren’t")} decided yet, so ${count === 1 ? "it waits. Decide it" : "they wait. Decide them"} at the end of “Donor terms”.`,
+    ),
     giftsWithoutTerms > 0
-      ? `${counted(giftsWithoutTerms, "gift", "gifts")} can’t be decided under “Donor terms”. Your staff changed how ${giftsWithoutTerms === 1 ? "it is" : "they are"} split, or Asym can’t tell which terms ${giftsWithoutTerms === 1 ? "it was" : "they were"} given under. ${giftsWithoutTerms === 1 ? "It keeps" : "They keep"} waiting.`
+      ? `${counted(giftsWithoutTerms, "gift", "gifts")} can’t be decided under “Donor terms”, because ${giftsWithoutTerms === 1 ? "its fund became a missionary’s after it was given. It keeps" : "their funds became a missionary’s after they were given. They keep"} waiting.`
       : null,
     sharedCostMonths > 0
       ? `Shared costs of ${counted(sharedCostMonths, "month", "months")} aren’t divided yet.`

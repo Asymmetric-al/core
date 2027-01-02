@@ -14,10 +14,13 @@ import {
 } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import type { RefObject } from "react";
+import { z } from "zod";
 
 import { runDetached } from "../_lib/route-guards";
 import { ENTRIES_QUERY_KEY, loadEntries, loadEntry } from "./accounting-api";
 import { useChange } from "./use-change";
+
+import { RefusedWriteError } from "@/features/mission-control/route-answer";
 
 import { ENTRY_CHANGED } from "@asym/api/admin/accounting/entries-answer";
 import type { EntryPosted } from "@asym/api/admin/accounting/entries-answer";
@@ -49,9 +52,12 @@ export function useEntries(scope: EntriesScope, filters: EntryFilters) {
   };
 }
 
+export const entryQueryKey = (scope: EntriesScope, entryId: string) =>
+  [...ENTRIES_QUERY_KEY, "entry", scope, entryId] as const;
+
 export function useEntry(scope: EntriesScope, entryId: string) {
   const { data, isError, refetch } = useQuery({
-    queryKey: [...ENTRIES_QUERY_KEY, "entry", scope, entryId],
+    queryKey: entryQueryKey(scope, entryId),
     queryFn: ({ signal }) => loadEntry(scope, entryId, signal),
     retry: false,
   });
@@ -110,54 +116,36 @@ export const LoadingChoice = ({ title }: { title: string }) => (
   </p>
 );
 
-export function unansweredPostings<
-  Body extends { previewSha256: string },
->(): Attempts<Body> {
-  const kept = new Map<string, { commandId: string; unsure: boolean }>();
+const REFUSED_FOR_GOOD = new Set([400, 409, 422]);
 
-  const keyOf = ({ previewSha256: _, ...asked }: Body) => JSON.stringify(asked);
+const notSavedSchema = z.object({ code: z.literal("not_saved") });
 
-  const attemptOf = (change: Body) => {
-    const key = keyOf(change);
-
-    const attempt = kept.get(key) ?? {
-      commandId: crypto.randomUUID(),
-      unsure: false,
-    };
-
-    kept.set(key, attempt);
-
-    return attempt;
-  };
-
-  return {
-    next: attemptOf,
-    lose: (change) => {
-      kept.set(keyOf(change), { ...attemptOf(change), unsure: true });
-    },
-    forget: (change) => {
-      kept.delete(keyOf(change));
-    },
-  };
+function isPostingRefusedForGood(error: Error) {
+  return (
+    error instanceof RefusedWriteError &&
+    REFUSED_FOR_GOOD.has(error.status) &&
+    !notSavedSchema.safeParse(error.payload).success
+  );
 }
 
-export interface PostingRules<Body> {
-  send: (body: Body, commandId: string) => Promise<EntryPosted>;
+export interface PostingRules<Body, Posted = EntryPosted> {
+  send: (body: Body, commandId: string) => Promise<Posted>;
   titles: ChangeTitles;
 }
 
-export const usePosting = <Body,>(
-  { send, titles }: PostingRules<Body>,
+export const usePosting = <Body, Posted = EntryPosted>(
+  { send, titles }: PostingRules<Body, Posted>,
   heading: RefObject<HTMLHeadingElement | null>,
-  onPosted: (posted: EntryPosted) => void,
+  onPosted: (posted: Posted) => void | Promise<void>,
   unanswered: Attempts<Body>,
 ) =>
-  useChange<Body, null, EntryPosted>(
+  useChange<Body, null, Posted>(
     {
       latest: () => null,
       fateOf: () => "unknown",
       titlesOf: () => titles,
       overtaken: ENTRY_CHANGED,
+      refusedForGood: isPostingRefusedForGood,
       send: async (change, commandId) => {
         const posted = await send(change, commandId);
         unanswered.forget(change);
@@ -167,9 +155,9 @@ export const usePosting = <Body,>(
     },
     null,
     heading,
-    (posted) => {
-      if (posted) {
-        onPosted(posted);
+    async (posted) => {
+      if (posted !== null) {
+        await onPosted(posted);
       }
     },
     unanswered,

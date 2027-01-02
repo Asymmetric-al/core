@@ -2935,6 +2935,7 @@ const PAYOUT_IN_THE_BOOKS: (typeof NAMED_ROWS)[number] = [
       id: randomUUID(),
       command_id: randomUUID(),
       source_event: "payout_left",
+      payout_round: 1,
       source_revision: rows.get("private.processor_payouts")?.revision,
       source_fact_id: randomUUID(),
       posted_gift_id: null,

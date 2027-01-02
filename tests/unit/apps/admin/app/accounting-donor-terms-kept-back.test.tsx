@@ -72,7 +72,7 @@ describe("AL-3702: the terms of the donors", () => {
       expect(view.getAllByText(KEPT_BACK)).toHaveLength(1);
       answers.terms = found([{ ...set, decisions: [versionOne] }]);
       save(view);
-      await view.findByText("All decided");
+      await view.findByText("All terms decided");
       expect(sent).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           fundId: set.fundId,

@@ -13,9 +13,9 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 import { addFund } from "./chart-of-accounts-harness";
+import { OPENING } from "./native-books-answers";
 import {
   APPLIED,
-  CHANGED,
   DISPUTED,
   EARLY,
   FIRST_MOMENT,
@@ -25,6 +25,7 @@ import {
   INCOMPLETE,
   LAST_MOMENT_BEFORE,
   LATER,
+  OWED,
   disputed,
   disputesKit,
   ofGifts,
@@ -54,8 +55,16 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
-    const { giving, ready, holding, missing, disputesOf, listed, opening } =
-      disputesKit(db);
+    const {
+      giving,
+      ready,
+      holding,
+      missing,
+      above,
+      disputesOf,
+      listed,
+      opening,
+    } = disputesKit(db);
 
     beforeAll(() => db.connect());
 
@@ -210,6 +219,32 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("shares an older hold over the cents left after an uneven refund", async () => {
+      await inTx(db, async () => {
+        const { org, gift, stage } = await disputedGift(0, [5000, 5000]);
+        await giving.refund(org, stage, {
+          status: "succeeded",
+          cents: 1,
+          at: "2025-09-01T12:00:00Z",
+        });
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `SELECT l.line_number, (s.shares ->> l.id::text)::int AS held
+             FROM public.posted_gift_lines AS l
+             CROSS JOIN (SELECT private.accounting_opening_dispute_shares(
+               $1,$2,$3,$4,9999,'{}'::jsonb) AS shares) AS s
+            WHERE l.tenant_id=$1 AND l.posted_gift_id=$3 ORDER BY l.line_number`,
+          [org.tenant, org.entity, gift, OPENING],
+        );
+
+        expect(rows).toEqual([
+          { line_number: 1, held: 4999 },
+          { line_number: 2, held: 5000 },
+        ]);
+      });
+    });
+
     it.each([
       [[6000, 4000], 1000, 5000],
       [[3333, 6667], 101, 777],
@@ -300,10 +335,13 @@ describe.skipIf(!ADMIN_URL)(
         const lines = [
           ...simple(org.fund),
           ...holding(org.fund, 5000, { gift_id: gift }),
+          carried(OWED, org.fund, 2500, { gift_id: gift }),
+          carried(NET_ASSETS, org.fund, -2500),
         ];
 
         await expect(disputesOf(org, simple(org.fund))).resolves.toEqual([
           missing(stage.donation, 5000, org.fund),
+          above(stage.donation, 2500),
         ]);
         await expect(findingsOf(db, org, lines)).resolves.toEqual([]);
         await expect(listed(org, lines)).resolves.toEqual([
@@ -329,11 +367,13 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("asks for nothing when nothing was left of the gift, and still shows it (the gift written off by hand)", async () => {
+    it("asks for no line of the gift when nothing was left of it, and still shows it (the gift written off by hand)", async () => {
       await inTx(db, async () => {
-        const { org, gift } = await disputedGift(7500);
+        const { org, gift, stage } = await disputedGift(7500);
         await changeOfGift(db, gift, "write_off", -10_000, EARLY);
-        await expect(disputesOf(org, [])).resolves.toEqual([]);
+        await expect(disputesOf(org, [])).resolves.toEqual([
+          above(stage.donation, 7500),
+        ]);
         await expect(listed(org, [])).resolves.toMatchObject([
           { gift_id: gift, amount: 7500, beyond: 7500, parts: [] },
         ]);
@@ -647,12 +687,12 @@ describe.skipIf(!ADMIN_URL)(
         return { org, stage };
       };
 
-      it("asks for no line when it held no money before the opening, and waits for the entry of the dispute", async () => {
+      it("asks for no line when it held no money before the opening, and leaves the dispute to the new books", async () => {
         await inTx(db, async () => {
           const { org } = await became(FIRST_MOMENT);
           await expect(disputesOf(org, [])).resolves.toEqual([]);
           await saved(db, org, simple(org.fund), { attested: true });
-          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+          await expect(opening(org)).resolves.toMatchObject(APPLIED);
         });
       });
 
@@ -665,13 +705,14 @@ describe.skipIf(!ADMIN_URL)(
 
           await expect(disputesOf(org, [])).resolves.toEqual([]);
           await saved(db, org, simple(org.fund), { attested: true });
-          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+          await expect(opening(org)).resolves.toMatchObject(APPLIED);
         });
       });
 
       it("finds its messages through their own index, not by reading every message of the account", async () => {
         await inTx(db, async () => {
           const { org } = await became(FIRST_MOMENT);
+          const dayAfter = `${OPENING.slice(0, 8)}02`;
           await role(db, null);
           await db.query(
             `INSERT INTO public.stripe_connect_events
@@ -708,8 +749,8 @@ describe.skipIf(!ADMIN_URL)(
           const [scans = 0, entries = 0] = await read();
 
           const { rows } = await db.query(
-            "SELECT opened_on::text AS day FROM private.accounting_gift_disputes($1, $2, NULL)",
-            [org.tenant, org.entity],
+            "SELECT opened_on::text AS day FROM private.accounting_gift_disputes($1, $2, $3)",
+            [org.tenant, org.entity, dayAfter],
           );
 
           expect(rows).toEqual([{ day: FIRST_MOMENT.slice(0, 10) }]);

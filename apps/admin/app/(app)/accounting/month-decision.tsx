@@ -31,14 +31,16 @@ export interface MonthChoosing {
   onChoose: (treatment: MonthTreatment | null) => void;
 }
 
-function MonthChoice({
-  names,
+export function MonthChoice({
+  label,
+  words = TREATMENT_WORDS,
   decision: { treatments, firstOpenMonth },
   chosen,
   disabled,
   onChoose,
 }: MonthChoosing & {
-  names: EvidenceNames;
+  label: string;
+  words?: typeof TREATMENT_WORDS;
   decision: Pick<MonthDecision<string>, "treatments" | "firstOpenMonth">;
 }) {
   const id = useId();
@@ -48,14 +50,12 @@ function MonthChoice({
     <fieldset disabled={disabled} className="sm:max-w-md">
       <ChoiceField
         id={`${id}-month`}
-        label={`Where do these ${names.many} go in your books?`}
+        label={label}
         choices={[
           { value: LATER, label: "Not chosen yet" },
           ...treatments.map((value) => ({
             value,
-            label: TREATMENT_WORDS[value](
-              firstOpenMonth && month(firstOpenMonth),
-            ),
+            label: words[value](firstOpenMonth && month(firstOpenMonth)),
           })),
         ]}
         value={chosen ?? LATER}
@@ -122,7 +122,11 @@ export function MonthDecided<Reason extends string>({
         </Alert>
       ) : null}
       {asks && mayChoose && decision.treatments.length > 0 ? (
-        <MonthChoice names={names} decision={decision} {...choosing} />
+        <MonthChoice
+          label={`Where do these ${names.many} go in your books?`}
+          decision={decision}
+          {...choosing}
+        />
       ) : null}
       {decision.state === "ready" && anyIncluded ? (
         <WhereTheyGo names={names} review={review} />

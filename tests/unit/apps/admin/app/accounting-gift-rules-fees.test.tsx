@@ -282,7 +282,9 @@ describe("AL-3702: the Fund of the processing fees in the rules for gifts", () =
     expect(
       view.getByText("Payouts to your bank", { selector: "dt" })
         .nextElementSibling?.textContent,
-    ).toContain("A payout adds nothing to income and costs nothing.");
+    ).toContain(
+      "After an instant payout, the next automatic payout takes only what’s available.",
+    );
   });
 
   it("sees another fund with the same purpose and place as a change", async () => {

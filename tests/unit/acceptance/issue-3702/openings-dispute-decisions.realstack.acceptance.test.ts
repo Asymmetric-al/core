@@ -11,12 +11,13 @@ import { OPENING, dayAfter } from "./native-books-answers";
 import {
   CHANGED,
   GIVEN,
+  INCOMPLETE,
   LAST_MOMENT_BEFORE,
   LATER,
   disputed,
   noonFromOpening,
 } from "./openings-disputes-harness";
-import { secondsAt } from "./openings-harness";
+import { saved, secondsAt } from "./openings-harness";
 import {
   BEGAN,
   SECOND_DAY,
@@ -37,6 +38,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const {
       giving,
+      holding,
       opening,
       reports,
       withGift,
@@ -54,7 +56,7 @@ describe.skipIf(!ADMIN_URL)(
         "checks both movements when the withdrawal was later than creation (proof arrived after the decisions %s)",
         async (late) => {
           await inTx(db, async () => {
-            const { org, stage } = await withGift(false);
+            const { org, stage, review } = await withGift(false);
             const gift = { A: org, pi: stage.pi };
             const created = noonFromOpening(-27);
 
@@ -134,6 +136,18 @@ describe.skipIf(!ADMIN_URL)(
             await expect(changesSince(org, after)).resolves.toEqual([
               { changed: false },
             ]);
+            await expect(review()).resolves.toMatchObject({
+              open_disputes: [
+                { amount: 4000, parts: [{ amount: 4000, fund_id: org.fund }] },
+              ],
+            });
+            await expect(opening(org)).resolves.toMatchObject(INCOMPLETE);
+            await saved(
+              db,
+              org,
+              holding(org.fund, 4000, { gift_reference: stage.donation }),
+              { attested: true },
+            );
             expect({ changes, approval: await opening(org) }).toMatchObject({
               changes: [{ changed: true }],
               approval: CHANGED,

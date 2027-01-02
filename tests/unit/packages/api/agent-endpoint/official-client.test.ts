@@ -1,5 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { toJson } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -31,12 +33,53 @@ async function toEndpoint(url: string | URL, init?: RequestInit) {
     : endpoint.GET(request);
 }
 
-async function connect() {
+const LATER = { aLaterField: { deeper: true } };
+
+function withLaterFields(value: Json): Json {
+  const node = z
+    .object({
+      result: z.looseObject({
+        structuredContent: z.record(z.string(), z.json()),
+      }),
+    })
+    .loose()
+    .parse(value);
+
+  const added = (part: Json): Json => {
+    if (Array.isArray(part)) {
+      return part.map(added);
+    }
+
+    const fields = z.record(z.string(), z.json()).safeParse(part);
+
+    return fields.success
+      ? {
+          ...Object.fromEntries(
+            Object.entries(fields.data).map(([name, child]) => [
+              name,
+              added(child),
+            ]),
+          ),
+          ...LATER,
+        }
+      : part;
+  };
+
+  return toJson({
+    ...node,
+    result: {
+      ...node.result,
+      structuredContent: added(node.result.structuredContent),
+    },
+  });
+}
+
+async function connect(fetch: typeof toEndpoint = toEndpoint) {
   const client = new Client({ name: "a-program", version: "1.0.0" });
 
   await client.connect(
     new StreamableHTTPClientTransport(ADDRESS, {
-      fetch: toEndpoint,
+      fetch,
       requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
     }),
   );
@@ -102,6 +145,46 @@ describe("AL-2898: the MCP project's own client", () => {
         arguments: { lastMonth: "2026-02-01" },
       }),
     ).resolves.toMatchObject({ isError: false });
+
+    await client.close();
+  });
+
+  it("with an older list of tools, takes answers that have gained fields", async () => {
+    const client = await connect(async (url, init) => {
+      const response = await toEndpoint(url, init);
+
+      const asked = await new Request(url, init).text();
+
+      return asked.includes('"tools/call"')
+        ? Response.json(withLaterFields(z.json().parse(await response.json())))
+        : response;
+    });
+
+    await client.listTools();
+
+    const figures: unknown = expect.arrayContaining([
+      expect.objectContaining(LATER),
+    ]);
+
+    for (const [name, args, answer] of [
+      [
+        REPORT_TOOL,
+        {},
+        {
+          report: {
+            figures,
+          },
+        },
+      ],
+      [GAPS_TOOL, { lastMonth: "2026-02-01" }, { gaps: LATER }],
+    ] as const) {
+      await expect(
+        client.callTool({ name, arguments: args }),
+      ).resolves.toMatchObject({
+        isError: false,
+        structuredContent: { ...LATER, answer: { ...LATER, ...answer } },
+      });
+    }
 
     await client.close();
   });

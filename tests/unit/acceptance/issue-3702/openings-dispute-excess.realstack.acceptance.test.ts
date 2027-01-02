@@ -17,6 +17,7 @@ import {
   FIRST_MOMENT,
   GIVEN,
   LATER,
+  OWED,
   disputed,
   disputesKit,
   midnightOf,
@@ -24,6 +25,8 @@ import {
   noonFromOpening,
 } from "./openings-disputes-harness";
 import {
+  NET_ASSETS,
+  carried,
   changeOfGift,
   packageAt,
   rowsIn,
@@ -54,7 +57,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
-    const { giving, ready, listed, disputesOf, missing, holding } =
+    const { giving, ready, listed, disputesOf, missing, holding, above } =
       disputesKit(db);
 
     beforeAll(() => db.connect());
@@ -102,7 +105,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const review = async (cents: number) => {
-          const lines = holding(org.fund, cents, { gift_id: gift });
+          const lines = [
+            ...holding(org.fund, cents, { gift_id: gift }),
+            carried(OWED, org.fund, 3000, { gift_id: gift }),
+            carried(NET_ASSETS, org.fund, -3000),
+          ];
 
           const version = await saved(db, org, lines, {
             answers: AHEAD,
@@ -165,6 +172,8 @@ describe.skipIf(!ADMIN_URL)(
           [
             ...holding(org.fund, 6667, { gift_id: gift }),
             ...holding(second, 3333, { gift_id: gift }),
+            carried(OWED, org.fund, 3000, { gift_id: gift }),
+            carried(NET_ASSETS, org.fund, -3000),
           ],
           { answers: AHEAD },
         );
@@ -312,7 +321,10 @@ describe.skipIf(!ADMIN_URL)(
         const review = () => packageAt(db, org, version);
 
         await expect(review()).resolves.toMatchObject({
-          findings: [{ reason: "gift_change_unfinished" }],
+          findings: [
+            { reason: "gift_change_unfinished" },
+            above(stage.donation, 6000),
+          ],
           open_disputes: [
             { amount: 12_000, beyond: 6000, parts: [{ amount: 6000 }] },
           ],
@@ -324,7 +336,7 @@ describe.skipIf(!ADMIN_URL)(
           at: FIRST_MOMENT,
         });
         await expect(review()).resolves.toMatchObject({
-          findings: [],
+          findings: [above(stage.donation, 6000)],
           open_disputes: [
             { amount: 12_000, beyond: 6000, parts: [{ amount: 6000 }] },
           ],
@@ -409,10 +421,12 @@ describe.skipIf(!ADMIN_URL)(
           const { id } = await giving.dispute(org, stage, disputed(8000));
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, 4000, org.fund),
+            above(stage.donation, 4000),
           ]);
           await giving.rows(sql, [stage.stageId]);
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, 4000),
+            above(stage.donation, 4000),
           ]);
 
           const lines = holding(org.fund, 4000, {
@@ -426,7 +440,9 @@ describe.skipIf(!ADMIN_URL)(
               parts: [{ fund_id: null, amount: 4000, carried: 4000 }],
             },
           ]);
-          await expect(disputesOf(org, lines)).resolves.toEqual([]);
+          await expect(disputesOf(org, lines)).resolves.toEqual([
+            above(stage.donation, 4000),
+          ]);
           await giving.dispute(org, stage, {
             ...disputed(8000, "lost"),
             at: LATER,
@@ -502,6 +518,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await expect(disputesOf(org, [])).resolves.toEqual([
           missing(stage.donation, 5000, org.fund),
+          above(stage.donation, 5000),
         ]);
         await giving.dispute(org, stage, {
           ...disputed(7000, "lost"),

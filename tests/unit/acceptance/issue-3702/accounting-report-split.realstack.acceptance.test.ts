@@ -34,8 +34,8 @@ import {
   sampleBook,
 } from "./accounting-reports-book";
 import { callReports } from "./accounting-reports-harness";
+import { CLEARER_DOORWAY_MIGRATION, filesFrom, undoing } from "./books-files";
 import { addDonor, postGift } from "./native-books-harness";
-import { filesFrom, undoing } from "./books-files";
 
 const FILE = "20270357366410_al2898_report_split.sql";
 
@@ -247,6 +247,8 @@ describe.skipIf(!ADMIN_URL)(
           return answers;
         };
 
+        await role(db, null);
+        await db.query(migration(`rollback_${CLEARER_DOORWAY_MIGRATION}`));
         const split = await everyAnswer();
         await role(db, null);
         await db.query(migration(`rollback_${FILE}`));
