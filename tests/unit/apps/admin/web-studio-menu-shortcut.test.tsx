@@ -83,6 +83,7 @@ const guide = {
 type Server = {
   pages: (typeof page)[];
   listed: Promise<undefined> | null;
+  lists: number;
   withdrawn: boolean;
   home: boolean;
   liveHome: boolean;
@@ -95,6 +96,7 @@ type Server = {
 const working: Server = {
   pages: [page],
   listed: null,
+  lists: 0,
   withdrawn: false,
   home: false,
   liveHome: false,
@@ -185,6 +187,7 @@ beforeEach(() => {
     }
 
     if (pathname.endsWith("/api/pages")) {
+      server.lists += 1;
       const docs = server.pages;
       await server.listed;
 
@@ -702,4 +705,77 @@ test("takes the mark away when the page is back and the next save is accepted", 
   await pass(500);
   expect(network.saves).toHaveLength(2);
   expect(marked()).toEqual([]);
+});
+
+test("leaves a link unmarked when a list from before an accepted save arrives after it", async () => {
+  const first = Promise.withResolvers<undefined>();
+  const second = Promise.withResolvers<undefined>();
+  server.pages = [page, guide];
+  server.listed = first.promise;
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.pages = [guide];
+  await saveWithRefusal("items.0.page");
+
+  server.listed = second.promise;
+  first.resolve(undefined);
+  await pass(500);
+  expect(server.lists).toBe(2);
+  expect(marked()).toEqual([]);
+
+  server.pages = [page, guide];
+  server.listed = null;
+  press("Save");
+  await pass(500);
+  expect(network.saves).toHaveLength(2);
+
+  second.resolve(undefined);
+  await pass(500);
+  expect(marked()).toEqual([]);
+});
+
+test("reads the pages again when a save is accepted before their first list arrives", async () => {
+  const first = Promise.withResolvers<undefined>();
+  server.pages = [guide];
+  server.listed = first.promise;
+  await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  server.pages = [page, guide];
+  server.listed = null;
+  fireEvent.change(row(/— Guide$/).getByRole("textbox", { name: "Label" }), {
+    target: { value: "Our guide" },
+  });
+  await pass(100);
+  press("Save");
+  await pass(500);
+  expect(network.saves).toHaveLength(1);
+
+  first.resolve(undefined);
+  await pass(500);
+  expect(marked()).toEqual([]);
+});
+
+test("asks for no more pages once the editor is closed", async () => {
+  const first = Promise.withResolvers<undefined>();
+  server.pages = [page, guide];
+  server.listed = first.promise;
+
+  const editor = await openMenu("", [
+    link("a", "Team", target(PAGE)),
+    link("b", "Guide", target(guide.id)),
+  ]);
+
+  await saveWithRefusal("items.0.page");
+  expect(server.lists).toBe(1);
+
+  await editor.leaveForGood();
+  first.resolve(undefined);
+  await pass(500);
+  expect(server.lists).toBe(1);
 });

@@ -356,22 +356,24 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   )?.[1];
 
   const readPagesAgain = useEffectEvent(async () => {
-    if (pages.isPending) {
+    const first = pages.isPending ? await pages.refetch() : null;
+
+    if (!first?.isPending) {
       await pages.refetch();
     }
-
-    await pages.refetch();
   });
 
   const isPageMissing = links.some((item) =>
     Boolean(item.page && pages.choices?.every((page) => page.id !== item.page)),
   );
 
-  const recheckAfterSave = useEffectEvent((time: string | null) => {
-    if (time && isPageMissing) {
+  const recheckAfterSave = useEffectEvent(() => {
+    if (isPageMissing || pages.isFetching) {
       runDetached(readPagesAgain());
     }
   });
+
+  const checkedSave = useRef(savedAt);
 
   useEffect(() => {
     if (refusedPage) {
@@ -380,7 +382,10 @@ function MenuEditor({ readOnly }: Pick<ArrayFieldClientProps, "readOnly">) {
   }, [refusedPage]);
 
   useEffect(() => {
-    recheckAfterSave(savedAt);
+    if (checkedSave.current !== savedAt) {
+      checkedSave.current = savedAt;
+      recheckAfterSave();
+    }
   }, [savedAt]);
 
   const publication = usePagePublication(

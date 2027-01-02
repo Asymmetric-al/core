@@ -41,7 +41,7 @@ const PAGE_LIMIT = 100;
 type PageChoice = MenuPage & { name: string; address: string | null };
 
 export function useMenuPages(site: string | null) {
-  const { data, isError, isPending, refetch } = useSitePages(site);
+  const { data, isError, isFetching, isPending, refetch } = useSitePages(site);
 
   const choices = useMemo<PageChoice[] | null>(() => {
     if (!data) {
@@ -64,7 +64,7 @@ export function useMenuPages(site: string | null) {
       );
   }, [data]);
 
-  return { choices, isError, isPending, refetch };
+  return { choices, isError, isFetching, isPending, refetch };
 }
 
 type MenuPages = ReturnType<typeof useMenuPages>;
