@@ -683,17 +683,57 @@ describe("Web Studio create requests", () => {
     },
   );
 
-  it("keeps the fact of creation when a correction is definitely refused", async () => {
-    const { answer, submit, creates, loseAll } = editor();
-    await loseAll();
-    answer
-      .mockResolvedValueOnce(success())
-      .mockResolvedValueOnce(new Response(null, { status: 413 }));
-    await submit("Changed");
-    expect(creates.paused("/navigation")).toContain("This was created.");
-    expect(creates.paused("/navigation")).toContain("too large");
-    expect(creates.paused("/navigation")).not.toMatch(/couldn.t confirm/);
-  });
+  it.each([
+    [
+      "text that is too large",
+      () => new Response(null, { status: 413 }),
+      "This is too large to save.",
+    ],
+    [
+      "a marked field",
+      () =>
+        Response.json(
+          { errors: [{ data: { errors: [{ path: "label" }] } }] },
+          { status: 400 },
+        ),
+      "Fix the marked fields and save again.",
+    ],
+    [
+      "a newer version",
+      () =>
+        Response.json(
+          {
+            errors: [
+              {
+                data: {
+                  code: "stale_document",
+                  collection: "navigation",
+                  id,
+                  loadedAt: updatedAt,
+                  savedAt: "2026-12-28T01:05:00.000Z",
+                },
+              },
+            ],
+          },
+          { status: 409 },
+        ),
+      "It was changed somewhere else since then. Copy anything you want to keep, then open it from the list.",
+    ],
+  ])(
+    "names the creation and the reason when a correction is refused for %s",
+    async (_name, refusal, reason) => {
+      const { answer, submit, creates, loseAll } = editor();
+      await loseAll();
+      answer.mockResolvedValueOnce(success()).mockResolvedValueOnce(refusal());
+      await submit("Changed");
+      const shown = creates.paused("/navigation");
+      expect(shown).toContain(
+        "This was created. Your latest changes are not saved.",
+      );
+      expect(shown).toContain(reason);
+      expect(shown).not.toMatch(/couldn.t confirm/);
+    },
+  );
 
   it("keeps a JSON create through sign-in without showing a connection failure", async () => {
     const { creates, submit, calls, answer } = editor();

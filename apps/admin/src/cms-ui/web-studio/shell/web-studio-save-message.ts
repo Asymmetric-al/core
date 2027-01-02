@@ -195,7 +195,9 @@ export function saveAdvice(problem: SaveProblem) {
   }
 
   if (created) {
-    return `${prefix}${REASON[reason]}`;
+    return reason === "stale"
+      ? `${prefix}It was changed somewhere else since then. Copy anything you want to keep, then open it from the list.`
+      : `${prefix}${REASON[reason]}`;
   }
 
   if (reason === "fields") {

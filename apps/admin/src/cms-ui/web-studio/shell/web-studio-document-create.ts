@@ -14,9 +14,14 @@ import { useOpenEditor } from "./web-studio-open-editors";
 import { rememberEditorFocus } from "./web-studio-open-created";
 import { saveAdvice } from "./web-studio-save-message";
 import type { SaveProblem } from "./web-studio-save-message";
-import { settlesRepeatedSave, saveStopReason } from "./web-studio-save-status";
+import {
+  fieldRefusalSchema,
+  saveStopReason,
+  settlesRepeatedSave,
+} from "./web-studio-save-status";
 import { content } from "./web-studio-save-request";
 import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
+import { staleDocumentAnswer } from "../../../cms/stale-document";
 import {
   commandFor,
   confirm,
@@ -85,6 +90,18 @@ async function definiteRefusal(path: string, response: Response) {
       isJsonBodyRecord(body) &&
       (body.code === "website_unavailable" || response.status === 422))
   );
+}
+
+async function correctionStopReason(response: Response) {
+  const { body } = await readJsonBody(response.clone());
+
+  if (response.status === 400 && fieldRefusalSchema.safeParse(body).success) {
+    return "fields";
+  }
+
+  return response.status === 409 && staleDocumentAnswer.parse(body)
+    ? "stale"
+    : saveStopReason(response.status);
 }
 
 function keepsForm(form: Form) {
@@ -215,7 +232,9 @@ export function createRequests() {
             action: "save",
             created: true,
             atRisk: true,
-            reason: isWebStudioRefusal(gate) ? gate : reason,
+            reason: isWebStudioRefusal(gate)
+              ? gate
+              : await correctionStopReason(response),
             unconfirmed: false,
           };
 
