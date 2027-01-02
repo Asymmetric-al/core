@@ -2599,6 +2599,34 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       );
     });
 
+    it("reads a person once, however often the import changed them", async () => {
+      const changes = 400;
+
+      const rowsRead = async () => {
+        const { rows } = await db.query(
+          `select (seq_tup_read + idx_tup_fetch)::int as n
+             from pg_stat_xact_user_tables where relid = $1::regclass`,
+          [EFFECTS],
+        );
+
+        return z.object({ n: z.number() }).parse(rows[0]).n;
+      };
+
+      await seed(
+        Array.from({ length: changes }, (_, index) => ({
+          row: index + 2,
+          effects: [wrote(ANA, "last_name")],
+        })),
+      );
+      const { request_id: request } = await prepare.started(revision);
+      const held = await prepare.claim(request);
+      const before = await rowsRead();
+      const { units } = await prepare.unitsOf(held);
+
+      expect(units).toMatchObject([{ record_id: ANA, covered: changes }]);
+      expect((await rowsRead()) - before).toBeLessThan(changes * 6);
+    });
+
     it("takes a list with one fitting code for each correction, in its order", async () => {
       await seed([
         {

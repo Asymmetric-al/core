@@ -208,10 +208,8 @@ AS $function$
        WHERE e.tenant_id = p_attempt.tenant_id AND e.environment = p_attempt.environment
          AND e.import_id = p_attempt.import_id
          AND e.record_id BETWEEN (m.line ->> 'record_id')::uuid AND (m.line ->> 'record_id')::uuid
-         AND tenant_guard.reversal_target(e.kind, e.field_key, e.item_id, e.parent_id) COLLATE "C" = 'person'
          AND e.kind IN ('person_created', 'person_unarchived') AND e.write_order <= p_attempt.through_write
-       ORDER BY e.record_id, tenant_guard.reversal_target(e.kind, e.field_key, e.item_id, e.parent_id) COLLATE "C",
-                e.write_order DESC
+       ORDER BY e.record_id, e.write_order DESC
        LIMIT 1) AS e ON true
     LEFT JOIN LATERAL (
       SELECT i.item_no

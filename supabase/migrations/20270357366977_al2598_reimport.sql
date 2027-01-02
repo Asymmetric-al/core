@@ -58,10 +58,12 @@ CREATE INDEX IF NOT EXISTS imports_migration_staged_rows_record_idx
   ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, record_id)
   WHERE record_id IS NOT NULL;
 
--- The rows that restrict somebody, by the first row that stands for the person. Few rows do. A row without the
--- list in its content was planned before the list existed.
+-- The rows that restrict somebody, by the first row that stands for the person. Often few rows do, but it can be all of them. A
+-- row without the list in its content was planned before the list existed. CASE and not coalesce: the row rules of the table keep
+-- coalesce out of an index condition, and then each person reads every row in this index.
 CREATE INDEX IF NOT EXISTS imports_migration_staged_rows_person_restrictions_idx
-  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, (coalesce(person_row, row_number)))
+  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision,
+    (CASE WHEN person_row IS NULL THEN row_number ELSE person_row END))
   WHERE (content -> 'restrictions') IS DISTINCT FROM '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS imports_migration_staged_rows_person_idx
@@ -468,10 +470,10 @@ AS $function$
             AND s.environment = p_import.environment
             AND s.import_id = p_import.id
             AND s.plan_revision = p_import.plan_revision
-            AND coalesce(s.person_row, s.row_number) BETWEEN p.person AND p.person
+            AND CASE WHEN s.person_row IS NULL THEN s.row_number ELSE s.person_row END BETWEEN p.person AND p.person
             AND (s.content -> 'restrictions') IS DISTINCT FROM '[]'::jsonb
             AND s.planned IN ('new', 'fill_in', 'no_change', 'kept')
-          ORDER BY coalesce(s.person_row, s.row_number) OFFSET 0) AS r
+          ORDER BY CASE WHEN s.person_row IS NULL THEN s.row_number ELSE s.person_row END OFFSET 0) AS r
       CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(r.asks) AS w (field_key)) AS a
    CROSS JOIN LATERAL ROWS FROM (pg_catalog.unnest(p.rows), pg_catalog.unnest(p.records)) AS r (row_number, record_id)
    CROSS JOIN LATERAL (SELECT CASE WHEN r.record_id IS NULL THEN a.of_all ELSE a.of_others END) AS f (fields)

@@ -56,6 +56,7 @@ const REPLACED = [
 ];
 
 const CHANGED = { data: { outcome: "changed_elsewhere" } };
+const ROWS = T("staged_rows");
 
 const WRONG_DECISIONS: readonly (readonly [string, JsonObject])[] = [
   ["the rows themselves", { p_rows: [2, 3] }],
@@ -193,7 +194,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const rowsOf = async (importId: string) =>
-        (await recordOf(db, T("staged_rows"), "t.import_id = $1", [importId]))
+        (await recordOf(db, ROWS, "t.import_id = $1", [importId]))
           .map((row) => [
             z.number().parse(row.row_number),
             row.planned,
@@ -442,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
         saved(await file.decideOne(id, 5, "add_as_new"));
 
         const peopleIn = async () =>
-          (await recordOf(db, T("staged_rows"), "t.import_id = $1", [id]))
+          (await recordOf(db, ROWS, "t.import_id = $1", [id]))
             .map((row) => [z.number().parse(row.row_number), row.person_row])
             .toSorted(([one], [other]) => Number(one) - Number(other));
 
@@ -466,7 +467,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("select tenant_guard.enter($1)", [world.A]);
             await expect(
               db.query(
-                `update ${T("staged_rows")} set person_row = $3 where import_id = $1 and row_number = $2`,
+                `update ${ROWS} set person_row = $3 where import_id = $1 and row_number = $2`,
                 [id, row, person],
               ),
               `row ${row} by ${role}`,
@@ -846,6 +847,75 @@ describe.skipIf(!ADMIN_URL)(
         await expect(askRows([2])).resolves.toEqual([
           { row: 2, restrictions: both },
         ]);
+      });
+
+      it("reads only the rows of whom it is asked about, however many others the file restricts", async () => {
+        const world = await makeWorld();
+        const { file } = await importsAgain(world);
+        const { assignmentId, userId } = world.assignmentOf(world.A);
+
+        const { id } = await file.plan([
+          { first_name: "Nora", donor: "N-77", no_contact: "yes" },
+        ]);
+
+        const asked = Array.from({ length: 100 }, (_, index) => index + 2);
+
+        const rowsRead = async () => {
+          const { rows } = await db.query(
+            `select (seq_tup_read + idx_tup_fetch)::int as n
+               from pg_stat_xact_user_tables where relid = $1::regclass`,
+            [ROWS],
+          );
+
+          return z.object({ n: z.number() }).parse(rows[0]).n;
+        };
+
+        const cost = async () => {
+          const before = await rowsRead();
+
+          const { data } = z
+            .object({ data: z.object({ rows: z.array(z.json()) }) })
+            .parse(
+              await service("read_import_people_restrictions", {
+                p_membership_id: assignmentId,
+                p_actor_user_id: userId,
+                p_import_id: id,
+                p_plan_revision: 1,
+                p_people: [],
+                p_row_numbers: asked,
+              })(db),
+            );
+
+          return {
+            answers: data.rows.length,
+            read: (await rowsRead()) - before,
+          };
+        };
+
+        await db.query("begin");
+
+        try {
+          await db.query(
+            `insert into ${ROWS}
+             select copied.*
+               from ${ROWS} s
+              cross join generate_series(1, 400) n
+              cross join lateral jsonb_populate_record(s, jsonb_build_object(
+                      'row_number', s.row_number + n, 'position', s.position + n,
+                      'content', s.content || jsonb_build_object('ordinal', s.row_number + n))) as copied
+              where s.import_id = $1`,
+            [id],
+          );
+          const unknown = await cost();
+          await db.query(`analyze ${ROWS}`);
+          const known = await cost();
+
+          expect([unknown.answers, known.answers]).toEqual([100, 100]);
+          expect(unknown.read).toBeLessThan(500);
+          expect(known.read).toBeLessThan(500);
+        } finally {
+          await db.query("rollback");
+        }
       });
 
       it("takes up to 1000 people and 1000 rows at once", async () => {

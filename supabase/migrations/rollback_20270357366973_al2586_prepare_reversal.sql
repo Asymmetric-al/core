@@ -78,6 +78,7 @@ DROP FUNCTION private.analyze_import_effects_once();
 DROP INDEX public.imports_migration_import_effects_household_idx;
 DROP INDEX public.imports_migration_import_effects_members_idx;
 DROP INDEX public.imports_migration_import_effects_order_idx;
+DROP INDEX public.imports_migration_import_effects_person_idx;
 DROP INDEX public.imports_migration_import_effects_target_idx;
 DROP FUNCTION tenant_guard.reversal_target(text, text, uuid, uuid);
 

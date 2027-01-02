@@ -42,6 +42,11 @@ GRANT EXECUTE ON FUNCTION tenant_guard.reversal_target(text, text, uuid, uuid) T
 CREATE INDEX imports_migration_import_effects_target_idx
   ON public.imports_migration_import_effects (tenant_id, environment, import_id, record_id,
     (tenant_guard.reversal_target(kind, field_key, item_id, parent_id)) COLLATE "C", write_order DESC);
+-- Whether the import added or restored a person. The index above only gives an order: the row rules of the table keep a function
+-- out of an index condition, so a search for one target with it reads everything the import wrote on that person.
+CREATE INDEX imports_migration_import_effects_person_idx
+  ON public.imports_migration_import_effects (tenant_id, environment, import_id, record_id, write_order DESC)
+  WHERE kind IN ('person_created', 'person_unarchived');
 CREATE INDEX imports_migration_import_effects_order_idx
   ON public.imports_migration_import_effects (tenant_id, environment, import_id, write_order);
 CREATE INDEX imports_migration_import_effects_members_idx
@@ -928,9 +933,8 @@ BEGIN
                  SELECT FROM public.imports_migration_import_effects AS c
                   WHERE c.tenant_id = p_attempt.tenant_id AND c.environment = p_attempt.environment
                     AND c.import_id = p_attempt.import_id AND c.record_id BETWEEN e.record_id AND e.record_id
-                    AND tenant_guard.reversal_target(c.kind, c.field_key, c.item_id, c.parent_id) COLLATE "C" = 'person'
                     AND c.kind = 'person_created' AND c.write_order <= p_attempt.through_write
-                  ORDER BY c.record_id
+                  ORDER BY c.record_id, c.write_order DESC
                  OFFSET 0))
            ORDER BY e.record_id, target_key
            LIMIT p_size + 1) AS u) AS k;
