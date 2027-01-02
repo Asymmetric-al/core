@@ -8,6 +8,7 @@ import {
   keepTurnHere,
   loadedSaveKey,
   namesTheTab,
+  readTurnsHere,
 } from "../../../shell/web-studio-loaded-save";
 import { runWithin } from "../../../shell/web-studio-save-request";
 
@@ -42,6 +43,12 @@ async function release(key: string, holder: Holder): Promise<void> {
   }
 }
 
+export function releaseOwnLocks(holder: Holder): void {
+  for (const key of readTurnsHere()) {
+    runDetached(release(key, holder));
+  }
+}
+
 export function useDocumentLockRelease({
   collection,
   documentId,
@@ -64,7 +71,7 @@ export function useDocumentLockRelease({
     if (key && isEdited) {
       keepTurnHere(key);
     }
-  }, [isEdited, key]);
+  });
 
   useEffect(() => {
     const giveBackOnUnload = (event: PageTransitionEvent) => {

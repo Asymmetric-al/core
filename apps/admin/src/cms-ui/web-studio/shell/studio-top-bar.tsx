@@ -41,6 +41,7 @@ import type { AuthenticatedUser } from "payload";
 import { formatAdminURL } from "payload/shared";
 
 import { WEB_STUDIO_COLLECTIONS } from "../collections/config";
+import { releaseOwnLocks } from "../collections/shared/document-workspace/use-document-lock-release";
 import { Link } from "../routing";
 import { MissionControlLink } from "./mission-control-link";
 import { clearPayloadClipboard } from "./payload-clipboard";
@@ -204,6 +205,10 @@ function StudioUserMenu() {
               person signed in (coordinator's ruling on the joined release). */}
           <DropdownMenuItem
             onClick={() => {
+              if (user) {
+                releaseOwnLocks(user.id);
+              }
+
               clearPayloadClipboard();
               signOutClientSession().catch(globalThis.reportError);
             }}

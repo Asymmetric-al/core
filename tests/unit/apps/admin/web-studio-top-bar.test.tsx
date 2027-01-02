@@ -12,6 +12,11 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
+import {
+  keepTurnHere,
+  loadedSaveKey,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save";
+import { never } from "./web-studio-deletion";
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The account menu reads Payload user and route configuration outside its admin provider while Core handles the actual sign-out.
 vi.mock(
@@ -20,7 +25,7 @@ vi.mock(
     ...(await importOriginal<
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
-    useAuth: () => ({ user: { email: "editor@example.org" } }),
+    useAuth: () => ({ user: { id: "editor-1", email: "editor@example.org" } }),
     Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
       <a href={href} {...props}>
         {children}
@@ -134,12 +139,10 @@ test("names the organization Web Studio works in in the bar itself, and leads ba
 // ruling on the joined release). Web Studio's "Log out" is Mission
 // Control's own sign-out: the server ends the session, and the login page
 // loads as a new document.
-test("logs out through Mission Control's sign-out, not Payload's logout page", async () => {
+async function openAccountMenu() {
   render(<StudioTopBar sectionLabel="Pages" />);
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
   const logOut = await screen.findByRole("menuitem", { name: "Log out" });
-  expect(logOut.getAttribute("href")).toBeNull();
-  expect(logOut.closest("a")).toBeNull();
   const assign = vi.fn();
   vi.stubGlobal("location", {
     protocol: document.location.protocol,
@@ -149,6 +152,14 @@ test("logs out through Mission Control's sign-out, not Payload's logout page", a
     pathname: document.location.pathname,
     assign,
   });
+
+  return { assign, logOut };
+}
+
+test("logs out through Mission Control's sign-out, not Payload's logout page", async () => {
+  const { assign, logOut } = await openAccountMenu();
+  expect(logOut.getAttribute("href")).toBeNull();
+  expect(logOut.closest("a")).toBeNull();
 
   const request = vi.fn(async (path: string, init: RequestInit) => {
     if (path !== "/api/auth/signout" || init.method !== "POST") {
@@ -170,4 +181,32 @@ test("logs out through Mission Control's sign-out, not Payload's logout page", a
     expect.objectContaining({ method: "POST" }),
   );
   expect(request).toHaveBeenCalledBefore(assign);
+});
+
+test("gives back what I was editing before it logs out, and waits for no answer", async () => {
+  keepTurnHere(loadedSaveKey("pages", "about-us"));
+  const { assign, logOut } = await openAccountMenu();
+
+  const request = vi.fn((_path: string, init: RequestInit) =>
+    init.method === "DELETE"
+      ? never()
+      : Promise.resolve(Response.json({ ok: true })),
+  );
+
+  vi.stubGlobal("fetch", request);
+  fireEvent.click(logOut);
+  await waitFor(() => expect(assign).toHaveBeenCalledOnce());
+
+  const ownLock = new URLSearchParams({
+    "where[document.relationTo][equals]": "pages",
+    "where[document.value][equals]": "about-us",
+    "where[user.value][equals]": "editor-1",
+  });
+
+  expect(
+    request.mock.calls.map(([path, { method }]) => `${method} ${path}`),
+  ).toEqual([
+    `DELETE /web-studio/api/payload-locked-documents?${ownLock}`,
+    "POST /api/auth/signout",
+  ]);
 });

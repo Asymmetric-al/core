@@ -3,6 +3,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
+import { releaseOwnLocks } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-lock-release";
 import {
   EDITING_PATH,
   LOCK_GENERATION_HEADER,
@@ -715,6 +716,25 @@ describe("taking over", () => {
       window.history.replaceState(null, "", "/web-studio/collections/pages");
       await editor.leaveForGood();
       expect(editing.holder(collection, DOC)).toEqual(ME);
+    },
+  );
+
+  it.each(KINDS)(
+    "gives the %s back when I leave long after a log-out that failed",
+    async (collection) => {
+      const editor = await openDocument(collection);
+      type(KIND[collection].text, "My words");
+      await pass(1500);
+      releaseOwnLocks(ME.id);
+      await pass(500);
+      expect(editing.holder(collection, DOC)).toBeUndefined();
+
+      type(KIND[collection].text, "My words again");
+      await pass(1500);
+      expect(editing.holder(collection, DOC)).toEqual(ME);
+      window.history.replaceState(null, "", "/web-studio/collections/pages");
+      await editor.leaveForGood();
+      expect(editing.holder(collection, DOC)).toBeUndefined();
     },
   );
 
