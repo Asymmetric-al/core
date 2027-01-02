@@ -31,3 +31,5 @@ The guard gets no direct right on gifts, payments or reimbursements. `private.fi
 Only a zero opening is available. An organization with earlier balances cannot use this path. The source package, private files, staged import and identity protections required by ADR-0106 must be in place before Finance can bring in those balances.
 
 The setup reader checks the recorder’s linked logins through `private.person_logins`. A protected party in this tenant takes precedence over the staff profile name.
+
+The digests touched by `review_field_account_opening`, `save_field_account_opening` and `read_field_account_openings` (`reviewedSha256`, `manifest_sha256`, `factsSha256` and `reimbursementsSha256`) cover the zero opening positions, aggregate counts of left-out facts by reason (never a worker’s fund ID, per `20270357366977`), and carried-forward reimbursements. A manifest digest is computed only when no unresolved gift to a linked or worker fund exists before the first day. Only a holder of `field_accounts.prepare_opening` gets `reviewedSha256` or `manifest_sha256`, and receives the same accounts and left-out counts in plain form.
