@@ -722,14 +722,11 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         ]);
         expect(takes).toHaveLength(third ? 3 : 2);
         await releaseRefunds(db, org);
-        await expect(bookedFor(db, other.gift)).resolves.toMatchObject([
-          {
-            event: "refund",
-            lines: expect.arrayContaining([
-              ["processor_clearing", water, 700, expect.anything()],
-            ]),
-          },
-        ]);
+        const entries = await bookedFor(db, other.gift);
+        expect(entries.map(({ event }) => event)).toStrictEqual(["refund"]);
+        expect(
+          entries[0]?.lines.map((line) => line.slice(0, 3)),
+        ).toContainEqual(["processor_clearing", water, 700]);
         await settledMoney(db, org, takingMoneyBack(id));
         await releaseAll(db, org);
         await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
