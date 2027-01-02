@@ -214,7 +214,11 @@ select string_agg(concat_ws(' ', f, pg_get_userbyid(proowner), prosecdef, coales
 function bareTargets(src: string, args: string[]): string[] {
   const body = src
     .replaceAll(/--[^\n]*/g, "")
-    .replaceAll(/'(?:[^']|'')*'/g, "''");
+    .replaceAll(/'(?:[^']|'')*'/g, "''")
+    .replaceAll(
+      /\brows\s+from\s*\(\s*((?:[\w.]+\([^()]*\)\s*,\s*)*[\w.]+\([^()]*\))\s*\)/gi,
+      (_, calls: string) => calls.replaceAll(/\)\s*,\s*/g, ") join "),
+    );
 
   const decl = /\bdeclare\b([\s\S]*?)\bbegin\b/i.exec(body)?.[1] ?? "";
   const ok = new Set([..."set skip nowait strict of only".split(" "), ...args]);
@@ -242,6 +246,24 @@ function bareTargets(src: string, args: string[]): string[] {
     return !t.includes(".") && !ok.has(t.toLowerCase()) ? [t] : [];
   });
 }
+
+test("14: ROWS FROM has qualified functions while a table named rows still needs a schema", () => {
+  expect(
+    bareTargets(
+      "select * from rows cross join lateral rows from (pg_catalog.unnest(a.ids), pg_catalog.unnest(a.names)) as r(id,name)",
+      [],
+    ),
+  ).toEqual(["rows"]);
+  expect(bareTargets("select * from rows from (unnest(a.ids))", [])).toEqual([
+    "unnest",
+  ]);
+  expect(
+    bareTargets(
+      "select * from rows from (pg_catalog.unnest(a.ids), unnest(a.names))",
+      [],
+    ),
+  ).toEqual(["unnest"]);
+});
 
 test("14: a recursive query can reference its own result but still needs qualified tables", () => {
   expect(

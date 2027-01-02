@@ -7,7 +7,7 @@ import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { canReplace } from "./column-modes";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
-import { whyNotWritten } from "./field-rights";
+import { whyNotWritten, whyUnfinished } from "./field-rights";
 import { protectionAmong } from "./hold-rule";
 import type { ProtectionOwners } from "./hold-rule";
 import { openCleanFile } from "./import-files";
@@ -33,6 +33,7 @@ import type {
   ImportedPerson,
   ImportOwners,
   ImportWrite,
+  PeopleField,
 } from "./import-owners";
 import { LIVE_IMPORT_SOURCES, openSource } from "./import-sources";
 import type { ImportSources } from "./import-sources";
@@ -40,9 +41,10 @@ import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
 import { planRefusal } from "./plan-currency";
 import { lookUpRows } from "./row-look-up";
-import { fillInRow, finishAddedRow } from "./row-writer";
+import { fillInRow, finishAddedRow, isResult, isWritten } from "./row-writer";
 import type { FillInOwners, WrittenRow } from "./row-writer";
 import {
+  sharedAddressOf,
   matchedIdentities,
   ownPortWrites,
   personIdentity,
@@ -53,7 +55,7 @@ import {
 import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
 import { createTelemetry, identifier, signalImportFailure } from "./telemetry";
-import type { SafeFacts, TelemetryPorts } from "./telemetry";
+import type { Identifier, SafeFacts, TelemetryPorts } from "./telemetry";
 import {
   createWriteGate,
   leftOutOnAdd,
@@ -103,6 +105,8 @@ const NOTHING_KNOWN: KnownWrites = new Map();
 type OpenSource = ReturnType<typeof openSource>;
 
 interface RowToWrite {
+  readonly sharedAddress: ImportedPerson["sharedAddress"];
+  readonly repeats: { row: number; came_in: boolean } | null | undefined;
   readonly row: ChunkRow;
   readonly source: OpenSource | undefined;
   readonly sourceId: string | undefined;
@@ -137,10 +141,16 @@ const personAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("authority_lost") }),
 ]);
 
-const mayBeWritten = (
-  { lost_fields: lost }: ImportChunkRows,
+const mayHaveSaved = (
+  { lost_fields: lost, resuming = false }: ImportChunkRows,
   { row, isProtected }: RowToWrite,
-) => !isProtected && row.withheld.some((field) => lost.includes(field));
+) =>
+  isProtected
+    ? resuming && row.planned !== "new"
+    : [
+        ...row.withheld,
+        ...(row.planned === "new" ? [] : row.withheld_changes),
+      ].some((field) => lost.includes(field));
 
 const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
   ({
@@ -221,6 +231,94 @@ function progressOf({
   };
 }
 
+export const bindingOf = async (
+  importId: Identifier,
+  { tenantId, personId: actorId }: AccessSubject,
+  source: OpenSource | undefined,
+  sourceId: string,
+) => {
+  const prepared = await source?.prepare(
+    { tenantId, actorId, runId: importId },
+    sourceId,
+  );
+
+  if (prepared?.outcome !== "prepared") {
+    throw new Error("unexpected_failure");
+  }
+
+  return prepared.binding;
+};
+
+export function reviewedChanges({
+  rows,
+  use,
+  clears_confirmed: confirmed,
+}: ImportChunkRows) {
+  const chosen = new Set(use.replace);
+  const cleared = new Set(use.clear);
+  const clearing = new Set<string>();
+
+  for (const row of rows) {
+    if (row.planned === "new") {
+      continue;
+    }
+
+    for (const change of row.changes) {
+      if (change.kept || (!change.replaces && !change.clears)) {
+        continue;
+      }
+
+      const { field, clears } = change;
+      const values = row.effects.filter((effect) => effect.field === field);
+
+      const isAsAsked = clears
+        ? cleared.has(field) &&
+          !change.replaces &&
+          (confirmed[field]?.values ?? 0) > 0 &&
+          values.length === 0
+        : chosen.has(field) &&
+          values.length === 1 &&
+          Boolean(values[0]?.value.trim());
+
+      if (
+        !isAsAsked ||
+        row.withheld.includes(field) ||
+        row.changes.filter((item) => item.field === field).length !== 1
+      ) {
+        return null;
+      }
+
+      if (clears) {
+        clearing.add(field);
+      }
+    }
+  }
+
+  return { chosen, cleared, clearing };
+}
+
+export function validReplacements(
+  use: ImportChunkRows["use"],
+  fields: readonly PeopleField[],
+  chosen: ReadonlySet<string>,
+) {
+  for (const key of chosen) {
+    const field = fields.find((entry) => entry.key === key);
+    const planned = use.fields.find((entry) => entry.key === key);
+
+    if (
+      !field ||
+      !canReplace(field) ||
+      field.kind !== planned?.kind ||
+      planned.partOf !== undefined
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export function createPeopleImportJob({
   owners = LIVE_IMPORT_OWNERS,
   sources = LIVE_IMPORT_SOURCES,
@@ -242,29 +340,11 @@ export function createPeopleImportJob({
 
   const reports = createTelemetry(telemetry);
 
-  const bindingOf = async (
-    { importId }: ReturnType<typeof factsOf>,
-    { tenantId, personId: actorId }: AccessSubject,
-    source: OpenSource | undefined,
-    sourceId: string,
-  ) => {
-    const prepared = await source?.prepare(
-      { tenantId, actorId, runId: importId },
-      sourceId,
-    );
-
-    if (prepared?.outcome !== "prepared") {
-      throw new Error("unexpected_failure");
-    }
-
-    return prepared.binding;
-  };
-
   const addPerson = async (
     ports: NonNullable<typeof owners>,
     chunk: ImportChunkRows,
     row: ChunkRow,
-    write: ImportWrite,
+    write: ImportWrite & Pick<ImportedPerson, "sharedAddress">,
     known: KnownWrites,
     person: () => Promise<Pick<ImportedPerson, "binding" | "separateFrom">>,
   ): Promise<WrittenRow> => {
@@ -273,8 +353,16 @@ export function createPeopleImportJob({
     const identity = personIdentity(origin.importId, ordinal);
     const question = { actingPerson, importId: origin.importId };
 
-    const finish = async (added: Parameters<typeof finishAddedRow>[5]) =>
-      await finishAddedRow(
+    const finish = async (added: Parameters<typeof finishAddedRow>[5]) => {
+      if (
+        write.sharedAddress &&
+        write.sharedAddress.keeps ===
+          (added.leftOut?.includes("email") === true)
+      ) {
+        throw new Error("unexpected_failure");
+      }
+
+      return await finishAddedRow(
         ports,
         createWriteGate(ports, question, known, false),
         write,
@@ -282,6 +370,7 @@ export function createPeopleImportJob({
         row,
         added,
       );
+    };
 
     const earlier = known.get(identity);
 
@@ -371,6 +460,9 @@ export function createPeopleImportJob({
         const question = { actingPerson, importId };
 
         const write = {
+          ...(writing.sharedAddress && {
+            sharedAddress: writing.sharedAddress,
+          }),
           fence: {
             dispatchRequestId: work.dispatchRequestId,
             fencingToken: work.fencingToken,
@@ -383,7 +475,7 @@ export function createPeopleImportJob({
 
         const reviewed = reviewedReplacements(chunk, row, identity);
 
-        const known = mayBeWritten(chunk, writing)
+        const known = mayHaveSaved(chunk, writing)
           ? await writtenAmong(
               owners,
               question,
@@ -397,8 +489,17 @@ export function createPeopleImportJob({
             )
           : NOTHING_KNOWN;
 
+        const changed = [...known.values()].some(({ did }) =>
+          did.some((result) => isResult(result) && isWritten(result)),
+        );
+
+        const afterProtection =
+          changed && row.planned !== "new"
+            ? whyUnfinished(chunk, row, known, identity)
+            : "changed_since_check";
+
         const reasonCode = isProtected
-          ? "changed_since_check"
+          ? afterProtection
           : whyNotWritten(chunk, row, known, identity);
 
         if (reasonCode !== undefined) {
@@ -406,7 +507,12 @@ export function createPeopleImportJob({
             outcome:
               row.planned === "new"
                 ? { row: ordinal, reasonCode }
-                : { row: ordinal, matched: "not_filled_in", reasonCode },
+                : {
+                    row: ordinal,
+                    matched: "not_filled_in",
+                    changed,
+                    reasonCode,
+                  },
             isLost: false,
           };
         }
@@ -415,7 +521,7 @@ export function createPeopleImportJob({
           binding:
             sourceId === undefined
               ? undefined
-              : await bindingOf(facts, actingPerson, source, sourceId),
+              : await bindingOf(facts.importId, actingPerson, source, sourceId),
           separateFrom,
         });
 
@@ -452,10 +558,12 @@ export function createPeopleImportJob({
           : {
               row,
               matched: "not_filled_in",
+              changed: false,
               reasonCode: "changed_since_check",
             },
     );
 
+    const cameIn = new Set<number>();
     const renewAfter = (work.leaseSeconds * 1000) / 2;
     let renewedAt = Date.now();
 
@@ -464,6 +572,21 @@ export function createPeopleImportJob({
         if (Date.now() - renewedAt >= renewAfter) {
           await work.renew();
           renewedAt = Date.now();
+        }
+
+        const repeat = row.repeats;
+
+        if (
+          row.row.planned === "new" &&
+          repeat &&
+          (repeat.came_in || cameIn.has(repeat.row))
+        ) {
+          outcomes.push({
+            row: row.row.ordinal,
+            reasonCode: "same_person_in_file",
+          });
+          cameIn.add(row.row.ordinal);
+          continue;
         }
 
         const { outcome, isLost, locked } = await addRow(
@@ -518,6 +641,16 @@ export function createPeopleImportJob({
           outcomes.push(prior.outcomes[0] ?? outcome);
         } else {
           outcomes.push(outcome);
+        }
+
+        const saved = outcomes.at(-1);
+
+        if (saved && "addedRecordId" in saved) {
+          cameIn.add(saved.row);
+
+          if (repeat) {
+            cameIn.add(repeat.row);
+          }
         }
       }
     } catch (error) {
@@ -636,45 +769,32 @@ export function createPeopleImportJob({
     );
   };
 
-  const checkReplacements = async (
+  const checkValueChanges = async (
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
-    { rows, use }: ImportChunkRows,
+    chunk: ImportChunkRows,
   ) => {
-    const chosen = new Set(use.replace);
+    const changes = reviewedChanges(chunk);
 
-    for (const row of rows) {
-      if (row.planned === "new") {
-        continue;
-      }
-
-      for (const change of row.changes) {
-        if (change.kept || !change.replaces) {
-          continue;
-        }
-
-        const { field } = change;
-        const values = row.effects.filter((effect) => effect.field === field);
-
-        if (
-          !chosen.has(field) ||
-          row.withheld.includes(field) ||
-          row.changes.filter((item) => item.field === field).length !== 1 ||
-          values.length !== 1 ||
-          !values[0]?.value.trim()
-        ) {
-          throw new NonRetriableError("job_request_refused");
-        }
-      }
+    if (!changes) {
+      throw new NonRetriableError("job_request_refused");
     }
 
-    if (chosen.size === 0) {
+    const { chosen, cleared, clearing } = changes;
+
+    if (chosen.size === 0 && cleared.size === 0) {
       return "intact";
     }
 
     const { authority } = await carrier.checkAuthority(facts.tenantId, {
       actingPerson,
-      needs: [{ key: "imports.run" }, { key: "imports.replace_values" }],
+      needs: [
+        { key: "imports.run" },
+        ...(chosen.size > 0
+          ? [{ key: "imports.replace_values" } as const]
+          : []),
+        ...(cleared.size > 0 ? [{ key: "imports.clear_values" } as const] : []),
+      ],
     });
 
     if (authority === "unknown") {
@@ -691,16 +811,14 @@ export function createPeopleImportJob({
       telemetry,
     );
 
-    for (const key of chosen) {
-      const field = fields.find((entry) => entry.key === key);
-      const planned = use.fields.find((entry) => entry.key === key);
+    if (!validReplacements(chunk.use, fields, chosen)) {
+      throw new NonRetriableError("job_request_refused");
+    }
 
-      if (
-        !field ||
-        !canReplace(field) ||
-        field.kind !== planned?.kind ||
-        planned.partOf !== undefined
-      ) {
+    for (const key of clearing) {
+      const field = fields.find((entry) => entry.key === key);
+
+      if (!field || !canReplace(field) || field.required) {
         throw new NonRetriableError("job_request_refused");
       }
     }
@@ -753,6 +871,8 @@ export function createPeopleImportJob({
         source,
         sourceId: its.source_id ?? undefined,
         chosen: its.chosen,
+        repeats: its.repeats,
+        sharedAddress: sharedAddressOf(facts.importId, its.address),
         separateFrom,
         people:
           row.planned === "new"
@@ -1248,7 +1368,7 @@ export function createPeopleImportJob({
           }
         }
 
-        if ((await checkReplacements(facts, actingPerson, chunk)) === "lost") {
+        if ((await checkValueChanges(facts, actingPerson, chunk)) === "lost") {
           return await stopNow(...acting, "authority_lost");
         }
 
