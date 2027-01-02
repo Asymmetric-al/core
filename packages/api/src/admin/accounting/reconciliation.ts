@@ -1,6 +1,7 @@
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import {
+  EVIDENCE_CHANGED_AGAIN,
   RECONCILIATION_BLOCKED,
   RECONCILIATION_CHANGED,
   RECONCILIATION_REFUSED,
@@ -129,6 +130,31 @@ export const SETTLEMENT = withOperation(
         sessionClient,
       ).settle(await ensureJsonBody(request)),
       WORDS,
+    ),
+  WORK,
+);
+
+export const EVIDENCE = withOperation(
+  async ({ auth, request, requestId, sessionClient }) =>
+    answerRead(
+      "admin.accounting.read_changed_evidence",
+      await createReconciliationService(
+        { tenantId: auth.tenantId, correlationId: requestId },
+        sessionClient,
+      ).getEvidence(scopeOf(request.nextUrl.searchParams)),
+    ),
+  READ,
+);
+
+export const ACCEPTANCE = withOperation(
+  async ({ auth, request, requestId, sessionClient }) =>
+    answerChange(
+      "admin.accounting.accept_changed_evidence",
+      await createReconciliationService(
+        { tenantId: auth.tenantId, correlationId: requestId },
+        sessionClient,
+      ).acceptEvidence(await ensureJsonBody(request)),
+      { ...WORDS, stale: EVIDENCE_CHANGED_AGAIN },
     ),
   WORK,
 );

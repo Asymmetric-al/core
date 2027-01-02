@@ -13,6 +13,7 @@ import {
   readSights,
   reviewPages,
   seesMatch,
+  seesPeers,
 } from "./record-sight";
 import { ROWS_AT_ONCE } from "./review-records";
 import type {
@@ -23,7 +24,9 @@ import type {
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import {
+  fieldsToClear,
   hasSomethingToWrite,
+  ownPortWrites,
   partIdentity,
   restrictionsOf,
 } from "./row-writes";
@@ -125,6 +128,25 @@ export async function optionFieldFor(
   };
 }
 
+export function whyUnfinished(
+  { use }: ImportChunkRows,
+  row: Exclude<ImportChunkRows["rows"][number], { planned: "new" }>,
+  known: KnownWrites,
+  identity: string,
+): RowReason {
+  const { restrictions } = ownPortWrites(
+    use,
+    { effects: row.effects, householdRows: row.household_rows },
+    row.changes,
+  );
+
+  return [...restrictions, ...row.withheld_restrictions].every((key) =>
+    known.has(partIdentity.restriction(identity, key)),
+  )
+    ? "row_unfinished"
+    : "restriction_partly_saved";
+}
+
 export function whyNotWritten(
   { use, required_fields: required }: ImportChunkRows,
   row: ImportChunkRows["rows"][number],
@@ -134,7 +156,10 @@ export function whyNotWritten(
   const { withheld } = row;
   const isNew = row.planned === "new";
 
-  if (withheld.length === 0 || (isNew && known.size > 0)) {
+  const isWhole =
+    withheld.length === 0 && (isNew || row.withheld_changes.length === 0);
+
+  if (isWhole || (isNew && known.size > 0)) {
     return undefined;
   }
 
@@ -194,9 +219,13 @@ export function blockingFields(
     field === null || value.trim() === "" ? [] : [{ field, value }],
   );
 
-  const without = values.flatMap(({ field }) =>
-    locked.has(field) ? [field] : [],
-  );
+  const changes = row.changes ?? [];
+  const lockedClears = fieldsToClear(changes).filter((key) => locked.has(key));
+
+  const without = [
+    ...values.flatMap(({ field }) => (locked.has(field) ? [field] : [])),
+    ...lockedClears,
+  ];
 
   if (without.length === 0) {
     return [];
@@ -218,17 +247,18 @@ export function blockingFields(
       effects: values.filter(({ field }) => !locked.has(field)),
       householdRows: row.household_rows,
     },
-    row.group === "new" ? undefined : (row.changes ?? []),
+    row.group === "new"
+      ? undefined
+      : changes.filter(({ field }) => !lockedClears.includes(field)),
   );
 
   if (remains) {
     return [];
   }
 
-  const blocked =
-    row.changes?.flatMap(({ field, kept }) =>
-      !kept && locked.has(field) ? [field] : [],
-    ) ?? [];
+  const blocked = changes.flatMap(({ field, kept }) =>
+    !kept && locked.has(field) ? [field] : [],
+  );
 
   return blocked.length === 0 ? without : blocked;
 }
@@ -491,7 +521,11 @@ export async function visibleWrites(
       }
 
       for (const row of page.rows) {
-        if (!seesMatch(row, page.sights) || isWriteWithheld(row, fits)) {
+        if (
+          !seesMatch(row, page.sights) ||
+          !seesPeers(row, page.sights) ||
+          isWriteWithheld(row, fits)
+        ) {
           hidden = true;
 
           if (purpose === "confirm" && proposesWrite(row)) {

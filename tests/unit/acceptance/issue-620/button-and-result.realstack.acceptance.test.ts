@@ -1,13 +1,21 @@
+import { randomUUID } from "node:crypto";
 import * as pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { startWords } from "../../../../packages/api/src/admin/imports-migration/import-words";
-import { toReview, turnOn } from "../issue-2557/harness";
+import { stage, toReview, turnOn } from "../issue-2557/harness";
 import { realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { addPerson } from "../issue-2569/live-people";
-import { SOURCE_FIELD } from "../issue-2569/people";
+import {
+  boundSources,
+  COLUMNS as NAMED,
+  directory,
+  FIELDS,
+  fileOf,
+  SOURCE_FIELD,
+} from "../issue-2569/people";
 import { DONORS, OUTCOMES, STAGED, valueOf } from "./harness";
 import { liveImport, mayDecide, runImport } from "./live-import";
 import type { LiveImport } from "./live-import";
@@ -15,6 +23,7 @@ import type { LiveImport } from "./live-import";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const SOURCE = { name: "Old system" };
 const SEEDS = 50;
+const BATCHES = [1, 2];
 const LONG = 180_000;
 const NO_NUMBER = "Add or update people you can access";
 
@@ -147,6 +156,72 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
+    it(
+      "counts new people once with random names, IDs, repeated rows and holder choices",
+      async () => {
+        for (let seed = 1; seed <= 20; seed += 1) {
+          await db.query("begin");
+          const world = await realWorld(db);
+          await turnOn(world);
+          const bound = boundSources();
+          const s = stage(world, undefined, bound);
+          s.offer(FIELDS);
+          directory(s);
+          const chance = luck(seed * 7919);
+
+          const people = Array.from({ length: 2 + chance.below(6) }, (_, i) => {
+            const name = chance.oneOf(NAMES);
+            const sourceId = i < 2 ? `D-${i}` : chance.oneOf(SOURCE_IDS);
+
+            return [name, "Liu", chance.oneOf(HOME), sourceId].join(",");
+          });
+
+          const content = fileOf(
+            ...people,
+            people[chance.below(people.length)] ?? "",
+          );
+
+          const { id } = await toReview(s, content, 1, NAMED, SOURCE);
+
+          const page = await s.queries.readRows(s.caller(), {
+            importId: id,
+            planRevision: 1,
+            group: "needs_decision",
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          const chosen = page.rows[chance.below(page.rows.length)];
+
+          if (!chosen?.sharedAddress) {
+            throw new Error(content);
+          }
+
+          await expect(
+            s.commands.decideHolder(s.caller(), {
+              importId: id,
+              planRevision: 1,
+              operationId: randomUUID(),
+              row: chosen.row,
+              keepsAddress: true,
+              seenAddress: chosen.sharedAddress.seen,
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+          const live = { s, bound };
+          const said = await promised(live, id);
+          await runImport(world, live, id);
+          const { added, updated } = await came(id);
+          expect(said, content).toBe(startWords(added, updated));
+          expect(s.people.size, content).toBe(added);
+          expect(s.addedWithout.size, content).toBe(added - 1);
+          await db.query("rollback");
+        }
+      },
+      LONG,
+    );
+
     const randomFile = ({ below, oneOf }: Luck, hasSource: boolean) => {
       const rows = Array.from({ length: 2 + below(5) }, () =>
         [
@@ -176,12 +251,12 @@ describe.skipIf(!ADMIN_URL)(
       }
     };
 
-    it(
-      "brings in as many people as promised, or promises no number",
-      async () => {
+    it.each(BATCHES)(
+      "brings in as many people as promised, or promises no number in batch %i",
+      async (batch) => {
         const files = [];
 
-        for (let seed = 1; seed <= SEEDS; seed += 1) {
+        for (let seed = batch; seed <= SEEDS; seed += BATCHES.length) {
           await db.query("begin");
           const chance = luck(seed * 7919);
           const world = await realWorld(db);
@@ -222,14 +297,69 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("rollback");
         }
 
+        for (let seed = batch; seed <= 10; seed += BATCHES.length) {
+          await db.query("begin");
+          const world = await realWorld(db);
+          const chance = luck(seed * 4327);
+          await turnOn(world);
+          const email = chance.oneOf(EMAILS.slice(0, 4));
+          await addPerson(db, world.A, {
+            name: "David Reyes",
+            email,
+            phone: null,
+          });
+          const live = liveImport(db, world, { hasSource: true });
+
+          const content = [
+            `${HEADER},Donor ID`,
+            ...Array.from({ length: 2 + chance.below(2) }, (_, i) =>
+              [
+                chance.oneOf(NAMES),
+                "Reyes",
+                email,
+                chance.oneOf(PHONES),
+                `P-${i}`,
+              ].join(","),
+            ),
+          ].join("\n");
+
+          const { id, plan } = await toReview(
+            live.s,
+            content,
+            1,
+            WITH_SOURCE,
+            SOURCE,
+          );
+
+          for (let row = 2; row < (plan?.rows ?? 0) + 2; row += 1) {
+            await expect(
+              mayDecide(live.s, id, { row, choice: "add_as_new" }),
+            ).resolves.toBe(true);
+          }
+
+          const said = await promised(live, id);
+          expect(said, content).toBe(NO_NUMBER);
+          const before = await donors(world);
+          await runImport(world, live, id);
+          const { added, updated } = await came(id);
+          files.push({
+            file: content,
+            said,
+            came: startWords(added, updated),
+            isStored: (await donors(world)) === before + added,
+          });
+          await db.query("rollback");
+        }
+
         const numbered = files.filter(({ said }) => said !== NO_NUMBER);
+        const perBatch = SEEDS / BATCHES.length;
 
         expect(files.filter(({ isStored }) => !isStored)).toEqual([]);
         expect(numbered.filter(({ said, came: now }) => said !== now)).toEqual(
           [],
         );
-        expect(numbered.length).toBeGreaterThan(SEEDS);
-        expect(files.length - numbered.length).toBeGreaterThan(SEEDS / 10);
+        expect(numbered.length).toBeGreaterThan(perBatch);
+        expect(files.length - numbered.length).toBeGreaterThan(perBatch / 10);
       },
       LONG,
     );

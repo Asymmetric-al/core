@@ -12,7 +12,7 @@ interface Followed {
       "filledIn" | "kept" | "notFilledIn" | "notWritten" | "written",
       number
     >
-  >;
+  > & { readonly inReview?: number };
 }
 
 export interface ImportProgress {
@@ -28,7 +28,15 @@ export function progressOf({
   outcomes,
 }: Followed): ImportProgress {
   const { written, notWritten, filledIn, notFilledIn, kept } = outcomes;
-  const done = written + notWritten + filledIn + notFilledIn + kept;
+
+  const done =
+    written +
+    notWritten +
+    filledIn +
+    notFilledIn +
+    kept -
+    (outcomes.inReview ?? 0);
+
   const rows = plan === null ? 0 : plan.new + plan.updates;
   const say = status.code === "importing" ? savingRows : rowsFinished;
 

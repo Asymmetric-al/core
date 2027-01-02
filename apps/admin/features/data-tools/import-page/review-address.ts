@@ -4,7 +4,7 @@ import {
   REASON_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { createSerializer, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
 import type { RowGroup } from "./import-api";
 
@@ -12,7 +12,11 @@ import { runDetached } from "@/lib/detached";
 
 const PARTS = {
   group: parseAsStringLiteral(groupSchema.options),
-  reason: parseAsStringLiteral(Object.keys(REASON_WORDS)),
+  reason: parseAsStringLiteral([
+    ...Object.keys(REASON_WORDS),
+    "same_address",
+    "related",
+  ]),
   problem: parseAsStringLiteral(Object.keys(PROBLEM_WORDS)),
 };
 
@@ -25,7 +29,10 @@ export function useReviewAddress() {
     history: "push",
   });
 
+  const [jump, setJump] = useState<{ group: RowGroup; row: number }>();
+
   const clear = useCallback(() => {
+    setJump(undefined);
     runDetached(write(null, { history: "replace" }));
   }, [write]);
 
@@ -36,8 +43,17 @@ export function useReviewAddress() {
   const open = useCallback(
     (
       wanted: RowGroup,
-      filter: { readonly reason?: string; readonly problem?: string } = {},
+      filter: {
+        readonly reason?: string;
+        readonly problem?: string;
+        readonly row?: number;
+      } = {},
     ) => {
+      setJump(
+        filter.row === undefined
+          ? undefined
+          : { group: wanted, row: filter.row },
+      );
       runDetached(
         write({
           group: wanted,
@@ -51,7 +67,8 @@ export function useReviewAddress() {
 
   return {
     group,
-    reason: group === "needs_decision" ? reason : null,
+    reason: group === "needs_decision" || reason === "related" ? reason : null,
+    jump: jump?.group === group ? jump.row : undefined,
     problem: group === "needs_fixing" ? problem : null,
     open,
     clear,

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { keysOfLevel, SENSITIVE_KEYS } from "./data-tools-levels";
 import type {
   DataToolsKey,
@@ -16,7 +18,8 @@ export type OwnerPermission =
   | "clearance"
   | "record_contributions"
   | "correct_giving_history"
-  | "create_fields";
+  | "create_fields"
+  | "export_records";
 
 export type HeldPermission = DataToolsKey | OwnerPermission | "asym_legal_hold";
 
@@ -48,10 +51,20 @@ export interface SensitiveUse extends AccessSubject {
   readonly about?: AboutUse;
 }
 
+export interface ExportUse extends AccessSubject {
+  readonly about: AboutUse;
+  readonly people: number;
+}
+
+const budgetAnswer = z.enum(["within", "step_up", "denied"]);
+
+export type BudgetAnswer = z.output<typeof budgetAnswer>;
+
 export interface AccessPorts {
   readonly now: () => Date;
   readonly readAccess: (subject: AccessSubject) => Promise<ModuleAnswer>;
   readonly recordSensitiveUse: (use: SensitiveUse) => Promise<void>;
+  readonly charge: (use: ExportUse) => Promise<BudgetAnswer>;
 }
 
 export interface AccessNeed {
@@ -123,6 +136,8 @@ const MODULE_NOT_DELIVERED: AccessPorts = {
   recordSensitiveUse: async () => {
     await Promise.reject(new Error("Phase 12 has no Data Tools audit yet."));
   },
+  charge: async () =>
+    await Promise.reject(new Error("Phase 12 has no export budget yet.")),
 };
 
 const refuse = (reason: AccessRefusal): AccessDecision => ({
@@ -295,6 +310,25 @@ export function createDataToolsAccess(
       }
 
       return decision;
+    },
+
+    decideResultsDownload: async (
+      subject: AccessSubject,
+    ): Promise<AccessDecision> => {
+      const also = ["export_records"] as const;
+      const prepares = await decide(subject, { key: "imports.prepare", also });
+
+      return prepares.allowed || prepares.reason !== "not_held"
+        ? prepares
+        : await decide(subject, { key: "imports.run", also });
+    },
+
+    charge: async (use: ExportUse): Promise<BudgetAnswer | undefined> => {
+      try {
+        return budgetAnswer.parse(await ports.charge(use));
+      } catch {
+        return undefined;
+      }
     },
 
     decideAsymLegalHold: async (

@@ -20,6 +20,7 @@ import {
   releaseRefunds,
 } from "../issue-1091/refunds-harness";
 import type { Gift } from "../issue-1091/refunds-harness";
+import { findingOf } from "./hard-close-harness";
 import { releaseCosts } from "../issue-1099/fees-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
 import { month } from "./accounting-periods-harness";
@@ -515,11 +516,32 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
       await releaseAll(db, org);
       await refundFailed(db, org, gift, 4000, AGAIN, refund);
+      const pending = () => findingOf(db, org, month(-1), "ended_disputes");
+      const changes = () => findingOf(db, org, month(-1), "gift_changes");
+      await expect(pending()).resolves.toMatchObject({
+        state: "open",
+        found: 1,
+        amount: 4000,
+        items: [{ what: "step_not_booked", amount: 4000, date: AGAIN }],
+      });
+      await expect(changes()).resolves.toMatchObject({
+        state: "open",
+        found: 1,
+        items: [{ what: "dispute" }],
+      });
       const returned = refundOf(gift, refund, AGAIN, 4000, true);
       const paid = paidOn(SECOND_ARRIVED, SECOND_ARRIVED, 30_000);
       await processor.pays(paid, [...listed, returned]);
       await linkedChecking(db, org);
       await releaseAll(db, org);
+      await expect(pending()).resolves.toMatchObject({
+        state: "clear",
+        found: 0,
+      });
+      await expect(changes()).resolves.toMatchObject({
+        state: "clear",
+        found: 0,
+      });
       await expect(linesOf(org, paid.id)).resolves.toStrictEqual([
         ["payout_in_transit", "Clean water", 30_000],
         ["processor_clearing", "Clean water", -30_000],

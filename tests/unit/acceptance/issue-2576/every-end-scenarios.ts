@@ -12,7 +12,10 @@ import {
   uploadWorkbook,
 } from "../issue-2564/harness";
 import { PERSON_REFUSALS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
-import type { FoundWrite } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type {
+  FoundWrite,
+  ImportOwners,
+} from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
@@ -1436,6 +1439,144 @@ export function describeEveryEnd(
         await expect(notWrittenIn(all, id)).resolves.toEqual([
           "Not written in row 2: Donor ID. The person importing this row couldn't edit this field.",
         ]);
+      });
+
+      const twoRuns = async (
+        key: string,
+        lines: readonly string[],
+        payers: readonly number[] = [],
+      ) => {
+        const bound = boundSources();
+
+        const all = inBatchesOf(
+          setting(stage(world, undefined, bound), bound.sources),
+          2,
+        );
+
+        const { s } = all;
+        s.offer(FIELDS);
+        directory(s);
+
+        const addressClaims: ImportOwners["addressClaims"] = async ({
+          people,
+        }) =>
+          await Promise.resolve(
+            people.map(({ row }) => ({
+              row,
+              claims: payers.includes(row) ? ["legacy_payer"] : [],
+            })),
+          );
+
+        Object.assign(s.owners, { addressClaims });
+
+        const { id } = await toReview(s, fileOf(...lines), 1, COLUMNS, {
+          name: "SiteStacker",
+        });
+
+        await confirmReview(all, id);
+        withoutRightFor(all, key);
+        await run(all);
+        await stopBetweenBatches(all, id);
+        await colleagueGoesOn(all, id);
+        await drainAll(all);
+
+        const page = await s.queries.readRows(s.caller(), {
+          importId: id,
+          planRevision: 1,
+          group: "new",
+        });
+
+        const added = await s.queries.readOutcomes(s.caller(), {
+          importId: id,
+          outcome: "added",
+        });
+
+        if (page.outcome === "refused" || added.outcome === "refused") {
+          throw new Error("The rows can't be read");
+        }
+
+        return { s, id, rows: page.rows, added: added.rows };
+      };
+
+      it("keeps a lost right to Email to the rows of its own run", async () => {
+        const { s, rows, added } = await twoRuns(
+          "email",
+          [
+            "Ana,Reyes,x@example.org,1",
+            "Ben,Cole,b@example.org,2",
+            "Cam,Diaz,x@example.org,3",
+            "Dan,Egan,y@example.org,4",
+            "Eve,Fox,y@example.org,5",
+            "Fay,Gray,b@example.org,6",
+          ],
+          [2, 3, 5],
+        );
+
+        expect(
+          s.asked.map(({ origin, sharedAddress }) => [
+            origin.row,
+            sharedAddress?.keeps,
+            sharedAddress?.holder.row,
+          ]),
+        ).toEqual([
+          [2, undefined, undefined],
+          [3, undefined, undefined],
+          [4, false, 2],
+          [5, true, 5],
+          [6, false, 5],
+          [7, false, 3],
+        ]);
+        expect(
+          rows.map(({ row, sharedAddress }) => [row, sharedAddress?.summary]),
+        ).toEqual([
+          [2, "Email was left out from row 2 to row 3."],
+          [3, "Email was left out from row 2 to row 3."],
+          [
+            4,
+            "Comes in without the email address. It belongs to row 2, where Email was left out.",
+          ],
+          [5, "Keeps the email address shared with row 6."],
+          [6, "Comes in without the email address. Row 5 keeps it."],
+          [
+            7,
+            "Comes in without the email address. It belongs to row 3, where Email was left out.",
+          ],
+        ]);
+        expect(
+          added.map(({ row, notes }) => [row, notes]).toSpliced(0, 2),
+        ).toEqual([
+          [4, ["Added without the email address."]],
+          [5, []],
+          [
+            6,
+            [
+              "Added without the email address, which another row in your file also has.",
+            ],
+          ],
+          [7, ["Added without the email address."]],
+        ]);
+      });
+
+      it("adds a person once again as soon as a colleague may edit the source ID", async () => {
+        const { s, rows } = await twoRuns(SOURCE_FIELD, [
+          "Ana,Reyes,ana@example.org,D-1",
+          "Ben,Cole,ben@example.org,D-2",
+          "Cy,Lind,cy@example.org,D-3",
+          "Cyrus,Lind,cyrus@example.org,D-3",
+        ]);
+
+        expect(s.asked.map(({ origin }) => origin.row)).toEqual([2, 3, 4]);
+        expect(rows.map(({ row, related }) => [row, related?.summary])).toEqual(
+          [
+            [2, undefined],
+            [3, undefined],
+            [4, undefined],
+            [
+              5,
+              "Same source ID as row 4. Asym adds or updates this person once.",
+            ],
+          ],
+        );
       });
 
       it("rehearses #2605 switching off during a run and switching on before continuing", async () => {

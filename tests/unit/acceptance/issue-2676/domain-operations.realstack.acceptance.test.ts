@@ -15,6 +15,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { createProviderSession } from "../shared/provider-session";
 import {
   readColumn,
   readRow,
@@ -78,6 +79,19 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
+    async function signInOperator() {
+      const session = await createProviderSession(db, readText(id.UB));
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({
+          session_id: session,
+          sub: id.UB,
+          role: "authenticated",
+          aal: "aal2",
+        }),
+      ]);
+      await db.query("set local role authenticated");
+    }
+
     function target(
       tenant = id.TA,
       targetId: string = invite,
@@ -88,10 +102,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("hands off a reissued first-admin invitation only while it is eligible", async () => {
       const op = { sub: "UB", aal: "aal2" };
-      await db.query("select set_config('request.jwt.claims',$1,true)", [
-        JSON.stringify({ sub: id.UB, role: "authenticated", aal: "aal2" }),
-      ]);
-      await db.query("set local role authenticated");
+      await signInOperator();
 
       const reissue = await db.query(
         "select platform.issue_admin_invitation($1,$2,'development','Replace expired handoff')->>'invitation_id' as id",
@@ -209,10 +220,7 @@ describe.skipIf(!ADMIN_URL)(
       "replaces and redeems a %s only once and audits the target",
       async (kind) => {
         const key = kind === "invitation" ? invite : id.mDev;
-        await db.query("select set_config('request.jwt.claims',$1,true)", [
-          JSON.stringify({ sub: id.UB, role: "authenticated", aal: "aal2" }),
-        ]);
-        await db.query("set local role authenticated");
+        await signInOperator();
 
         const mint = (selector: string) =>
           db.query(

@@ -34,6 +34,8 @@ const readers = {
     "CRM inserts a donor with a compatible type.",
   "private.insert_crm_organization_donor: organization, type":
     "CRM inserts the organization donor and its previous label.",
+  "private.keep_donor_erased: organization, spouse":
+    "Erasure clears legacy donor contact columns and keeps them empty on later updates.",
   "private.record_donor_party_kind: organization, type, type, type":
     "The donor trigger records supported creation facts and excludes later type edits from backfill.",
   "public.crm_donor_rows: organization, organization, type":

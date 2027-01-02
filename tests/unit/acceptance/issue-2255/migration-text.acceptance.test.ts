@@ -266,6 +266,7 @@ describe("#2255 forward migration text", () => {
       DONOR_LOGIN_MIGRATION,
       /^\d{14}_al2671_donor_account_move\.sql$/,
       /^\d{14}_al2683_tenant_offboarding_export\.sql$/,
+      /^\d{14}_al2683_erase_person\.sql$/,
     ];
 
     for (const replacing of functionChanges) {

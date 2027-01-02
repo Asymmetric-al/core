@@ -1027,6 +1027,8 @@ const NOT_CALLED = {
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
+  "tenant_guard.erase_person(uuid,uuid,uuid,text)":
+    "Erasure returns status, counts and IDs. The household names to check are identified by the household Party IDs.",
   "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
     "returns only the payment state for an individual checkout, with no names",
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":
@@ -1204,6 +1206,8 @@ const SERVES_NO_WORKER_NAME = {
     "a payout's movements by provider id and gift id, the names of funds that have no worker (funds_missionary_kind_check), and a bank's own words about payments of about the same amount; a worker's lines come back as one sum without a name; staff who may open Accounting only (AL-1081, to be decided with FR-124)",
   "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
     "rows of the bank statement the caller just gave it",
+  "tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)":
+    "bank rows by date, amount and id, why a change was accepted, and the login name of the staff member who accepted it (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_reconciliations(uuid,uuid)":
     "the bank accounts, ledger accounts and reconciliations of a legal entity, and the login name of the staff member who changed each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)":
@@ -1236,6 +1240,12 @@ const SERVES_NO_WORKER_NAME = {
     "shared costs not yet divided, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
     "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_close(uuid,uuid,date)":
+    "what a month still needs, by kind, date, amount and id, and the names of the liability accounts of the books; no fund comes back with a name (AL-3702)",
+  "private.accounting_close_content(uuid,uuid,bigint,jsonb,uuid[])":
+    "the kept record of a close: ids, counts and the names of funds that have no worker; a fund that serves one worker is kept without its name (AL-3702)",
+  "tenant_guard.hard_close_accounting_period(uuid,uuid,date,bigint,text,jsonb,text,uuid,uuid)":
+    "ids, a day and why a close is refused; the names of the accounts only go into the digest it compares (AL-3702)",
   "tenant_guard.read_accounting_release_review(uuid,uuid,date,uuid)":
     "months, gifts by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1062)",
   "tenant_guard.read_accounting_refund_review(uuid,uuid,date,uuid,jsonb)":

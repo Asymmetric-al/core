@@ -3,7 +3,7 @@ import { z } from "zod";
 import { PERIOD_ACTIONS } from "./periods-answer";
 import { scopeSchema } from "./service-answers";
 
-const daySchema = z.iso.date().refine((day) => !day.startsWith("0000"), {
+export const daySchema = z.iso.date().refine((day) => !day.startsWith("0000"), {
   error: "There is no year 0",
 });
 

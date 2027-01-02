@@ -13,10 +13,12 @@ import {
   restrictionFor,
   restrictionKeys,
 } from "./column-use";
-import { COLUMN_MODES, LEFT_OUT_REASONS } from "./column-labels";
+import { CLEAR_ACTIONS, COLUMN_MODES, LEFT_OUT_REASONS } from "./column-labels";
 import {
   alwaysUsed,
+  clearedFields,
   columnsToWrite,
+  whyNotClear,
   whyNotReplace,
   withModes,
 } from "./column-modes";
@@ -64,6 +66,7 @@ import type { ImportOwners, PeopleField } from "./import-owners";
 import {
   createImportRecords,
   IMPORT_KINDS,
+  isClearOpen,
   needsBesideRun,
   SEPARATORS,
 } from "./import-records";
@@ -81,10 +84,11 @@ import type { OutcomeCode } from "./outcome-codes";
 import { CHOICE_WORDS, columnName, lockedColumnLabel } from "./import-words";
 import { editProblemRows, editRowsSchema } from "./plan-edits";
 import type { EditResult } from "./plan-edits";
+import type { ResultsExport } from "./results-download";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
-import { readSights, reviewPages, seesMatch } from "./record-sight";
+import { readSights, reviewPages, seesMatch, seesPeers } from "./record-sight";
 import { planRefusal } from "./plan-currency";
 import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import { refuse } from "./source-binding-ports";
@@ -143,6 +147,7 @@ export async function columnRights(
   return {
     fields,
     hidden,
+    locked,
     closed: new Set([
       ...hidden,
       ...columns.flatMap(({ column, field }) =>
@@ -268,12 +273,39 @@ const modeSchema = z.strictObject({
   mode: z.enum(COLUMN_MODES),
 });
 
+const clearFields = {
+  ...edit,
+  planRevision: z.int32().positive(),
+  column: z.int32().positive(),
+};
+
+const clearSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    ...clearFields,
+    action: z.enum(CLEAR_ACTIONS).exclude(["confirm"]),
+  }),
+  z.strictObject({
+    ...clearFields,
+    action: z.literal("confirm"),
+    values: z.int32().positive(),
+  }),
+]);
+
 const decisionFields = {
   operationId: z.guid(),
   importId: z.guid(),
   planRevision: z.int32().positive(),
   choice: z.enum(ROW_CHOICES),
 };
+
+const holderSchema = z.strictObject({
+  operationId: z.guid(),
+  importId: z.guid(),
+  planRevision: z.int32().positive(),
+  row: z.int32().positive(),
+  seenAddress: z.int32().positive(),
+  keepsAddress: z.literal(true),
+});
 
 const rowDecisionSchema = z.strictObject({
   ...decisionFields,
@@ -388,12 +420,18 @@ export interface Opened<Request> extends Omit<Admitted<Request>, "outcome"> {
   readonly owners: ImportOwners;
 }
 
-export interface Found {
+export interface Found extends Pick<
+  FoundImport,
+  "clears" | "clears_confirmed"
+> {
   readonly confirmationMapping: FoundImport["confirmationMapping"];
   readonly needs: FoundImport["needs"];
   readonly outcome: "found";
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
+  readonly outcomes: FoundImport["outcomes"];
+  readonly people_saved: boolean;
+  readonly rows_kept: boolean;
   readonly restrictions?: FileRestrictions;
   readonly resume_fields?: FoundImport["resume_fields"];
   readonly resume_replaces: FoundImport["resume_replaces"];
@@ -423,6 +461,11 @@ const renameSchema = z.strictObject({
     .transform(tidyName)
     .refine((name) => !isTooLong(name)),
 });
+
+const NOT_HELD: Readonly<Partial<Record<DataToolsKey, OutcomeCode>>> = {
+  "imports.replace_values": "replace_not_held",
+  "imports.clear_values": "clear_not_held",
+};
 
 export const refusedBy = (
   decision: AccessDecision,
@@ -464,6 +507,14 @@ export function createImportCommands({
   ): Promise<Refused | undefined> =>
     refusedBy(await dataTools.use(subject, { key }));
 
+  const mayClear = async (
+    subject: AccessSubject,
+  ): Promise<Refused | undefined> =>
+    refusedBy(
+      await dataTools.decide(subject, { key: "imports.clear_values" }),
+      "clear_not_held",
+    );
+
   const checkBesideRun = async (
     subject: AccessSubject,
     found: Pick<Found, "needs">,
@@ -477,7 +528,7 @@ export function createImportCommands({
     for (const key of needsBesideRun(found)) {
       const denied = refusedBy(
         await dataTools.use(subject, { key }, about),
-        "replace_not_held",
+        NOT_HELD[key],
       );
 
       if (denied !== undefined) {
@@ -601,6 +652,7 @@ export function createImportCommands({
             columns: withModes(
               values.mapping.columns,
               found.import.columnModes,
+              found.import.columnClears,
             ),
           };
 
@@ -735,11 +787,12 @@ export function createImportCommands({
   > => {
     const { fields } = await ports.peopleFields(subject);
 
-    const mapped = new Set(
-      columnsToWrite(found.confirmationMapping?.columns ?? [], fields).map(
-        ({ field }) => field,
-      ),
-    );
+    const columns = found.confirmationMapping?.columns ?? [];
+
+    const mapped = new Set([
+      ...columnsToWrite(columns, fields).map(({ field }) => field),
+      ...clearedFields(columns, fields),
+    ]);
 
     const used = fields.filter(({ key }) => mapped.has(key));
     const locked = await lockedAmong(ports, subject, used);
@@ -823,6 +876,15 @@ export function createImportCommands({
     };
   };
 
+  const refuseUnconfirmed = async (
+    { subject }: ImportCaller,
+    found: Found,
+    leftOut: readonly string[],
+  ): Promise<Refused | undefined> =>
+    isClearOpen(found, leftOut)
+      ? ((await mayClear(subject)) ?? refuse("clear_not_confirmed"))
+      : undefined;
+
   const confirmSeen = async (
     caller: ReviewCaller,
     admitted: Admitted<ConfirmRequest>,
@@ -868,6 +930,7 @@ export function createImportCommands({
       leftOut.outcome === "refused"
         ? leftOut
         : ((await checkAccess(caller.subject, "imports.run")) ??
+          (await refuseUnconfirmed(caller, found, leftOut.fields)) ??
           (await checkBesideRun(caller.subject, found, opened.request)) ??
           (await recordConfirm(opened, leftOut.fields, leftOut.omittedRows)));
 
@@ -1366,6 +1429,45 @@ export function createImportCommands({
       return await records.chooseMode(request, request);
     },
 
+    async clearColumn(
+      caller: ReviewCaller,
+      given: Json,
+    ): Promise<CommandResult> {
+      const opened = await openColumns(caller, clearSchema, given);
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { request, records, found } = opened;
+      const { closed, fields } = await columnRights(opened, caller.subject);
+
+      if (closed.has(request.column)) {
+        return refuse("access_refused");
+      }
+
+      if (request.action !== "take_back") {
+        const denied = await mayClear(caller.subject);
+
+        if (denied !== undefined) {
+          return denied;
+        }
+
+        const columns = found.mapping?.columns ?? [];
+        const chosen = columns.find(({ column }) => column === request.column);
+
+        if (
+          chosen !== undefined &&
+          chosen.field !== null &&
+          whyNotClear(chosen, columns, fields) !== undefined
+        ) {
+          return refuse("column_cannot_clear");
+        }
+      }
+
+      return await records.clearColumn(request, request);
+    },
+
     async buildPlan(caller: ReviewCaller, given: Json): Promise<JobResult> {
       const opened = await openColumns(caller, planSchema, given);
 
@@ -1420,13 +1522,69 @@ export function createImportCommands({
 
       return await streamFileRows(
         openReview(caller.assignment),
-        opened.found.import,
-        opened.found.mapping,
+        opened.found,
         opened.request,
         (await columnRights(opened, caller.subject)).hidden,
         audit,
         async () => await checkAccess(caller.subject, "imports.prepare"),
         signal,
+      );
+    },
+
+    async downloadResults(
+      caller: ReviewCaller,
+      given: Json,
+      exporting: ResultsExport,
+      signal?: AbortSignal,
+    ) {
+      const { subject, client, assignment } = caller;
+
+      const check = async () =>
+        refusedBy(await dataTools.decideResultsDownload(subject));
+
+      const denied = await check();
+
+      if (denied) {
+        return denied;
+      }
+
+      const { resultsSchema, streamResults } =
+        await import("./results-download");
+
+      const request = resultsSchema.safeParse(given);
+
+      if (!request.success) {
+        return refuse("request_refused");
+      }
+
+      const opened = await begin(caller, {
+        outcome: "admitted",
+        records: createImportRecords(client, subject.tenantId),
+        request: request.data,
+      });
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const found = await opened.records.read(request.data.importId);
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      return await streamResults(
+        {
+          ...exporting,
+          review: openReview(assignment),
+          owners: opened.owners,
+          viewer: subject,
+          check,
+          charge: dataTools.charge,
+          signal,
+        },
+        found,
+        request.data,
       );
     },
 
@@ -1452,6 +1610,67 @@ export function createImportCommands({
       );
     },
 
+    async decideHolder(
+      caller: ReviewCaller,
+      given: Json,
+    ): Promise<DecidedResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        holderSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { request, owners: port } = opened;
+
+      const review = createReviewRecords(
+        openReview(caller.assignment),
+        caller.subject.tenantId,
+      );
+
+      const read = await review.readRows({
+        importId: request.importId,
+        planRevision: request.planRevision,
+        afterRow: request.row - 1,
+        limit: 1,
+      });
+
+      if (read.outcome === "refused") {
+        return read;
+      }
+
+      const row = read.rows[0];
+      const sights = await readSights(port, caller.subject, read.rows);
+
+      if (
+        row?.row !== request.row ||
+        !row.address ||
+        !seesMatch(row, sights) ||
+        !seesPeers(row, sights)
+      ) {
+        return refuse("changed_elsewhere");
+      }
+
+      const { fields } = await port.peopleFields(caller.subject);
+      const emails = fields.filter((field) => field.kind === "email");
+
+      if (
+        !emails.length ||
+        (await lockedAmong(port, caller.subject, emails)).length > 0
+      ) {
+        return refuse("access_refused");
+      }
+
+      const decided = await review.decideHolder(request);
+
+      return decided.outcome === "refused"
+        ? decided
+        : { ...decided, others: 0, notPossible: 0 };
+    },
     async decideRow(caller: ReviewCaller, given: Json): Promise<DecidedResult> {
       const opened = await openImport(
         caller,
@@ -1502,7 +1721,9 @@ export function createImportCommands({
           return refuse("changed_elsewhere");
         }
 
-        return wanted?.row === row && seesMatch(wanted, sights)
+        return wanted?.row === row &&
+          seesMatch(wanted, sights) &&
+          seesPeers(wanted, sights)
           ? wanted
           : refuse("changed_elsewhere");
       };
@@ -1594,7 +1815,9 @@ export function createImportCommands({
           return page;
         }
 
-        const visible = page.rows.filter((row) => seesMatch(row, page.sights));
+        const visible = page.rows.filter(
+          (row) => seesMatch(row, page.sights) && seesPeers(row, page.sights),
+        );
 
         const since = visible.filter(
           ({ decision_id: id }) => id !== null && id > seenRevision,
@@ -1607,7 +1830,8 @@ export function createImportCommands({
         others += since.filter((row) => row.decided_by_viewer === false).length;
 
         const undecided = visible.filter(
-          ({ group }) => group === "needs_decision",
+          ({ group, decision }) =>
+            group === "needs_decision" && decision === null,
         );
 
         const rows = undecided

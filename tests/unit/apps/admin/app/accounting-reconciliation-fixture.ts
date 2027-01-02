@@ -1,4 +1,5 @@
 import type {
+  BankEvidence,
   BankMatch,
   BankSide,
   BookSide,
@@ -274,4 +275,26 @@ export const ALL: Reconciliations = {
       reconciliations: [],
     },
   ],
+};
+
+export const EVIDENCE: BankEvidence = {
+  legalEntityId: ENTITY,
+  reconciliationId: WORK,
+  revision: 4,
+  state: "finished",
+  closedMonth: null,
+  mayAccept: false,
+  isAccepted: false,
+  changesSha256: "c".repeat(64),
+  items: [
+    {
+      observationId: DEPOSIT,
+      change: "gone",
+      date: "2026-02-05",
+      amountCents: 35_050,
+      description: "Deposit",
+    },
+  ],
+  found: 1,
+  exceptions: [],
 };

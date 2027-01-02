@@ -62,9 +62,23 @@ const refused = (code: string) => ({ outcome: "refused", code });
 
 const shownRow = (row: number) => {
   const name = personName("Held", row);
+  const previewId: unknown = expect.stringMatching(/^[a-f0-9]{64}$/u);
 
   return {
     row,
+    choices: ["bring_in", "leave_out"],
+    notes: [],
+    replaces: 0,
+    previewId,
+    changes: [
+      {
+        label: "Email",
+        now: NOW_VALUE,
+        inYourFile: `${name.toLowerCase()}@file.example.org`,
+        result: `${name.toLowerCase()}@asym.example.org`,
+        note: "Will be added beside what is in Asym now.",
+      },
+    ],
     cells: [
       { column: 1, label: "First name", value: name },
       { column: 2, label: "Last name", value: "Reyes" },

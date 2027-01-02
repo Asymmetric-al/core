@@ -1,4 +1,7 @@
-import { fixtureSessionId } from "../shared/provider-session";
+import {
+  createProviderSession,
+  fixtureSessionId,
+} from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
@@ -1488,6 +1491,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const begin = async (c: Client) => {
         await c.query("begin");
+        const session = await createProviderSession(c, operator);
         await c.query("set local role authenticated");
         await c.query(
           `select set_config('request.jwt.claims', $1, true),
@@ -1495,6 +1499,7 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', '', true)`,
           [
             JSON.stringify({
+              session_id: session,
               role: "authenticated",
               sub: operator,
               aal: "aal2",
