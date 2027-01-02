@@ -70,6 +70,9 @@ test("shows the folder of a page in the side column and moves the page from ther
 
   expect(inSideColumn().getByText("Campaign")).toBeTruthy();
 
+  const spoken = inSideColumn().getByRole("status").firstElementChild;
+  expect(spoken?.getAttribute("aria-live")).toBe("polite");
+
   const move = inSideColumn().getByRole("button", { name: "Move to folder" });
   move.focus();
   fireEvent.click(move);
@@ -82,9 +85,7 @@ test("shows the folder of a page in the side column and moves the page from ther
   await pass(500);
 
   expect(library.pages[0]?.folder).toBe(SPRING);
-  expect(inSideColumn().getByRole("status").textContent).toBe(
-    "Moved to “Spring”.",
-  );
+  expect(inSideColumn().getByText("Moved to “Spring”.")).toBe(spoken);
   expect(document.activeElement).toBe(move);
   expect(
     folderEntries().map((entry) =>

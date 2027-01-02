@@ -216,14 +216,17 @@ describe("Refresh after somebody else's change", () => {
     const server = campaignLibrary();
     openLibrary(server);
 
-    await openDialog("Folder actions for Campaign", "Rename");
+    const dialog = await openDialog("Folder actions for Campaign", "Rename");
+    const spoken = dialog.getByRole("status").firstElementChild;
+
+    expect(spoken?.getAttribute("aria-live")).toBe("polite");
     Object.assign(folderOn(server, CAMPAIGN), { name: "Winter", revision: 2 });
     typeName("Autumn");
     await refusedThenRefreshed("Save name");
 
-    expect(
-      screen.getByText("This folder is now called “Winter”."),
-    ).toBeTruthy();
+    expect(screen.getByText("This folder is now called “Winter”.")).toBe(
+      spoken,
+    );
     press("Save name");
     await waitFor(() =>
       expect(resultLine().textContent).toBe("Renamed folder to “Autumn”."),

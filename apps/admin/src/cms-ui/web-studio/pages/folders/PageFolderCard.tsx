@@ -136,9 +136,11 @@ export function PageFolderCard({
         ) : null}
         <p
           role="status"
-          className="text-xs text-muted-foreground empty:sr-only"
+          className="text-xs text-muted-foreground has-[>:empty]:sr-only"
         >
-          {resultText}
+          <span aria-live="polite" aria-atomic="true">
+            {resultText}
+          </span>
         </p>
       </CardContent>
     </>
