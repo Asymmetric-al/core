@@ -13,7 +13,9 @@ import { useId, useRef, useState } from "react";
 
 import { WaitsForCheck } from "../book-check";
 import { WAITS_ON_ACCOUNTING } from "../book-check-words";
+import { TickBox } from "../books-form";
 import { ChangeForm } from "../change-form";
+import { ChangedMeanwhile, useChangesSince } from "../changed-meanwhile";
 import { Moment } from "../moment";
 import { useBookHold } from "../use-book-check";
 import { FromBooksToStatement, FundShares } from "./figures";
@@ -100,12 +102,18 @@ const REOPENING = {
   submitLabel: "Reopen",
 };
 
+const CHECKED_AGAIN = "I checked this reconciliation again.";
+
+const versionOf = ({ state, revision, figures }: Reconciliation) =>
+  state === "working" ? JSON.stringify([revision, figures]) : `${revision}`;
+
 export function Finish({ shown }: { shown: Reconciliation }) {
   const id = useId();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [asking, setAsking] = useState<"finish" | "reopen" | null>(null);
   const [written, setWritten] = useState("");
+  const [checkedAt, setCheckedAt] = useState(0);
   const problems = finishProblems(shown);
   const isWorking = shown.state === "working";
   const action = isWorking ? "finish" : "reopen";
@@ -116,7 +124,22 @@ export function Finish({ shown }: { shown: Reconciliation }) {
   const mayFinish = mayAsk && isWorking && problems.length === 0;
   const mayReopen = mayAsk && !isWorking && shown.canReopen;
 
-  const change = useReconciliationChange(shown, heading, () => setAsking(null));
+  const changes = useChangesSince(
+    asking === null ? null : versionOf(shown),
+    asking ?? undefined,
+  );
+
+  const checked = checkedAt === changes;
+
+  const change = useReconciliationChange(
+    shown,
+    heading,
+    () => setAsking(null),
+    null,
+    checked,
+  );
+
+  const againId = `${id}-again`;
 
   const settle = (reason: string): ReconciliationAsked => ({
     kind: action,
@@ -131,6 +154,7 @@ export function Finish({ shown }: { shown: Reconciliation }) {
 
   const ask = () => {
     change.reset();
+    setCheckedAt(0);
     setAsking(action);
   };
 
@@ -174,7 +198,9 @@ export function Finish({ shown }: { shown: Reconciliation }) {
       >
         {(line) => (
           <BookItem line={line}>
-            <Badge variant="outline">{openWords(line.amountCents)}</Badge>
+            <Badge variant="outline">
+              {openWords(line, shown.openingList, shown.figures)}
+            </Badge>
           </BookItem>
         )}
       </SideList>
@@ -188,7 +214,12 @@ export function Finish({ shown }: { shown: Reconciliation }) {
           id={id}
           {...(isWorking ? FINISHING : REOPENING)}
           sending={change.sending}
-          problems={[]}
+          problems={[
+            {
+              id: againId,
+              message: checked ? undefined : `Confirm: ${CHECKED_AGAIN}`,
+            },
+          ]}
           changeOf={(reason) => {
             setWritten(reason);
 
@@ -199,6 +230,24 @@ export function Finish({ shown }: { shown: Reconciliation }) {
             setAsking(null);
             heading.current?.focus();
           }}
+          renderQuestion={(problemOf) => (
+            <>
+              <ChangedMeanwhile
+                changes={changes}
+                says="This reconciliation changed while you were writing. What you see here is up to date."
+              />
+              {changes > 0 ? (
+                <TickBox
+                  id={againId}
+                  checked={checked}
+                  onChange={(now) => setCheckedAt(now ? changes : 0)}
+                  problem={problemOf(againId)}
+                >
+                  {CHECKED_AGAIN}
+                </TickBox>
+              ) : null}
+            </>
+          )}
         >
           {change.problem}
         </ChangeForm>

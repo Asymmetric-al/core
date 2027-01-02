@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
 import {
   act,
   cleanup,
@@ -11,6 +14,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { providerWords } from "../../../../../apps/admin/app/(app)/accounting/close-payout-words";
 import { Periods } from "../../../../../apps/admin/app/(app)/accounting/periods";
 import {
   QueryClient,
@@ -26,6 +30,7 @@ import {
 import type {
   AccountingClose,
   CloseBankAccount,
+  CloseUnexplained,
   CloseCode,
   CloseFinding,
   CloseItem,
@@ -135,6 +140,12 @@ const PROVIDER_ITEMS: [string, CloseItem][] = [
     fromProvider("opening", "opening_not_read", "processor_clearing"),
   ],
   [
+    "$65.92 · At your payment processor when your books opened · Asym can’t tell whether 2 payouts reached your bank before your books opened. Check the deposit dates on your bank statement against your opening balances. Contact support to reconcile the payouts.",
+    fromProvider("opening", "payout_arrival_unclear", "payout_in_transit", {
+      unclearPayouts: 2,
+    }),
+  ],
+  [
     "$65.92 · Payout left your payment processor · Not released yet",
     fromProvider("payout", "exact", "payout_left"),
   ],
@@ -195,8 +206,8 @@ const PROVIDER_ITEMS: [string, CloseItem][] = [
     fromProvider("provider_movement", "payout_not_read", "payout"),
   ],
   [
-    "Part of a dispute, which Asym can’t record yet",
-    fromProvider("provider_movement", "dispute_not_ready", "dispute"),
+    "Part of a dispute above what its gift had left, which Asym can’t record yet",
+    fromProvider("provider_movement", "dispute_above_gift", "dispute"),
   ],
   [
     "A kind of transaction Asym can’t record yet",
@@ -278,6 +289,16 @@ const gifts: CloseFinding = {
   items: [item],
 };
 
+const closed: CloseFinding = {
+  code: "period",
+  state: "open",
+  found: 1,
+  amountCents: null,
+  items: [
+    { ...item, kind: "period", id: START, what: "period_is_hard_closed" },
+  ],
+};
+
 const CHECKING = "eeeeeeee-0000-4000-8000-000000000001";
 
 const SAVINGS = "eeeeeeee-0000-4000-8000-000000000002";
@@ -290,6 +311,9 @@ const checking: CloseBankAccount = {
   reconciledThrough: "2025-12-31",
   differenceCents: 1,
   changes: [],
+  openItemsCents: 0,
+  takenBackCents: 0,
+  unexplained: [],
   mayAccept: true,
 };
 
@@ -639,6 +663,318 @@ describe("AL-3702: closing a month for good", () => {
     expect(todo.textContent).toContain("Go to Entries");
   });
 
+  it("names a by-hand payout that differs, how much stands in other funds, and leads to Entries", async () => {
+    answers.close = closeOf({
+      findings: findings({
+        code: "payouts",
+        state: "open",
+        found: 2,
+        amountCents: 7000,
+        items: [
+          fromProvider("payout", "by_hand_differs", "payout_left", {
+            id: "po_by_hand_1",
+            amountCents: 11_700,
+            differenceCents: 2000,
+          }),
+          fromProvider("processor_cost", "cost", null, {
+            id: "txn_fee_1",
+            amountCents: 5000,
+          }),
+        ],
+      }),
+    });
+    const view = await open();
+    await view.findByText(/^1 point is left/u);
+    const todo = view.getByRole("list", { name: "Still to do" });
+    expect(todo.textContent).toContain("$117.00");
+    expect(todo.textContent).toContain("Difference $20.00");
+    expect(todo.textContent).toContain("po_by_hand_1");
+    expect(todo.textContent).toContain("under “Entries”");
+    expect(
+      within(todo)
+        .getByRole("link", { name: "Go to Entries" })
+        .getAttribute("href"),
+    ).toBe("#accounting-entries");
+    expect(
+      within(todo)
+        .getByRole("link", { name: "Go to Payouts to your bank" })
+        .getAttribute("href"),
+    ).toBe("#accounting-payout-releases");
+    expect(
+      within(todo)
+        .getByRole("link", { name: /po_by_hand_1/u })
+        .getAttribute("href"),
+    ).toContain("payout=po_by_hand_1");
+  });
+
+  it("has dedicated words for every kind, state and what that private.close_payouts can emit", () => {
+    const migrationsDir = path.resolve(process.cwd(), "supabase/migrations");
+
+    const files = readdirSync(migrationsDir)
+      .filter((name) => name.endsWith(".sql") && !name.startsWith("rollback_"))
+      .sort();
+
+    const readFunction = (signature: string, name: string) => {
+      let body = "";
+
+      const createPattern = new RegExp(
+        `CREATE(?:\\s+OR\\s+REPLACE)?\\s+FUNCTION\\s+${name.replaceAll(".", "\\.")}\\([\\s\\S]*?AS\\s+\\$\\$([\\s\\S]*?)\\$\\$;`,
+        "u",
+      );
+
+      const patchPattern = new RegExp(
+        `\\('${signature.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}',\\s*\\d+,\\s*\\$([a-zA-Z0-9_]*)\\$([\\s\\S]*?)\\$\\1\\$,\\s*\\$([a-zA-Z0-9_]*)\\$([\\s\\S]*?)\\$\\3\\$\\)`,
+        "gu",
+      );
+
+      for (const file of files) {
+        const sql = readFileSync(path.join(migrationsDir, file), "utf-8");
+        const created = createPattern.exec(sql);
+
+        if (created?.[1]) {
+          body = created[1];
+        }
+
+        for (const patch of sql.matchAll(patchPattern)) {
+          const oldText = patch[2] ?? "";
+          const newText = patch[4] ?? "";
+
+          if (oldText && body.includes(oldText)) {
+            body = body.replace(oldText, newText);
+          }
+        }
+      }
+
+      expect(body.length, `Missing SQL definition for ${name}`).toBeGreaterThan(
+        0,
+      );
+
+      return body;
+    };
+
+    const literalsIn = (sql: string) =>
+      [
+        ...new Set(
+          [...sql.matchAll(/(?:THEN|ELSE)\s+'([a-z_]+)'/gu)].map(
+            (match) => match[1] ?? "",
+          ),
+        ),
+      ].filter(Boolean);
+
+    const cteOf = (sql: string, cteName: string) => {
+      const match = new RegExp(
+        `${cteName}\\s+AS\\s+MATERIALIZED\\s*\\(([\\s\\S]*?)\\n\\s*\\)(?:,|\\s+SELECT)`,
+        "u",
+      ).exec(sql);
+
+      expect(match?.[1], `Missing CTE ${cteName}`).toBeTruthy();
+
+      return match?.[1] ?? "";
+    };
+
+    const closePayouts = readFunction(
+      "private.close_payouts(uuid,uuid,bigint,date)",
+      "private.close_payouts",
+    );
+
+    const payoutStateSql = readFunction(
+      "private.settlement_payout_state(uuid,text,jsonb,boolean,text,text,integer,text[])",
+      "private.settlement_payout_state",
+    );
+
+    const costStateSql = readFunction(
+      "private.settlement_costs_at(uuid,uuid,text[],integer[])",
+      "private.settlement_costs_at",
+    );
+
+    const kinds = [
+      ...new Set(
+        [
+          ...closePayouts.matchAll(
+            /SELECT\s+\d+(?:\s+AS\s+rank)?,\s*'([a-z_]+)'/gu,
+          ),
+        ].map((match) => match[1] ?? ""),
+      ),
+    ];
+
+    expect(kinds).toContain("balance");
+
+    const unknownProblem = cteOf(closePayouts, "unknown").replaceAll(
+      /EXISTS\s*\([\s\S]*?\)\s*THEN/gu,
+      "THEN",
+    );
+
+    const movementStates = [
+      ...new Set([
+        ...literalsIn(cteOf(closePayouts, "intake")),
+        ...literalsIn(unknownProblem),
+      ]),
+    ];
+
+    const entryStates = literalsIn(cteOf(closePayouts, "left_over"));
+
+    const payoutStates = [
+      ...new Set([
+        ...literalsIn(payoutStateSql),
+        "payout_in_other_currency",
+        "by_hand_differs",
+        "not_attributable",
+      ]),
+    ];
+
+    const costStateCase = /CASE[\s\S]*?END AS state/u.exec(costStateSql)?.[0];
+    expect(costStateCase).toBeTruthy();
+
+    const costStates = [
+      ...new Set([
+        ...literalsIn(costStateCase ?? ""),
+        "cost_in_other_currency",
+      ]),
+    ];
+
+    const sampleOfKind = new Map<string, [string | null, string | null]>([
+      ["provider_account", ["disconnected", null]],
+      ["opening", ["opening_differs", "processor_clearing"]],
+      ["payout", ["exact", "payout_left"]],
+      ["processor_cost", ["cost", null]],
+      ["provider_movement", ["payment_failed", null]],
+      ["entry", ["not_at_the_processor", "gift_posted"]],
+      ["balance", ["balance_differs", "processor_clearing"]],
+    ]);
+
+    const cases: {
+      label: string;
+      item: CloseItem;
+      forbidden: readonly string[];
+    }[] = [
+      ...kinds.map((kind) => {
+        const [sampleState, sampleWhat] = sampleOfKind.get(kind) ?? [
+          null,
+          null,
+        ];
+
+        return {
+          label: `kind=${kind}`,
+          item: fromProvider(kind, sampleState, sampleWhat),
+          forbidden: [
+            "Your payment processor and these books don’t agree on this",
+          ],
+        };
+      }),
+      ...["disconnected", "not_read"].map((state) => ({
+        label: `provider_account/${state}`,
+        item: fromProvider("provider_account", state, null),
+        forbidden: [
+          "Your payment processor and these books don’t agree on this",
+        ],
+      })),
+      ...["opening_not_read", "opening_differs"].flatMap((state) =>
+        ["processor_clearing", "payout_in_transit"].map((what) => ({
+          label: `opening/${state}/${what}`,
+          item: fromProvider("opening", state, what),
+          forbidden: [
+            "Your payment processor and these books don’t agree on this",
+          ],
+        })),
+      ),
+      ...["payout_left", "payout_arrived", "payout_returned"].map((what) => ({
+        label: `payout/null/${what}`,
+        item: fromProvider("payout", null, what),
+        forbidden: ["Payout", "Not in these books yet"],
+      })),
+      ...payoutStates.map((state) => ({
+        label: `payout/${state}`,
+        item: fromProvider("payout", state, "payout_left"),
+        forbidden: [
+          "Payout",
+          "Not in these books yet",
+          "Your payment processor and these books don’t agree on this",
+        ],
+      })),
+      ...costStates.map((state) => ({
+        label: `processor_cost/${state}`,
+        item: fromProvider("processor_cost", state, null),
+        forbidden: [
+          "Not in these books yet",
+          "Your payment processor and these books don’t agree on this",
+        ],
+      })),
+      ...movementStates.flatMap((state) =>
+        state === "not_in_giving"
+          ? []
+          : [
+              {
+                label: `provider_movement/${state}`,
+                item: fromProvider("provider_movement", state, "charge"),
+                forbidden: [
+                  "Your payment processor and these books don’t agree on this",
+                ],
+              },
+            ],
+      ),
+      ...[
+        "charge",
+        "charge_failure",
+        "refund",
+        "refund_failure",
+        "dispute",
+        "dispute_reversal",
+      ].map((what) => ({
+        label: `provider_movement/not_in_giving/${what}`,
+        item: fromProvider("provider_movement", "not_in_giving", what),
+        forbidden: [
+          "Transaction at your payment processor that Giving doesn’t know",
+          "Your payment processor and these books don’t agree on this",
+        ],
+      })),
+      ...entryStates.map((state) => ({
+        label: `entry/${state}`,
+        item: fromProvider("entry", state, "gift_posted"),
+        forbidden: [
+          "Entry",
+          "Your payment processor and these books don’t agree on this",
+        ],
+      })),
+      ...[
+        "gift_posted",
+        "refund",
+        "refund_returned",
+        "dispute_opened",
+        "dispute_won",
+        "dispute_called_off",
+        "dispute_lost",
+        "dispute_won_after_loss",
+        "processor_cost",
+        "processor_cost_returned",
+        "payout_returned",
+        "payout_taken_back",
+      ].map((what) => ({
+        label: `entry/not_at_the_processor/${what}`,
+        item: fromProvider("entry", "not_at_the_processor", what),
+        forbidden: [
+          "Entry",
+          "Your payment processor and these books don’t agree on this",
+        ],
+      })),
+      {
+        label: "balance/balance_differs/processor_clearing",
+        item: fromProvider("balance", "balance_differs", "processor_clearing"),
+        forbidden: [
+          "Your payment processor and these books don’t agree on this",
+        ],
+      },
+    ];
+
+    for (const { label, item: one, forbidden } of cases) {
+      const words = providerWords(one);
+      expect(words.length, label).toBeGreaterThan(0);
+
+      for (const fallback of forbidden) {
+        expect(words, label).not.toContain(fallback);
+      }
+    }
+  });
+
   it("says why a dispute keeps the month open, and leads to it", async () => {
     const dispute = { ...item, kind: "dispute", state: null };
     answers.close = closeOf({
@@ -809,6 +1145,29 @@ describe("AL-3702: closing a month for good", () => {
     expect(view.queryByText(PERIODS_CHANGED)).toBeNull();
   });
 
+  it.each([
+    ["the list says that it is closed", [closed]],
+    ["nothing else on the list changed", []],
+  ])(
+    "says that the month was closed when only the answer got lost and %s",
+    async (_, stillOpen) => {
+      const view = await filled();
+      answers.write = lost;
+      answers.periods = storedNow;
+      answers.close = closeOf({
+        viewSha256: "b".repeat(64),
+        findings: findings(...stillOpen),
+      });
+      submit(view);
+      await view.findByText("The month was closed for good");
+      expect(view.queryByText(CHANGED)).toBeNull();
+      expect(view.queryByText("The close isn’t confirmed")).toBeNull();
+      expect(view.queryByRole("form")).toBeNull();
+      expect(document.activeElement?.textContent).toBe("Periods");
+      expect(sent).toHaveBeenCalledOnce();
+    },
+  );
+
   it("tells the person who prepared the close that somebody else closes it", async () => {
     answers.close = closeOf({ needsSomeoneElse: true });
     const view = await open();
@@ -876,7 +1235,7 @@ describe("AL-3702: bank accounts in the close of a month", () => {
       "1010 Savings: Its bank evidence changed after it was reconciled. Bank rows that replaced others are unmatched until the statement is finished again. Nobody knows yet how far it is off.",
     );
     expect(todo).toContain(
-      "1020 Petty cash: Link this account under “Bank reconciliation” and reconcile it before closing the month.",
+      "1020 Petty cash: No bank account in Asym belongs to it, so no statement proves its $50.00. That is the balance of each fund, added up without minus signs.",
     );
     expect(todo).not.toContain("Fine");
     expect(todo).not.toMatch(/undefined|_|\bnull\b/u);
@@ -905,6 +1264,124 @@ describe("AL-3702: bank accounts in the close of a month", () => {
     expect(todo).not.toMatch(/undefined|\bnull\b/u);
     expect(view.getByLabelText(WHY_SAVINGS)).toBeTruthy();
   });
+
+  describe("what a month was closed with", () => {
+    const old: CloseUnexplained = {
+      why: "exception",
+      bankAccount: "Old checking",
+      link: "linked",
+      month: "2025-02-01",
+      amountCents: 7501,
+    };
+
+    const todoWith = async (...accounts: CloseBankAccount[]) => {
+      answers.close = closeOf(
+        banks(
+          accounts.map((account) => ({ ...account, mayAccept: false })),
+          { closesYear: true, yearEndExceptionCents: 5000 },
+          "bank_accounts_at_year_end",
+        ),
+      );
+      const view = await open();
+      await view.findByText(/^1 point is left/u);
+      const todo = todoOf(view);
+      expect(todo).not.toMatch(/undefined|_|\bnull\b/u);
+
+      return todo;
+    };
+
+    it("says which bank account it was, how much, and both ways out", async () => {
+      const todo = await todoWith({ ...checking, unexplained: [old] });
+      expect(todo).toContain(
+        "1000 Checking: Reconciled to December 31, 2025. Off by $0.01. February 2025 was closed with $75.01 unexplained at “Old checking”, and since then nobody finished a statement of it that reaches February 28, 2025. Finish one, or correct what is wrong, reopen February 2025 and close it without this exception.",
+      );
+      expect(todo).toContain(
+        "For each bank account the larger amount counts: what is off now, or what an earlier month was closed with.",
+      );
+    });
+
+    it.each([
+      { link: "replaced", to: "to an account of its own" },
+      { link: "unlinked", to: "to an account again" },
+    ] as const)(
+      "says to link the bank account first when it is $link",
+      async ({ link, to }) => {
+        await expect(
+          todoWith({
+            ...pettyCash,
+            status: "not_explained",
+            differenceCents: 0,
+            unexplained: [
+              { ...old, link, month: "2025-10-01" },
+              {
+                why: "unlinked",
+                bankAccount: "Tried once",
+                link,
+                month: null,
+                amountCents: null,
+              },
+            ],
+          }),
+        ).resolves.toContain(
+          `1020 Petty cash: October 2025 was closed with $75.01 unexplained at “Old checking”, and since then nobody finished a statement of it that reaches October 31, 2025. Link it ${to} under “Bank reconciliation” and finish one, or correct what is wrong, reopen October 2025 and close it without this exception. The bank account “Tried once” belongs to no account any more, but Asym still has bank rows or a statement balance of it, so nobody knows how far it is off. Link it ${to} under “Bank reconciliation” and finish its statement, or withdraw its statement file under “Bank” if it doesn’t belong here.`,
+        );
+      },
+    );
+
+    it("says that nobody knew the amount, and when it was cash", async () => {
+      await expect(
+        todoWith({
+          ...checking,
+          unexplained: [
+            {
+              ...old,
+              bankAccount: null,
+              month: "2024-02-01",
+              amountCents: null,
+            },
+          ],
+        }),
+      ).resolves.toContain(
+        "February 2024 was closed with an unknown amount here when no bank account belonged to it, and since then nobody finished a statement of this account that reaches February 29, 2024. Finish one, or correct what is wrong, reopen February 2024 and close it without this exception.",
+      );
+    });
+  });
+
+  const BEFORE_THE_BOOKS =
+    "$100.00 of that is from before your books began: the bank hasn’t shown it yet, or your books don’t have it.";
+
+  const TAKEN_BACK =
+    "An entry that the bank had confirmed was taken back: $25.00. Match the reversal with the entry that replaces it, or enter what this money was.";
+
+  it.each([
+    { open: 10_000, taken: 0, off: "$100.00", words: BEFORE_THE_BOOKS },
+    { open: 2500, taken: 2500, off: "$25.00", words: TAKEN_BACK },
+    {
+      open: 12_500,
+      taken: 2500,
+      off: "$125.00",
+      words: `${BEFORE_THE_BOOKS} ${TAKEN_BACK}`,
+    },
+  ])(
+    "says what $off of open items is",
+    async ({ open: openItemsCents, taken: takenBackCents, off, words }) => {
+      answers.close = closeOf(
+        banks([
+          {
+            ...checking,
+            status: "items_open",
+            differenceCents: openItemsCents,
+            openItemsCents,
+            takenBackCents,
+          },
+        ]),
+      );
+      const view = await formOf(await open());
+      expect(view.textContent).toContain(
+        `Reconciled to December 31, 2025. Off by ${off}. ${words}What you confirm`,
+      );
+    },
+  );
 
   it("asks for a reason for each account that isn’t reconciled, and sends them", async () => {
     answers.close = closeOf(banks([checking, savings]));
@@ -1070,5 +1547,67 @@ describe("AL-3702: bank accounts in the close of a month", () => {
     const within_ = await open();
     await formOf(within_);
     expect(within_.getByLabelText(WHY_CHECKING)).toBeTruthy();
+  });
+
+  it("asks who counted petty cash, and when, and sends the sentence", async () => {
+    const why = "Why do you accept 1020 Petty cash as it is?";
+    answers.close = closeOf(banks([pettyCash]));
+    const view = await filled();
+    expect(
+      view.getByText(
+        "First reconcile what has a bank statement, if you can. Or accept it as it is: say why below, and close the month.",
+      ),
+    ).toBeTruthy();
+
+    const describedBy = view
+      .getByLabelText(why)
+      .getAttribute("aria-describedby");
+
+    expect(
+      document.querySelector(`[id="${describedBy?.split(" ")[0]}"]`)
+        ?.textContent,
+    ).toBe(
+      "No bank account in Asym belongs to it, so no statement proves its $50.00. That is the balance of each fund, added up without minus signs. If it is cash, say when it was counted and how much there was, for example: “Counted on September 30: 50.00.”",
+    );
+    write(view, why, "Counted on January 31: 50.00.");
+    submit(view);
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(sent.mock.calls[0]?.[0].exceptions).toStrictEqual([
+      { accountId: OTHER, reason: "Counted on January 31: 50.00." },
+    ]);
+  });
+
+  it("says at the end of the year that petty cash counts with its whole balance", async () => {
+    answers.close = closeOf(
+      banks(
+        [pettyCash],
+        { closesYear: true, yearEndExceptionCents: 5000 },
+        "bank_accounts_at_year_end",
+      ),
+    );
+    const view = await open();
+    await formOf(view);
+    expect(
+      view.getByText(
+        "Your accounting rules allow a difference of up to $50.00 for all bank accounts together at the end of a fiscal year, and only when every difference is known. An account that no bank account in Asym belongs to counts with all of its balance.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says what closes the year when the accounting rules allow no difference", async () => {
+    answers.close = closeOf(
+      banks(
+        [{ ...pettyCash, mayAccept: false }],
+        { closesYear: true, yearEndExceptionCents: null },
+        "bank_accounts_at_year_end",
+      ),
+    );
+    const view = await open();
+    await view.findByText(
+      "Your accounting rules allow no difference at the end of a fiscal year, so every cent has to be explained first. An account that no bank account in Asym belongs to counts with all of its balance.",
+    );
+    expect(view.queryByRole("form")).toBeNull();
   });
 });

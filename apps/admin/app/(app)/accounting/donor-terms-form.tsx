@@ -1,12 +1,9 @@
 "use client";
 
-import {
-  TERMS_REFUSED,
-  termsChoicesSchema,
-} from "@asym/api/admin/accounting/terms-answer";
+import { termsChoicesSchema } from "@asym/api/admin/accounting/terms-answer";
 import type {
-  DonorTermsSet,
   TermsChoices,
+  TermsDecision,
 } from "@asym/api/admin/accounting/terms-answer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useRef, useState } from "react";
@@ -18,24 +15,25 @@ import {
   END_WORDS,
   QUESTIONS,
   QUESTION_WORDS,
-  askedInWords,
   asksHowItEnds,
   asksLastDay,
-  coverageInWords,
   endOf,
-  helpInWords,
   reasonProblem,
   sameAnswers,
   shownInWords,
 } from "./donor-terms-words";
-import type { Draft, EndAnswer, Question } from "./donor-terms-words";
+import type {
+  Draft,
+  EndAnswer,
+  FormWords,
+  Question,
+} from "./donor-terms-words";
 import { TextField } from "./text-field";
 
-const optionsOf = (question: Question) =>
-  Object.entries(ANSWER_WORDS[question]).map(([value, title]) => ({
-    value,
-    title,
-  }));
+const optionsOf = (question: Question, { restriction }: FormWords) =>
+  Object.entries(
+    question === "donorRestriction" ? restriction : ANSWER_WORDS[question],
+  ).map(([value, title]) => ({ value, title }));
 
 const END_ANSWERS = [
   "purpose",
@@ -56,12 +54,10 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const focusFirst = (title: HTMLElement | null) => title?.focus();
 
 function WhatItDoes({
-  set,
-  fund,
+  covers,
   draft,
 }: {
-  set: DonorTermsSet;
-  fund: string;
+  covers: FormWords["covers"];
   draft: Draft;
 }) {
   const shown = shownInWords(draft);
@@ -70,7 +66,7 @@ function WhatItDoes({
     <div className="flex flex-col gap-2 text-sm">
       <p className="font-medium">What your decision does</p>
       <ul className="flex list-disc flex-col gap-1 pl-5 wrap-anywhere">
-        {coverageInWords(set, fund).map((words) => (
+        {covers.map((words) => (
           <li key={words}>{words}</li>
         ))}
         <li>
@@ -88,15 +84,15 @@ function WhatItDoes({
 }
 
 export function DonorTermsForm({
-  set,
-  fund,
+  words,
+  inForce,
   pending,
   onDecide,
   onCancel,
   children,
 }: {
-  set: DonorTermsSet;
-  fund: string;
+  words: FormWords;
+  inForce: readonly TermsDecision[];
   pending: boolean;
   onDecide: (choices: TermsChoices, reason: string) => void;
   onCancel: () => void;
@@ -109,7 +105,6 @@ export function DonorTermsForm({
   const [checked, setChecked] = useState(false);
   const answers = { ...draft, ...endOf(draft) };
   const choices = termsChoicesSchema.safeParse(answers);
-  const [inForce] = set.decisions;
 
   const now = [
     ...QUESTIONS.map((question) => ({
@@ -131,13 +126,8 @@ export function DonorTermsForm({
           : undefined,
     },
     { id: `${id}-reason`, message: reasonProblem(reason.trim()) },
-    ...(sameAnswers(inForce, answers)
-      ? [
-          {
-            id: `${id}-donorRestriction`,
-            message: TERMS_REFUSED.nothing_changed,
-          },
-        ]
+    ...(inForce.some((decision) => sameAnswers(decision, answers))
+      ? [{ id: `${id}-donorRestriction`, message: words.same }]
       : []),
   ];
 
@@ -178,7 +168,7 @@ export function DonorTermsForm({
         tabIndex={-1}
         className="text-sm font-medium outline-none wrap-anywhere"
       >
-        {askedInWords(set, fund)}
+        {words.asked}
       </h5>
       {problems.length > 0 ? (
         <ProblemSummary
@@ -193,8 +183,8 @@ export function DonorTermsForm({
           key={question}
           id={`${id}-${question}`}
           question={QUESTION_WORDS[question].question}
-          description={helpInWords(question, set)}
-          options={optionsOf(question)}
+          description={words.help(question)}
+          options={optionsOf(question, words)}
           value={draft[question]}
           onChange={(value) => {
             const answer = termsChoicesSchema.shape[question].safeParse(value);
@@ -249,7 +239,7 @@ export function DonorTermsForm({
         problem={messageOf("reason")}
         required
       />
-      <WhatItDoes set={set} fund={fund} draft={draft} />
+      <WhatItDoes covers={words.covers} draft={draft} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} focusableWhenDisabled>
           {pending ? "Saving…" : "Save decision"}

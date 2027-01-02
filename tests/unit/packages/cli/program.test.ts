@@ -106,8 +106,13 @@ describe("AL-2898: what the asym command line says about itself", () => {
       giftsNotReleased: /gifts/i,
       giftsChanged: /posted gifts/i,
       termsNotDecided: /sets of donor terms/i,
+      placedGiftsNotDecided: /gifts placed by staff.*decision by fund/i,
       giftsWithoutTerms: /gifts.*included in giftsNotReleased/i,
+      currency: /currency of these books/i,
       sharedCostMonths: /months/i,
+      sharedCostMonthStarts: /first day.*newest first.*24/i,
+      moreSharedCostMonths:
+        /true.*older.*newest 24.*whichever page.*nextCursor.*rest.*earlier lastMonth/i,
       feesNotReleased: /processing fees.*waiting for release.*absent/i,
       payoutsNotReleased: /payout steps.*waiting for release/i,
       activityLocation: /abroad/i,

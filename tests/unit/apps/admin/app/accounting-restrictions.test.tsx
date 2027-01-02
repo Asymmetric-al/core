@@ -8,6 +8,7 @@ import { HELD_BOOKS } from "./accounting-book-check-fixture";
 import { ENTITY } from "./accounting-chart-fixture";
 import {
   FUND,
+  OTHER_FUND,
   LINES,
   PIPES,
   PUMP,
@@ -173,6 +174,62 @@ describe("AL-3702: what donors restricted, and what is left of it", () => {
     expect(
       view.getByRole("button", { name: `Take back ${south}`, hidden: true }),
     ).toBeTruthy();
+  });
+
+  it("tells the gifts that the team placed apart, by day and by their own mark", async () => {
+    const placed = (mark: string) => `line:${mark}-0000-4000-8000-000000000000`;
+
+    answers.list = found([
+      { ...quiet, restrictionKey: placed("1a2b3c4d") },
+      {
+        ...quiet,
+        restrictionKey: placed("5e6f7a8b"),
+        firstOn: "2026-03-04",
+      },
+      { ...quiet, restrictionKey: `fund:${FUND}:${placed("9c0d1e2f")}` },
+      {
+        ...quiet,
+        fundId: OTHER_FUND,
+        fundName: null,
+        restrictionKey: `missionary:${placed("0f0e0d0c")}`,
+      },
+    ]);
+    const view = await show();
+
+    for (const name of [
+      "Clean water, A gift your team placed (1a2b3c4d), in these books since February 1, 2026",
+      "Clean water, A gift your team placed (5e6f7a8b), in these books since March 4, 2026",
+      "Clean water, A gift your team placed in Clean water (9c0d1e2f), moved here, in these books since February 1, 2026",
+    ]) {
+      await expect(view.findByRole("listitem", { name })).resolves.toBeTruthy();
+    }
+
+    expect(
+      view.getByRole("listitem", {
+        name: /A gift toward a missionary that your team placed \(0f0e0d0c\)/u,
+      }),
+    ).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/no words saved|line:/u);
+  });
+
+  it("names the fund that a gift came from, also when that fund has no donor terms", async () => {
+    answers.list = found([
+      {
+        ...quiet,
+        restrictionKey: `fund:${OTHER_FUND}:line:9c0d1e2f-0000-4000-8000-000000000000`,
+      },
+      { ...quiet, restrictionKey: `fund:${OTHER_FUND}:no_words_saved` },
+    ]);
+    const view = await show();
+
+    for (const name of [
+      /^Clean water, A gift your team placed in General \(9c0d1e2f\), moved here/u,
+      /^Clean water, Gifts to General, moved here, no words saved/u,
+    ]) {
+      await expect(view.findByRole("listitem", { name })).resolves.toBeTruthy();
+    }
+
+    expect(view.container.textContent).not.toContain(OTHER_FUND.slice(0, 8));
   });
 
   it("names the opening as the place where an opening's end is missing", async () => {

@@ -216,6 +216,25 @@ const noDestinations = json({
   },
 });
 
+const NOTHING_THERE = {
+  books: 0,
+  processor: null,
+  explained: [],
+  unexplained: null,
+};
+
+const noMoneyThere = json({
+  state: "found",
+  found: {
+    legalEntityId: ENTITY,
+    accounts: 0,
+    knownUntil: null,
+    funds: [],
+    there: NOTHING_THERE,
+    onItsWay: NOTHING_THERE,
+  },
+});
+
 const nothingPosted = json({
   state: "nothing_posted",
   openingDate: "2026-10-01",
@@ -295,6 +314,10 @@ const besideTheChart = (url: string) => {
 
   if (url.includes("/payout-destinations")) {
     return noDestinations;
+  }
+
+  if (url.includes("/processor-money")) {
+    return noMoneyThere;
   }
 
   if (url.includes("/releases/review")) {

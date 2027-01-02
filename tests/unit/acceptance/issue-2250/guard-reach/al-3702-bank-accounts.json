@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-3702: the close of a month, the change of an account and the first statement of a bank account ask postgres-owned private functions whether an account holds money, which items of a first statement nothing explains yet, and what an earlier month was closed with. All run as their caller and only read, so the guard sees only what its own rights show. private.bank_reconciliation_open_items has a new column, missing_from, which the guard may change like the date, reference and amount beside it. close_bank_account_states takes one more argument so the summary can skip the individual changes."
+  ],
+  "entries": [
+    "private.accounting_account_holds_money(uuid,uuid) EXECUTE",
+    "private.bank_lines_before(uuid,uuid,date) EXECUTE",
+    "private.bank_opening_items_open(uuid,uuid,date) EXECUTE",
+    "private.close_bank_account_states(uuid,uuid,bigint,date,boolean) EXECUTE",
+    "private.close_bank_unexplained(uuid,uuid,bigint,date) EXECUTE"
+  ]
+}

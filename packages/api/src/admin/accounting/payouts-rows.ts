@@ -261,6 +261,27 @@ const balanceWindowRow = z
     classifications: row.classifications,
   }));
 
+const payoutInBooksRow = z
+  .object({
+    opening: z.string().nullable(),
+    steps: z.array(
+      z
+        .object({
+          event: z.string(),
+          entry_id: z.string(),
+          entry_date: z.string(),
+          by_hand: z.boolean(),
+        })
+        .transform((step) => ({
+          event: step.event,
+          entryId: step.entry_id,
+          entryDate: step.entry_date,
+          byHand: step.by_hand,
+        })),
+    ),
+  })
+  .nullish();
+
 export const payoutDetailRow = z
   .object({
     outcome: z.literal("found"),
@@ -269,6 +290,7 @@ export const payoutDetailRow = z
     composition: compositionRow.nullable(),
     cost_evidence: costEvidenceRow.nullish(),
     balance_window: balanceWindowRow.nullish(),
+    in_books: payoutInBooksRow,
     bank_account_count: z.number(),
     bank_lines: z.array(bankLineRow),
   })
@@ -279,6 +301,7 @@ export const payoutDetailRow = z
     ...(row.balance_window !== undefined && {
       balanceWindow: row.balance_window,
     }),
+    ...(row.in_books !== undefined && { inBooks: row.in_books }),
     ...(row.cost_evidence !== undefined && {
       costEvidence: row.cost_evidence,
     }),

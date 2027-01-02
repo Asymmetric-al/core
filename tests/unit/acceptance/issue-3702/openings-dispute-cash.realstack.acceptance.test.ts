@@ -38,11 +38,15 @@ describe.skipIf(!ADMIN_URL)(
       listed,
       disputesOf,
       missing,
+      above,
       opening,
       staffRefund,
       converge,
       legacyDebit,
     } = disputeCashKit(db);
+
+    const aboveGift = (reference: string, left: number) =>
+      left === 10_000 ? [] : [above(reference, 10_000 - left)];
 
     beforeAll(() => db.connect());
 
@@ -116,6 +120,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, left, org.fund),
+            ...aboveGift(stage.donation, left),
           ]);
         });
       },
@@ -558,6 +563,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expect(disputesOf(org, [])).resolves.toEqual([
             missing(stage.donation, left, org.fund),
+            ...aboveGift(stage.donation, left),
           ]);
         });
       },

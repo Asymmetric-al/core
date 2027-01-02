@@ -347,6 +347,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             reason: "entry_already_corrected",
             amountCents: null,
+            reconciled: null,
             line: null,
             fundId: null,
             entryId: reversed.entryId,

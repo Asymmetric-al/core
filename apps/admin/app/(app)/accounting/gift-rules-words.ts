@@ -149,7 +149,7 @@ const PROCESSING_FEES = {
 const PAYOUTS = {
   title: "Payouts to your bank",
   description:
-    "A payout adds nothing to income and costs nothing. When it leaves your payment processor, each fund’s part of it counts as on its way. When the payment processor says it arrived, it counts as in your bank account. If it comes back, each fund gets its part back at the payment processor.",
+    "A payout moves money you already have. Any fee is recorded separately. After an instant payout, the next automatic payout takes only what’s available. When it leaves your payment processor, each fund’s part of it counts as on its way. When the payment processor says it arrived, it counts as in your bank account. If it comes back, each fund gets its part back at the payment processor.",
 };
 
 const OPEN_DISPUTES = {

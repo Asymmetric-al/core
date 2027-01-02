@@ -6,6 +6,7 @@ import type {
   ReviewedPayout,
 } from "@asym/api/admin/accounting/payout-releases-answer";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { Button } from "@asym/ui/components/shadcn/button";
 import type { ReactNode } from "react";
 
 import { inDollars } from "./amounts";
@@ -50,10 +51,13 @@ function WhyItWaits({ payout }: { payout: ReviewedPayout }) {
       {payout.waits.length > 0 ? (
         <ul className="flex list-disc flex-col gap-1 pl-5">
           {payout.waits.map((wait) => {
-            const { title, who } = movementInWords(wait);
+            const { title, who } = movementInWords(
+              wait,
+              payout.byHand !== null,
+            );
 
             return (
-              <li key={wait.reason}>
+              <li key={`${wait.reason}-${wait.gift ?? ""}`}>
                 {title}. <span className="text-muted-foreground">{who}</span>
               </li>
             );
@@ -96,12 +100,47 @@ function Shares({ payout }: { payout: ReviewedPayout }) {
   );
 }
 
+type OnSettle = (payout: ReviewedPayout) => void;
+
+function ForAPerson({
+  payout,
+  onSettle,
+}: {
+  payout: ReviewedPayout;
+  onSettle: OnSettle | undefined;
+}) {
+  if (payout.byHand === null) {
+    return null;
+  }
+
+  return onSettle ? (
+    <div className="flex flex-col items-start gap-2 py-1">
+      <p>
+        Do you know whose money it is? Then you can post this step yourself.
+      </p>
+      <Button variant="outline" size="sm" onClick={() => onSettle(payout)}>
+        Say whose money it is
+        <span className="sr-only">
+          : {payoutName(payout)}, {inDollars(payout.amount)}
+        </span>
+      </Button>
+    </div>
+  ) : (
+    <p>
+      Finance staff and administrators of this organization can say whose money
+      it is, and post it.
+    </p>
+  );
+}
+
 function PayoutItem({
   payout,
   legalEntityId,
+  onSettle,
 }: {
   payout: ReviewedPayout;
   legalEntityId: string;
+  onSettle: OnSettle | undefined;
 }) {
   const {
     amount,
@@ -123,7 +162,16 @@ function PayoutItem({
         <p className="tabular-nums">{inDollars(amount)}</p>
       </div>
       <p className="text-muted-foreground wrap-anywhere">
+        {payout.event === "payout_arrived" ? "Expected " : null}
         <Day on={happenedOn} />
+        {payout.event === "payout_arrived" &&
+        payout.accountingDate !== null &&
+        payout.accountingDate !== happenedOn ? (
+          <>
+            {". In your books "}
+            <Day on={payout.accountingDate} />
+          </>
+        ) : null}
         {bank ? `, ${bankName(bank)}` : null}
         {". "}
         <Link
@@ -148,6 +196,7 @@ function PayoutItem({
         <p>Its reason: {failureCode.replaceAll("_", " ")}.</p>
       ) : null}
       <WhyItWaits payout={payout} />
+      <ForAPerson payout={payout} onSettle={onSettle} />
       <Shares payout={payout} />
     </li>
   );
@@ -157,10 +206,12 @@ function PayoutItems({
   label,
   payouts,
   legalEntityId,
+  onSettle,
 }: {
   label: string;
   payouts: readonly ReviewedPayout[];
   legalEntityId: string;
+  onSettle: OnSettle | undefined;
 }) {
   return payouts.length === 0 ? null : (
     <ul aria-label={label} className="flex flex-col divide-y divide-border">
@@ -169,6 +220,7 @@ function PayoutItems({
           key={payout.factId}
           payout={payout}
           legalEntityId={legalEntityId}
+          onSettle={onSettle}
         />
       ))}
     </ul>
@@ -177,8 +229,12 @@ function PayoutItems({
 
 function Happened({
   review,
+  onSettle,
   ...choosing
-}: MonthChoosing & { review: PayoutReview }) {
+}: MonthChoosing & {
+  review: PayoutReview;
+  onSettle: OnSettle | undefined;
+}) {
   const { legalEntityId, payouts } = review;
 
   return (
@@ -194,11 +250,13 @@ function Happened({
         label="Payouts not released yet"
         payouts={payouts.filter((one) => !waitsByItself(one))}
         legalEntityId={legalEntityId}
+        onSettle={onSettle}
       />
       <PayoutItems
         label="Payouts that wait"
         payouts={payouts.filter(waitsByItself)}
         legalEntityId={legalEntityId}
+        onSettle={onSettle}
       />
     </>
   );
@@ -248,9 +306,11 @@ export function PayoutReviewSteps({
   review,
   chosen,
   onChoose,
+  onSettle,
   ...steps
 }: EvidenceStep & {
   review: PayoutReview;
+  onSettle: OnSettle | undefined;
   sending: Sending<PayoutReleaseAsked>;
   children?: ReactNode;
 }) {
@@ -275,6 +335,7 @@ export function PayoutReviewSteps({
           chosen={chosen}
           disabled={isSettling(steps.sending)}
           onChoose={onChoose}
+          onSettle={onSettle}
         />
       }
       recorded={Recorded}

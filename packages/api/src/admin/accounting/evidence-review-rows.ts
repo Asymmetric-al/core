@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { evidenceLineRow, heldRow } from "./releases-rows";
 
-const decisionRow = z
+export const decisionRow = z
   .object({
     state: z.string(),
     reason: z.string().nullable(),

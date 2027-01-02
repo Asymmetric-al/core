@@ -8,6 +8,7 @@ const CARD_ROLES = new Set(["other_liability", "accrued_expense"]);
 const itemRow = z
   .object({
     kind: z.string(),
+    unclear_payouts: z.number().int().positive().optional(),
     id: z.string(),
     ordinal: z.number().nullish(),
     date: z.string().nullish(),
@@ -22,6 +23,9 @@ const itemRow = z
   })
   .transform((row) => ({
     kind: row.kind,
+    ...(row.unclear_payouts !== undefined && {
+      unclearPayouts: row.unclear_payouts,
+    }),
     id: row.id,
     ordinal: row.ordinal ?? null,
     date: row.date ?? null,
@@ -34,6 +38,22 @@ const itemRow = z
     shortCents: row.short ?? null,
     differenceCents: row.difference ?? null,
   }));
+
+const unexplainedRow = z.object({
+  why: z.string(),
+  bank_account_id: z.string().nullable(),
+  bank_account: z.string().nullable(),
+  month: z.string().nullable(),
+  amount: z.number().nullable(),
+});
+
+function linkOf(bankAccountId: string | null, linkedId: string | null) {
+  if (linkedId === null) {
+    return "unlinked";
+  }
+
+  return bankAccountId === linkedId ? "linked" : "replaced";
+}
 
 const viewRow = z.object({
   month: z.string(),
@@ -69,10 +89,14 @@ const viewRow = z.object({
   bank_accounts: z.array(
     z.object({
       account_id: z.string(),
+      bank_account_id: z.string().nullable(),
       status: z.string(),
       reconciled_through: z.string().nullable(),
       difference: z.number().nullable(),
       changes: z.array(evidenceChangeRow),
+      open_items: z.number(),
+      taken_back: z.number(),
+      unexplained: z.array(unexplainedRow),
       may_accept: z.boolean(),
     }),
   ),
@@ -120,6 +144,15 @@ export const accountingCloseRow = z
         reconciledThrough: bank.reconciled_through,
         differenceCents: bank.difference,
         changes: bank.changes,
+        openItemsCents: bank.open_items,
+        takenBackCents: bank.taken_back,
+        unexplained: bank.unexplained.map((one) => ({
+          why: one.why,
+          bankAccount: one.bank_account,
+          link: linkOf(one.bank_account_id, bank.bank_account_id),
+          month: one.month,
+          amountCents: one.amount,
+        })),
         mayAccept: bank.may_accept,
       };
     }),
