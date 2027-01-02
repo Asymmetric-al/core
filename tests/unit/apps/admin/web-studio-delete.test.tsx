@@ -23,6 +23,7 @@ import {
   deleteItem,
   deletes,
   deleteWindow,
+  endless,
   never,
   serverError,
   typeWords,
@@ -535,6 +536,35 @@ describe("the image's own way to delete it", () => {
     expect(notices()).toEqual([]);
     expect(asksBeforeUnload()).toBe(true);
   });
+
+  it.each([
+    {
+      says: "We don’t know yet whether the image was deleted. Check your connection, then try again.",
+      stalls: "/api/cms/media/delete",
+    },
+    {
+      says: "We could not confirm removal from the library. Try again.",
+      stalls: "/media/remove",
+    },
+  ])(
+    "lets me close the window when the answer of $stalls never ends",
+    async ({ says, stalls }) => {
+      const serve = imageServer();
+      await typeWords("media");
+
+      network.session = (pathname) =>
+        pathname.endsWith(stalls) ? endless() : serve(pathname);
+
+      await press(imageDelete());
+      await press(screen.getByRole("button", { name: "Delete" }));
+      await pass(31_000);
+      expect(screen.getByRole("alertdialog").textContent).toContain(says);
+      await press(screen.getByRole("button", { name: "Cancel" }));
+      await pass(500);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(router.push).not.toHaveBeenCalled();
+    },
+  );
 
   it("finishes when only the entry in the library is left", async () => {
     await openDocument("media");

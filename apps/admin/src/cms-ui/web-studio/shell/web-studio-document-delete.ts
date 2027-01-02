@@ -16,7 +16,7 @@ import {
 } from "./web-studio-loaded-save";
 import { runWithin } from "./web-studio-save-request";
 
-export const DELETE_TIME_LIMIT_MS = budgetLimit("save.requestTime");
+const DELETE_TIME_LIMIT_MS = budgetLimit("save.requestTime");
 
 type DocumentDelete = { readonly key: string; readonly name: string };
 
@@ -39,6 +39,16 @@ export function documentDeleteOf(
 export const unknownDeletion = (what: string): string =>
   `We don’t know yet whether ${what} was deleted. Check your connection, then try again.`;
 
+export const answerToDelete = (
+  send: (signal: AbortSignal) => Promise<Response>,
+): Promise<Response | null> =>
+  runWithin(undefined, DELETE_TIME_LIMIT_MS, async (signal) => {
+    const response = await send(signal);
+    await response.clone().arrayBuffer();
+
+    return response;
+  });
+
 export async function sendDocumentDelete(
   { key, name }: DocumentDelete,
   send: (signal: AbortSignal) => Promise<Response>,
@@ -46,7 +56,7 @@ export async function sendDocumentDelete(
   const question = numberQuestion();
   noteDeletion(key, "sent");
 
-  const response = await runWithin(undefined, DELETE_TIME_LIMIT_MS, send);
+  const response = await answerToDelete(send);
 
   if (response?.ok) {
     noteDeletion(key, "done");

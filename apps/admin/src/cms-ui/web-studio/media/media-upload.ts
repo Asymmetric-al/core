@@ -16,11 +16,10 @@ import { z } from "zod";
 import { runDetached } from "../../../../lib/detached";
 import { DOCUMENT_NAMES, heldByAnother } from "../../../cms/stale-document";
 import {
-  DELETE_TIME_LIMIT_MS,
+  answerToDelete,
   unknownDeletion,
 } from "../shell/web-studio-document-delete";
 import { askWhoEdits } from "../shell/web-studio-editing";
-import { runWithin } from "../shell/web-studio-save-request";
 import type { JsonBodyValue } from "../../../../lib/value-guards";
 
 const HEX_UUID =
@@ -759,7 +758,7 @@ export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
     return { ok: false, message: heldByAnother(DOCUMENT_NAMES.media) };
   }
 
-  const deleted = await runWithin(undefined, DELETE_TIME_LIMIT_MS, (signal) =>
+  const deleted = await answerToDelete((signal) =>
     ownApiFetch("/api/cms/media/delete", {
       ...jsonPost({ assetId: id }),
       signal,
@@ -781,7 +780,7 @@ export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
     };
   }
 
-  const removed = await runWithin(undefined, DELETE_TIME_LIMIT_MS, (signal) =>
+  const removed = await answerToDelete((signal) =>
     fetch(withAppBasePath(REMOVE_PATH), {
       ...jsonPost({ assetId: id }),
       credentials: "same-origin",

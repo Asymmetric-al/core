@@ -12,6 +12,8 @@ export const wait = (ms: number) =>
 
 export const never = () => Promise.withResolvers<Response>().promise;
 
+export const endless = () => new Response(new ReadableStream());
+
 export const serverError = () => new Response(null, { status: 500 });
 
 export const deletes = (collection: EditedCollection) =>

@@ -10,6 +10,7 @@ import {
   confirmDelete,
   deletes,
   deleteWindow,
+  endless,
   never,
   serverError,
   typeWords,
@@ -174,6 +175,19 @@ describe("a Delete without an answer", () => {
       await confirmDelete();
       await pass(500);
       expect(router.push).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(KINDS)(
+    "says the same when the answer about the %s starts and never ends",
+    async (collection) => {
+      await typeWords(collection);
+      await deleteUnanswered(collection, endless);
+      await pass(LIMIT_MS);
+      expect(toasts()).toEqual([nobodyKnows(collection)]);
+      expect(deleteWindow()).toBeNull();
+      expect(state().badge).toBe("Unsaved changes");
+      expect(asksBeforeUnload()).toBe(true);
     },
   );
 
