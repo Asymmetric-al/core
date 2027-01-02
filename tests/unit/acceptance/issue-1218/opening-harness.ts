@@ -508,7 +508,7 @@ export async function writesOf(db: Client, run: () => Promise<void>) {
 
 export async function faults(
   db: Client,
-  org: Pick<OpeningOrg, "tenant" | "entity">,
+  org: { tenant: string; entity: string },
   manifest: { manifestId: string; manifestSha256: string },
 ) {
   await role(db, null);
