@@ -42,6 +42,9 @@ const reviewedPayoutRow = z
       }),
     ),
     shares: z.array(shareRow),
+    by_hand: z
+      .object({ because: z.string(), known: z.array(shareRow) })
+      .nullable(),
     bank: z
       .object({
         label: z.string(),
@@ -68,6 +71,7 @@ const reviewedPayoutRow = z
     reason: row.reason,
     waits: row.waits,
     shares: row.shares,
+    byHand: row.by_hand,
     bank: row.bank,
     reconciledUntil: row.reconciled_until,
     happenedOn: row.happened_on,

@@ -49,7 +49,6 @@ export const REFUND_REASONS = [
   "dispute_loss_not_recorded",
   "dispute_before_the_gift",
   "dispute_in_the_opening",
-  "dispute_open_at_the_opening",
   "dispute_above_the_gift",
   "dispute_step_first",
   "refund_in_another_month",
@@ -105,7 +104,21 @@ const reviewedRefundSchema = z.object({
   treatment: treatmentSchema.nullable(),
   treatments: z.array(treatmentSchema),
   firstOpenMonth: z.iso.date().nullable(),
-  dispute: disputeStepSchema.nullable(),
+  dispute: disputeStepSchema
+    .extend({
+      moves: z
+        .array(
+          z.object({
+            fromFundId: z.string(),
+            fromFundName: z.string().nullable(),
+            fundId: z.string(),
+            fundName: z.string().nullable(),
+            amount: cents.positive(),
+          }),
+        )
+        .optional(),
+    })
+    .nullable(),
   recorded: z.array(
     z.object({
       accountRole: z.enum(RELEASE_ROLES),

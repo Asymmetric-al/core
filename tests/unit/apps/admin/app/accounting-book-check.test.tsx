@@ -84,6 +84,8 @@ const finding = (extra: Partial<BookFinding> = {}): BookFinding => ({
   periodStart: null,
   toState: null,
   guard: null,
+  fundId: null,
+  decisionId: null,
   ...extra,
 });
 
@@ -775,6 +777,10 @@ describe("AL-3702: the check of books that came out of a backup", () => {
   it.each([
     ["source_differs", "This entry doesn’t match what it was posted from."],
     [
+      "terms_decision_differs",
+      "The decision about the donor’s terms that this entry names is missing or says something else.",
+    ],
+    [
       "source_entry_missing",
       "The audit log names a posted entry that these books don’t have, and it wasn’t entered by hand.",
     ],
@@ -788,6 +794,30 @@ describe("AL-3702: the check of books that came out of a backup", () => {
       ).toContain(words);
     },
   );
+
+  it("names a decision that differs by its Fund and its own ID", async () => {
+    state.check = complete({
+      ...broken,
+      findings: [
+        finding({
+          fault: "terms_decision_differs",
+          entryId: null,
+          entryDate: null,
+          amountCents: null,
+          fundId: "0d7f3c5e-1111-4222-8333-944455556666",
+          decisionId: "7a1b2c3d-1111-4222-8333-944455556666",
+        }),
+      ],
+    });
+    const view = await show();
+    expect(view.getByRole("list", { name: "What is wrong" }).textContent).toBe(
+      [
+        "This saved decision about the donor’s terms doesn’t match the audit log or the donor’s words.",
+        "Fund 0d7f3c5e-1111-4222-8333-944455556666",
+        "Decision 7a1b2c3d-1111-4222-8333-944455556666",
+      ].join(""),
+    );
+  });
 
   it("offers no confirmation of a result that can’t pass, also before the failure is kept", async () => {
     state.check = complete(broken);

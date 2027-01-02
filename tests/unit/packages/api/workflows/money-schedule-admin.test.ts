@@ -16,6 +16,7 @@ async function databaseRequests(
   compare?: (signal: AbortSignal | null | undefined) => void,
   monthlyDue: JsonObject[] = [],
   gifts: string[] = [],
+  accounts: Readonly<Record<string, JsonObject>> = {},
 ) {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
@@ -61,6 +62,21 @@ async function databaseRequests(
         return args.p_gift_id === gifts[0]
           ? Response.json({ message: "unavailable" }, { status: 400 })
           : Response.json({ outcome: "settled" });
+      }
+
+      if (!compare && name === "due_field_account_integrity_checks") {
+        return Response.json(
+          Object.keys(accounts).map((legal_entity_id) => ({
+            legal_entity_id,
+            currency: "usd",
+          })),
+        );
+      }
+
+      if (!compare && name === "check_field_account_integrity") {
+        return Response.json(
+          accounts[z.string().parse(args.p_legal_entity_id)],
+        );
       }
 
       if (!compare && name === "money_due_work") {
@@ -127,11 +143,16 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
     expect(
       called.filter(
         (name) =>
-          name !== "recurring_due_work" && name !== "due_field_account_gifts",
+          name !== "recurring_due_work" && !name.startsWith("due_field_"),
       ),
     ).toEqual(["purge_intake_attempts", "money_due_work"]);
-    expect(called).toHaveLength(4);
-    expect(called).toContain("due_field_account_gifts");
+    expect(called).toHaveLength(5);
+    expect(
+      called.filter((name) => name.startsWith("due_field_")),
+    ).toStrictEqual([
+      "due_field_account_gifts",
+      "due_field_account_integrity_checks",
+    ]);
     expect(called).toContain("recurring_due_work");
     expect(adminClient.from).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalled();
@@ -185,6 +206,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
         switch (pathname) {
           case "/rest/v1/rpc/purge_intake_attempts":
           case "/rest/v1/rpc/money_due_work":
+          case "/rest/v1/rpc/due_field_account_integrity_checks":
           case "/rest/v1/rpc/recurring_due_work": {
             return Response.json([]);
           }
@@ -289,6 +311,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
         switch (pathname) {
           case "/rest/v1/rpc/purge_intake_attempts":
           case "/rest/v1/rpc/money_due_work":
+          case "/rest/v1/rpc/due_field_account_integrity_checks":
           case "/rest/v1/rpc/recurring_due_work": {
             return Response.json([]);
           }
@@ -385,6 +408,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
         switch (pathname) {
           case "/rest/v1/rpc/purge_intake_attempts":
           case "/rest/v1/rpc/money_due_work":
+          case "/rest/v1/rpc/due_field_account_integrity_checks":
           case "/rest/v1/rpc/recurring_due_work": {
             return Response.json([]);
           }
@@ -563,6 +587,63 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
     });
   });
 
+  it("checks accounts only after the retries, goes on past a failed check, and logs codes and cases but no organization (AL-1150)", async () => {
+    const [broken, right, opened] = [
+      "77777777-7777-4777-8777-777777777777",
+      "88888888-8888-4888-8888-888888888888",
+      "99999999-9999-4999-8999-999999999999",
+    ];
+
+    adminClient.rpc.mockClear();
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+
+    await databaseRequests(undefined, [], [ACCOUNT_ROW], {
+      [broken]: { outcome: "failed", code: "0A000" },
+      [right]: {
+        outcome: "checked",
+        complete: true,
+        opened: [{ id: opened, cause: "balance_differs" }],
+        cleared: 0,
+        rebuilt: false,
+        repairable: [],
+      },
+    });
+
+    const { moneyScheduleHandler } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+    const result = z
+      .object({ parts: z.array(z.object({ status: z.string() })) })
+      .parse(await moneyScheduleHandler({ step: {} }));
+
+    expect(result.parts.every((part) => part.status === "idle")).toBe(true);
+    expect(
+      adminClient.rpc.mock.calls.filter(([name]) =>
+        name.includes("field_account"),
+      ),
+    ).toStrictEqual([
+      ["due_field_account_gifts", { p_limit: 100 }],
+      ["settle_due_field_account_gift", { p_gift_id: ACCOUNT_ROW }],
+      ["due_field_account_gifts", { p_limit: 100 }],
+      ["due_field_account_integrity_checks", { p_limit: 100 }],
+      ...[broken, right].map((id) => [
+        "check_field_account_integrity",
+        { p_legal_entity_id: id, p_currency: "usd" },
+      ]),
+    ]);
+    expect(logged.mock.calls).toStrictEqual([
+      ["[money-schedule] field_account_retry_failed", { failures: 1 }],
+      [
+        "[money-schedule] field_account_cases_opened",
+        { opened: 1, cases: [{ id: opened, cause: "balance_differs" }] },
+      ],
+      [
+        "[money-schedule] field_account_check_failed",
+        { failures: 1, codes: ["0A000"] },
+      ],
+    ]);
+  });
+
   it("its default runner without a Stripe key asks for the monthly requests that are due, fails by name when there is one, and sends none (AL-2671 FR-149)", async () => {
     adminClient.rpc.mockClear();
     vi.stubEnv("STRIPE_SECRET_KEY", "");
@@ -613,6 +694,7 @@ describe("AL-2671 FR-33: the scheduled function gives posting its own time", () 
           }
 
           case "/rest/v1/rpc/due_field_account_gifts":
+          case "/rest/v1/rpc/due_field_account_integrity_checks":
           case "/rest/v1/rpc/recurring_due_work": {
             return Response.json([]);
           }
@@ -662,6 +744,76 @@ describe("AL-2671 FR-33: the scheduled function gives posting its own time", () 
       oldestDueSeconds: 3600,
     });
     expect(now).toBe(175_000);
+  });
+});
+
+describe("AL-1150: the checks of Field Accounts have a time of their own", () => {
+  it("begins no check that the database could still be working on when the time is over, and says how many wait", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
+
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    const begun: number[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      checkedFetch(async (input) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+
+        switch (pathname) {
+          case "/rest/v1/rpc/purge_intake_attempts": {
+            return Response.json(null);
+          }
+
+          case "/rest/v1/rpc/due_field_account_gifts":
+          case "/rest/v1/rpc/money_due_work":
+          case "/rest/v1/rpc/recurring_due_work": {
+            return Response.json([]);
+          }
+
+          case "/rest/v1/rpc/due_field_account_integrity_checks": {
+            return Response.json(
+              Array.from({ length: 6 }, (_, n) => ({
+                legal_entity_id: `a1a1a1a1-a1a1-4a1a-8a1a-${String(n).padStart(12, "0")}`,
+                currency: "usd",
+              })),
+            );
+          }
+
+          case "/rest/v1/rpc/check_field_account_integrity": {
+            begun.push(now);
+            now += 30_000;
+
+            return Response.json({
+              outcome: "checked",
+              complete: true,
+              opened: [],
+              cleared: 0,
+              rebuilt: false,
+              repairable: [],
+            });
+          }
+
+          default: {
+            throw new Error(`Unexpected request ${pathname}`);
+          }
+        }
+      }),
+    );
+
+    const { moneyScheduleHandler } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+    await moneyScheduleHandler({ step: {} });
+
+    expect(begun).toStrictEqual([0, 30_000, 60_000]);
+    expect(logged.mock.calls).toStrictEqual([
+      ["[money-schedule] field_account_checks_left", { left: 3 }],
+    ]);
   });
 });
 

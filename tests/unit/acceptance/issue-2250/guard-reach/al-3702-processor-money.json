@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-3702: finance sees what the books hold at the payment processor beside the processor's own records, and which steps of a payout the books hold. Two postgres-owned private functions tell it. Both run as their caller and only read, so the guard sees only what its own rights show. No table grant changes."
+  ],
+  "entries": [
+    "private.accounting_payout_in_books(uuid,uuid,uuid,text) EXECUTE",
+    "private.accounting_processor_money(uuid,uuid,bigint,date) EXECUTE"
+  ]
+}

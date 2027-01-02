@@ -693,6 +693,7 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     const {
       feesNotReleased: _fees,
       payoutsNotReleased: _payouts,
+      placedGiftsNotDecided: _placed,
       ...earlier
     } = GAPS;
 
@@ -714,7 +715,12 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
   });
 
   it("distinguishes a missing payout count from a report with no payouts waiting", async () => {
-    const { payoutsNotReleased: _payouts, ...earlier } = GAPS;
+    const {
+      payoutsNotReleased: _payouts,
+      placedGiftsNotDecided: _placed,
+      ...earlier
+    } = GAPS;
+
     answers.gaps = json({ gaps: earlier });
     const view = show();
     await view.findByText(
@@ -731,6 +737,23 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     expect(current.queryByText(/payouts aren’t fully released/u)).toBeNull();
   });
 
+  it("distinguishes an earlier report from one with no placed gifts waiting", async () => {
+    const { placedGiftsNotDecided: _placed, ...earlier } = GAPS;
+    answers.gaps = json({ gaps: earlier });
+    const view = show();
+    await view.findByText(
+      "This report doesn’t say how many gifts your team placed are waiting for a decision.",
+    );
+    expect(view.getByText(/^3 payouts aren’t fully released/u)).toBeTruthy();
+
+    cleanup();
+    client.clear();
+    answers.gaps = json({ gaps: { ...GAPS, placedGiftsNotDecided: 0 } });
+    const current = show();
+    await current.findByText(/^3 gifts aren’t released/u);
+    expect(current.queryByText(/gifts your team placed/u)).toBeNull();
+  });
+
   it("lists what Asym knows to be missing, and never claims to be complete", async () => {
     const view = show();
 
@@ -742,7 +765,8 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
       /^3 gifts aren’t released to these books yet/u,
       /^1 posted gift was refunded, disputed, voided or corrected, and these books don’t show all of that yet\. Release refunds and disputes under “Refunds and disputes”\. Asym can’t record corrections yet, or a dispute that isn’t listed there\./u,
       /^2 sets of donor terms aren’t decided yet/u,
-      /^1 gift can’t be decided under “Donor terms”\. Your staff changed how it is split, or Asym can’t tell which terms it was given under/u,
+      /^4 gifts your team placed aren’t decided yet, so they wait\. Decide them at the end of “Donor terms”\./u,
+      /^1 gift can’t be decided under “Donor terms”, because its fund became a missionary’s after it was given\. It keeps waiting\./u,
       /^Shared costs of 1 month aren’t divided yet/u,
       /^2 processing fees aren’t released to these books yet/u,
       /^3 payouts aren’t fully released to these books yet/u,

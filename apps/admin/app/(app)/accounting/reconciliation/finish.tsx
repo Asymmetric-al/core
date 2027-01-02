@@ -198,7 +198,9 @@ export function Finish({ shown }: { shown: Reconciliation }) {
       >
         {(line) => (
           <BookItem line={line}>
-            <Badge variant="outline">{openWords(line.amountCents)}</Badge>
+            <Badge variant="outline">
+              {openWords(line, shown.openingList, shown.figures)}
+            </Badge>
           </BookItem>
         )}
       </SideList>

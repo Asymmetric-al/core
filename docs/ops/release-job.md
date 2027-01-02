@@ -4776,8 +4776,10 @@ For standard payouts the expected bank day applies unless the first paid report
 precedes both the start of that day in UTC and the local opening. Instant
 payouts use the local opening time.
 
-Undo 922, then 921, then 909 if you also undo the year close. Once a payout
-needs the new evidence or a release has used the new rule, repair forward.
+From the first hourly pass that sees any pending or in-transit payout, repair
+forward. The rollback of 922 refuses to discard the saved observation, even
+before a release uses it. Also repair forward if a release has used the new
+rule. Otherwise undo 922, then 921, then 909 if you also undo the year close.
 
 From `20270357366724`, a verified balance pass or a separate retrieval of the named
 balance transaction can prove a payout's debit. The payout list may repeat

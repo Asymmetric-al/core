@@ -22,6 +22,13 @@ function hundredthsOf(text: string, pattern: RegExp, limit: number) {
 export const centsOf = (text: string) =>
   hundredthsOf(text, DOLLARS, CENTS_LIMIT);
 
+export function signedCentsOf(text: string) {
+  const [, minus, amount = ""] = /^\s*([-−])?(.*)$/su.exec(text) ?? [];
+  const cents = centsOf(amount);
+
+  return cents === null || cents === 0 || !minus ? cents : -cents;
+}
+
 export const rateOf = (text: string) => hundredthsOf(text, PERCENT, RATE_LIMIT);
 
 const USD = new Intl.NumberFormat("en-US", {

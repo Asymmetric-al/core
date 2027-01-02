@@ -85,6 +85,7 @@ const GAPS = {
   gifts_not_released: 3,
   gifts_changed: 1,
   terms_not_decided: 4,
+  placed_gifts_not_decided: 9,
   gifts_without_terms: 5,
   shared_cost_months: 6,
   shared_cost_month_starts: ["2026-02-01", "2026-01-01"],
@@ -206,7 +207,7 @@ export const RECORDED: readonly Recorded[] = [
     "found",
     says(GAPS),
     200,
-    '{"gaps":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","currency":"usd","entries":2,"openingRecorded":true,"giftsNotReleased":3,"giftsChanged":1,"termsNotDecided":4,"giftsWithoutTerms":5,"sharedCostMonths":6,"sharedCostMonthStarts":["2026-02-01","2026-01-01"],"moreSharedCostMonths":true,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
+    '{"gaps":{"legalEntityId":"aaaaaaaa-0000-4000-8000-00000000000a","currency":"usd","entries":2,"openingRecorded":true,"giftsNotReleased":3,"giftsChanged":1,"termsNotDecided":4,"placedGiftsNotDecided":9,"giftsWithoutTerms":5,"sharedCostMonths":6,"sharedCostMonthStarts":["2026-02-01","2026-01-01"],"moreSharedCostMonths":true,"feesNotReleased":7,"payoutsNotReleased":8,"activityLocation":"not_decided"}}',
   ),
   gaps(
     "books not started",

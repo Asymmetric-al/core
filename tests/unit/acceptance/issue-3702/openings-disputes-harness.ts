@@ -56,6 +56,8 @@ export const DISPUTED = "1120";
 
 export const HELD = "2400";
 
+export const OWED = "1400";
+
 export const APPLIED = { outcome: "applied" };
 
 export const INCOMPLETE = { outcome: "refused", reason: "package_unfinished" };
@@ -104,6 +106,12 @@ export function disputesKit(db: Client) {
 
     return fund === undefined ? asked : { ...asked, fund_id: fund };
   };
+
+  const above = (reference: string, amount: number): JsonObject => ({
+    reason: "dispute_above_the_gift",
+    reference,
+    amount,
+  });
 
   const disputesOf = async (org: Books, lines: JsonObject[]) =>
     ofGifts(await findingsOf(db, org, lines));
@@ -176,6 +184,7 @@ export function disputesKit(db: Client) {
     ready,
     holding,
     missing,
+    above,
     disputesOf,
     listed,
     opening,

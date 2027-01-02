@@ -26,7 +26,7 @@ import {
   callerOf,
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
-import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
+import { copyOfDatabase } from "../issue-1041/accounting-effects-harness";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import { ADMIN_URL, inTx, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
@@ -39,6 +39,11 @@ import {
   holdBooks,
 } from "./restore-check-harness";
 import type { ExampleBook } from "./restore-check-harness";
+import {
+  TERMS_FAULT,
+  changedDecision,
+  onlyDecision,
+} from "./restore-check-terms-harness";
 
 const ROUTE = "https://admin.example.test/api/admin/accounting/book-check";
 
@@ -46,7 +51,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-3702: the check of the books through the routes and the service",
   { timeout: 60_000 },
   () => {
-    let copy: Awaited<ReturnType<typeof copyWithTermsOwner>>;
+    let copy: Awaited<ReturnType<typeof copyOfDatabase>>;
     let db: Client;
     let signedIn: Staff | null = null;
 
@@ -125,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(async () => {
-      copy = await copyWithTermsOwner();
+      copy = await copyOfDatabase();
       db = new Client({ connectionString: copy.url });
       await db.connect();
     }, 300_000);
@@ -227,6 +232,39 @@ describe.skipIf(!ADMIN_URL)(
           hold: "restore_check_failed",
           earlier: [{ ended: "failed" }],
         });
+      });
+    });
+
+    it("names a decision that differs from its audit record by its Fund and its own ID", async () => {
+      await inHeldBooks(async ({ org, fund }) => {
+        const { id } = await onlyDecision(db, org);
+        await changedDecision(
+          db,
+          id,
+          "donor_restriction = 'with_donor_restrictions'",
+        );
+        await send("parts", part());
+
+        const { result } = await shown();
+        expect(result?.canPass).toBe(false);
+        expect(
+          result?.findings.filter(({ entryId }) => entryId === null),
+        ).toStrictEqual([
+          {
+            fault: TERMS_FAULT,
+            canSettle: false,
+            entryId: null,
+            entryDate: null,
+            amountCents: null,
+            releaseId: null,
+            postingIntentId: null,
+            periodStart: null,
+            toState: null,
+            guard: null,
+            fundId: fund,
+            decisionId: id,
+          },
+        ]);
       });
     });
 

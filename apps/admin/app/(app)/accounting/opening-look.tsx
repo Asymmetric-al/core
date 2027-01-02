@@ -364,8 +364,9 @@ export function OpenDisputes({
             {dispute.beyond > 0 ? (
               <p className="text-muted-foreground">
                 {inDollars(dispute.beyond)} is more than what was left of this
-                gift. Leave that part off the lines that name it. Your
-                organization still has to decide who bears it.
+                gift. Leave that part off the lines for disputed gifts. If
+                somebody owes it to you, put it on a line for other assets that
+                names the gift. If nobody does, make that line 0.00 and say why.
               </p>
             ) : null}
           </li>
