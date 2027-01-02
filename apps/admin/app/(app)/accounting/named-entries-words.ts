@@ -121,25 +121,6 @@ export const fundWords = ({
 }: Pick<GiftFund, "fundName" | "amountCents">) =>
   `${fundName ?? NAMELESS_FUND} · ${inDollars(amountCents)}`;
 
-export function fundsOfGifts(gifts: readonly HistoryGift[]) {
-  const found = new Map<string, GiftFund>();
-
-  for (const { fundId, fundName, amountCents } of gifts.flatMap(
-    ({ funds }) => funds,
-  )) {
-    if (fundId !== null) {
-      const before = found.get(fundId)?.amountCents ?? 0;
-      found.set(fundId, {
-        fundId,
-        fundName,
-        amountCents: before + amountCents,
-      });
-    }
-  }
-
-  return [...found.values()];
-}
-
 export const undecidedOf = (gifts: readonly HistoryGift[]) => [
   ...new Map(
     gifts.flatMap(({ funds }) =>

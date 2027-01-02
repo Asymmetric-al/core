@@ -30,7 +30,7 @@ import type { RefObject } from "react";
 import { runDetached } from "../_lib/route-guards";
 import { inDollars } from "./amounts";
 import { WaitsForCheck } from "./book-check";
-import { focusSoon, TickBox } from "./books-form";
+import { focusSoon, SeparateEvent, TickBox } from "./books-form";
 import { ChoiceField } from "./choice-field";
 import {
   KIND_WORDS,
@@ -485,7 +485,7 @@ function JournalOptions({
 
   return (
     <fieldset className="grid gap-3">
-      <legend className="mb-2 font-medium">
+      <legend className="mb-2 font-medium wrap-anywhere">
         {journal.reference} · {journal.date}
       </legend>
       {question}
@@ -498,10 +498,9 @@ function JournalOptions({
         Reverse this accrual on the first day of the next month
       </TickBox>
       {options.matches ? (
-        <TickBox
+        <SeparateEvent
           id={`${id}separate`}
           checked={Boolean(options.separate)}
-          problem={undefined}
           onChange={(separate) => {
             setMore(true);
             change({
@@ -513,9 +512,7 @@ function JournalOptions({
                 : undefined,
             });
           }}
-        >
-          This is a separate event
-        </TickBox>
+        />
       ) : null}
       <Button
         type="button"
@@ -523,7 +520,8 @@ function JournalOptions({
         aria-expanded={more}
         onClick={() => setMore(!more)}
       >
-        {more ? "Hide" : "Show"} entry type and reason for {journal.reference}
+        {more ? "Hide" : "Show"} entry type and reason
+        <span className="sr-only"> for {journal.reference}</span>
       </Button>
       {more ? (
         <>

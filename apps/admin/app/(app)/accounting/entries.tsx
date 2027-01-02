@@ -253,7 +253,18 @@ export function Entries({
   const [importing, setImporting] = useState(false);
   const [filters, setFilters] = useState<EntryFilters>({});
   const waitsId = useId();
-  const [unanswered] = useState(unansweredPostings<EntryToPost>);
+
+  const [unanswered] = useState(() =>
+    unansweredPostings<EntryToPost>(({ legalEntityId, entry }) => {
+      if (entry.correction !== null) {
+        return JSON.stringify({ legalEntityId, entry });
+      }
+
+      const { separate: _, ...asked } = entry;
+
+      return JSON.stringify({ legalEntityId, entry: asked });
+    }),
+  );
 
   const [unsureReturns] = useState(
     () => new Map<string, PostingAttempts<PayoutToPost>>(),

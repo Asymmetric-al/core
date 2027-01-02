@@ -27,11 +27,24 @@ async function digestOf(file: Blob) {
 export async function downloadYear(year: {
   legalEntityId: string;
   yearStart: string;
+  file: "regions" | "zip";
 }) {
   let sha256 = "";
 
-  await ownApiDownload(`${ROUTE}?${new URLSearchParams(year)}`, {
-    fileName: `auditor-export-${year.yearStart}.zip`,
+  const query = new URLSearchParams({
+    legalEntityId: year.legalEntityId,
+    yearStart: year.yearStart,
+  });
+
+  if (year.file === "regions") {
+    query.set("file", year.file);
+  }
+
+  await ownApiDownload(`${ROUTE}?${query}`, {
+    fileName:
+      year.file === "regions"
+        ? "regions.csv"
+        : `auditor-export-${year.yearStart}.zip`,
     check: async (file, headers) => {
       const made = headers.get(AUDITOR_EXPORT_DIGEST_HEADER);
 

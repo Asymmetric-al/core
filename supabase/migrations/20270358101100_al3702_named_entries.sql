@@ -882,28 +882,33 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
              activity_region TEXT)
      WHERE f.amount IS NOT NULL
   ), fund AS MATERIALIZED (
-    SELECT l.fund_id, pg_catalog.sum(l.amount)::BIGINT AS amount,
-           COALESCE((SELECT f.amount FROM fee AS f WHERE f.fund_id = l.fund_id), 0) AS fee
-      FROM line AS l WHERE l.decided GROUP BY l.fund_id
+    SELECT c.fund_id, pg_catalog.sum(c.cash)::BIGINT AS cash
+      FROM (
+        SELECT l.fund_id, l.amount AS cash FROM line AS l WHERE l.decided
+        UNION ALL
+        SELECT e.fund_id, -e.amount FROM fee AS e
+      ) AS c
+     GROUP BY c.fund_id
   ), built AS (
     SELECT f.fund_id, 1 AS side, NULL::DATE AS gift_date, NULL::UUID AS gift_id,
            NULL::BIGINT AS place, NULL::UUID AS posted_gift_line_id, NULL::TEXT AS terms_key,
            NULL::BIGINT AS terms_version, NULL::BOOLEAN AS in_kind,
            pg_catalog.jsonb_build_object(
              'account_id', p_asked ->> 'account_id', 'account_role', NULL,
-             'debit_amount', f.amount - f.fee, 'credit_amount', NULL, 'fund_id', f.fund_id,
+             'debit_amount', CASE WHEN f.cash > 0 THEN f.cash END,
+             'credit_amount', CASE WHEN f.cash < 0 THEN -f.cash END, 'fund_id', f.fund_id,
              'missionary_id', NULL, 'donor_restriction', NULL,
              'expense_function', p_asked ->> 'expense_function',
              'activity_region', p_asked ->> 'activity_region') AS line
-      FROM fund AS f WHERE f.amount > f.fee
+      FROM fund AS f WHERE f.cash <> 0
     UNION ALL
-    SELECT f.fund_id, 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    SELECT e.fund_id, 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
            pg_catalog.jsonb_build_object(
              'account_id', e.account_id, 'account_role', NULL, 'debit_amount', e.amount,
-             'credit_amount', NULL, 'fund_id', f.fund_id, 'missionary_id', NULL,
+             'credit_amount', NULL, 'fund_id', e.fund_id, 'missionary_id', NULL,
              'donor_restriction', NULL, 'expense_function', e.expense_function,
              'activity_region', e.activity_region)
-      FROM fund AS f JOIN fee AS e ON e.fund_id = f.fund_id WHERE f.amount >= f.fee
+      FROM fee AS e
     UNION ALL
     SELECT l.fund_id, 3, l.gift_date, l.gift_id, l.place, l.posted_gift_line_id, l.terms_key,
            l.terms_version, l.in_kind,
@@ -974,12 +979,23 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
                  FROM fee AS e
                 CROSS JOIN LATERAL (
                   SELECT COALESCE(pg_catalog.sum(l.amount), 0)::BIGINT AS amount
-                    FROM line AS l WHERE l.fund_id = e.fund_id
+                    FROM line AS l WHERE l.decided
                 ) AS f
                 -- While a gift is refused, nobody knows what the fee can take.
                 WHERE e.amount > f.amount AND NOT EXISTS (
                   SELECT 1 FROM gift AS g
                    WHERE g.state IS DISTINCT FROM 'gift_recorded_outside_asym')
+               UNION ALL
+               SELECT 6, NULL, pg_catalog.jsonb_build_object(
+                        'reason', 'fee_fund_unavailable', 'fund_id', e.fund_id)
+                 FROM fee AS e
+                WHERE NOT private.accounting_cost_fund_usable(
+                        p_tenant_id, p_legal_entity_id, p_asked -> 'fee')
+                   OR EXISTS (
+                     SELECT 1 FROM line AS l
+                      WHERE l.fund_id = e.fund_id AND l.decided
+                        AND (l.account_role <> 'contribution_income'
+                             OR l.donor_restriction <> 'without_donor_restrictions'))
              ) AS r
             WHERE r.refusal ->> 'reason' IS NOT NULL), '[]'::JSONB),
          (SELECT pg_catalog.bool_or(g.lines @> '[{"in_kind": true}]') FROM gift AS g);
@@ -2040,15 +2056,18 @@ BEGIN
                SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                         'fund_id', l.fund_id, 'fund_name', f.name, 'amount', l.amount,
                         'toward_missionary', l.toward, 'terms_key', l.terms_key,
-                        'terms_decided', l.decided) ORDER BY f.name, l.fund_id, l.toward),
+                        'terms_decided', l.decided, 'own_money', l.own_money) ORDER BY f.name, l.fund_id, l.toward),
                         '[]'::JSONB)
                  FROM (
                    SELECT n.fund_id, n.missionary_id IS NOT NULL AS toward, n.terms_key,
                           pg_catalog.bool_and(n.account_role IS NOT NULL) AS decided,
+                          pg_catalog.bool_and((n.account_role = 'contribution_income'
+                            AND n.donor_restriction = 'without_donor_restrictions') IS TRUE)
+                            AS own_money,
                           pg_catalog.sum(n.amount)::BIGINT AS amount
                      FROM pg_catalog.jsonb_to_recordset(s.lines) AS n(
                             fund_id UUID, missionary_id UUID, amount BIGINT, terms_key TEXT,
-                            account_role TEXT)
+                            account_role TEXT, donor_restriction TEXT)
                     GROUP BY 1, 2, 3
                  ) AS l
                  LEFT JOIN public.funds AS f
@@ -2063,6 +2082,17 @@ BEGIN
     'tenant_id', v_ctx.tenant_id,
     'legal_entity_id', v_entity,
     'parts', v_parts,
+    'fee_funds', CASE WHEN p_entry_id IS NULL THEN (
+      SELECT COALESCE(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object('fund_id', f.fund_id, 'name', f.name)
+               ORDER BY f.name COLLATE "C", f.fund_id), '[]'::JSONB)
+        FROM pg_catalog.jsonb_to_recordset(private.accounting_cost_funds(
+               v_ctx.tenant_id, v_entity)) AS f(fund_id UUID, name TEXT, usable BOOLEAN)
+       WHERE f.usable) ELSE '[]'::JSONB END,
+    'fee_fund_id', (SELECT v.content::JSONB #>> '{choices,native_books,processor_costs,fund_id}'
+                      FROM private.accounting_policy_in_force(
+                             v_ctx.tenant_id, v_entity, 'posted_contributions') AS v
+                     WHERE p_entry_id IS NULL),
     'gifts', CASE WHEN pg_catalog.jsonb_array_length(v_gifts) > v_page
       THEN v_gifts OPERATOR(pg_catalog.-) v_page ELSE v_gifts END,
     'next_gift_id', CASE WHEN pg_catalog.jsonb_array_length(v_gifts) > v_page

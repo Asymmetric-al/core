@@ -38,10 +38,23 @@ describe("the auditor's file of a closed year", () => {
 
     expect({ sha256, size, fileName }).toStrictEqual({
       sha256:
-        "6e5aaf72cb8d4fbdc34ee51d543f1ecfe19b67af0bcd00ef78fb8881bd479232",
-      size: 26_715,
+        "33d2ec7f0077f3f1b870935a6b1baee6f9ac006f558d2438a072afe3c5b9248b",
+      size: 26_309,
       fileName: "auditor-export-2031-01-01-to-2031-12-31-close-24.zip",
     });
+  });
+
+  it("names the separate regional download without putting its amounts in the ZIP", async () => {
+    const { files, manifest } = readBack(
+      await wholeOf((await madeOf(yearOf())).bytes()),
+    );
+
+    expect(files["regions.csv"]).toBeUndefined();
+    expect(manifest).toMatchObject({ separate_file: { name: "regions.csv" } });
+    expect(JSON.stringify(manifest.separate_file)).toContain(
+      "where a worker lives",
+    );
+    expect(manifest.files.map(({ name }) => name)).not.toContain("regions.csv");
   });
 
   it("is the same in whatever order the database answers its lists", async () => {
@@ -219,6 +232,59 @@ describe("the auditor's file of a closed year", () => {
       await expect(exportOf(held)).resolves.toStrictEqual({
         outcome: "unproven",
         faults: [fault],
+      });
+    });
+
+    it("refuses two entries that cancel each other's seven dollar differences between Funds", async () => {
+      const held = yearOf();
+      const bank = first(held.lists.figures);
+      const sample = first(first(held.lines));
+
+      for (const flip of [false, true]) {
+        const id = crypto.randomUUID();
+        held.entries.push([{ ...first(first(held.entries)), id, amount: 700 }]);
+        held.lines.push(
+          [GENERAL, OTHER].map((fund, index) => {
+            const debit = flip === (index === 1);
+
+            return {
+              ...sample,
+              entry_id: id,
+              ordinal: index + 1,
+              fund_id: fund,
+              debit: debit ? 700 : null,
+              credit: debit ? null : 700,
+            };
+          }),
+        );
+      }
+
+      bank.debits += 700;
+      bank.credits += 700;
+      held.lists.figures.push({
+        ...bank,
+        fund_id: OTHER,
+        before: 0,
+        debits: 700,
+        credits: 700,
+      });
+      await expect(exportOf(held)).resolves.toStrictEqual({
+        outcome: "unproven",
+        faults: ["funds_unbalanced"],
+      });
+    });
+
+    it("detects a move of three dollars from Europe to South Asia with the same grand total", async () => {
+      const held = yearOf();
+
+      const placed = first(
+        held.lines.flat().filter(({ region }) => region === "europe"),
+      );
+
+      placed.region = "south_asia";
+      await expect(exportOf(held)).resolves.toStrictEqual({
+        outcome: "unproven",
+        faults: ["regions_differ"],
       });
     });
 

@@ -296,6 +296,7 @@ const historyGiftSchema = z.object({
       towardMissionary: z.boolean(),
       termsKey: termsKeySchema,
       termsDecided: z.boolean(),
+      ownMoney: z.boolean(),
     }),
   ),
 });
@@ -306,6 +307,8 @@ export const namedChoicesSchema = z.object({
   legalEntityId: z.string(),
   parts: z.array(giftPartSchema),
   gifts: z.array(historyGiftSchema),
+  feeFunds: z.array(z.object({ fundId: z.string(), name: z.string() })),
+  feeFundId: z.string().nullable(),
   nextGiftId: z.string().nullable(),
 });
 

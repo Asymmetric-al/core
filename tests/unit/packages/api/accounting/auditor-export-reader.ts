@@ -12,6 +12,25 @@ export async function wholeOf(chunks: AsyncIterable<Uint8Array>) {
   return Buffer.concat(all);
 }
 
+export const readRegions = (csv: Buffer) =>
+  z.array(z.record(z.string(), z.string())).parse(
+    JSON.parse(
+      execFileSync(
+        "python3",
+        [
+          "-I",
+          "-c",
+          `
+import csv, io, json, sys
+text=sys.stdin.buffer.read().decode("utf-8-sig")
+json.dump(list(csv.DictReader(io.StringIO(text, newline=""), strict=True)),sys.stdout)
+`,
+        ],
+        { input: csv, encoding: "utf-8" },
+      ),
+    ),
+  );
+
 const READ_BACK = `
 import csv, hashlib, io, json, sys, zipfile
 raw = sys.stdin.buffer.read()

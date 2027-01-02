@@ -1170,7 +1170,15 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
             ),
           ).resolves.toMatchObject(refusedBy("reason_missing"));
           await expect(
-            post(db, org, entryOf(books, { ...dated, entry_kind: kind })),
+            post(
+              db,
+              org,
+              entryOf(books, {
+                ...dated,
+                entry_kind: kind,
+                reference: `June ${kind}`,
+              }),
+            ),
           ).resolves.toMatchObject(APPLIED);
         }
 
@@ -1194,7 +1202,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       await inBooks(db, async (books) => {
         const { org } = books;
         const ordinary = entryOf(books, { entry_date: FOURTH });
-        const adjusting = { ...ordinary, entry_kind: "adjusting" };
+
+        const adjusting = {
+          ...ordinary,
+          entry_kind: "adjusting",
+          reference: "June adjustment",
+        };
+
         await softClose(db, org, FOURTH);
         await hardClose(db, org, FOURTH);
 
@@ -1589,7 +1603,15 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           entries: 1,
           lines: 2,
         });
-        await expect(send(db, org, again)).resolves.toMatchObject(APPLIED);
+        await expect(send(db, org, again)).resolves.toMatchObject(
+          refusedBy("same_by_hand"),
+        );
+
+        const separate = entryOf(books, {
+          separate: [readText(first.entry_id)],
+        });
+
+        await expect(post(db, org, separate)).resolves.toMatchObject(APPLIED);
         await expect(stored(db, org)).resolves.toEqual({
           entries: 2,
           lines: 4,
@@ -2470,7 +2492,12 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
                 return cents > 0 ? spending(books, fund, cents) : [];
               });
 
-              const id = await posted(db, org, entryOf(books, { lines }));
+              const id = await posted(
+                db,
+                org,
+                entryOf(books, { lines, reference: randomUUID() }),
+              );
+
               await expect(readEntry(db, org, id)).resolves.toMatchObject({
                 amount: total,
               });

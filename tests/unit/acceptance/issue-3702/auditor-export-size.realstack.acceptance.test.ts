@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(sent).toBe(first.answer.size);
 
           const { standing, ...read } = Object.fromEntries(parts);
-          expect(standing).toBe(20);
+          expect(standing).toBe(19);
           expect(read).toStrictEqual({
             ...Object.fromEntries(LISTS.map((list) => [list, 1])),
             entries: 3 * 13,

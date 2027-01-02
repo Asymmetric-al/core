@@ -59,6 +59,9 @@ import type { ReactNode, RefObject, SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
+import { ENTRIES_QUERY_KEY } from "../../accounting/accounting-api";
+import { inDollars } from "../../accounting/amounts";
+import { loadLoans, loanAnchor } from "../../accounting/transfers-api";
 
 import {
   DeductibilityDefaultsSection,
@@ -690,6 +693,43 @@ function VisibilityDialog({
   );
 }
 
+function OpenLoans({ entity, fundId }: { entity: string; fundId: string }) {
+  const { capabilities } = useMC();
+  const canRead = capabilities.includes("accounting.view");
+
+  const { data, isError } = useQuery({
+    queryKey: [...ENTRIES_QUERY_KEY, "loans", entity],
+    queryFn: ({ signal }) => loadLoans(entity, signal),
+    enabled: canRead,
+    retry: false,
+  });
+
+  if (!canRead || isError || !data || data.legalEntityId !== entity) {
+    return null;
+  }
+
+  return data.loans
+    .filter(
+      (loan) =>
+        loan.openCents > 0 &&
+        (loan.lenderId === fundId || loan.borrowerId === fundId),
+    )
+    .map((loan) => (
+      <li key={loan.loanId}>
+        {inDollars(loan.openCents)} will still be due on the{" "}
+        <Link
+          className="underline underline-offset-2"
+          href={`/accounting#${loanAnchor(loan.loanId)}`}
+        >
+          {loan.borrowerId === fundId
+            ? `loan from ${loan.lender}`
+            : `loan to ${loan.borrower}`}
+        </Link>{" "}
+        after closing.
+      </li>
+    ));
+}
+
 function CloseFundDialog({
   fund,
   onClose,
@@ -760,6 +800,9 @@ function CloseFundDialog({
           ) : null}
           {fund.fund_kind === "organization" ? (
             <li>Closing removes any shortcut from Home, Reports and search.</li>
+          ) : null}
+          {fund.legal_entity_id ? (
+            <OpenLoans fundId={fund.id} entity={fund.legal_entity_id} />
           ) : null}
           <li>
             You can’t close a fund yet while it has an active monthly gift,

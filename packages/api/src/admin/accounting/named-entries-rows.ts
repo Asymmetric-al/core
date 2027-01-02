@@ -49,6 +49,7 @@ const giftRow = z
           toward_missionary: z.boolean(),
           terms_key: z.string(),
           terms_decided: z.boolean(),
+          own_money: z.boolean(),
         })
         .transform((row) => ({
           fundId: row.fund_id,
@@ -57,6 +58,7 @@ const giftRow = z
           towardMissionary: row.toward_missionary,
           termsKey: row.terms_key,
           termsDecided: row.terms_decided,
+          ownMoney: row.own_money,
         })),
     ),
   })
@@ -76,12 +78,19 @@ export const namedChoicesRow = z
     legal_entity_id: z.string(),
     parts: z.array(partRow),
     gifts: z.array(giftRow),
+    fee_funds: z.array(z.object({ fund_id: z.string(), name: z.string() })),
+    fee_fund_id: z.string().nullable(),
     next_gift_id: z.string().nullable(),
   })
   .transform((row) => ({
     legalEntityId: row.legal_entity_id,
     parts: row.parts,
     gifts: row.gifts,
+    feeFunds: row.fee_funds.map(({ fund_id, name }) => ({
+      fundId: fund_id,
+      name,
+    })),
+    feeFundId: row.fee_fund_id,
     nextGiftId: row.next_gift_id,
   }))
   .pipe(namedChoicesSchema);

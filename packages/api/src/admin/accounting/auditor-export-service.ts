@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { checksumOf, storedZip } from "../../shared/stored-zip";
 import { bookChecks } from "./auditor-export-checks";
-import { exportFiles } from "./auditor-export-files";
+import { exportFiles, regionFile } from "./auditor-export-files";
 import { manifestOf } from "./auditor-export-manifest";
 import {
   accountChangeRow,
@@ -49,6 +49,7 @@ import type { FoundResult, NotFound, Unavailable } from "./service-answers";
 
 const exportScope = scopeSchema.extend({
   yearStart: z.iso.date().regex(/-01$/u),
+  file: z.literal("regions").optional(),
 });
 
 type ExportScope = z.infer<typeof exportScope>;
@@ -388,6 +389,32 @@ async function make(
     return { outcome: "unproven", faults };
   }
 
+  const { starts_on: yearStart, ends_on: yearEnd } = exported.year;
+  const closeSequence = exported.close.sequence;
+
+  const details = {
+    legalEntityId: exported.legal_entity_id,
+    yearStart,
+    yearEnd,
+    closeSequence,
+  };
+
+  if (scope.file === "regions") {
+    const csv = await sealed(regionFile(exported));
+    const part = checkedFirst(partOf(csv, csv), standing);
+
+    return {
+      outcome: "made",
+      ...details,
+      fileName: csv.name,
+      size: csv.size,
+      sha256: csv.sha256,
+      async *bytes() {
+        yield* part.bytes();
+      },
+    };
+  }
+
   const again = exportFiles(exported, pages);
 
   const parts = [
@@ -396,15 +423,10 @@ async function make(
   ];
 
   const { sha256, size } = await digestOf(storedZip(parts));
-  const { starts_on: yearStart, ends_on: yearEnd } = exported.year;
-  const closeSequence = exported.close.sequence;
 
   return {
     outcome: "made",
-    legalEntityId: exported.legal_entity_id,
-    yearStart,
-    yearEnd,
-    closeSequence,
+    ...details,
     fileName: `auditor-export-${yearStart}-to-${yearEnd}-close-${closeSequence}.zip`,
     sha256,
     size,

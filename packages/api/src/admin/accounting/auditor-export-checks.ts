@@ -61,12 +61,16 @@ const sidesOf = ({ debit, credit }: LineRow): Sides => ({
 function entriesInLines() {
   const seen = createHash("sha256");
   let open = { id: "", debits: 0, credits: 0 };
+  const funds = sums();
+  let everyFund = true;
   let equal = true;
 
   const settle = () => {
     if (open.id !== "") {
       seen.update(`${open.id} ${open.debits}\n`);
       equal &&= open.debits === open.credits;
+      everyFund &&= balanced(funds);
+      funds.held.clear();
     }
   };
 
@@ -79,12 +83,14 @@ function entriesInLines() {
         open = { id: line.entry_id, debits: 0, credits: 0 };
       }
 
+      funds.add(line.fund_id, { debits, credits });
       open = {
         id: open.id,
         debits: open.debits + debits,
         credits: open.credits + credits,
       };
     },
+    balancedFunds: () => everyFund,
     digest() {
       settle();
 
@@ -149,7 +155,6 @@ export function bookChecks(
   const said = createHash("sha256");
   const entries = entriesInLines();
   const lines = sums();
-  const funds = sums();
   const placed = sums();
 
   const seeEntry = ({ id, amount }: EntryRow) => {
@@ -160,10 +165,9 @@ export function bookChecks(
     const sides = sidesOf(line);
     entries.add(line);
     lines.add(figureKey(line), sides);
-    funds.add(line.fund_id, sides);
 
     if (line.region !== null) {
-      placed.add("", sides);
+      placed.add(line.region, sides);
     }
   };
 
@@ -177,13 +181,22 @@ export function bookChecks(
     }
 
     for (const region of year.regions) {
-      regions.add("", region);
+      regions.add(region.region, {
+        debits: region.debits - region.withheld_debits,
+        credits: region.credits - region.withheld_credits,
+      });
+      regions.add("withheld", {
+        debits: region.withheld_debits,
+        credits: region.withheld_credits,
+      });
     }
 
+    const entriesMatch = entries.digest() === said.digest("hex");
+
     return {
-      entries_differ: entries.digest() === said.digest("hex"),
+      entries_differ: entriesMatch,
       lines_differ: agree(lines, figures),
-      funds_unbalanced: balanced(funds),
+      funds_unbalanced: entries.balancedFunds(),
       next_year_differs: agree(
         balancesOf(year.figures, endOf),
         balancesOf(nextYear, ({ before }) => before),

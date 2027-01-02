@@ -1123,6 +1123,7 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       await db.query(undoing(filesFrom(migration)).map(sqlOf).join("\n"));
       const b = await entryBooks(db);
       const before = await posted(db, b.org, entryOf(b));
+      await posted(db, b.org, reversing(before));
       await db.query(sqlOf(migration));
       const after = await posted(db, b.org, entryOf(b));
 
@@ -1632,6 +1633,39 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       }),
   );
 
+  async function checkedHand(
+    b: Books,
+    books: Booking[],
+    day: string,
+    ref: string,
+    money: Split,
+  ) {
+    const separate = books
+      .flatMap((book) =>
+        book.day === day &&
+        book.ref === ref &&
+        book.net[0] + book.net[1] === money[0] + money[1]
+          ? [book.latest]
+          : [],
+      )
+      .sort();
+
+    const asked = entryOf(b, {
+      entry_date: day,
+      reference: ref,
+      lines: splitLines(b, money),
+    });
+
+    await expect(previewHand(db, b.org, asked)).resolves.toMatchObject({
+      refusals: separate.map((entryId) => ({
+        reason: "same_by_hand",
+        entry_id: entryId,
+      })),
+    });
+
+    return { asked, separate };
+  }
+
   const spent = async (b: Books) => {
     await role(db, null);
 
@@ -1704,14 +1738,18 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
             };
 
             if (typed) {
+              const { asked, separate } = await checkedHand(
+                b,
+                books,
+                day,
+                ref,
+                money,
+              );
+
               const root = await posted(
                 db,
                 b.org,
-                entryOf(b, {
-                  entry_date: day,
-                  reference: ref,
-                  lines: splitLines(b, money),
-                }),
+                separate.length ? { ...asked, separate } : asked,
               );
 
               books.push({
@@ -3271,6 +3309,54 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
         problems: [{ reason: "payment_booked", entryId }],
       });
     }));
+
+  it.each(["file", "another person"])(
+    "checks a hand entry against the one that came first from %s",
+    async (from) =>
+      await run(async (b) => {
+        const asked = hand(b, 5000, "June");
+        const old = await posting(db, b.org, asked);
+        const other = await staff(db, b.org, "finance");
+
+        const entryId =
+          from === "file"
+            ? idOf(await postFile(db, b, fileOf(b)))
+            : await posted(db, b.org, { ...asked, reason: "Paid rent" }, other);
+
+        await expect(send(db, b.org, old)).resolves.toMatchObject({
+          outcome: "stale",
+        });
+        await expect(previewHand(db, b.org, asked)).resolves.toMatchObject({
+          refusals: [{ reason: "same_by_hand", entry_id: entryId }],
+        });
+        await expect(
+          send(db, b.org, await posting(db, b.org, asked)),
+        ).resolves.toMatchObject({
+          outcome: "refused",
+          reason: "same_by_hand",
+        });
+        await expect(
+          previewHand(db, b.org, hand(b, 5000, "July")),
+        ).resolves.toMatchObject({ refusals: [] });
+        await expect(
+          previewHand(db, b.org, hand(b, 5001, "June")),
+        ).resolves.toMatchObject({ refusals: [] });
+        const separate = { ...asked, separate: [entryId] };
+        const approved = await posting(db, b.org, separate);
+        await expect(send(db, b.org, approved)).resolves.toMatchObject({
+          outcome: "applied",
+        });
+        await expect(send(db, b.org, approved)).resolves.toMatchObject({
+          outcome: "exact_replay",
+        });
+        await expect(
+          send(db, b.org, { ...approved, p_command_id: randomUUID() }),
+        ).resolves.toMatchObject({ outcome: "stale" });
+        await expect(previewHand(db, b.org, separate)).resolves.toMatchObject({
+          refusals: [{ reason: "same_by_hand" }, { reason: "same_by_hand" }],
+        });
+      }),
+  );
 
   it("matches the lines of a standing hand entry under a different reference", async () =>
     await run(async (b) => {

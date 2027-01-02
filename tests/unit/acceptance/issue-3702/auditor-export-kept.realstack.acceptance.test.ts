@@ -40,6 +40,7 @@ import {
   callExport,
   closedYear,
   made,
+  regionsOf,
   namedAs,
 } from "./auditor-export-harness";
 import {
@@ -177,7 +178,11 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           regions: cellsOf(ofRelief("lines.csv"), "function", "region"),
-          total: cellsOf(files["regions.csv"], "region", "debits"),
+          total: cellsOf(
+            await regionsOf(db, books.org, SHORT_YEAR),
+            "region",
+            "debits",
+          ),
           held: cellsOf(
             ofRelief("restrictions.csv"),
             "purpose",

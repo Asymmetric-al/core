@@ -10,6 +10,7 @@ import type { RefObject } from "react";
 
 import { checkEntry, postEntry } from "./accounting-api";
 import { ENTRY_STEPS, ENTRY_TITLES } from "./entries-words";
+import { SeparateEvent } from "./books-form";
 import { EntryForm } from "./entry-form";
 import { PostingSteps } from "./posting-steps";
 
@@ -56,6 +57,30 @@ export function EntryWriter({
       heading={heading}
       unanswered={unanswered}
       onPosted={onPosted}
+      renderConfirmation={({ asked, preview, requested, busy, checkAgain }) => {
+        if (asked.correction !== null || requested.correction !== null) {
+          return null;
+        }
+
+        const matches = preview.refusals.flatMap(({ reason, entryId }) =>
+          reason === "same_by_hand" && entryId ? [entryId] : [],
+        );
+
+        if (!matches.length && !asked.separate) {
+          return null;
+        }
+
+        return (
+          <SeparateEvent
+            id={`${id}-separate`}
+            disabled={busy}
+            checked={!!requested.separate && !matches.length}
+            onChange={(separate) =>
+              checkAgain({ ...asked, separate: separate ? matches : undefined })
+            }
+          />
+        );
+      }}
       renderForm={(sending, problem) => (
         <EntryForm
           id={id}

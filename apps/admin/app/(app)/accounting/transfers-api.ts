@@ -57,6 +57,8 @@ export const postTransfer = (body: TransferToPost, commandId: string) =>
       "We couldn’t tell whether the money was moved. Post it again as it is: it won’t be moved twice. Before you change it, look for it under Entries.",
   });
 
+export const loanAnchor = (id: string) => `loan-${id}`;
+
 export async function loadLoans(legalEntityId: string, signal: AbortSignal) {
   const answer = await readRoute(
     () =>

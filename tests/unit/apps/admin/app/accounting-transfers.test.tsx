@@ -880,7 +880,8 @@ describe("AL-3702: moving money to another fund", () => {
 
   it("shows the overdue balance and starts repayment without asking for either fund again", async () => {
     const view = mount("entries");
-    await view.findByText("This loan is overdue.");
+    const overdue = await view.findByText("This loan is overdue.");
+    expect(overdue.closest("li")?.id).toBe(`loan-${MOVE}`);
     click(view, /Pay back/u);
     expect(view.queryByLabelText("From fund")).toBeNull();
     expect(view.getByDisplayValue("300.00")).toBeTruthy();

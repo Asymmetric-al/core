@@ -1091,6 +1091,31 @@ describe("AL-3702: an entry by hand", () => {
     expect(view.getByRole("alert").textContent).toContain(said);
   });
 
+  it("opens the matching entry and asks for a separate event before posting by hand", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "same_by_hand",
+          entryId: SECOND,
+          line: null,
+          fundId: null,
+          amountCents: null,
+          reconciled: null,
+        },
+      ],
+    });
+    const view = await checking();
+    expect(view.getByRole("button", { name: "Open that entry" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    answers.check = checked({});
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "This is a separate event" }),
+    );
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+    expect(posts()[0]?.entry).toMatchObject({ separate: [SECOND] });
+  });
+
   it("repeats a lost posting exactly", async () => {
     const view = await checking();
     answers.post = lost;
@@ -1185,6 +1210,41 @@ describe("AL-3702: an entry by hand", () => {
     await checkAgain(view);
     const [first, second] = posts();
     expect(second).toEqual({ ...first, previewSha256: NEWER });
+  });
+
+  it("remembers the separate event after losing the answer and reopening the form", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "same_by_hand",
+          entryId: SECOND,
+          line: null,
+          fundId: null,
+          amountCents: null,
+          reconciled: null,
+        },
+      ],
+    });
+    const duplicate = answers.check;
+    const view = await checking();
+    answers.check = checked({});
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "This is a separate event" }),
+    );
+    await view.findByRole("button", { name: "Post entry" });
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    answers.check = duplicate;
+    click(view, "Check entry");
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: "Try the original posting again",
+      }),
+    );
+    await view.findByText("The entry was posted");
+    const [first, second] = posts();
+    expect(second).toEqual(first);
   });
 
   const turnAway = async (view: View, status: number) => {

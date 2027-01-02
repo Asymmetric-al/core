@@ -447,9 +447,11 @@ function LoanNotes({ preview }: { preview: EntryPreview }) {
 export function PostingSteps<Asked extends AskedWords, Body>({
   id,
   renderForm,
+  renderConfirmation,
   ...steps
 }: StepsOf<Asked, EntryPreview, Body, EntryPosted> & {
   id: string;
+  renderConfirmation?: (step: CheckedStep<Asked, EntryPreview>) => ReactNode;
   renderForm: (
     sending: Sending<Asked>,
     problem: ReactNode,
@@ -462,7 +464,7 @@ export function PostingSteps<Asked extends AskedWords, Body>({
       changesAt={`${id}-date`}
       refusalsOf={(preview) =>
         preview.refusals.map((refusal) => ({
-          key: `${refusal.reason}-${refusal.line}-${refusal.fundId}-${refusal.reconciled?.bankAccount}`,
+          key: `${refusal.reason}-${refusal.entryId}-${refusal.line}-${refusal.fundId}-${refusal.reconciled?.bankAccount}`,
           words: refusalWords(refusal, preview),
           entryId: refusal.entryId,
           entryName: refusal.reference,
@@ -475,9 +477,10 @@ export function PostingSteps<Asked extends AskedWords, Body>({
           last?.refusals.map(({ reason }) => reason) ?? [],
         )
       }
-      renderChecked={({ asked, preview }) => (
-        <CheckedEntry asked={asked} preview={preview}>
-          <LoanNotes preview={preview} />
+      renderChecked={(step) => (
+        <CheckedEntry asked={step.asked} preview={step.preview}>
+          {renderConfirmation?.(step)}
+          <LoanNotes preview={step.preview} />
         </CheckedEntry>
       )}
     />

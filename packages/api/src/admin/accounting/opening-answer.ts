@@ -63,6 +63,7 @@ export const OPENING_FINDINGS = [
   "fund_unbalanced",
   "closing_unbalanced",
   "fund_loans_unequal",
+  "fund_loans_unmatchable",
   "old_books_not_answered",
   "old_books_not_closed",
 ] as const;

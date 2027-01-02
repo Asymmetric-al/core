@@ -31,6 +31,8 @@ import {
 } from "./missionary-gifts-harness";
 import {
   GIFTS,
+  FOR_OTHERS,
+  HELD,
   OWN,
   RESTRICTED,
   WITHOUT,
@@ -65,6 +67,7 @@ import {
   rowsIn,
   uploaded,
 } from "./openings-harness";
+import { confirmNativePolicy } from "./native-books-harness";
 import { released } from "./posted-gifts-harness";
 import { behindTheGuards } from "./restore-check-harness";
 import {
@@ -426,6 +429,127 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it.each([
+      { kind: "restricted", terms: RESTRICTED, income: GIFTS },
+      { kind: "held for others", terms: FOR_OTHERS, income: HELD },
+    ])(
+      "keeps a $kind gift whole when General pays the fee of another system, including undo",
+      ({ terms, income }) =>
+        inTx(db, async () => {
+          const books = await namedBooks(db);
+          const { org, relief, bank } = books;
+          await confirmNativePolicy(db, org, {
+            gifts_held_as_agent: "accepted_terms_decide",
+          });
+          await decided(db, org, relief, NO_WORDS_TO_A_FUND, terms);
+
+          const gift = await importedGift(db, org, dayIn(-2, 3), [
+            { amount: 3333, fund: relief },
+          ]);
+
+          const asking = (fund: string) =>
+            fromHistory(bank, [gift], {
+              fee: feeOf(books, 333, { fund_id: fund }),
+            });
+
+          await expect(
+            refusedAs(db, org, asking(relief)),
+          ).resolves.toContainEqual({
+            reason: "fee_fund_unavailable",
+            fund_id: relief,
+          });
+          const entry = await named(db, org, asking(org.fund));
+          const lines = await linesIn(db, entry);
+          expect(lines).toHaveLength(4);
+          expect(lines).toStrictEqual(
+            expect.arrayContaining([
+              ["bank", relief, 3333, NONE, null],
+              [
+                income,
+                relief,
+                -3333,
+                income === HELD ? NONE : WITH,
+                income === HELD ? null : NO_WORDS_TO_A_FUND,
+              ],
+              ["expense", org.fund, 333, WITHOUT, null],
+              ["bank", org.fund, -333, NONE, null],
+            ]),
+          );
+
+          const undo = await posted(
+            db,
+            org,
+            reversing(entry, { entry_date: dayIn(-1, 20) }),
+          );
+
+          await expect(linesIn(db, undo)).resolves.toStrictEqual(
+            lines.map(([account, fund, cents, restriction, key]) => [
+              account,
+              fund,
+              -Number(cents),
+              restriction,
+              key,
+            ]),
+          );
+        }),
+    );
+
+    it("keeps the odd cent in its Fund when the fee exceeds the gifts to General", () =>
+      inTx(db, async () => {
+        const books = await namedBooks(db);
+        const { org, relief, bank } = books;
+        const third = await addFund(db, org, "Travel");
+        await ownIn(db, org, org.fund, third);
+        await decided(db, org, relief, NO_WORDS_TO_A_FUND, RESTRICTED);
+
+        const one = await importedGift(db, org, dayIn(-2, 3), [
+          { amount: 1, fund: relief },
+        ]);
+
+        const other = await importedGift(db, org, dayIn(-2, 4), [
+          { amount: 111, fund: org.fund },
+          { amount: 3333, fund: relief },
+          { amount: 6555, fund: third },
+        ]);
+
+        const act = fromHistory(bank, [one, other], { fee: feeOf(books, 333) });
+        const entry = await named(db, org, act);
+        const lines = await linesIn(db, entry);
+        expect(lines.filter(([roleName]) => roleName === "bank")).toStrictEqual(
+          expect.arrayContaining([
+            ["bank", relief, 3334, NONE, null],
+            ["bank", third, 6555, NONE, null],
+            ["bank", org.fund, -222, NONE, null],
+          ]),
+        );
+        expect(lines).toHaveLength(8);
+      }));
+
+    it("refuses a fee in a closed Fund outside the gifts", () =>
+      inTx(db, async () => {
+        const books = await namedBooks(db);
+        const { org, bank, relief } = books;
+        await ownIn(db, org, org.fund);
+
+        const gift = await importedGift(db, org, dayIn(-2, 3), [
+          { amount: 3333, fund: org.fund },
+        ]);
+
+        await role(db, null);
+        await db.query("UPDATE public.funds SET is_active=false WHERE id=$1", [
+          relief,
+        ]);
+
+        const asked = fromHistory(bank, [gift], {
+          fee: feeOf(books, 333, { fund_id: relief }),
+        });
+
+        await expect(refusedAs(db, org, asked)).resolves.toContainEqual({
+          reason: "fee_fund_unavailable",
+          fund_id: relief,
+        });
+      }));
+
     it("4: books each gift of another system once, and again only after its entry was undone", () =>
       inTx(db, async () => {
         const { org, bank, goods } = await namedBooks(db);
@@ -635,6 +759,7 @@ describe.skipIf(!ADMIN_URL)(
               toward_missionary: true,
               terms_key: NO_WORDS_TO_MISSIONARIES,
               terms_decided: false,
+              own_money: false,
             },
           ],
         });

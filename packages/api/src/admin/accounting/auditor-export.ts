@@ -117,6 +117,7 @@ export const GET = withOperation(
           close: result.closeSequence,
           sha256: result.sha256,
           bytes: result.size,
+          file: result.fileName,
         },
       );
     } catch (error) {
@@ -132,7 +133,10 @@ export const GET = withOperation(
         ...NO_STORE,
         "Content-Disposition": `attachment; filename="${result.fileName}"`,
         "Content-Length": String(result.size),
-        "Content-Type": "application/zip",
+        "Content-Type":
+          result.fileName === "regions.csv"
+            ? "text/csv; charset=utf-8"
+            : "application/zip",
         "X-Content-Type-Options": "nosniff",
         [AUDITOR_EXPORT_DIGEST_HEADER]: result.sha256,
       },

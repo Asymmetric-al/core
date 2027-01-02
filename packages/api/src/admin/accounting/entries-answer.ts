@@ -87,6 +87,7 @@ export const askedEntrySchema = z.discriminatedUnion("correction", [
   z.strictObject({
     ...askedWords,
     correction: z.null(),
+    separate: z.array(z.guid()).min(1).optional(),
     lines: askedLines,
   }),
   z.strictObject({
@@ -320,6 +321,8 @@ export const entryRefusalSchema = z.enum([
   "entry_unknown",
   "entry_already_corrected",
   "entry_replaced",
+  "same_by_hand",
+  "separate_changed",
   "entry_from_source",
   "entry_is_opening",
   "reversal_before_original",
@@ -381,6 +384,7 @@ export const entryRefusalSchema = z.enum([
   "fund_terms_missing",
   "gift_in_kind_beside_money",
   "fee_above_gifts",
+  "fee_fund_unavailable",
   "account_does_not_fit",
   "fee_account_does_not_fit",
   "given_missing",
@@ -451,6 +455,10 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   second_person_needed:
     "Your organization asks for two people here. Asym can’t yet pass an entry to a second person, so this one can’t be posted.",
   entry_unknown: "This entry isn’t in these books.",
+  same_by_hand:
+    "The same day, reference, accounts, funds and amounts are already in the books. If this is a separate event, say so below.",
+  separate_changed:
+    "The earlier entry changed. Go back and check this entry again.",
   entry_replaced: "An entry with the same day and amounts is in the books.",
   entry_already_corrected:
     "This entry was already corrected. Correct the newest entry instead.",
@@ -566,7 +574,9 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "Nobody has decided yet how your books treat the gifts to this fund.",
   gift_in_kind_beside_money:
     "A gift in kind can’t be in one entry with gifts of money or with a fee. Record it on its own.",
-  fee_above_gifts: "The fee is more than the gifts to its fund.",
+  fee_above_gifts: "The fee is more than the gifts you chose.",
+  fee_fund_unavailable:
+    "Choose an open fund without restrictions that isn’t holding these gifts for someone else. If there isn’t one, open a fund without restrictions first.",
   account_does_not_fit:
     "This account doesn’t fit here. Choose one that the form offers.",
   fee_account_does_not_fit: "Choose an expense account for the fee.",

@@ -281,6 +281,8 @@ function HistoryGiftsWriter({
             chart={chart}
             placeHelp={placeHelp}
             gifts={gifts}
+            feeFunds={reading.feeFunds}
+            feeFundId={reading.feeFundId}
             renderMore={
               more ? (
                 <div className="flex flex-wrap items-center gap-3 text-sm">

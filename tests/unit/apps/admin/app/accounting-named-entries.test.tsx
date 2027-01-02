@@ -189,6 +189,7 @@ const shareOf = (
   towardMissionary: false,
   termsKey: NO_WORDS,
   termsDecided: true,
+  ownMoney: true,
   ...extra,
 });
 
@@ -257,6 +258,10 @@ const choicesWith = (
   parts: GiftPart[],
   gifts: HistoryGift[] = [],
   nextGiftId: string | null = null,
+  feeFunds = [
+    { fundId: ENTITY, name: "General" },
+    { fundId: WATER, name: "Clean water" },
+  ],
 ) =>
   json({
     state: "found",
@@ -265,6 +270,8 @@ const choicesWith = (
       parts,
       gifts,
       nextGiftId,
+      feeFunds,
+      feeFundId: ENTITY,
     }),
   });
 
@@ -913,6 +920,18 @@ describe("AL-3702: entries that name the gift they are about", () => {
     expect(view.getByText(/not scanned for viruses/u)).toBeTruthy();
   });
 
+  it("explains how to record a fee when there is no open Fund without restrictions", async () => {
+    answers.choices = choicesWith([], [giftOf()], null, []);
+    const view = await startsWith("Record gifts from another system");
+    fireEvent.click(await view.findByRole("checkbox", { name: /\$65\.00/u }));
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "The other system kept a fee" }),
+    );
+    expect(view.getByText(/open a fund without restrictions/iu)).toBeTruthy();
+    click(view, "Check entry");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it("lists gifts of another system by day and amount, books the chosen ones, and takes what that system kept as an expense", async () => {
     answers.choices = choicesWith(
       [],
@@ -962,6 +981,10 @@ describe("AL-3702: entries that name the gift they are about", () => {
       view.getByRole("checkbox", { name: "The other system kept a fee" }),
     );
     type(view, "Fee", "2.10");
+    expect(
+      view.getByRole("combobox", { name: "Which fund pays the fee?" })
+        .textContent,
+    ).toContain("General");
     await pick(view, "Which fund pays the fee?", "Clean water");
     await pick(view, "Account for the fee", "5000 Expenses");
     await pick(

@@ -25,7 +25,12 @@ import {
 import type { Chart } from "./accounting-reports-book";
 import { fillBooks, reportOf } from "./accounting-reports-harness";
 import type { BookEntry, BookLine } from "./accounting-reports-harness";
-import { YEAR as SHORT_YEAR, made, namedAs } from "./auditor-export-harness";
+import {
+  YEAR as SHORT_YEAR,
+  made,
+  namedAs,
+  regionsOf,
+} from "./auditor-export-harness";
 import { day, desk, lastDay, moved } from "./bank-reconciliation-harness";
 import { CONFIRMED, closedForGood, fillSlots } from "./hard-close-harness";
 import { assigned } from "./missionary-gifts-harness";
@@ -492,9 +497,15 @@ describe.skipIf(!ADMIN_URL)(
         );
       });
 
-      it("tells no region of a fund that stands for one worker, and holds every amount by region without a fund", () => {
+      it("tells no region of a fund that stands for one worker, and holds every amount by region without a fund", async () => {
+        expect(back.files["regions.csv"]).toBeUndefined();
         expect(
-          cellsOf(back.files["regions.csv"], "region", "debits", "credits"),
+          cellsOf(
+            await regionsOf(db, books.org, YEAR),
+            "region",
+            "debits",
+            "credits",
+          ),
         ).toStrictEqual([
           ["europe", "450.00", NOTHING],
           ["sub_saharan_africa", "2234.66", NOTHING],
@@ -588,7 +599,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(back.manifest).toMatchObject({
-          format: "asym.auditor-export.v1",
+          format: "asym.auditor-export.v2",
           assurance:
             "Asym has no service auditor’s report (SOC 1). This file is here to be tested: nothing in it asks you to rely on Asym.",
           legal_entity: { id: books.org.entity },
@@ -611,10 +622,7 @@ describe.skipIf(!ADMIN_URL)(
           credit: "9260.26",
         });
         expect(totals["entries.csv"]).toStrictEqual({ amount: "9260.26" });
-        expect(totals["regions.csv"]).toStrictEqual({
-          debits: "2760.06",
-          credits: NOTHING,
-        });
+        expect(totals["regions.csv"]).toBeUndefined();
       });
     });
 

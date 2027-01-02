@@ -255,7 +255,7 @@ const YEAR_2026 = "January 1, 2026 to December 31, 2026";
 
 const press = async (view: View) => {
   const year = await yearOf(view, YEAR_2025);
-  const button = year.getByRole("button", { name: /Download/u });
+  const button = year.getByRole("button", { name: /Download the file/u });
   fireEvent.click(button);
 
   return { year, button };
@@ -275,10 +275,31 @@ describe("AL-3702: the page with the file for the auditor", () => {
       view
         .getAllByRole("button", { name: /Download/u })
         .map((button) => button.getAttribute("aria-label")),
-    ).toStrictEqual([`Download the file for ${YEAR_2025}`]);
+    ).toStrictEqual([
+      `Download the file for ${YEAR_2025}`,
+      `Download totals by region for ${YEAR_2025}`,
+    ]);
     expect(
       (await yearOf(view, YEAR_2025)).getByText("Ready to download"),
     ).toBeTruthy();
+  });
+
+  it("warns before a separate download of totals by region", async () => {
+    const year = await yearOf(show(), YEAR_2025);
+
+    const button = year.getByRole("button", {
+      name: /Download totals by region/u,
+    });
+
+    const warning = year.getByText(/where a worker lives/u);
+    expect(button.getAttribute("aria-describedby")).toBe(warning.id);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(asked).toHaveBeenCalledWith(
+        `${FILE}?legalEntityId=${ENTITY}&yearStart=2025-01-01&file=regions`,
+      ),
+    );
+    await year.findByText(DIGEST);
   });
 
   it("names the months that keep a year open and says why, with the way to them", async () => {

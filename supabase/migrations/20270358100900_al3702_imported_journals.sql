@@ -314,6 +314,105 @@ GRANT EXECUTE ON FUNCTION private.accounting_journal_matches(UUID,UUID,JSONB[],U
 COMMENT ON FUNCTION private.accounting_journal_matches(UUID,UUID,JSONB[],UUID,JSONB) IS
   'One comparison of whole bookings for a file, a payment list or the undo of an imported correction (AL-3702).';
 
+CREATE FUNCTION private.accounting_hand_request(p_entry JSONB)
+RETURNS JSONB LANGUAGE plpgsql STABLE SET search_path = '' AS $$
+BEGIN
+  IF NOT (p_entry ? 'separate') THEN
+    RETURN private.native_entry_request(p_entry);
+  END IF;
+  IF p_entry ->> 'correction' IS NOT NULL
+     OR pg_catalog.jsonb_typeof(p_entry -> 'separate') <> 'array'
+     OR pg_catalog.jsonb_array_length(p_entry -> 'separate') = 0
+     OR EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements_text(p_entry -> 'separate') AS s(id)
+                 WHERE pg_catalog.pg_input_is_valid(s.id, 'uuid') IS NOT TRUE) THEN
+    RAISE EXCEPTION 'accounting_entry_invalid' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN private.native_entry_request(p_entry OPERATOR(pg_catalog.-) 'separate')
+    || pg_catalog.jsonb_build_object('separate', p_entry -> 'separate');
+END;
+$$;
+REVOKE ALL ON FUNCTION private.accounting_hand_request(JSONB) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_hand_request(JSONB) TO tenant_guard;
+COMMENT ON FUNCTION private.accounting_hand_request(JSONB) IS
+  'Only an entry by hand can confirm the exact other entries shown in its check (AL-3702).';
+
+CREATE FUNCTION private.accounting_hand_check(
+  p_tenant_id UUID, p_legal_entity_id UUID, p_origin TEXT, p_person tenant_guard.command_context,
+  p_request JSONB, OUT refusals JSONB, OUT entry private.accounting_entries,
+  OUT lines JSONB, OUT basis_sha256 TEXT)
+LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE
+  v_checked RECORD;
+  v_matches JSONB;
+  v_history JSONB;
+BEGIN
+  SELECT * INTO v_checked
+    FROM private.native_entry_check(
+      p_tenant_id, p_legal_entity_id, p_origin, p_person, p_request);
+  entry := v_checked.entry;
+  lines := v_checked.lines;
+  refusals := v_checked.refusals;
+  basis_sha256 := v_checked.basis_sha256;
+
+  IF p_origin <> 'by_hand' OR entry.correction IS NOT NULL OR refusals <> '[]'::JSONB THEN
+    RETURN;
+  END IF;
+
+  -- A change of wording, function or region cannot distinguish the same bill. Follow all
+  -- corrections, and show only the latest entry of each chain whose money still stands.
+  WITH RECURSIVE chain(root, id, depth) AS (
+    SELECT e.id, e.id, 0 FROM private.accounting_entries AS e
+     WHERE e.tenant_id = p_tenant_id AND e.legal_entity_id = p_legal_entity_id
+       AND e.native_preparation = entry.native_preparation
+       AND e.entry_date = entry.entry_date AND e.corrects_entry_id IS NULL
+       AND private.accounting_journal_key(e.reference) = private.accounting_journal_key(entry.reference)
+    UNION ALL
+    SELECT c.root, e.id, c.depth + 1 FROM chain AS c
+      JOIN private.accounting_entries AS e ON e.tenant_id = p_tenant_id AND e.corrects_entry_id = c.id
+  ), amounts AS (
+    SELECT c.root, l.account_id, l.fund_id,
+           pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) AS net
+      FROM chain AS c JOIN private.accounting_entry_lines AS l
+        ON l.tenant_id = p_tenant_id AND l.entry_id = c.id
+     GROUP BY c.root, l.account_id, l.fund_id
+    UNION ALL
+    SELECT NULL::UUID, l.account_id, l.fund_id,
+           pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount))
+      FROM pg_catalog.jsonb_to_recordset(lines) AS l(
+             account_id UUID, fund_id UUID, debit_amount BIGINT, credit_amount BIGINT)
+     GROUP BY l.account_id, l.fund_id
+  ), balances AS (
+    SELECT a.root, pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(a.account_id, a.fund_id, a.net)
+             ORDER BY a.account_id, a.fund_id) AS balance
+      FROM amounts AS a WHERE a.net <> 0 GROUP BY a.root
+  ), latest AS (
+    SELECT DISTINCT ON (c.root) c.root, c.id FROM chain AS c ORDER BY c.root, c.depth DESC
+  )
+  SELECT COALESCE(pg_catalog.jsonb_agg(l.id ORDER BY l.id) FILTER (
+           WHERE b.balance = (SELECT a.balance FROM balances AS a WHERE a.root IS NULL)), '[]'::JSONB),
+         pg_catalog.jsonb_agg(l.id ORDER BY l.id)
+    INTO v_matches, v_history
+    FROM latest AS l LEFT JOIN balances AS b ON b.root = l.root;
+
+  IF v_history IS NOT NULL OR p_request ? 'separate' THEN
+    basis_sha256 := private.accounting_journal_digest(
+      pg_catalog.jsonb_build_array(basis_sha256, v_history, v_matches, p_request -> 'separate'));
+  END IF;
+  IF v_matches <> COALESCE(p_request -> 'separate', '[]'::JSONB) THEN
+    SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+             'reason', 'same_by_hand', 'entry_id', m.id) ORDER BY m.id),
+             '[{"reason":"separate_changed"}]'::JSONB)
+      INTO refusals FROM pg_catalog.jsonb_array_elements_text(v_matches) AS m(id);
+  END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.accounting_hand_check(UUID,UUID,TEXT,tenant_guard.command_context,JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_hand_check(UUID,UUID,TEXT,tenant_guard.command_context,JSONB) TO tenant_guard;
+COMMENT ON FUNCTION private.accounting_hand_check(UUID,UUID,TEXT,tenant_guard.command_context,JSONB) IS
+  'Review standing entries under the same day and reference before posting by hand (AL-3702).';
+
 CREATE FUNCTION private.accounting_entry_classes()
 RETURNS JSONB LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
   SELECT pg_catalog.jsonb_object_agg(r.account_role, pg_catalog.jsonb_build_object(
@@ -558,7 +657,9 @@ BEGIN
       'content_sha256', v_entry.content_sha256,
       'command_id', p_command_id,
       'correlation_id', p_correlation_id
-    ) || CASE WHEN pg_catalog.jsonb_exists(v_request, 'other_order')
+    ) || CASE WHEN v_request ? 'separate'
+           THEN pg_catalog.jsonb_build_object('separate', v_request -> 'separate') ELSE '{}'::JSONB END
+      || CASE WHEN pg_catalog.jsonb_exists(v_request, 'other_order')
            THEN '{"other_order": true}'::JSONB ELSE '{}'::JSONB END
       || CASE WHEN pg_catalog.jsonb_exists(v_request, 'same_terms')
                     AND private.native_transfer_compares(
@@ -949,6 +1050,28 @@ BEGIN
            pg_catalog.array_agg(v.old_text ORDER BY v.place) AS old_texts,
            pg_catalog.array_agg(v.new_text ORDER BY v.place) AS new_texts
       FROM (VALUES
+      ('tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)', 70,
+       $old$FROM private.native_entry_check($old$,
+       $new$FROM private.accounting_hand_check($new$),
+      ('tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)', 71,
+       $old$private.native_entry_request(p_entry)$old$,
+       $new$private.accounting_hand_request(p_entry)$new$),
+      ('private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid)', 72,
+       $old$v_request JSONB := private.native_entry_request_within($old$,
+       $new$v_request JSONB := CASE WHEN p_origin = 'by_hand' THEN private.accounting_hand_request(p_entry)
+    ELSE private.native_entry_request_within($new$),
+      ('private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid)', 73,
+       $old$WHEN 'source_fact' THEN 1000 ELSE 200 END);$old$,
+       $new$WHEN 'source_fact' THEN 1000 ELSE 200 END) END;$new$),
+      ('private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid)', 74,
+       $old$FROM private.native_entry_check($old$,
+       $new$FROM private.accounting_hand_check($new$),
+      ('private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid)', 75,
+       $old$  IF v_check.refusals <> '[]'::JSONB THEN$old$,
+       $new$  IF (v_check.refusals #>> '{0,reason}') IN ('same_by_hand', 'separate_changed')
+     AND v_check.basis_sha256 <> p_basis_sha256 THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'stale');
+  ELSIF v_check.refusals <> '[]'::JSONB THEN$new$),
       ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 60,
        $old$    ) || CASE WHEN p_origin IN ('restriction_release', 'fund_transfer') THEN pg_catalog.jsonb_build_object(
       -- Restoring the exact balances by reversal does not restore an earlier approval.$old$,

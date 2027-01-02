@@ -36,7 +36,12 @@ export function manifestOf(
   const person = (id: string) => ({ id, name: nameOf(id) });
 
   const manifest = {
-    format: "asym.auditor-export.v1",
+    format: "asym.auditor-export.v2",
+    separate_file: {
+      name: "regions.csv",
+      reason:
+        "Totals by region are outside this ZIP because they can reveal where a worker lives when few people work in a region.",
+    },
     assurance:
       "Asym has no service auditor’s report (SOC 1). This file is here to be tested: nothing in it asks you to rely on Asym.",
     legal_entity: {

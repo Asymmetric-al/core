@@ -6,7 +6,10 @@ import type { Client } from "pg";
 import { z } from "zod";
 
 import { createAuditorExportService } from "../../../../packages/api/src/admin/accounting/auditor-export-service";
-import { wholeOf } from "../../packages/api/accounting/auditor-export-reader";
+import {
+  readRegions,
+  wholeOf,
+} from "../../packages/api/accounting/auditor-export-reader";
 import { rpcFetch } from "../../packages/api/admin/organization-funds-fixture";
 import { callerOf } from "../issue-1041/accounting-doorway-harness";
 import { asCaller, role } from "../issue-2681/wp8a-rest2a-harness";
@@ -127,6 +130,20 @@ export async function made(...asked: Parameters<typeof askExport>) {
   const zip = await wholeOf(answer.bytes());
 
   return { ...answer, zip };
+}
+
+export async function regionsOf(db: Client, org: Place, yearStart: string) {
+  const answer = await exportServiceFor(db, org.finance, {}).makeExport({
+    legalEntityId: org.entity,
+    yearStart,
+    file: "regions",
+  });
+
+  if (answer.outcome !== "made" || answer.fileName !== "regions.csv") {
+    throw new Error("Expected the separate totals by region");
+  }
+
+  return readRegions(await wholeOf(answer.bytes()));
 }
 
 export const YEAR = month(-14);

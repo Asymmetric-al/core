@@ -261,7 +261,15 @@ export const yearOf = () => ({
         other: 0,
       },
     ],
-    regions: [{ region: "europe", debits: 300, credits: 0 }],
+    regions: [
+      {
+        region: "europe",
+        debits: 300,
+        credits: 0,
+        withheld_debits: 0,
+        withheld_credits: 0,
+      },
+    ],
     figures: balancesOf(),
     next_year: balancesOf().map(({ debits, credits, before, ...one }) => ({
       ...one,

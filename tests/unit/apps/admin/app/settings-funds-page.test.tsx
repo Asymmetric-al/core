@@ -56,6 +56,7 @@ function fund(
   id: string,
   name: string,
   overrides: {
+    legal_entity_id?: string;
     public_visibility?: "listed" | "direct_link_only";
     public_note?: string;
     shortcut_rank?: number;
@@ -384,6 +385,68 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       publicVisibility: "hidden",
       reason: "Campaign ended",
     });
+  });
+
+  it("links to the open loan at closing and still lets the borrower close", async () => {
+    h.capabilities.push("accounting.view");
+    const entity = "bbbbbbbb-0000-4000-8000-00000000000a";
+    const loan = "cccccccc-0000-4000-8000-00000000000a";
+    const usual = h.fetch.getMockImplementation();
+    funds = [fund(BUILDING, "Building Fund", { legal_entity_id: entity })];
+    h.fetch.mockImplementation(async (url, init) => {
+      if (
+        url === `/api/admin/accounting/fund-transfers?legalEntityId=${entity}`
+      ) {
+        return Response.json({
+          state: "found",
+          legalEntityId: entity,
+          openingEntryId: null,
+          unpaired: [],
+          suggestions: [],
+          loans: [
+            {
+              loanId: loan,
+              lenderId: GENERAL,
+              lender: "General",
+              borrowerId: BUILDING,
+              borrower: "Building Fund",
+              dueOn: null,
+              late: false,
+              lentCents: 50_000,
+              paidCents: 16_667,
+              openCents: 33_333,
+              entryIds: [STARTER],
+              fromOpening: false,
+            },
+          ],
+        });
+      }
+
+      if (!usual) {
+        throw new Error("Expected the funds route");
+      }
+
+      return await usual(url, init);
+    });
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "Close Building Fund" }));
+    const dialog = within(await view.findByRole("alertdialog"));
+
+    const link = await dialog.findByRole("link", {
+      name: /loan from General/u,
+    });
+
+    expect(link.getAttribute("href")).toContain(`/accounting#loan-${loan}`);
+    expect(link.closest("li")?.textContent).toContain("$333.33");
+    fireEvent.change(dialog.getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Building complete" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Close fund" }));
+    await waitFor(() =>
+      expect(
+        writes("POST", `/api/admin/organization-funds/${BUILDING}/close`),
+      ).toHaveLength(1),
+    );
   });
 
   it("explains closure before taking a reason and lets staff cancel without closing", async () => {

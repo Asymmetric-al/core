@@ -34,7 +34,7 @@ import type { ExportYear } from "./auditor-words";
 const FRAME = {
   title: "For your auditor",
   description:
-    "One file for each closed fiscal year. It’s the same file every time, whoever downloads it.",
+    "Download the same files for a closed fiscal year each time. Totals by region are separate.",
 };
 
 function YearsSkeleton() {
@@ -115,6 +115,7 @@ function YearItem({
   legalEntityId: string;
 }) {
   const headingId = useId();
+  const warningId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const dayName = useDayName();
   const queryClient = useQueryClient();
@@ -122,8 +123,13 @@ function YearItem({
   const ready = year.lastClose !== null;
   const wasReady = useRef(ready);
 
-  const { mutate, data, error, isPending } = useMutation({
-    mutationFn: () => downloadYear({ legalEntityId, yearStart: year.start }),
+  const { mutate, data, error, isPending, variables } = useMutation({
+    mutationFn: (file: "zip" | "regions") =>
+      downloadYear({
+        legalEntityId,
+        yearStart: year.start,
+        file,
+      }),
     onError: async (failure) => {
       if (isRefusedYear(failure)) {
         await queryClient.invalidateQueries({ queryKey: PERIODS_QUERY_KEY });
@@ -167,13 +173,13 @@ function YearItem({
             variant="outline"
             size="sm"
             aria-label={`Download the file for ${name}`}
-            aria-busy={isPending || undefined}
+            aria-busy={(isPending && variables === "zip") || undefined}
             disabled={isPending}
             focusableWhenDisabled
-            onClick={() => mutate()}
+            onClick={() => mutate("zip")}
           >
             <Download aria-hidden="true" />
-            {isPending ? "Making the file…" : "Download"}
+            {isPending && variables === "zip" ? "Making the file…" : "Download"}
           </Button>
         ) : null}
       </div>
@@ -197,6 +203,32 @@ function YearItem({
           </p>
         ) : null}
       </div>
+      {ready ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <p
+            id={warningId}
+            className="min-w-0 flex-1 basis-64 text-muted-foreground"
+          >
+            Totals by region can show where a worker lives when few people work
+            in a region. Only send this file to someone who needs it.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Download totals by region for ${name}`}
+            aria-describedby={warningId}
+            aria-busy={(isPending && variables === "regions") || undefined}
+            disabled={isPending}
+            focusableWhenDisabled
+            onClick={() => mutate("regions")}
+          >
+            <Download aria-hidden="true" />
+            {isPending && variables === "regions"
+              ? "Making the file…"
+              : "Totals by region (CSV)"}
+          </Button>
+        </div>
+      ) : null}
       <div role="status" className="flex flex-col gap-1 empty:hidden">
         {isPending ? (
           <p>
@@ -206,7 +238,12 @@ function YearItem({
         ) : null}
         {data ? (
           <>
-            <p>The file was downloaded. Its SHA-256 digest is:</p>
+            <p>
+              {variables === "regions"
+                ? "Totals by region were downloaded."
+                : "The file was downloaded."}{" "}
+              Its SHA-256 digest is below.
+            </p>
             <p className="font-mono wrap-anywhere">{data}</p>
             <p className="text-muted-foreground">
               Give it to your auditor too. It shows that the file is the one

@@ -18,7 +18,7 @@ import { ChoiceField } from "./choice-field";
 import { Day } from "./moment";
 import { ReadingFailed } from "./reading-failed";
 import { TextField } from "./text-field";
-import { loadLoans, recordOpeningLoan } from "./transfers-api";
+import { loadLoans, loanAnchor, recordOpeningLoan } from "./transfers-api";
 import { useChange } from "./use-change";
 import { LoadingChoice } from "./use-entries";
 
@@ -271,8 +271,21 @@ function LoanRow({
     fromOpening,
   } = loan;
 
+  const row = useRef<HTMLLIElement>(null);
+  const id = loanAnchor(loan.loanId);
+  useEffect(() => {
+    if (window.location.hash === `#${id}`) {
+      focusSoon(row);
+    }
+  }, [id]);
+
   return (
-    <li className="flex flex-col gap-2 py-3 wrap-anywhere">
+    <li
+      ref={row}
+      id={id}
+      tabIndex={-1}
+      className="flex scroll-mt-20 flex-col gap-2 py-3 wrap-anywhere"
+    >
       <p className="font-medium">
         {lender} lent {inDollars(lentCents)} to {borrower}
       </p>

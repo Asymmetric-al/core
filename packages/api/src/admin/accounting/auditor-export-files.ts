@@ -103,11 +103,7 @@ interface Numbered<Row> {
   readonly row: Row;
 }
 
-function moneyFiles(
-  exported: ExportedYear,
-  book: Book,
-  pages: YearPages,
-): ExportFile[] {
+function moneyFiles(book: Book, pages: YearPages): ExportFile[] {
   return [
     csvFile<TrialRow>(
       "trial-balance.csv",
@@ -165,7 +161,7 @@ function moneyFiles(
     ),
     csvFile<Numbered<LineRow>>(
       "lines.csv",
-      "Every line of every entry, in the order of entries.csv. Region is where an activity took place. It says “withheld” in a fund that stands for one worker, because it would tell where that person lives. regions.csv holds every amount.",
+      "Every line of every entry, in the order of entries.csv. Region is where an activity took place. It says “withheld” in a fund that stands for one worker, because it would tell where that person lives. Totals by region are available separately.",
       [
         count("entry_number", ({ number }) => number),
         text("entry_id", ({ row }) => row.entry_id),
@@ -184,18 +180,20 @@ function moneyFiles(
       ],
       () => numbered(pages.lines(), ({ entry_id }) => entry_id),
     ),
-    csvFile<ExportedYear["regions"][number]>(
-      "regions.csv",
-      "What each region received and spent in the year, for the whole legal entity. No amount is withheld here.",
-      [
-        text("region", ({ region }) => region),
-        amount("debits", ({ debits }) => debits),
-        amount("credits", ({ credits }) => credits),
-      ],
-      () => [inOrder(exported.regions, ({ region }) => region)],
-    ),
   ];
 }
+
+export const regionFile = (exported: ExportedYear) =>
+  csvFile<ExportedYear["regions"][number]>(
+    "regions.csv",
+    "What each region received and spent in the year, for the whole legal entity. No amount is withheld here.",
+    [
+      text("region", ({ region }) => region),
+      amount("debits", ({ debits }) => debits),
+      amount("credits", ({ credits }) => credits),
+    ],
+    () => [inOrder(exported.regions, ({ region }) => region)],
+  );
 
 const FUND_FACTS = [
   "code",
@@ -588,7 +586,7 @@ export function exportFiles(
   const book = bookOf(exported);
 
   return [
-    ...moneyFiles(exported, book, pages),
+    ...moneyFiles(book, pages),
     ...listFiles(exported, book),
     ...bankFiles(exported, book, pages),
     ...decisionFiles(exported, book),

@@ -41,6 +41,8 @@ export function useHistoryGifts(scope: EntriesScope) {
   });
 
   return {
+    feeFunds: query.data?.pages[0]?.feeFunds ?? [],
+    feeFundId: query.data?.pages[0]?.feeFundId ?? null,
     gifts: query.data?.pages.flatMap(({ gifts }) => gifts) ?? [],
     shown: query.data !== undefined,
     failed: query.isError && !query.isFetchNextPageError,

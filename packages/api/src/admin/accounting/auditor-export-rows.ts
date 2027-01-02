@@ -205,6 +205,8 @@ export const restrictionRow = z.object({
 });
 
 export const regionRow = z.object({
+  withheld_debits: cents,
+  withheld_credits: cents,
   region: z.string(),
   debits: cents,
   credits: cents,

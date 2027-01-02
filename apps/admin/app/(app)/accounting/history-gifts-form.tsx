@@ -6,6 +6,7 @@ import { HISTORY_GIFT_LIMIT } from "@asym/api/admin/accounting/named-entries-ans
 import type {
   AskedNamedEntry,
   HistoryGift,
+  NamedChoices,
 } from "@asym/api/admin/accounting/named-entries-answer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { FieldError } from "@asym/ui/components/shadcn/field";
@@ -28,7 +29,6 @@ import {
   ACT_WORDS,
   NAMES_NOTE,
   fundWords,
-  fundsOfGifts,
   giftName,
   giftsTogether,
   undecidedOf,
@@ -47,7 +47,6 @@ import {
 import { TextField } from "./text-field";
 
 import type { AskTerms, UndecidedTerms } from "./ask-terms";
-import type { GiftFund } from "./named-entries-words";
 import type { Sending } from "./use-change";
 
 const { title, description, reasonLabel } = ACT_WORDS.gift_from_history;
@@ -114,8 +113,6 @@ interface FeeDraft {
   account: string;
 }
 
-const NO_FEE: FeeDraft = { amount: "", fund: "", account: "" };
-
 const feeIds = (id: string) => ({
   amount: `${id}-fee-amount`,
   fund: `${id}-fee-fund`,
@@ -126,11 +123,12 @@ const feeIds = (id: string) => ({
 function feeProblems(
   id: string,
   { amount, fund, account }: FeeDraft,
-  funds: readonly GiftFund[],
+  funds: NamedChoices["feeFunds"],
+  total: number,
 ) {
   const ids = feeIds(id);
   const from = funds.find(({ fundId }) => fundId === fund);
-  const isAbove = from && (centsOf(amount) ?? 0) > from.amountCents;
+  const isAbove = (centsOf(amount) ?? 0) > total;
 
   return [
     {
@@ -153,6 +151,8 @@ export function HistoryGiftsForm({
   chart,
   placeHelp,
   gifts,
+  feeFundId,
+  feeFunds,
   renderMore,
   onOpen,
   sending,
@@ -164,6 +164,8 @@ export function HistoryGiftsForm({
   chart: AccountingChart;
   placeHelp: string;
   gifts: readonly HistoryGift[];
+  feeFundId: string | null;
+  feeFunds: NamedChoices["feeFunds"];
   renderMore: ReactNode;
   onOpen: (entryId: string) => void;
   sending: Sending<AskedNamedEntry>;
@@ -178,13 +180,26 @@ export function HistoryGiftsForm({
   const [goodsAt, setGoodsAt] = useState("");
   const [goodsExpense, setGoodsExpense] = useState(NO_EXPENSE);
   const [keptFee, setKeptFee] = useState(false);
-  const [fee, setFee] = useState(NO_FEE);
+
+  const [fee, setFee] = useState<FeeDraft>({
+    amount: "",
+    fund: feeFundId ?? "",
+    account: "",
+  });
+
   const [expense, setExpense] = useState(NO_EXPENSE);
 
   const ready = gifts.filter((gift) => whyNotNow(gift) === null);
   const waiting = gifts.filter((gift) => whyNotNow(gift) !== null);
   const chosen = ready.filter(({ giftId }) => ticked.has(giftId));
-  const funds = fundsOfGifts(chosen);
+
+  const protectedFunds = new Set(
+    chosen.flatMap((gift) =>
+      gift.funds.filter((part) => !part.ownMoney).map((part) => part.fundId),
+    ),
+  );
+
+  const funds = feeFunds.filter(({ fundId }) => !protectedFunds.has(fundId));
   const undecided = undecidedOf(chosen);
   const isGoods = chosen.length > 0 && chosen.every(({ inKind }) => inKind);
   const isExpense = isGoods && isExpenseAccount(chart, goodsAt);
@@ -251,7 +266,7 @@ export function HistoryGiftsForm({
         ...(isExpense ? expenseProblems(fields.expense, goodsExpense) : []),
         ...(hasFee
           ? [
-              ...feeProblems(id, fee, funds),
+              ...feeProblems(id, fee, funds, total),
               ...expenseProblems(fees.expense, expense),
             ]
           : []),
@@ -400,6 +415,11 @@ export function HistoryGiftsForm({
               aria-label="The fee of the other system"
               className="grid items-start gap-3 sm:grid-cols-2"
             >
+              {funds.length === 0 ? (
+                <p className="text-sm sm:col-span-2" role="status">
+                  {ENTRY_REFUSED.fee_fund_unavailable}
+                </p>
+              ) : null}
               <TextField
                 id={fees.amount}
                 label="Fee"
@@ -412,14 +432,10 @@ export function HistoryGiftsForm({
               <ChoiceField
                 id={fees.fund}
                 label="Which fund pays the fee?"
-                placeholder={
-                  chosen.length === 0
-                    ? "Choose the gifts first"
-                    : "Choose a fund"
-                }
-                choices={funds.map((fund) => ({
-                  value: fund.fundId,
-                  label: fund.fundName ?? fundWords(fund),
+                placeholder="Choose a fund"
+                choices={funds.map(({ fundId, name }) => ({
+                  value: fundId,
+                  label: name,
                 }))}
                 value={
                   funds.some(({ fundId }) => fundId === fee.fund)

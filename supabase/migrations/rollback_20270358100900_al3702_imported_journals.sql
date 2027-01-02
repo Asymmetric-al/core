@@ -31,6 +31,28 @@ BEGIN
            pg_catalog.array_agg(v.old_text ORDER BY v.place) AS old_texts,
            pg_catalog.array_agg(v.new_text ORDER BY v.place) AS new_texts
       FROM (VALUES
+      ('tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)', 70,
+       $old$FROM private.accounting_hand_check($old$,
+       $new$FROM private.native_entry_check($new$),
+      ('tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)', 71,
+       $old$private.accounting_hand_request(p_entry)$old$,
+       $new$private.native_entry_request(p_entry)$new$),
+      ('private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid)', 72,
+       $old$v_request JSONB := CASE WHEN p_origin = 'by_hand' THEN private.accounting_hand_request(p_entry)
+    ELSE private.native_entry_request_within($old$,
+       $new$v_request JSONB := private.native_entry_request_within($new$),
+      ('private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid)', 73,
+       $old$WHEN 'source_fact' THEN 1000 ELSE 200 END) END;$old$,
+       $new$WHEN 'source_fact' THEN 1000 ELSE 200 END);$new$),
+      ('private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid)', 74,
+       $old$FROM private.accounting_hand_check($old$,
+       $new$FROM private.native_entry_check($new$),
+      ('private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid)', 75,
+       $old$  IF (v_check.refusals #>> '{0,reason}') IN ('same_by_hand', 'separate_changed')
+     AND v_check.basis_sha256 <> p_basis_sha256 THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'stale');
+  ELSIF v_check.refusals <> '[]'::JSONB THEN$old$,
+       $new$  IF v_check.refusals <> '[]'::JSONB THEN$new$),
       ('private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb)', 60,
        $old$    ) || CASE WHEN p_origin IN ('by_hand', 'restriction_release', 'fund_transfer') THEN pg_catalog.jsonb_build_object(
       -- Restoring the exact balances by reversal does not restore an earlier approval.$old$,
@@ -213,6 +235,8 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 DROP FUNCTION private.accounting_store_entry(private.accounting_entries,JSONB,tenant_guard.command_context,JSONB,UUID,UUID);
 DROP FUNCTION private.accounting_journal_plan(tenant_guard.command_context,UUID,JSONB,JSONB);
 DROP FUNCTION private.accounting_journal_evidence(private.accounting_entries);
+DROP FUNCTION private.accounting_hand_check(UUID,UUID,TEXT,tenant_guard.command_context,JSONB);
+DROP FUNCTION private.accounting_hand_request(JSONB);
 DROP FUNCTION private.accounting_entry_classes();
 DROP FUNCTION private.accounting_journal_lines(JSONB,BOOLEAN);
 DROP FUNCTION private.accounting_journal_matches(UUID,UUID,JSONB[],UUID,JSONB);

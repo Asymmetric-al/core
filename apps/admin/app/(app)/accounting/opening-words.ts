@@ -88,6 +88,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   fund_unbalanced: "Debits and credits must be equal within this fund.",
   closing_unbalanced:
     "The closing balances of the old books must be equal in debits and credits.",
+  fund_loans_unmatchable:
+    "Check what this fund lent and borrowed. The amounts would have the fund lending to itself.",
   fund_loans_unequal:
     "What funds are owed by other funds must equal what other funds owe.",
   old_books_not_answered:

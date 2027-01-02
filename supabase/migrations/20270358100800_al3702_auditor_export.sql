@@ -224,9 +224,12 @@ BEGIN
     RETURN QUERY
     SELECT pg_catalog.row_number() OVER (ORDER BY g.region COLLATE "C"), NULL::UUID[],
            pg_catalog.jsonb_build_object(
-             'region', g.region, 'debits', g.debits, 'credits', g.credits)
+             'region', g.region, 'debits', g.debits, 'credits', g.credits,
+             'withheld_debits', g.withheld_debits, 'withheld_credits', g.withheld_credits)
       FROM (
         SELECT l.activity_region AS region,
+               COALESCE(pg_catalog.sum(l.debit_amount) FILTER (WHERE l.fund_id = ANY (v_single)), 0) AS withheld_debits,
+               COALESCE(pg_catalog.sum(l.credit_amount) FILTER (WHERE l.fund_id = ANY (v_single)), 0) AS withheld_credits,
                COALESCE(pg_catalog.sum(l.debit_amount), 0) AS debits,
                COALESCE(pg_catalog.sum(l.credit_amount), 0) AS credits
           FROM private.accounting_entries AS e

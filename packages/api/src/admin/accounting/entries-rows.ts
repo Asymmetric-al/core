@@ -36,6 +36,8 @@ export const entryArgument = (entry: AskedEntry): JsonObject => ({
   reason: entry.reason,
   reference: entry.reference,
   correction: entry.correction,
+  ...(entry.correction === null &&
+    entry.separate && { separate: entry.separate }),
   corrects_entry_id: entry.correction === null ? null : entry.correctsEntryId,
   lines: entry.correction === "reversal" ? null : entry.lines.map(lineArgument),
 });
