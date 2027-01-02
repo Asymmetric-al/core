@@ -9,6 +9,9 @@
 - [x] 1.3 The guide says when to use it, what it can't do and what to delete after.
 - [x] 1.4 A real-database test restores a backup beside the live database, repairs one
       organization, and shows that every record of the other one is as before.
+- [x] 1.5 `verify-files` reads every media file and receipt that one organization's
+      records in a restored copy need, from the second copy of stored files. A
+      real-database test shows that a missing or changed file fails it.
 
 ## 2. More kinds
 

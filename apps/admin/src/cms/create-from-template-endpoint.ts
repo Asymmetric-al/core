@@ -1,6 +1,12 @@
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
-import { APIError, ValidationError } from "payload";
+import {
+  APIError,
+  ValidationError,
+  commitTransaction,
+  initTransaction,
+  killTransaction,
+} from "payload";
 import { z } from "zod";
 
 import { isJsonBodyArray, isJsonBodyRecord } from "../../lib/value-guards";
@@ -9,6 +15,7 @@ import {
   webStudioUnavailableResponse,
 } from "./auth/web-studio-refusal";
 import { cmsRichTextDocumentSchema } from "./create-from-template-payload-shapes";
+import { placeCreatedPageInFolder } from "./folders/service";
 import { PAGE_FAMILIES, omittedSections } from "./page-family";
 import type { PageFamily } from "./page-family";
 import { parsePayloadJsonBody } from "./payload-request-json";
@@ -29,6 +36,7 @@ import {
   readFund,
   readMissionary,
 } from "./tenancy/core-session";
+import { WEB_STUDIO_SAVE_KEY_HEADER } from "./save-key";
 import { createWithReceipt } from "./tenancy/save-receipt";
 import { CANONICAL_UUID } from "./tenancy/reference-guard";
 import { idOf } from "./tenancy/reference-id";
@@ -53,6 +61,7 @@ const bodySchema = z.object({
     })
     .optional(),
   parentPage: z.string().regex(CANONICAL_UUID).nullish(),
+  folderId: z.string().regex(CANONICAL_UUID).nullish(),
   site: z.string().regex(CANONICAL_UUID).optional(),
   title: z.string().min(1).optional(),
   slug: z.string().min(1).optional(),
@@ -340,7 +349,33 @@ function refusalResponse(cause: unknown): Response | null {
   return null;
 }
 
-async function saveDraft(req: PayloadRequest, data: JsonBodyObject) {
+async function saveDraft(
+  req: PayloadRequest,
+  data: JsonBodyObject,
+  folderPlacement?: { siteId: string; folderId: string },
+) {
+  if (!folderPlacement) {
+    try {
+      const doc = await actorCreate(req, {
+        collection: "pages",
+        data,
+        draft: true,
+      });
+
+      return jsonResponse({ id: doc.id, collectionSlug: "pages" });
+    } catch (error) {
+      const response = refusalResponse(error);
+
+      if (response) {
+        return response;
+      }
+
+      throw error;
+    }
+  }
+
+  const ownsTx = await initTransaction(req);
+
   try {
     const doc = await actorCreate(req, {
       collection: "pages",
@@ -348,12 +383,31 @@ async function saveDraft(req: PayloadRequest, data: JsonBodyObject) {
       draft: true,
     });
 
+    await placeCreatedPageInFolder(req, {
+      siteId: folderPlacement.siteId,
+      pageId: doc.id,
+      folderId: folderPlacement.folderId,
+      commandKey: req.headers?.get(WEB_STUDIO_SAVE_KEY_HEADER),
+    });
+
+    if (ownsTx) {
+      await commitTransaction(req);
+    }
+
     return jsonResponse({ id: doc.id, collectionSlug: "pages" });
   } catch (error) {
+    if (ownsTx) {
+      await killTransaction(req);
+    }
+
     const response = refusalResponse(error);
 
     if (response) {
       return response;
+    }
+
+    if (error instanceof APIError && error.status === 404) {
+      return jsonResponse({ error: error.message }, 404);
     }
 
     throw error;
@@ -518,10 +572,16 @@ async function createFromTemplate(
     legacyContentFallback: true,
   };
 
+  const folderPlacement =
+    parsed.folderId &&
+    (starter.family === "standard" || starter.family === "article")
+      ? { siteId: site.site, folderId: parsed.folderId }
+      : undefined;
+
   startingTemplateByRequest.set(req, starter);
 
   try {
-    return await saveDraft(req, data);
+    return await saveDraft(req, data, folderPlacement);
   } finally {
     startingTemplateByRequest.delete(req);
   }

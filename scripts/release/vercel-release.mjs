@@ -8,14 +8,17 @@
 // secrets stay with Vercel.
 //
 //   node scripts/release/vercel-release.mjs <step> [--app <app>] ...
-//
-// Steps: plan, preflight, deploy, check (the preview workflow's), probe, register-jobs.
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
 import { CMS_POOL_VERDICTS } from "../../packages/api/src/health/release-contract.mjs";
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 import { EXPECTED_PROJECTS } from "../verify/vercel-build-controls.mjs";
+import {
+  describeVerdict,
+  readCheckDomainsArguments,
+  runDomainReleaseCheck,
+} from "./domain-release-check.mjs";
 import {
   PROBE_BUDGET_MS,
   SWITCH_ON_SENTENCE,
@@ -992,6 +995,36 @@ export async function registerJobFunctions({
   }
 }
 
+async function checkDomains({ args, env, log, request }) {
+  const byApp = (valueOf) =>
+    Object.fromEntries(Object.keys(APPS).map((app) => [app, valueOf(app)]));
+
+  const verdict = await runDomainReleaseCheck({
+    ...readCheckDomainsArguments(args),
+    coreUrls: byApp((app) => `https://${PRODUCTION_HOSTS[app]}`),
+    pathPrefixes: productionPathPrefixes(Object.keys(APPS), env),
+    bypassSecrets: byApp((app) => env[BYPASS_SECRETS[app]]),
+    credentials: {
+      email: env.RELEASE_CHECK_SIGN_IN_EMAIL,
+      password: env.RELEASE_CHECK_SIGN_IN_PASSWORD,
+    },
+    sha: env.RELEASE_SHA?.trim() || undefined,
+    projectRef: env.RELEASE_SUPABASE_PROJECT_REF?.trim() || undefined,
+    serveUnderPaths: resolveServeUnderPaths(env),
+    request,
+  });
+
+  for (const line of describeVerdict(verdict)) {
+    log(line);
+  }
+
+  log(JSON.stringify(verdict));
+
+  if (!verdict.passed) {
+    stop(`The domain release check failed: ${verdict.failures.join("; ")}.`);
+  }
+}
+
 function option(argv, name) {
   const index = argv.indexOf(name);
 
@@ -1054,6 +1087,7 @@ const STEPS = [
   "check",
   "probe",
   "register-jobs",
+  "check-domains",
 ];
 
 export async function runCli(
@@ -1073,6 +1107,12 @@ export async function runCli(
 
   if (!STEPS.includes(step)) {
     stop(`Usage: vercel-release.mjs ${STEPS.join("|")}`);
+  }
+
+  if (step === "check-domains") {
+    await checkDomains({ args: rest, env, log, request });
+
+    return;
   }
 
   const app = option(rest, "--app");

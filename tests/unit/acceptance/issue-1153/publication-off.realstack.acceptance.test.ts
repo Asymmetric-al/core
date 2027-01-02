@@ -32,7 +32,7 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { filesFrom, undoing } from "../issue-1133/field-files";
+import { filesFrom, redoing, undoing } from "../issue-1133/field-files";
 import {
   NOTHING,
   accountOf,
@@ -451,7 +451,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(catalogOf(db)).resolves.not.toEqual(before);
 
-        for (const name of filesFrom(FILE)) {
+        for (const name of redoing(filesFrom(FILE))) {
           await db.query(sqlOf(name));
         }
 

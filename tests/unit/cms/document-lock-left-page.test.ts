@@ -326,17 +326,23 @@ describe("a check still under way when its page is left (AL-2671 FR-183)", () =>
     expect(holders()).toEqual([]);
   });
 
-  it("leaves no lock behind when it would have been the page's first", async () => {
-    await check("first", PAGE_ONE, 1, () => leave("first", PAGE_ONE, 2));
-    expect(holders()).toEqual([]);
-  });
+  it.each([1, 0])(
+    "leaves no lock behind when it would have been the page's first (call %i)",
+    async (order) => {
+      await check("first", PAGE_ONE, order, () => leave("first", PAGE_ONE, 2));
+      expect(holders()).toEqual([]);
+    },
+  );
 
-  it("writes no lock at all when it starts after the release", async () => {
-    await leave("first", PAGE_ONE, 2);
-    await check("first", PAGE_ONE, 1);
-    expect(created).toEqual([]);
-    expect(holders()).toEqual([]);
-  });
+  it.each([1, 0])(
+    "writes no lock at all when it starts after the release (call %i)",
+    async (order) => {
+      await leave("first", PAGE_ONE, 2);
+      await check("first", PAGE_ONE, order);
+      expect(created).toEqual([]);
+      expect(holders()).toEqual([]);
+    },
+  );
 
   it.each([
     ["and", { and: [{ "user.value": { equals: "first" } }] }],

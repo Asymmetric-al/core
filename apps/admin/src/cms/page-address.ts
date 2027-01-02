@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import {
   hasReservedPagePrefix,
   isReservedPublicPageSlug,
@@ -20,9 +21,9 @@ export type PageTrailItem = {
   path: string;
 };
 
-const MAX_DEPTH = 10;
-const MAX_SEGMENT_LENGTH = 80;
-const MAX_ADDRESS_LENGTH = 200;
+const MAX_DEPTH = budgetLimit("page.addressParts");
+const MAX_SEGMENT_LENGTH = budgetLimit("page.addressPartCharacters");
+const MAX_ADDRESS_LENGTH = budgetLimit("page.addressCharacters");
 const VALID_SEGMENT_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function isPageAddressRecord(

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
+import { CAPACITY_PROFILE } from "@asym/lib/cms/capacity-profile";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   focusManager,
@@ -102,6 +103,27 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
     expect(asked.flat().toSorted(byText)).toEqual(ids.toSorted(byText));
     expect(screen.getAllByText("Public")).toHaveLength(2);
     expect(screen.getAllByText("Editors only")).toHaveLength(100);
+  });
+
+  it("asks for no more pages at once than the capacity profile says", async () => {
+    const budget = CAPACITY_PROFILE.budgets["publish.standingRows"];
+    const { limit } = budget;
+    Object.assign(budget, { limit: 40 });
+    onTestFinished(() => {
+      Object.assign(budget, { limit });
+    });
+
+    const batches: number[] = [];
+    vi.stubGlobal("fetch", async (input: string) => {
+      const asked = new URL(input, "https://admin.test").searchParams;
+      batches.push((asked.get("ids") ?? "").split(",").length);
+
+      return Response.json({ states: {}, visibility: {} });
+    });
+    renderList(Array.from({ length: 101 }, (_, index) => page(index + 1)));
+
+    await screen.findByText("ready");
+    expect(batches).toEqual([40, 40, 21]);
   });
 
   it("says it couldn't check only for a visible page omitted from an otherwise successful read", async () => {

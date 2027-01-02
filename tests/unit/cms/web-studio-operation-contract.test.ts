@@ -31,6 +31,8 @@ const internal = [
   "payload-preferences",
   "site-presentations",
   "page-orders",
+  "library-folders",
+  "library-placements",
 ];
 
 const content = ["pages", "navigation", "forms", "media"];
@@ -121,6 +123,11 @@ const refused = [
     "No directory of users or system settings",
     ["principal-links", "payload-kv"],
     ["GET /"],
+  ),
+  ...refuse(
+    "Folders are read and changed through their own route",
+    ["library-folders", "library-placements"],
+    ["GET /", "DELETE /"],
   ),
   ...refuse(
     "Uploads and removals go through Core",
@@ -327,7 +334,14 @@ describe("Every provider operation has an explicit decision", () => {
           : [],
       );
       expect(Object.keys(routes.edit ?? {}).sort(), slug).toEqual(
-        visible ? ["api", "default", "versions"] : [],
+        visible
+          ? [
+              "api",
+              "default",
+              ...(slug === "pages" ? ["version"] : []),
+              "versions",
+            ]
+          : [],
       );
       expect(Boolean(trash || hierarchy), slug).toBe(false);
 

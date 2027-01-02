@@ -474,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(figures(A.tenant)).resolves.toContainEqual({
             support_assignment_id: y,
             cents: "0",
-            pending: 0,
+            pending: admitted ? 0 : 1,
           });
         }),
     );
@@ -671,7 +671,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(figures(A.tenant)).resolves.toContainEqual({
           support_assignment_id: y,
           cents: "0",
-          pending: 0,
+          pending: 1,
         });
       }));
   },

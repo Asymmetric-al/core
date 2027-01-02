@@ -6,14 +6,8 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import { templateKey } from "./column-matcher";
-import { columnsToWrite, withModes } from "./column-modes";
-import {
-  detailOf,
-  fileVisibility,
-  isAddressKind,
-  isYes,
-  readAs,
-} from "./column-use";
+import { clearedFields, columnsToWrite, withModes } from "./column-modes";
+import { fileVisibility, isAddressKind, isYes, readAs } from "./column-use";
 import {
   columnModesView,
   idReport,
@@ -77,15 +71,11 @@ import {
   visibleWrites,
 } from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
-import type {
-  MatchReason,
-  PeopleField,
-  PeopleFieldKind,
-  PersonValue,
-  RowReason,
-} from "./import-owners";
+import type { MatchReason, PeopleField, RowReason } from "./import-owners";
 import {
   createImportRecords,
+  didNotComeIn,
+  isClearOpen,
   needsBesideRun,
   PROBLEM_CODES,
   ROW_OUTCOMES,
@@ -97,6 +87,7 @@ import type {
   ImportMapping,
   ImportRecord,
   RowOutcome,
+  RowsThatDidNotComeIn,
   WaitsFor,
 } from "./import-records";
 import {
@@ -105,12 +96,14 @@ import {
   accessEnds,
   ADDITION_WORDS,
   cannotConfirmWithout,
+  CLEAR_WORDS,
   alsoFromService,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
+  cameFromRow,
   EMAIL_LEFT_OUT_WORDS,
   ENCODING_WORDS,
   END_WORDS,
@@ -125,9 +118,10 @@ import {
   FILING_WORDS,
   GROUP_WORDS,
   HELD_REVIEW_WORDS,
+  REVIEW_RETURNED,
+  reviewProgressWords,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
-  KEPT_WORDS,
   KIND_WORDS,
   lockedColumnLabel,
   lostWhileWriting,
@@ -143,12 +137,21 @@ import {
   permissionLost,
   problemWords,
   REASON_WORDS,
+  SHARED_ADDRESS_WORDS,
+  relatedWords,
+  separateRows,
+  relatedCount,
+  emailLeftOut,
+  holderWithoutEmail,
+  sharingWords,
+  householdWords,
   REFUSAL_WORDS,
   REPLACE_WORDS,
   restrictionsNotSaved,
   rowNotWritten,
   rowsNotWritten,
   SOURCE_CONFLICT_WORDS,
+  startClearing,
   startReplacing,
   startWords,
   stepWithoutEmail,
@@ -166,24 +169,33 @@ import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import {
   isListed,
+  linkSchema,
   readDuplicateSights,
   readGroupSight,
+  readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
 import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
-import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
+import type {
+  HeldStatus,
+  OmittedIdentifiers,
+  OmittedRows,
+  ReviewRecord,
+  ReviewRow,
+  RowsWanted,
+} from "./review-records";
 import {
   asksForNoContact,
   cellLabels,
   hiddenFieldsIn,
-  joined,
   PAGE_ROWS,
   shownCells,
 } from "./row-cells";
 import type { KnownFields } from "./row-cells";
-import { newMainValues } from "./row-writes";
+import { changesOf, isAlone } from "./row-changes";
+import type { ShownChange } from "./row-changes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { sourceFields, sourceLabel } from "./source-names";
@@ -213,7 +225,7 @@ const outcomesSchema = problemsSchema.extend({
 const rowsSchema = problemsSchema.extend({
   planRevision: z.int32().positive(),
   group: z.enum(REVIEW_GROUPS),
-  reason: z.enum(MATCH_REASONS).optional(),
+  reason: z.enum([...MATCH_REASONS, "same_address", "related"]).optional(),
   problem: z.enum(PROBLEM_CODES).optional(),
   search: z
     .string()
@@ -387,7 +399,9 @@ function endedNotice(
   const part = partSaved ? [ENDED_WORDS.partSaved] : [];
 
   const stays =
-    written + filledIn + keptSaved > 0 || mayHaveSavedMore(record)
+    written + filledIn + keptSaved > 0 ||
+    record.reviewSaved ||
+    mayHaveSavedMore(record)
       ? [ENDED_WORDS.savedStay]
       : [];
 
@@ -513,6 +527,11 @@ export interface ImportView {
   readonly notReviewedInTime: number;
   readonly leftOutInReview: number;
   readonly reviewsHeld?: true;
+  readonly ownReviews?: readonly ReviewProgress[];
+  readonly stopReviewId?: string;
+  readonly peopleLink?: { readonly path: string };
+  readonly resultsDownload?: true;
+  readonly didNotComeIn?: RowsThatDidNotComeIn;
   readonly outcomes: {
     readonly written: number;
     readonly notWritten: number;
@@ -520,6 +539,7 @@ export interface ImportView {
     readonly notFilledIn: number;
     readonly kept: number;
     readonly allKept: number;
+    readonly inReview?: number;
   };
   readonly whatChanged:
     | readonly {
@@ -593,6 +613,14 @@ export interface ProblemView {
 type Offered = Omit<MadeDecision, "id">;
 
 export interface RowView {
+  readonly sharedAddress?: ReturnType<typeof sharedAddressView>;
+  readonly related?: {
+    group?: ReviewGroup;
+    row: number;
+    relation: string;
+    summary: string;
+    household?: string;
+  };
   readonly row: number;
   readonly group: ReviewGroup;
   readonly excluded?: boolean;
@@ -636,15 +664,7 @@ export interface RowView {
     readonly restricted: boolean;
   }[];
   readonly fits: string | undefined;
-  readonly changes:
-    | readonly {
-        readonly label: string;
-        readonly now: string | undefined;
-        readonly inYourFile: string | undefined;
-        readonly result: string | undefined;
-        readonly note: string | undefined;
-      }[]
-    | undefined;
+  readonly changes: readonly ShownChange[] | undefined;
   readonly decision: MadeDecision | undefined;
   readonly choices:
     | readonly (Offered & { readonly noticeIfChosen?: string })[]
@@ -674,6 +694,7 @@ interface ReasonView {
 }
 
 export interface RowsView {
+  readonly related?: { label: string; action: string };
   readonly seesCells: boolean;
   readonly outcome: "found";
   readonly rows: readonly RowView[];
@@ -730,6 +751,12 @@ function checkOf(
     ...(own[stopped] ?? { happened: reason, nextStep }),
   };
 }
+
+const totalOf = (values: Readonly<Record<string, number>> | undefined) =>
+  values && Object.values(values).reduce((total, people) => total + people, 0);
+
+const wordsFor = (key: DataToolsKey) =>
+  key === "imports.clear_values" ? CLEAR_WORDS : REPLACE_WORDS;
 
 const NO_MODES: Pick<ImportView, "columnModes" | "valuesChanged"> = {
   columnModes: [],
@@ -936,15 +963,6 @@ function matchOf(
     : undefined;
 }
 
-const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
-  "address",
-  "email",
-  "list",
-  "phone",
-  "postal_code",
-  "tag",
-] as const);
-
 const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
   "needs_decision",
   "new",
@@ -953,145 +971,12 @@ const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
   "kept",
 ]);
 
-const isAlone = (
-  { cells, household_rows: rows }: ReviewRow,
-  fields: KnownFields,
-  locked?: ReadonlySet<string>,
-) => {
-  const has = (wanted: PeopleFieldKind) =>
-    cells.some(
-      ({ field, value }) =>
-        field !== null &&
-        !locked?.has(field) &&
-        fields.get(field)?.kind === wanted &&
-        value.trim() !== "",
-    );
-
-  return rows === 1 && has("household_id") && !has("household_person");
-};
-
-const makesCurrent = (
-  { cells }: ReviewRow,
-  address: PeopleField,
-  fields: KnownFields,
-) =>
-  cells.some(({ field, value }) => {
-    const known = field === null ? undefined : fields.get(field);
-
-    return (
-      known?.kind === "makes_current" &&
-      detailOf(known) === detailOf(address) &&
-      isYes(value)
-    );
-  });
-
-const mainFields = (
-  { cells, changes }: ReviewRow,
-  now: readonly PersonValue[],
-  fields: KnownFields,
-): ReadonlySet<string> => {
-  const brought = cells.flatMap(({ field, value }) =>
-    field === null ? [] : [{ field, value }],
-  );
-
-  const partOf = (key: string) => {
-    const known = fields.get(key);
-
-    return known === undefined ? key : detailOf(known);
-  };
-
-  return new Set(
-    newMainValues({ fields: [...fields.values()] }, brought, changes ?? [])
-      .filter(({ field, value }) => {
-        const present = now.filter(
-          (detail) => partOf(detail.field) === partOf(field),
-        );
-
-        return (
-          present.length > 0 &&
-          present.every((detail) => detail.value.trim() !== value.trim())
-        );
-      })
-      .map(({ field }) => field),
-  );
-};
-
-const besideNote = (row: ReviewRow, field: PeopleField, fields: KnownFields) =>
-  isAddressKind(field.kind) && makesCurrent(row, field, fields)
-    ? ADDITION_WORDS.movedHere
-    : ADDITION_WORDS.beside;
-
 const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) =>
   asksForNoContact(id === null ? undefined : sights.get(id));
 
 interface NotEditable {
   readonly fields: readonly PeopleField[];
   readonly locked: readonly PeopleField[];
-}
-
-function changesOf(
-  row: ReviewRow,
-  sights: Sights,
-  known: KnownFields,
-  locked: ReadonlySet<string>,
-  blocked: boolean,
-  hiddenFields: ReadonlySet<string>,
-): RowView["changes"] {
-  const { record_id: id, changes, cells } = row;
-  const sight = id === null ? undefined : sights.get(id);
-
-  if (changes === null || sight?.sight !== "seen") {
-    return undefined;
-  }
-
-  const fields = new Map([...known].filter(([key]) => !locked.has(key)));
-  const main = mainFields(row, sight.now, fields);
-
-  const visible = changes.filter(({ field }) => !hiddenFields.has(field));
-
-  return visible.map((change) => {
-    const now = joined(sight.now, change.field);
-    const field = known.get(change.field);
-
-    const shown = {
-      label: field?.label ?? change.field,
-      now,
-      inYourFile: joined(cells, change.field),
-    };
-
-    if (change.kept) {
-      return { ...shown, result: now, note: KEPT_WORDS };
-    }
-
-    if (locked.has(change.field)) {
-      return { ...shown, result: now, note: willNotBeWritten(shown.label) };
-    }
-
-    if (blocked || (field?.kind === "household_id" && isAlone(row, fields))) {
-      return { ...shown, result: now, note: undefined };
-    }
-
-    if (main.has(change.field)) {
-      return {
-        ...shown,
-        result: change.result,
-        note: ADDITION_WORDS.becomesMain,
-      };
-    }
-
-    if (change.replaces === true) {
-      return { ...shown, result: change.result, note: ADDITION_WORDS.replaces };
-    }
-
-    return {
-      ...shown,
-      result: change.result,
-      note:
-        now !== undefined && field !== undefined && BESIDE.has(field.kind)
-          ? besideNote(row, field, fields)
-          : undefined,
-    };
-  });
 }
 
 const offered = (choice: RowChoice): Offered => ({
@@ -1131,58 +1016,88 @@ function reasonsOf(
   mayDecide: boolean,
   hasEmails: boolean,
 ): readonly ReasonView[] {
-  return MATCH_REASONS.flatMap((code) => {
-    const found = records.filter(({ reason_code: reason }) => reason === code);
+  const open = records
+    .filter((r) => r.address_open)
+    .reduce((total, r) => total + r.rows, 0);
 
-    const count = (counted: readonly ReviewRecord[]) =>
-      counted.reduce((sum, { rows }) => sum + rows, 0);
-
-    const alsoAddress = isOtherReason(code)
-      ? count(found.filter((record) => record.address_from_service))
-      : 0;
-
-    return found.length === 0
+  const shared: ReasonView[] =
+    open === 0
       ? []
       : [
           {
-            code,
-            ...REASON_WORDS[code],
-            ...(mayDecide &&
-              hasEmails &&
-              found.some((record) =>
-                groupChoices(record).includes("add_as_new"),
-              ) && {
-                nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
-              }),
-            rows: count(found),
-            address:
-              alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
-            choices: mayDecide
-              ? ROW_CHOICES.map((choice) => ({
-                  ...offered(choice),
-                  rows: count(
-                    found.filter((record) =>
-                      groupChoices(record).includes(choice),
-                    ),
-                  ),
-                }))
-              : undefined,
+            code: "same_address",
+            happened: SHARED_ADDRESS_WORDS.happened,
+            nextStep: SHARED_ADDRESS_WORDS.nextStep,
+            rows: open,
+            address: undefined,
+            choices: undefined,
           },
         ];
-  });
+
+  return [
+    ...shared,
+    ...MATCH_REASONS.flatMap((code): ReasonView[] => {
+      const found = records.filter(
+        ({ reason_code: reason, address_open: waiting }) =>
+          !waiting && reason === code,
+      );
+
+      const count = (counted: readonly ReviewRecord[]) =>
+        counted.reduce((sum, { rows }) => sum + rows, 0);
+
+      const alsoAddress = isOtherReason(code)
+        ? count(found.filter((record) => record.address_from_service))
+        : 0;
+
+      return found.length === 0
+        ? []
+        : [
+            {
+              code,
+              ...REASON_WORDS[code],
+              ...(mayDecide &&
+                hasEmails &&
+                found.some((record) =>
+                  groupChoices(record).includes("add_as_new"),
+                ) && {
+                  nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
+                }),
+              rows: count(found),
+              address:
+                alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
+              choices: mayDecide
+                ? ROW_CHOICES.map((choice) => ({
+                    ...offered(choice),
+                    rows: count(
+                      found.filter((record) =>
+                        groupChoices(record).includes(choice),
+                      ),
+                    ),
+                  }))
+                : undefined,
+            },
+          ];
+    }),
+  ];
 }
 
 const isFoundByHidden = (
-  { found_in: foundIn }: ReviewRow,
+  { found_in: foundIn, row }: ReviewRow,
   search: string | undefined,
   hidden: ReadonlySet<number>,
 ) =>
   search !== undefined &&
+  search !== `#${row}` &&
   hidden.size > 0 &&
   (foundIn ?? []).every((column) => hidden.has(column));
 
 const rowNotice = (
-  { expired, group, left_out_in_review: isReviewed }: ReviewRow,
+  {
+    expired,
+    group,
+    left_out_in_review: isReviewed,
+    brought_in: broughtIn,
+  }: ReviewRow,
   notice: string | undefined,
 ) => {
   if (expired) {
@@ -1193,13 +1108,131 @@ const rowNotice = (
     return HELD_REVIEW_WORDS.leftOut;
   }
 
+  if (broughtIn) {
+    return HELD_REVIEW_WORDS.reviewed;
+  }
+
   return group === "held" ? HELD_ROW_WORDS : notice;
 };
+
+const omittedIn = (omitted: OmittedRows, row: number) =>
+  omitted?.find(
+    ({ first_row: first, last_row: last }) =>
+      first <= row && (last === null || row <= last),
+  );
+
+const omittedAt = (omitted: OmittedRows, row: number) =>
+  omitted === null || omittedIn(omitted, row) !== undefined;
+
+function sharedAddressView(
+  {
+    state,
+    basis,
+    seen,
+    rows,
+    first_rows: firstRows,
+    first_groups: firstGroups,
+    holder_row: holderRow,
+    yours,
+  }: NonNullable<ReviewRow["address"]>,
+  ownGroup: ReviewGroup,
+  row: number,
+  {
+    mayDecide,
+    locked,
+    emailOmitted,
+    showsValues,
+  }: {
+    mayDecide: boolean;
+    locked: boolean;
+    emailOmitted: OmittedRows;
+    showsValues: boolean;
+  },
+) {
+  const words = SHARED_ADDRESS_WORDS;
+
+  const withoutHolder =
+    holderRow !== null && omittedAt(emailOmitted, holderRow);
+
+  const omitted = omittedAt(emailOmitted, row) || withoutHolder;
+  const canChoose = mayDecide && !locked && !omitted;
+
+  const summary = () => {
+    if (locked) {
+      return words.hidden;
+    }
+
+    if (emailOmitted === null) {
+      return words.omitted;
+    }
+
+    const own = omittedIn(emailOmitted, row);
+
+    if (own !== undefined) {
+      return emailLeftOut(own.first_row, own.last_row);
+    }
+
+    return withoutHolder
+      ? holderWithoutEmail(holderRow)
+      : sharingWords(row, state, firstRows, rows, holderRow);
+  };
+
+  return {
+    state,
+    ownGroup,
+    seen,
+    firstRows,
+    ...(firstGroups && { firstGroups }),
+    holderRow: locked || omitted ? null : holderRow,
+    yours: !locked && !omitted && yours === true,
+    summary: summary(),
+    ...(canChoose &&
+      state === "open" && { action: words.choose, explain: words.explain }),
+    ...(canChoose &&
+      state === "shares" &&
+      basis === "chosen" && { action: words.change }),
+    ...(showsValues &&
+      !locked &&
+      !omitted &&
+      state === "holds" &&
+      basis &&
+      basis !== "chosen" && { evidence: words[basis] }),
+  };
+}
+
+function relatedNumber(
+  related: NonNullable<ReviewRow["related"]>,
+  omitted: OmittedIdentifiers,
+  row: number,
+) {
+  const at = related.first_repeat ?? row;
+
+  const [first] = [
+    omittedAt(omitted.source_id, at) ? null : related.source_row,
+    omittedAt(omitted.email, at) ? null : related.email_row,
+  ]
+    .filter((n): n is number => typeof n === "number")
+    .sort((a, b) => a - b);
+
+  return first ?? related.row;
+}
 
 function rowView(
   row: ReviewRow,
   sights: Sights,
-  { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
+  {
+    seesCells,
+    mayDecide,
+    showsValues,
+    omitted,
+    emailClosed,
+  }: {
+    seesCells: boolean;
+    mayDecide: boolean;
+    showsValues: boolean;
+    omitted: OmittedIdentifiers;
+    emailClosed: boolean;
+  },
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
   fitting: ReadonlyMap<number, number>,
@@ -1267,10 +1300,15 @@ function rowView(
     ? [WITHHELD_ROW_WORDS]
     : [
         ...(without === undefined ? [] : [without]),
-        ...(comparesMatch && !matches && isRestricted(row, sights)
+        ...(showsValues &&
+        comparesMatch &&
+        !matches &&
+        isRestricted(row, sights)
           ? [ADDITION_WORDS.doNotContact]
           : []),
-        ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields, locked)
+        ...(showsValues &&
+        COUNTED_IN_HOUSEHOLD.has(row.group) &&
+        isAlone(row, fields, locked)
           ? [ADDITION_WORDS.householdAlone]
           : []),
       ];
@@ -1306,9 +1344,56 @@ function rowView(
 
   const notice = noticeFor(decision);
 
+  const separate =
+    (row.related?.relation === "same_source_id" &&
+      omittedAt(omitted.source_id, row.row)) ||
+    (row.related?.relation === "same_person" &&
+      omittedAt(omitted.email, row.row));
+
+  const other =
+    row.related && !separate
+      ? relatedNumber(row.related, omitted, row.row)
+      : row.related?.row;
+
+  const planned =
+    row.decision === "add_as_new" ? "new" : (row.match_planned ?? "new");
+
   return {
     row: row.row,
     group: row.group,
+    ...(row.address && {
+      sharedAddress: sharedAddressView(
+        row.address,
+        row.address.state === "open" ? planned : row.group,
+        row.row,
+        {
+          mayDecide,
+          locked: emailClosed,
+          emailOmitted: omitted.email,
+          showsValues,
+        },
+      ),
+    }),
+    ...(row.related &&
+      other !== undefined && {
+        related: {
+          row: other,
+          ...(other === row.related.row &&
+            row.related.group && { group: row.related.group }),
+          relation: row.related.relation,
+          summary: separate
+            ? separateRows(other, row.related.relation)
+            : relatedWords(
+                other,
+                other === row.related.row ? row.related.relation : "repeat",
+              ),
+          ...(showsValues &&
+            other === row.related.row &&
+            row.related.same_household && {
+              household: householdWords(row.related.row),
+            }),
+        },
+      }),
     ...(mayDecide && row.excluded && { excluded: true }),
     ...(mayDecide &&
       row.group === "needs_fixing" &&
@@ -1373,7 +1458,7 @@ function rowView(
   };
 }
 
-const LISTED_UNDER: Readonly<
+export const LISTED_UNDER: Readonly<
   Record<RowOutcome, Pick<RowsWanted, "group" | "outcome">>
 > = {
   added: { group: "new", outcome: "added" },
@@ -1404,6 +1489,71 @@ const reasonWords = (code: RowReason, outcome: RowOutcome) => {
     : NOT_WRITTEN_WORDS;
 };
 
+interface ReviewProgress {
+  readonly row: number;
+  readonly state: "open" | "stored" | "came_back";
+  readonly says: string;
+}
+
+type ReviewLine = HeldStatus["rows"][number];
+
+const isOpenReview = ({ state, code }: ReviewLine) =>
+  state === "held" && code === null;
+
+function reviewProgress(line: ReviewLine): ReviewProgress {
+  const {
+    row,
+    state,
+    code,
+    outcome,
+    reason_code: reason,
+    saved_with_kept: saved,
+  } = line;
+
+  const words = reviewProgressWords(row);
+
+  if (state === "expired") {
+    return { row, state: "came_back", says: EXPIRED_ROW_WORDS };
+  }
+
+  if (code !== null) {
+    return {
+      row,
+      state: "came_back",
+      says: [words.held, REVIEW_RETURNED[code]].join(" "),
+    };
+  }
+
+  if (isOpenReview(line)) {
+    return { row, state: "open", says: words.open };
+  }
+
+  if (outcome === "not_filled_in" || reason !== null) {
+    const why =
+      reason === null
+        ? NOT_WRITTEN_WORDS
+        : reasonWords(reason, "not_filled_in");
+
+    return {
+      row,
+      state: "stored",
+      says: [words.incomplete, why.happened, why.nextStep].join(" "),
+    };
+  }
+
+  if (outcome === "kept") {
+    return {
+      row,
+      state: "stored",
+      says: saved ? words.partlyKept : words.kept,
+    };
+  }
+
+  const says = outcome === "filled_in" ? words.saved : words.unchanged;
+
+  return { row, state: "stored", says };
+}
+
 const unsavedRestrictions = (
   { cells, outcome_code: code }: ReviewRow,
   outcome: RowOutcome,
@@ -1427,6 +1577,32 @@ const unsavedRestrictions = (
   return labels.length === 0 ? [] : [restrictionsNotSaved(labels)];
 };
 
+function leftOutNotes(
+  row: ReviewRow,
+  omitted: OmittedIdentifiers,
+  fitting: ReadonlyMap<number, number>,
+) {
+  if (!leavesEmailOut(row)) {
+    return [];
+  }
+
+  const { address } = row;
+
+  if (address?.state !== "shares" || address.basis === "in_asym") {
+    return [
+      fitting.has(row.row)
+        ? EMAIL_LEFT_OUT_WORDS.inResults
+        : EMAIL_LEFT_OUT_WORDS.inResultsAlone,
+    ];
+  }
+
+  return [
+    address.holder_row !== null && omittedAt(omitted.email, address.holder_row)
+      ? EMAIL_LEFT_OUT_WORDS.inResultsAlone
+      : EMAIL_LEFT_OUT_WORDS.shared,
+  ];
+}
+
 function outcomeRow(
   row: ReviewRow,
   outcome: RowOutcome,
@@ -1434,32 +1610,41 @@ function outcomeRow(
   {
     fields,
     seesCells,
+    showsValues,
+    omitted,
     fitting,
   }: {
     fields: KnownFields;
     seesCells: boolean;
+    showsValues: boolean;
+    omitted: OmittedIdentifiers;
     fitting: ReadonlyMap<number, number>;
   },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
   const reason = code === null ? null : reasonWords(code, outcome);
+  const tellsCells = seesCells && showsValues;
 
   const notes = [
-    ...(leavesEmailOut(row)
-      ? [
-          fitting.has(row.row)
-            ? EMAIL_LEFT_OUT_WORDS.inResults
-            : EMAIL_LEFT_OUT_WORDS.inResultsAlone,
-        ]
-      : []),
-    ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
-    ...(seesCells && isAlone(row, fields)
+    ...leftOutNotes(row, omitted, fitting),
+    ...(tellsCells ? unsavedRestrictions(row, outcome, fields) : []),
+    ...(tellsCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
       : []),
-    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
+    ...(showsValues && isRestricted(row, sights)
+      ? [ADDITION_WORDS.doNotContact]
+      : []),
   ];
 
   if (outcome === "not_added" || outcome === "not_filled_in") {
+    if (code === "same_person_in_file" && row.related) {
+      return {
+        row: row.row,
+        happened: cameFromRow(relatedNumber(row.related, omitted, row.row)),
+        notes,
+      };
+    }
+
     return { row: row.row, ...(reason ?? NOT_WRITTEN_WORDS), notes };
   }
 
@@ -1492,6 +1677,7 @@ const outcomesOf = ({ import: record, outcomes }: FoundImport) => ({
   filledIn: outcomes?.filled_in ?? 0,
   notFilledIn: outcomes?.not_filled_in ?? 0,
   kept: record.keptOutcomes,
+  ...(record.inReview > 0 && { inReview: record.inReview }),
 });
 
 const statusOf = (code: FoundImport["shown_status"]) => ({
@@ -1525,7 +1711,8 @@ export function createImportQueries({
   openReview = openImportReview,
   switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
-  const { decide, decideManage, decideNeeds } = createDataToolsAccess(access);
+  const { decide, decideManage, decideNeeds, decideResultsDownload } =
+    createDataToolsAccess(access);
 
   const refusedFor = async (
     subject: AccessSubject,
@@ -1772,7 +1959,7 @@ export function createImportQueries({
 
   const startOf = async (
     { client, subject, assignment }: ReviewCaller,
-    { import: record, people, replaces }: FoundImport,
+    { import: record, people, replaces, clears }: FoundImport,
     locked: readonly PeopleField[],
     fields: readonly PeopleField[],
     prepares: boolean,
@@ -1813,6 +2000,7 @@ export function createImportQueries({
     let writable: typeof people & { readonly not_writable: number } = {
       ...people,
       replaces,
+      clears,
       not_writable: 0,
     };
 
@@ -1820,7 +2008,8 @@ export function createImportQueries({
       locked.length > 0 &&
       (visible.outcome === "all" ||
         people.source_conflict ||
-        replaces !== undefined)
+        replaces !== undefined ||
+        clears !== undefined)
     ) {
       const counted = await createImportRecords(
         client,
@@ -1849,20 +2038,23 @@ export function createImportQueries({
       };
     }
 
-    const replacing = (start: string) =>
-      writable.replaces === undefined
-        ? start
-        : startReplacing(
-            start,
-            Object.values(writable.replaces).reduce(
-              (total, count) => total + count,
-              0,
-            ),
-            visible.outcome === "some",
-          );
+    const changing = (start: string) => {
+      const isUpTo = visible.outcome === "some";
+      const replaced = totalOf(writable.replaces);
+      const cleared = totalOf(writable.clears);
+
+      const replacing =
+        replaced === undefined
+          ? start
+          : startReplacing(start, replaced, isUpTo);
+
+      return cleared === undefined
+        ? replacing
+        : startClearing(replacing, cleared, isUpTo, replaced !== undefined);
+    };
 
     if (visible.outcome === "some") {
-      return { ...nothing, confirm: replacing(IMPORT_WORDS.writeAccessible) };
+      return { ...nothing, confirm: changing(IMPORT_WORDS.writeAccessible) };
     }
 
     const { new: added, updates, not_writable: left } = writable;
@@ -1874,7 +2066,7 @@ export function createImportQueries({
         }
       : {
           ...nothing,
-          confirm: replacing(confirmWords(writable)),
+          confirm: changing(confirmWords(writable)),
           confirmNote: left === 0 ? undefined : rowsNotWritten(left),
         };
   };
@@ -1929,9 +2121,10 @@ export function createImportQueries({
       };
     }
 
-    const mapped = new Set(
-      columnsToWrite(mapping.columns, fields).map(({ field }) => field),
-    );
+    const mapped = new Set([
+      ...columnsToWrite(mapping.columns, fields).map(({ field }) => field),
+      ...clearedFields(mapping.columns, fields),
+    ]);
 
     const used = fields.filter(({ key }) => mapped.has(key));
     const locked = await lockedAmong(owners, subject, used);
@@ -1954,8 +2147,8 @@ export function createImportQueries({
     };
   };
 
-  const mayReplace = async (subject: AccessSubject) => {
-    const right = await decide(subject, { key: "imports.replace_values" });
+  const valuesRight = async (subject: AccessSubject, key: DataToolsKey) => {
+    const right = await decide(subject, { key });
 
     if (right.allowed) {
       return "held";
@@ -1966,7 +2159,14 @@ export function createImportQueries({
 
   const modesFor = async (
     subject: AccessSubject,
-    { import: record, confirmationMapping: mapping, replaces }: FoundImport,
+    {
+      import: record,
+      confirmationMapping: mapping,
+      replaces,
+      clears,
+      clears_since: clearsSince,
+      clears_confirmed: clearsConfirmed,
+    }: FoundImport,
     prepares: boolean,
     seesFile: boolean,
   ) => {
@@ -1977,13 +2177,21 @@ export function createImportQueries({
     const { fields } = await owners.peopleFields(subject);
     const locked = await lockedAmong(owners, subject, fields);
 
+    const rightTo = async (key: DataToolsKey) =>
+      prepares && !record.confirmed
+        ? await valuesRight(subject, key)
+        : undefined;
+
     const viewer: ModesViewer = {
       seesFile,
       isOpen: !record.confirmed,
       isChecked: record.plan?.needsCheck !== true,
       replaces,
-      mayReplace:
-        prepares && !record.confirmed ? await mayReplace(subject) : undefined,
+      mayReplace: await rightTo("imports.replace_values"),
+      clears,
+      clearsSince,
+      clearsConfirmed,
+      mayClear: await rightTo("imports.clear_values"),
     };
 
     const columnModes = columnModesView(mapping, fields, locked, viewer);
@@ -1993,7 +2201,7 @@ export function createImportQueries({
       valuesChanged: valuesChangedView(
         columnModes,
         mapping.columns,
-        record.replaced?.replaces,
+        record.replaced,
         viewer,
       ),
     };
@@ -2114,6 +2322,7 @@ export function createImportQueries({
 
     const listed: { readonly row: ReviewRow; readonly sights: Sights }[] = [];
     let confirmed = false;
+    let omittedIdentifiers: OmittedIdentifiers = {};
 
     for await (const page of reviewPages(review, owners, subject, {
       ...wanted,
@@ -2124,7 +2333,7 @@ export function createImportQueries({
       }
 
       const { rows, sights, isLast } = page;
-      ({ confirmed } = page);
+      ({ confirmed, omittedIdentifiers } = page);
 
       listed.push(
         ...rows
@@ -2152,19 +2361,27 @@ export function createImportQueries({
     }
 
     const isFull = listed.length === PAGE_ROWS;
-    const known = isFull || !isWhole ? undefined : await readSight();
+
+    const known =
+      (isFull && afterRow > 0) || !isWhole ? undefined : await readSight();
 
     if (known?.outcome === "refused") {
       return known;
     }
 
-    const notListed = known?.notListed ?? 0;
+    const notListed = isFull ? 0 : (known?.notListed ?? 0);
 
     return {
       outcome: "found",
       confirmed,
+      omittedIdentifiers,
       listed,
       reasoned: reasoned?.visible,
+      related:
+        afterRow === 0
+          ? (known?.visible.reduce((n, r) => n + (r.related ? r.rows : 0), 0) ??
+            0)
+          : 0,
       nextAfterRow: isFull ? listed.at(-1)?.row.row : undefined,
       notOpen:
         notListed === 0
@@ -2221,7 +2438,7 @@ export function createImportQueries({
     }
 
     return more.reason === "not_held"
-      ? { ask: REPLACE_WORDS.askToContinue }
+      ? { ask: wordsFor(more.key).askToContinue }
       : {};
   };
 
@@ -2244,6 +2461,84 @@ export function createImportQueries({
         registry,
       )
     ).on;
+
+  const latestReview = async (
+    { assignment, subject }: ReviewCaller,
+    { import: record, rows_kept: kept, review_deadline: deadline }: FoundImport,
+  ): Promise<Pick<ImportView, "ownReviews" | "stopReviewId"> | Refused> => {
+    if (
+      owners === undefined ||
+      !kept ||
+      !record.confirmed ||
+      !record.plan ||
+      record.kind !== "people_import" ||
+      (deadline === null &&
+        record.broughtIn === 0 &&
+        record.notReviewedInTime === 0)
+    ) {
+      return {};
+    }
+
+    const records = createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    );
+
+    const status = await records.readHeldStatus(
+      record.id,
+      record.plan.revision,
+    );
+
+    if (status.outcome === "refused") {
+      return status;
+    }
+
+    if (!status.request_id || !status.rows.length) {
+      return {};
+    }
+
+    const sights = await readSights(owners, subject, status.rows);
+
+    const visible = (line: ReviewLine) =>
+      sights.get(line.record_id)?.sight === "seen";
+
+    const ownReviews = status.rows.filter(visible).map(reviewProgress);
+    const open = status.rows.filter(isOpenReview);
+
+    return {
+      ...(ownReviews.length > 0 && { ownReviews }),
+      ...(open.length > 0 &&
+        open.every(visible) && { stopReviewId: status.request_id }),
+    };
+  };
+
+  const peopleLinkFor = async (
+    { subject }: ImportCaller,
+    { import: { id }, people_saved: saved }: FoundImport,
+  ): Promise<{ readonly path: string } | undefined> => {
+    if (!saved || owners?.peopleOf === undefined) {
+      return undefined;
+    }
+
+    try {
+      const link = linkSchema.parse(await owners.peopleOf(subject, id));
+
+      return link.sight === "seen" ? { path: link.path } : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const offersResults = async (
+    subject: AccessSubject,
+    { people_saved: saved, rows_kept: kept }: FoundImport,
+    hidden: boolean,
+  ) =>
+    owners !== undefined &&
+    saved &&
+    kept &&
+    !hidden &&
+    (await decideResultsDownload(subject)).allowed;
 
   const snapshot = async (
     caller: ReviewCaller,
@@ -2297,7 +2592,11 @@ export function createImportQueries({
         ? null
         : {
             ...file.mapping,
-            columns: withModes(file.mapping.columns, record.columnModes),
+            columns: withModes(
+              file.mapping.columns,
+              record.columnModes,
+              record.columnClears,
+            ),
           };
 
     const found = {
@@ -2327,8 +2626,22 @@ export function createImportQueries({
 
     const { fields, locked, ...left } = await notWrittenFor(subject, found);
 
+    const unconfirmed =
+      extraRights?.allowed === true &&
+      isClearOpen(
+        found,
+        locked.map(({ key }) => key),
+      )
+        ? {
+            happened: CLEAR_WORDS.notConfirmed,
+            nextStep: CLEAR_WORDS.confirmIt,
+          }
+        : undefined;
+
     const start =
-      extraRights?.allowed === true && left.cannotConfirm === undefined
+      extraRights?.allowed === true &&
+      left.cannotConfirm === undefined &&
+      unconfirmed === undefined
         ? await startOf(caller, found, locked, fields, prepares)
         : undefined;
 
@@ -2340,6 +2653,7 @@ export function createImportQueries({
       mayRun?.allowed === true &&
       extraRights?.allowed === true &&
       left.cannotConfirm === undefined &&
+      unconfirmed === undefined &&
       start?.cannotConfirm === undefined
         ? firstEnd(mayRun.endsAt, extraRights.ends)
         : null;
@@ -2445,20 +2759,22 @@ export function createImportQueries({
         ? NO_MODES
         : await modesFor(subject, found, prepares, prepares && !hidden);
 
-    const mayTakeBack =
+    const mayTakeBack = (key: DataToolsKey) =>
       prepares &&
       !hidden &&
-      columnModes.every(
-        ({ mode, mayChoose }) => mode !== "replace" || mayChoose,
+      columnModes.every(({ mode, mayChoose, clear }) =>
+        key === "imports.clear_values"
+          ? clear?.isOn !== true || clear.may.includes("take_back")
+          : mode !== "replace" || mayChoose,
       );
 
     const notHeld =
       extraRights?.allowed === false && extraRights.reason === "not_held"
         ? {
-            happened: REPLACE_WORDS.notHeld,
-            nextStep: mayTakeBack
-              ? REPLACE_WORDS.chooseOrAsk
-              : REPLACE_WORDS.ask,
+            happened: wordsFor(extraRights.key).notHeld,
+            nextStep: mayTakeBack(extraRights.key)
+              ? wordsFor(extraRights.key).chooseOrAsk
+              : wordsFor(extraRights.key).ask,
           }
         : undefined;
 
@@ -2468,6 +2784,16 @@ export function createImportQueries({
       filing,
       mayPrepare: prepares,
     });
+
+    const peopleLink = await peopleLinkFor(caller, found);
+    const missing = didNotComeIn(found.outcomes);
+
+    const latest =
+      manage.allowed && !hidden ? await latestReview(caller, found) : {};
+
+    if ("outcome" in latest) {
+      return latest;
+    }
 
     return {
       outcome: "found",
@@ -2524,23 +2850,35 @@ export function createImportQueries({
           ? null
           : momentIn(found.review_deadline, found.time_zone),
       reviewEnded: found.review_ended,
+      ...latest,
       notReviewedInTime: record.notReviewedInTime,
       leftOutInReview: record.leftOutInReview,
       ...(manage.allowed &&
         (await mayReviewHeld(caller, found)) && { reviewsHeld: true as const }),
+      ...(peopleLink !== undefined && { peopleLink }),
+      ...(prepares &&
+        !hidden &&
+        found.rows_kept &&
+        missing.rows > 0 && { didNotComeIn: missing }),
+      ...((await offersResults(subject, found, hidden)) && {
+        resultsDownload: true as const,
+      }),
       outcomes: {
         ...outcomesOf(found),
         allKept:
           found.outcomes?.kept ??
           (plan === undefined
             ? 0
-            : plan.groups.kept - (plan.updates - plan.groups.fill_in)),
+            : plan.groups.kept -
+              (plan.updates - plan.groups.fill_in + record.inReview)),
       },
       whatChanged: changedIn(record),
       readingChanged,
       valuesChanged,
       confirm: start?.confirm,
-      confirmWarns: start?.confirm !== undefined && extraNeeds.length > 0,
+      confirmWarns:
+        start?.confirm !== undefined &&
+        extraNeeds.includes("imports.replace_values"),
       confirmNote: start?.confirmNote,
       accessEnds:
         ends === null
@@ -2574,7 +2912,10 @@ export function createImportQueries({
             happened: READING_CHANGED.happened,
             nextStep: prepares ? READING_CHANGED.nextStep : READING_WORDS.ask,
           }
-        : (left.cannotConfirm ?? notHeld ?? start?.cannotConfirm),
+        : (left.cannotConfirm ??
+          notHeld ??
+          unconfirmed ??
+          start?.cannotConfirm),
       prepared,
     };
   };
@@ -3066,6 +3407,16 @@ export function createImportQueries({
         locked,
       );
 
+      for (const { column, field } of mapping?.columns ?? []) {
+        if (
+          field &&
+          locked.has(field) &&
+          fields.some((f) => f.key === field && f.kind === "email")
+        ) {
+          hiddenOnes.add(column);
+        }
+      }
+
       const found = await readListed(caller, request.data, hiddenOnes);
 
       if (found.outcome === "refused") {
@@ -3102,6 +3453,21 @@ export function createImportQueries({
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
 
+      const closedKinds = new Set(
+        fields.flatMap(({ key, kind }) => (locked.has(key) ? [kind] : [])),
+      );
+
+      const omitted = found.confirmed
+        ? found.omittedIdentifiers
+        : {
+            ...((!seesCells || closedKinds.has("source_id")) && {
+              source_id: null,
+            }),
+            ...((!seesCells || closedKinds.has("email")) && { email: null }),
+          };
+
+      const emailClosed = !seesCells || closedKinds.has("email");
+
       const hasEmails =
         mapping?.columns.some(
           ({ field }) => field !== null && known.get(field)?.kind === "email",
@@ -3114,7 +3480,13 @@ export function createImportQueries({
           rowView(
             row,
             sights,
-            { seesCells, mayDecide },
+            {
+              seesCells,
+              mayDecide,
+              showsValues: !hidden,
+              omitted,
+              emailClosed,
+            },
             known,
             protectedColumns,
             fitting,
@@ -3124,6 +3496,12 @@ export function createImportQueries({
         ),
         nextAfterRow: found.nextAfterRow,
         notOpen: found.notOpen,
+        ...(found.related > 0 && {
+          related: {
+            label: relatedCount(found.related),
+            action: SHARED_ADDRESS_WORDS.related,
+          },
+        }),
         reasons:
           found.reasoned && reasonsOf(found.reasoned, mayDecide, hasEmails),
       };
@@ -3132,6 +3510,7 @@ export function createImportQueries({
     async readOutcomes(
       caller: ReviewCaller,
       given: Json,
+      { hidden = false }: { readonly hidden?: boolean } = {},
     ): Promise<OutcomeView | Refused> {
       const { subject, client } = caller;
       const refused = await refusedOneImport(subject);
@@ -3192,6 +3571,7 @@ export function createImportQueries({
 
       const seesCells = prepare.isHeld && read.import.prepares;
       const listed = found?.listed ?? [];
+      const omitted = found?.omittedIdentifiers ?? {};
 
       const duplicates =
         outcome === "added"
@@ -3211,7 +3591,9 @@ export function createImportQueries({
 
           const result = outcomeRow(row, outcome, sights, {
             fields,
+            omitted,
             seesCells,
+            showsValues: !hidden,
             fitting,
           });
 

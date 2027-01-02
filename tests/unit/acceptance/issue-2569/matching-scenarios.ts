@@ -706,6 +706,84 @@ export function describeMatching(
         ]);
       });
 
+      it.each(["open", "shares", "holds"])(
+        "can choose a different match while the shared address is %s",
+        async (state) => {
+          const { s, known } = opened();
+          const first = known.add("Ana", "ana@example.org");
+          const second = known.add("Ben", "ben@example.org");
+          const office = "office@example.org";
+          s.answers.find = ({ values }) =>
+            values.some(({ value }) => value === "Asks")
+              ? {
+                  found: "several_people",
+                  records: [
+                    { id: first, revision: "r1", firstName: "differs" },
+                    { id: second, revision: "r2", firstName: "differs" },
+                  ],
+                }
+              : { found: "nobody" };
+          s.answers.validate = () => ({
+            outcome: "accepted",
+            changes: [{ field: "email", kept: false, result: office }],
+          });
+
+          const { id } = await review(
+            s,
+            fileOf(`Asks,Fields,${office},D-1`, `Rob,Fields,${office},D-2`),
+          );
+
+          const firstRow = async () =>
+            (await rowsIn(s, id, { group: "needs_decision" })).find(
+              ({ row }) => row === 2,
+            ) ??
+            (await rowsIn(s, id, { group: "fill_in" })).find(
+              ({ row }) => row === 2,
+            );
+
+          await decide(s, id, 2, "use_match", null, first);
+          const asked = await firstRow();
+          expect(asked?.sharedAddress?.state).toBe("open");
+
+          if (state !== "open") {
+            await expect(
+              s.commands.decideHolder(s.caller(), {
+                importId: id,
+                planRevision: 1,
+                row: state === "holds" ? 2 : 3,
+                seenAddress: asked?.sharedAddress?.seen,
+                keepsAddress: true,
+                operationId: randomUUID(),
+              }),
+            ).resolves.toMatchObject({ outcome: "recorded" });
+          }
+
+          const before = await firstRow();
+          expect(before?.sharedAddress?.state).toBe(state);
+          const seen = before?.decision?.id ?? null;
+          await decide(s, id, 2, "use_match", seen, second);
+          const after = await firstRow();
+          expect(after?.decision?.id).not.toBe(seen);
+          expect(after?.matches?.filter(({ chosen }) => chosen)).toMatchObject([
+            { id: second },
+          ]);
+          await expect(
+            s.commands.decideRow(s.caller(), {
+              importId: id,
+              planRevision: 1,
+              row: 2,
+              operationId: randomUUID(),
+              choice: "use_match",
+              seenDecision: seen,
+              recordId: first,
+            }),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "changed_elsewhere",
+          });
+        },
+      );
+
       it("uses only the chosen person's changes and revision, including on a new check", async () => {
         const found = opened();
         const { s, known } = found;
@@ -1075,6 +1153,38 @@ export function describeMatching(
               ? { new: 3, needs_decision: 0 }
               : { new: 2, needs_decision: 1 },
           );
+        },
+      );
+
+      it.each(["first", "second"])(
+        "holds for the unseen person when the %s source target is on staff",
+        async (which) => {
+          const found = opened();
+          const { s, known } = found;
+          const staff = known.add("One", "one@example.org");
+          const hidden = known.add("Two", "two@example.org");
+          const { id } = await toSource(found);
+          await boundTo(found, id, "D-1", which === "first" ? staff : hidden);
+          await boundTo(
+            found,
+            id,
+            "D-1",
+            which === "first" ? hidden : staff,
+            "contact",
+          );
+          s.answers.staff = (person) => person === staff;
+          s.answers.sight = (person) =>
+            person === hidden
+              ? { sight: "hidden" }
+              : { sight: "seen", label: person, now: [] };
+
+          const reviewed = await review(s, THREE);
+
+          await expect(world.heldRows(reviewed.id)).resolves.toMatchObject([
+            { row_number: 2, record_id: hidden },
+          ]);
+          expect(s.reported).toMatchObject([{ row: 2, recordId: hidden }]);
+          expect(s.searched.map(({ row }) => row)).toEqual([3, 4]);
         },
       );
 
@@ -1921,6 +2031,26 @@ export function describeMatching(
           );
 
           const { id } = await review(s, content);
+          const request = { importId: id, planRevision: 1 };
+
+          const page = await s.queries.readRows(s.caller(), {
+            ...request,
+            group: "needs_decision",
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          await expect(
+            s.commands.decideHolder(s.caller(), {
+              ...request,
+              row: 3,
+              seenAddress: page.rows[0]?.sharedAddress?.seen ?? 0,
+              keepsAddress: true,
+              operationId: randomUUID(),
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
           await runImport(found, id);
 
           expect(bindingsIn(found)).toEqual([
@@ -2311,6 +2441,54 @@ export function describeMatching(
 
         await expect(results(s, id)).rejects.toThrow();
       });
+
+      it.each(["record_import_outcomes", "record_import_duplicates"])(
+        "keeps a single holder and a single filing after losing %s",
+        async (name) => {
+          const found = opened();
+          const { s } = found;
+
+          const { id } = await review(
+            s,
+            fileOf("Ana,Lee,x@e.org,1", "Ana,Liu,x@e.org,2"),
+          );
+
+          const request = { importId: id, planRevision: 1 };
+
+          const page = await s.queries.readRows(s.caller(), {
+            ...request,
+            group: "needs_decision",
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          await expect(
+            s.commands.decideHolder(s.caller(), {
+              ...request,
+              row: 3,
+              operationId: randomUUID(),
+              keepsAddress: true,
+              seenAddress: page.rows[0]?.sharedAddress?.seen,
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+          await expect(
+            runImport(found, id, {
+              work: failingOnce(world.work, name, "after"),
+            }),
+          ).rejects.toThrow("unexpected_failure");
+          await again(found);
+          expect(peopleCount(s)).toBe(2);
+          expect(s.addedWithout.size).toBe(1);
+          expect(s.duplicates.size).toBe(1);
+          await expect(world.duplicates(id)).resolves.toHaveLength(1);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { outcome: "added", left_out_fields: ["email"] },
+            { outcome: "added", left_out_fields: null },
+          ]);
+        },
+      );
 
       it("keeps the added people, shows the filing as unfinished and tries again", async () => {
         const found = await undecided();

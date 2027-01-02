@@ -143,7 +143,7 @@ describe("e2e-dev-server.sh", () => {
         spawnSync("mkdir", [bin]);
         writeFileSync(
           path.join(bin, "setsid"),
-          `#!/usr/bin/env bash\nprintf 'NODE_OPTIONS=%s\\n%s\\nEVE_BASE_URL=%s\\n' "$NODE_OPTIONS" "$*" "\${EVE_BASE_URL-<unset>}" > "${record}"\n`,
+          `#!/usr/bin/env bash\nprintf 'NODE_OPTIONS=%s\\n%s\\nEVE_BASE_URL=%s\\n' "$NODE_OPTIONS" "$*" "\${EVE_BASE_URL-<unset>}" > "${record}.part"\nmv "${record}.part" "${record}"\n`,
           { mode: 0o755 },
         );
 

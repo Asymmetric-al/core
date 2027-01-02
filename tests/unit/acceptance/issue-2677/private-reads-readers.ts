@@ -27,6 +27,9 @@ const organization = id("organization");
 export const FIELD_ACCOUNT_WORKER_FUNCTIONS = [
   "due_field_account_gifts(integer)",
   "settle_due_field_account_gift(uuid)",
+  "due_field_account_integrity_checks(integer)",
+  "check_field_account_integrity(uuid,text)",
+  "repair_due_field_account_integrity_case(uuid,text,uuid)",
 ] as const;
 
 export const PUBLIC_REFERENCE_TABLES = ["currency_metadata"];
@@ -684,6 +687,12 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "what the check of an import's file found below one row that may name its columns, for the person who prepares the import, never a gift or an image",
   read_expense_program:
     "the current and planned expense settings of a legal entity, its currency, its time zone and who can review expenses, never a gift or an amount",
+  read_field_account_close:
+    "one closed support cycle of a legal entity: the locked figures and the balance now of each Field Account, by its name on the support assignment, and who closed it, a protected worker by public name only, never a gift or a donor",
+  read_field_account_cycles:
+    "the open and closed support cycles of a legal entity: totals, counts, what holds a close with at most five contribution IDs for each reason, and who closed, a protected worker by public name only, never a donor or the amount of a gift",
+  read_field_account_integrity:
+    "what the checks of a legal entity's Field Accounts found: the kind of problem, days, counts, the contribution ID of a gift and at most five accounts by their name on the support assignment, never a donor or an amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
   read_field_support_sources:
@@ -696,10 +705,14 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "member names, email addresses and roles for the organization's staff",
   web_studio_menu_placements:
     "which menus show visitors a link to the selected page",
+  web_studio_menu_placements_v2:
+    "live menu links without page IDs, including labels the reader drops when a closed fund leaves an empty address",
+  web_studio_menu_preview:
+    "a website’s name, its live address and the links visitors would get from the menu an editor handed over",
   web_studio_organization_giving_fund:
     "whether visitors can give to the organization itself",
   web_studio_page_links:
-    "the live destinations for old addresses a publisher supplied and whether a live page still has the same parent",
+    "the live destinations for old addresses an editor supplied and whether a live page still has the same parent",
   web_studio_publish_hosts: "the organization's public web addresses",
   web_studio_release_fund_unavailable:
     "whether a page is about a fund that is closed or hidden",
@@ -764,6 +777,10 @@ export const CHANGES_SOMETHING = {
   change_recurring_amount: RECURRING,
   check_accounting_books:
     "checks part of a legal entity's books after a restore",
+  close_field_account_cycle:
+    "closes a support cycle and locks what its statements say, and changes no balance",
+  repair_field_account_integrity_case:
+    "adds what is missing of a posted gift to its Field Account, once",
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",
   complete_eve_replay_artifact: REPLAY,

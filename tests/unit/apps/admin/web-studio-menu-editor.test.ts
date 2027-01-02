@@ -2,7 +2,6 @@ import { describe, expect, it, test } from "vitest";
 
 import {
   pageWarning,
-  sitePageChoices,
   changeDestination,
   createLink,
   editMenu,
@@ -205,26 +204,4 @@ test("warns before publishing a draft, shared or hidden destination without impl
   expect(pageWarning({ ...ready, status: "unavailable" }, "d")).toContain(
     "couldn’t check",
   );
-});
-
-test("the page picker keeps current pages when a deleted draft has no document and excludes namesakes on another site", () => {
-  const site = "dcfd7a1f-1249-4a24-989c-b36bff40b5c4";
-
-  const current = {
-    id: "ff1223a9-8618-4d6d-8f9b-8efb00187121",
-    site,
-    title: "Welcome",
-    slug: "hello",
-  };
-
-  expect(
-    sitePageChoices(site).parse({
-      docs: [
-        current,
-        { ...current, id: null },
-        { ...current, site: "f45bd588-d0ff-44ec-a817-6fbc63765cdf" },
-      ],
-      hasNextPage: true,
-    }),
-  ).toEqual({ docs: [current], hasNextPage: true });
 });

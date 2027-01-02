@@ -436,6 +436,23 @@ export function problemRowScenarios(open: () => Promise<World>) {
     });
   });
 
+  test("a search finds a corrected cell by its new value and no longer by the old one", async () => {
+    const { rows, fix } = await restricted();
+
+    await expect(fix(3, 2, "", "Okonkwo")).resolves.toMatchObject({
+      outcome: "recorded",
+    });
+    await expect(rows("needs_fixing", "okonkwo")).resolves.toMatchObject({
+      rows: [{ row: 3 }],
+    });
+    await expect(fix(2, 4, PRIVATE, "yes")).resolves.toMatchObject({
+      outcome: "recorded",
+    });
+    await expect(rows("needs_fixing", PRIVATE)).resolves.toMatchObject({
+      rows: [],
+    });
+  });
+
   test("a person sees a field they can't edit but can't fix it", async () => {
     const { s, record, rows, fix } = await restricted();
     s.answers.mayEdit = (field) => field !== "last_name";

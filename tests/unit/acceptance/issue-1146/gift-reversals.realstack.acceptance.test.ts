@@ -354,6 +354,43 @@ describe.skipIf(!ADMIN_URL)("AL-1146 gift reversals in a live balance", () => {
       );
     }));
 
+  it("takes back only what a gift still has when its dispute is larger", () =>
+    inTx(db, async () => {
+      const { A, y, give, tell } = await setup();
+      const other = await give([{ amount: 5005, fund: A.fund }]);
+      const { staged, gift } = await give([{ amount: 1003, fund: A.fund }]);
+      await tell(staged, "refund", "succeeded", 601);
+      const dispute = await tell(staged, "dispute", "lost", 1003);
+
+      const taken = [
+        ["gift", "Clean water", 1003],
+        ["gift_reversal", "Clean water", -601],
+        ["gift_reversal", "Clean water", -402],
+      ];
+
+      await expect(booked(gift)).resolves.toEqual(taken);
+      await expect(balanceOf(db, y)).resolves.toEqual({
+        cents: 5005,
+        pending: 0,
+      });
+      await tell(staged, "dispute", "won", 1003, dispute);
+      await expect(booked(gift)).resolves.toEqual([
+        ...taken,
+        ["gift_reinstated", "Clean water", 402],
+      ]);
+
+      await tell(other.staged, "refund", "succeeded", 5005);
+      await tell(other.staged, "dispute", "lost", 5005);
+      await expect(booked(other.gift)).resolves.toEqual([
+        ["gift", "Clean water", 5005],
+        ["gift_reversal", "Clean water", -5005],
+      ]);
+      await expect(balanceOf(db, y)).resolves.toEqual({
+        cents: 402,
+        pending: 0,
+      });
+    }));
+
   it("gives a failed refund back to the account that has the gift by then", () =>
     inTx(db, async () => {
       const { A, x, y, viewer, give, tell, correct } = await setup();
@@ -580,6 +617,11 @@ describe.skipIf(!ADMIN_URL)("AL-1146 gift reversals in a live balance", () => {
           );
       },
       later: { cents: 11_040, pending: 0 },
+    },
+    {
+      other: "was paid before the start and needs an opening",
+      paid: "2026-02-28",
+      later: { cents: 6035, pending: 1 },
     },
   ];
 

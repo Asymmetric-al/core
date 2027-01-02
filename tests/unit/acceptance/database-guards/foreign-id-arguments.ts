@@ -178,6 +178,13 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
+    "close_field_account_cycle.reviewed_sha256":
+      "private.field_account_closes:reviewed_sha256",
+    "read_field_account_integrity.before":
+      "private.field_account_integrity_cases",
+    "repair_field_account_integrity_case.case_id":
+      "private.field_account_integrity_cases",
+    "read_field_account_close.after": "private.field_accounts",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
     "read_field_support_people.before":
@@ -301,6 +308,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
     "read_public_old_address.path": "former address:path",
     "read_public_page_trail.path": "nested page:path",
+    "web_studio_links_to_page.hrefs": "former address:path",
     "web_studio_page_links.paths": "former address:path",
     "read_public_project_frame.path": "project page:path",
     "read_public_project_frame.release_id": "project page",
@@ -611,6 +619,12 @@ const NEW_ROW_ID = new Map(
     "save_expense_claim.command_id":
       "private.expense_claim_versions:command_id",
     "submit_expense_claim.command_id": "private.expense_submissions:command_id",
+    "close_field_account_cycle.command_id":
+      "private.field_account_closes:command_id",
+    "choose_field_account_cadence.command_id":
+      "private.field_account_cadences:command_id",
+    "repair_field_account_integrity_case.command_id":
+      "repaired integrity case:command_id",
     "save_field_account_publication.command_id":
       "private.field_account_publications:command_id",
     "save_field_support_person.command_id":
@@ -639,6 +653,8 @@ const NEW_ROW_ID = new Map(
     "record_data_import_file.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "record_data_import_columns.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "set_data_import_column_clear.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "set_data_import_column_mode.operation_id":
       "public.imports_migration_import_steps:operation_id",
@@ -1117,6 +1133,16 @@ const VALUES = new Map<string, Json>(
     "submit_expense_claim.expected_version": 1,
     "save_expense_program.expected_version": 1,
     "save_expense_program.state": "on",
+    "choose_field_account_cadence.cadence": "biweekly",
+    "choose_field_account_cadence.expected_version": 1,
+    "close_field_account_cycle.currency": "usd",
+    "close_field_account_cycle.number": 1,
+    "read_field_account_close.currency": "usd",
+    "read_field_account_close.number": 1,
+    "read_field_account_cycles.before": null,
+    "read_field_account_integrity.list": "open",
+    "repair_field_account_integrity_case.expected_version": 2,
+    "read_field_account_cycles.currency": "usd",
     "save_field_account_publication.expected_version": 0,
     "save_field_account_publication.profile": "activity_only",
     "save_field_support_updates.expected_version": 1,
@@ -1143,6 +1169,9 @@ const VALUES = new Map<string, Json>(
     "set_card_fee_setting.choice": "off",
     "set_card_fee_setting.rate_bps": 220,
     "set_contribution_approval_policy.mode": "separation_of_duties",
+    "set_data_import_column_clear.action": "take_back",
+    "set_data_import_column_clear.column": 1,
+    "set_data_import_column_clear.values": null,
     "set_data_import_column_mode.column": 1,
     "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",

@@ -15,6 +15,17 @@ html:has([data-slot="donor-portal"]) {
  * `@asym/ui/styles/globals.css` (imported above). Do not redeclare it
  * here — see `docs/ai/skills/anim/SKILL.md`. */
 
+/* The temporary footer has no name and no portal link yet. While the address
+ * names the giving list, keep their height, or the page ends too early for
+ * the browser to scroll to the list. */
+@media (scripting: enabled) {
+  #main-content:has(#support-our-ministry:target) + template + footer::after {
+    content: "";
+    display: block;
+    height: --spacing(35);
+  }
+}
+
 @media (scripting: none) {
   body:has(.app-root [data-site-header]) {
     display: flex;

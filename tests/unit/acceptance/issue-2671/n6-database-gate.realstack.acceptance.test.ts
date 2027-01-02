@@ -24,6 +24,7 @@ const GUARDED_COMMANDS = [
   "decide_accounting_donor_terms",
   "decide_accounting_placed_gifts",
   "designate_home",
+  "erase_person",
   "invite_member",
   "invite_worker",
   "make_agent",

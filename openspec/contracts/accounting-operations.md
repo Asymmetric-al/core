@@ -1805,3 +1805,54 @@ needless confirmation steps for reversible or non-destructive actions.
 <!-- END CONTRACT -->
 
 <!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-9c2c40427487d6594443"></a>
+
+## D5 Posting Profiles Are Bounded Goal-led Provider-native And Prospective
+
+<!-- BEGIN CONTRACT {"id":"9c2c40427487d6594443","name":"D5 Posting Profiles Are Bounded Goal-led Provider-native And Prospective"} -->
+
+Each configured Legal Entity and QuickBooks Online or Xero destination MUST have
+exactly one active, prospective, versioned **Posting Profile bundle** before
+source-purpose work can be admitted. An unconfigured pair MAY have no active
+bundle, but it MUST admit no work. A release for Core's own ledger has no Posting
+Profile and MUST NOT wait for one. The bundle MUST contain exactly one certified
+provider-native recipe and permitted grain for each supported source-purpose
+family:
+
+- online processor settlement;
+- offline Deposit Group;
+- cleared paid expense;
+- genuine unpaid obligation;
+- correction or reversal derived from the original recipe; and
+- exceptional accountant adjustment.
+
+The guided defaults MUST be fund summary for online processor settlement, gift
+detail for offline Deposit Groups, and approved-line detail for approved
+expenses. Staff MAY select another certified grain only when the exact
+destination capability and current Certified Execution Envelope prove it safe.
+
+The certified standard recipe for online processor settlement MUST be a balanced
+QBO `JournalEntry` or Xero `ManualJournal` at fund summary, for gifts, refunds,
+disputes, processor fees, and payouts, except that Asym sends no entry for a Xero
+payout. An exceptional accountant adjustment MAY use the same resources, and it
+MUST stay its own family. Those resources MUST NOT be a fallback for another
+unsupported or failed source-purpose recipe, and they MUST NOT be the recipe for an
+offline Deposit Group or an expense unless a later ruling says so.
+
+Posting Profiles MUST control provider representation and detail only. They
+MUST NOT change source facts, accounting recognition, Canonical Accounting
+Effects, mapping truth, dates, currencies, restrictions, or delivery evidence.
+Asym MUST own and certify the bounded provider-native recipes; tenants MUST NOT
+author executable accounting code or arbitrary field rules.
+
+Activation MUST validate destination capabilities, mappings, Carrier Plans,
+volume shape, report visibility, and posting ownership. Profile versions MUST
+be immutable and prospective, and released work MUST remain pinned to its
+effective version.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->

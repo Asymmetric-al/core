@@ -1,4 +1,5 @@
 import { createAnonymousClient } from "@asym/database/supabase/anonymous";
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { z } from "zod";
 
 const UUID_PATTERN =
@@ -128,6 +129,9 @@ export async function listPublicOrganizationFundsForHost(
 
   const results: PublicOrganizationFund[] = [];
 
+  const nameLimit = budgetLimit("public.projectNameCharacters");
+  const noteLimit = budgetLimit("public.projectNoteCharacters");
+
   for (const item of answer.data) {
     const parsed = rowSchema.safeParse(item);
 
@@ -135,13 +139,13 @@ export async function listPublicOrganizationFundsForHost(
       continue;
     }
 
-    const name = safeText(parsed.data.name, 160);
+    const name = safeText(parsed.data.name, nameLimit);
 
     if (!name) {
       continue;
     }
 
-    const publicNote = safeText(parsed.data.public_note, 500);
+    const publicNote = safeText(parsed.data.public_note, noteLimit);
     results.push({
       id: parsed.data.id,
       name,

@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { COLUMN_MODES } from "./column-labels";
 import type { ChosenMode } from "./column-modes";
+import { columnUseSchema } from "./column-use";
 import type { ColumnUse } from "./column-use";
 import { rulesSchema } from "./column-schemas";
 import { SEPARATORS } from "./import-records";
@@ -104,6 +105,13 @@ const modesSchema = z.object({
 
 export const modesInPlan = (content: string): readonly ChosenMode[] =>
   modesSchema.parse(JSON.parse(content)).columnModes;
+
+const clearsSchema = z.object({
+  use: columnUseSchema.pick({ clear: true }).optional(),
+});
+
+export const clearsInPlan = (content: string): readonly string[] =>
+  clearsSchema.parse(JSON.parse(content)).use?.clear ?? [];
 
 export const currentStoredPlan = (
   content: string,

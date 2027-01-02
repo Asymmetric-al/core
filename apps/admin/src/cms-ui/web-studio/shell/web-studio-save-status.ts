@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { useEffect, useSyncExternalStore } from "react";
 import { z } from "zod";
 
@@ -65,8 +66,8 @@ export type SaveStatus = {
 
 const BACKOFF_MS = [5000, 10_000, 20_000, 40_000, 60_000] as const;
 const JITTER = 0.2;
-const LONGEST_WAIT_MS = 300_000;
-const MOST_CORRECTIONS = 3;
+const LONGEST_WAIT_MS = budgetLimit("save.retryTime");
+const MOST_CORRECTIONS = budgetLimit("save.corrections");
 
 const NO_RETRY: SaveRetry = { at: 0, isAsked: false, notBefore: 0 };
 

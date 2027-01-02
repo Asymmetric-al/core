@@ -4,17 +4,18 @@ export const STUDIO_DOCUMENT_TAB_COMPONENT =
 
 const studioTab = { tab: { Component: STUDIO_DOCUMENT_TAB_COMPONENT } };
 
-/**
- * `admin.components.views.edit` for a Studio collection: its native editor
- * as the default view, and Payload's stock Versions and API views. Each view
- * draws its tab with the Studio document tab, so the tab list holds list
- * items. Versions and API carry no `Component`, so Payload keeps its own
- * views and its own conditions for showing them.
- */
-export function studioDocumentEditViews(defaultComponent: string) {
-  return {
+const pageHistory =
+  "/src/cms-ui/web-studio/pages/document/PageHistory.tsx#PageHistory";
+
+export function studioDocumentEditViews(
+  defaultComponent: string,
+  history = false,
+) {
+  const views = {
     default: { Component: defaultComponent, ...studioTab },
-    versions: studioTab,
+    versions: history ? { ...studioTab, Component: pageHistory } : studioTab,
     api: studioTab,
   };
+
+  return history ? { ...views, version: { Component: pageHistory } } : views;
 }

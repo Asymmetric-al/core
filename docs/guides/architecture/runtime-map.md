@@ -247,6 +247,12 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)                |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                       |
 | admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`)     |
+| admin      | `/api/admin/field-accounts/checks/repair`                      | Node.js (no `runtime` segment export) | Counts a gift that a check found missing, caller session                    |
+| admin      | `/api/admin/field-accounts/checks`                             | Node.js (no `runtime` segment export) | What the checks of the Field Accounts found, read only, caller session      |
+| admin      | `/api/admin/field-accounts/cycles`                             | Node.js (no `runtime` segment export) | Support cycles, the open and the closed ones, caller session                |
+| admin      | `/api/admin/field-accounts/cycles/cadence`                     | Node.js (no `runtime` segment export) | How often support cycles end, caller session                                |
+| admin      | `/api/admin/field-accounts/cycles/close`                       | Node.js (no `runtime` segment export) | The close of one support cycle, caller session                              |
+| admin      | `/api/admin/field-accounts/cycles/statements`                  | Node.js (no `runtime` segment export) | What a closed cycle says for each account, caller session                   |
 | admin      | `/api/admin/field-accounts/expense-program`                    | Node.js (no `runtime` segment export) | Caller-session Expense Program setup, read and change (`withOperation`)     |
 | admin      | `/api/admin/field-accounts/expenses`                           | Node.js (no `runtime` segment export) | Sent expenses and the decision, caller session (`withOperation`)            |
 | admin      | `/api/admin/field-accounts/people`                             | Node.js (no `runtime` segment export) | People on a Support Assignment and their access, caller session             |
@@ -295,11 +301,13 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/imports/[importId]/columns`             | Node.js (no `runtime` segment export) | Caller-session column choices, saved and confirmed (`withImportsOperation`) |
 | admin      | `/api/admin/data-tools/imports/[importId]/values`              | Node.js (no `runtime` segment export) | Save an option choice for a column (`withImportsOperation`)                 |
 | admin      | `/api/admin/data-tools/imports/[importId]/mode`                | Node.js (no `runtime` segment export) | Caller-session choice for one column (`withImportsOperation`)               |
+| admin      | `/api/admin/data-tools/imports/[importId]/clear`               | Node.js (no `runtime` segment export) | Caller-session Clear of one column's field (`withImportsOperation`)         |
 | admin      | `/api/admin/data-tools/imports/[importId]/plan`                | Node.js (no `runtime` segment export) | Caller-session check of the rows (`withImportsOperation`)                   |
 | admin      | `/api/admin/data-tools/imports/[importId]/problems`            | Node.js (no `runtime` segment export) | Caller-session rows that need fixing (`withImportsOperation`)               |
 | admin      | `/api/admin/data-tools/imports/[importId]/rows`                | Node.js (no `runtime` segment export) | Caller-session rows of one review group (`withImportsOperation`)            |
 | admin      | `/api/admin/data-tools/imports/[importId]/edits`               | Node.js (no `runtime` segment export) | Caller-session problem cell corrections (`withImportsOperation`)            |
 | admin      | `/api/admin/data-tools/imports/[importId]/download`            | Node.js (no `runtime` segment export) | Prepare-only file row workbook (`withImportsOperation`)                     |
+| admin      | `/api/admin/data-tools/imports/[importId]/download-results`    | Node.js (no `runtime` segment export) | Results as a file, with the export right (`withImportsOperation`)           |
 | admin      | `/api/admin/data-tools/imports/[importId]/decisions`           | Node.js (no `runtime` segment export) | Caller-session decision about rows (`withImportsOperation`)                 |
 | admin      | `/api/admin/data-tools/imports/[importId]/confirm`             | Node.js (no `runtime` segment export) | Caller-session Confirm of an import (`withImportsOperation`)                |
 | admin      | `/api/admin/data-tools/imports/[importId]/discard`             | Node.js (no `runtime` segment export) | Caller-session discard of a draft (`withImportsOperation`)                  |

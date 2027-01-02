@@ -46,6 +46,7 @@ immutable Accounting Release.
 - [ADR-0059 - Accounting-ready expense handoff](../../adr/0059-accounting-ready-expense-handoff.md)
 - [ADR-0060 - Processor-cost attribution policy](../../adr/0060-processor-cost-attribution-policy.md)
 - [ADR-0061 - Local-currency-first, proof-gated multicurrency](../../adr/0061-local-currency-first-proof-gated-multicurrency.md)
+- [ADR-0248 - Journal entries are the standard recipe for online giving](../../adr/0248-journal-entries-are-the-standard-recipe-for-online-giving.md)
 
 **Program-order gate:** Phase 20 may build its own inert contract, policy,
 mapping, destination, provider-adapter, and evidence foundations before every
@@ -488,8 +489,10 @@ Token rotation is serialized and monotonic. Workers pin an authorization epoch
 and may not commit evidence after quarantine or replacement. Same-company
 reconnect restores authorization only for the same exact destination.
 Destination replacement is an explicit prospective operation. Disconnect
-quarantines new calls immediately and removes the narrowest provider access
-without deleting historical evidence.
+quarantines new calls immediately and removes the narrowest provider access.
+Core keeps its own record of each entry and deletes the provider's names, lists and
+texts within 30 days
+([ADR-0055](../../adr/0055-destination-pinned-provider-native-authorization-lifecycle.md)).
 
 ### 5. Typed semantic accounting model
 
@@ -556,9 +559,12 @@ to gift detail, and approved expenses to approved-line detail. Staff may
 choose another certified grain for a source-purpose family only inside the
 current capability and Certified Execution Envelope.
 
-QBO `JournalEntry` or Xero `ManualJournal` is an exceptional
-accountant-adjustment recipe only. Neither is a fallback for an unsupported
-source purpose, capability, mapping, or provider-native operation.
+A balanced QBO `JournalEntry` or Xero `ManualJournal` at fund summary is the
+certified standard recipe for online giving
+([ADR-0248](../../adr/0248-journal-entries-are-the-standard-recipe-for-online-giving.md),
+2027-01-01). The exceptional accountant adjustment may use the same objects and
+stays its own family. Neither object is a fallback for an unsupported source
+purpose, capability, mapping, or provider-native operation.
 
 The common setup is goal-based and starts from how the tenant already tracks
 funds. Tenants may select bounded supported outcomes but cannot author
@@ -671,9 +677,9 @@ provider-native recipe needs one. Provider defaults such as date, tax, or cash-
 basis presentation are always explicit in the compiled plan rather than
 silently accepted.
 
-`ManualJournal` is an exceptional accountant-adjustment recipe, never a
-fallback. Baseline operation cannot depend on optional Journals access. A
-nontrivial Account or Tracking rename requires **Confirm same meaning** or a
+`ManualJournal` is the standard recipe for online giving (ADR-0248) and may serve
+the exceptional accountant adjustment. It is never a fallback. Baseline operation
+cannot depend on optional Journals access. A nontrivial Account or Tracking rename requires **Confirm same meaning** or a
 prospective rebind; delete-and-recreate never inherits identity.
 
 ### 10. Capability certificates and drift
@@ -1666,8 +1672,13 @@ rollback/kill switches.
   authorization epoch monotonically.
 - Different-organization selection routes to prospective replacement and
   cannot repair the old destination silently.
-- Local quarantine blocks new calls immediately while existing artifacts and
-  historical readbacks remain accessible to authorized users.
+- Local quarantine blocks new calls immediately while existing artifacts remain
+  accessible to authorized users. Quarantine deletes nothing while the connection
+  is not revoked.
+- After a disconnect Core keeps of historical readbacks what it sent, the entry's
+  number, the time, the result "agreed", and a fingerprint of what it read. The
+  provider's names, lists and texts are deleted within 30 days (working default, to
+  be confirmed by a lawyer before the first real customer).
 
 ### AC20-06 - Posting setup preserves tenant flexibility
 

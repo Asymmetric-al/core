@@ -1,3 +1,4 @@
+import { pageVideo, prose } from "../fixtures/existing-page-text";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type {
@@ -17,6 +18,7 @@ import { z } from "zod";
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { waitForHydratedControl } from "./helpers/auth-mail";
 import { localLogin } from "./helpers/cms-local-login";
+import { pairedMenuJourney } from "./helpers/cms-menu-release";
 import {
   createDraftPage,
   deleteDocument,
@@ -214,6 +216,34 @@ async function beginUpload(
     .press("Enter");
 
   return dialog;
+}
+
+async function uploadSky(page: Page, alt: string) {
+  const buffer = await sharp({
+    create: { width: 1024, height: 576, channels: 3, background: "#426495" },
+  })
+    .png()
+    .toBuffer();
+
+  const registered = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname ===
+        "/web-studio/api/web-studio/media/register" &&
+      response.request().method() === "POST",
+  );
+
+  const upload = await beginUpload(
+    page,
+    { name: "sky.png", mimeType: "image/png", buffer },
+    alt,
+  );
+
+  const receipt = await registered;
+  expect(receipt.status()).toBe(200);
+  const { id } = registeredMediaSchema.parse(await receipt.json());
+  await expect(upload).toHaveCount(0);
+
+  return id;
 }
 
 async function expectRetiredPublicCms404(
@@ -509,6 +539,7 @@ async function checkReservedAddress(
   const siteId = await siteOf(page, adminBaseURL);
 
   const state = await page.request.get(`${api}/heads`, {
+    headers: NO_IDLE_CONNECTION,
     params: { siteId, docKind: "page", docId: id, locale: "en" },
   });
 
@@ -524,7 +555,10 @@ async function checkReservedAddress(
     .parse(await state.json());
 
   const refused = await page.request.post(`${api}/publish`, {
-    headers: await writeHeaders(page, adminBaseURL),
+    headers: {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    },
     data: {
       siteId,
       locale: "en",
@@ -630,6 +664,30 @@ async function withdrawPicture(page: Page, media: string, panel: Locator) {
     .first()
     .click();
   await expect(panel).toContainText("Permission was withdrawn");
+}
+
+async function clearDemonstration(
+  page: Page,
+  headers: Record<string, string>,
+  formId: string | undefined,
+  picture: string | undefined,
+) {
+  if (formId) {
+    const deleted = await page.request.delete(
+      `${adminBaseURL}/web-studio/api/forms/${formId}`,
+      { headers },
+    );
+
+    expect(deleted.status(), await deleted.text()).toBe(200);
+  }
+
+  if (picture) {
+    await withdrawPicture(
+      page,
+      `${adminBaseURL}/web-studio/collections/media/${picture}`,
+      page.getByRole("region", { name: "Where this picture may be shown" }),
+    );
+  }
 }
 
 async function pickPicture(
@@ -1515,7 +1573,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       const saved = await page.request.patch(
         `${adminBaseURL}/web-studio/api/pages/${id}?draft=true`,
         {
-          headers: await writeHeaders(page, adminBaseURL),
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: { title, slug, _status: "draft" },
         },
       );
@@ -2188,29 +2249,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const slug = `field-picture-${Date.now()}`;
     const alt = `Blue sky over field ${Date.now() % 10_000}`;
 
-    const buffer = await sharp({
-      create: { width: 1024, height: 576, channels: 3, background: "#426495" },
-    })
-      .png()
-      .toBuffer();
-
-    const registered = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname ===
-          "/web-studio/api/web-studio/media/register" &&
-        response.request().method() === "POST",
-    );
-
-    const upload = await beginUpload(
-      page,
-      { name: "sky.png", mimeType: "image/png", buffer },
-      alt,
-    );
-
-    const receipt = await registered;
-    expect(receipt.status()).toBe(200);
-    const { id } = registeredMediaSchema.parse(await receipt.json());
-    await expect(upload).toHaveCount(0);
+    const id = await uploadSky(page, alt);
     const site = await siteOf(page, adminBaseURL);
     const media = `${adminBaseURL}/web-studio/collections/media/${id}`;
     const api = `${adminBaseURL}/web-studio/api`;
@@ -2219,7 +2258,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       name: "Where this picture may be shown",
     });
 
-    const headers = await writeHeaders(page, adminBaseURL);
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
 
     async function withdraw(revision: number) {
       const changed = await page.request.post(
@@ -2491,10 +2533,11 @@ test.describe("@cms-local strict local CMS happy path", () => {
     expect(gone.status()).toBe(404);
   });
 
-  test("moves a published page branch through the real review dialog without mocks", async ({
+  test("moves a published page branch through the real review dialog without mocks and preserves both menus", async ({
+    browser,
     page,
-  }) => {
-    test.setTimeout(300_000);
+  }, info) => {
+    test.setTimeout(420_000);
     await signInToStudio(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -2511,6 +2554,11 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const renamedSlug = `branch-moved-${stamp}`;
     const createdIds: string[] = [];
     const publishedIds: string[] = [];
+    const childTitle = `Academy team ${stamp}`;
+    const db = pictureDatabase();
+    let menus: Awaited<ReturnType<typeof pairedMenuJourney>> | undefined;
+    let formId: string | undefined;
+    let picture: string | undefined;
 
     const publishSinglePage = async (id: string) => {
       await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
@@ -2525,6 +2573,68 @@ test.describe("@cms-local strict local CMS happy path", () => {
     };
 
     try {
+      await db.connect();
+      await db.query("SET ROLE anon");
+      await page.goto(`${adminBaseURL}/web-studio/collections/media`);
+      await stopUnfinishedUploads(page);
+      picture = await uploadSky(page, `School garden ${stamp}`);
+      await page.goto(
+        `${adminBaseURL}/web-studio/collections/media/${picture}`,
+      );
+      await confirmPicture(page);
+
+      const form = await page.request.post(
+        `${adminBaseURL}/web-studio/api/forms`,
+        {
+          headers,
+          data: { title: `Contact the team ${stamp}`, site },
+        },
+      );
+
+      expect(form.status(), await form.text()).toBe(201);
+      formId = String(createdDocResponseSchema.parse(await form.json()).doc.id);
+
+      const home = await page.request.post(`${api}?draft=true`, {
+        headers,
+        data: {
+          title: "Welcome to the school",
+          slug: "home",
+          site,
+          family: "standard",
+          layout: [{ blockType: "form", form: formId }],
+        },
+      });
+
+      expect(home.ok(), await home.text()).toBe(true);
+
+      const homeId = String(
+        createdDocResponseSchema.parse(await home.json()).doc.id,
+      );
+
+      createdIds.push(homeId);
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${homeId}`);
+      await page.getByRole("button", { name: "Publish", exact: true }).click();
+      const held = page.getByRole("dialog", { name: "Publish page" });
+
+      await expect(
+        held.getByText(/form that can't receive messages yet/),
+      ).toBeVisible();
+      await expect(
+        held.getByRole("button", { name: "Publish now" }),
+      ).toBeDisabled();
+      await held.getByRole("button", { name: "Go to form" }).press("Enter");
+      await expect(held).toBeHidden();
+
+      const removed = await page.request.patch(`${api}/${homeId}?draft=true`, {
+        headers,
+        data: {
+          layout: [{ blockType: "hero", headline: "Welcome to the school" }],
+        },
+      });
+
+      expect(removed.status(), await removed.text()).toBe(200);
+      await publishSinglePage(homeId);
+
       const parentRes = await page.request.post(`${api}?draft=true`, {
         headers,
         data: {
@@ -2532,6 +2642,22 @@ test.describe("@cms-local strict local CMS happy path", () => {
           slug: parentSlug,
           site,
           family: "standard",
+          layout: [
+            {
+              blockType: "hero",
+              headline: "At the school",
+              backgroundImage: picture,
+            },
+            {
+              blockType: "cards",
+              items: [
+                {
+                  title: "Reading together",
+                  text: "Volunteers read with each class.",
+                },
+              ],
+            },
+          ],
         },
       });
 
@@ -2546,7 +2672,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       const childRes = await page.request.post(`${api}?draft=true`, {
         headers,
         data: {
-          title: `Live Branch Child ${stamp}`,
+          title: childTitle,
           slug: "team",
           parentPage: parentId,
           site,
@@ -2569,7 +2695,11 @@ test.describe("@cms-local strict local CMS happy path", () => {
           slug: "lead",
           parentPage: childId,
           site,
-          family: "standard",
+          family: "article",
+          articleDate: "2026-11-12",
+          layout: [
+            { blockType: "rich-text", body: prose(pageVideo("Our first day")) },
+          ],
         },
       });
 
@@ -2584,6 +2714,8 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await publishSinglePage(parentId);
       await publishSinglePage(childId);
       await publishSinglePage(grandchildId);
+      menus = await pairedMenuJourney(page, db, site, childId, childTitle);
+      await menus.prepare(`/${parentSlug}/team`);
 
       await page.goto(
         `${adminBaseURL}/web-studio/collections/pages/${parentId}`,
@@ -2595,10 +2727,12 @@ test.describe("@cms-local strict local CMS happy path", () => {
         name: "Address part",
       });
 
+      const versionCount = inspector.locator(
+        'dt:text-is("Versions including autosaves") + dd',
+      );
+
       await expect(addressPart).toHaveValue(parentSlug);
-      await expect(
-        page.getByRole("link", { name: "Versions 1", exact: true }),
-      ).toBeVisible();
+      await expect(versionCount).toHaveText("1");
       await addressPart.fill(renamedSlug);
 
       const saveDraftButton = page.getByRole("button", {
@@ -2616,9 +2750,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       expect((await savedDraft).status()).toBe(200);
       await expect(page.getByText("Submitting...")).toBeHidden();
       await expect(saveDraftButton).toBeDisabled();
-      await expect(
-        page.getByRole("link", { name: "Versions 2", exact: true }),
-      ).toBeVisible();
+      await expect(versionCount).toHaveText("2");
       await expect(
         inspector.getByText("Older version public", { exact: true }),
       ).toBeVisible();
@@ -2655,9 +2787,23 @@ test.describe("@cms-local strict local CMS happy path", () => {
         ),
       ).toBeVisible();
       await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await menus.pair(dialog);
+
+      const publication = page.waitForResponse(
+        (reply) =>
+          reply.request().method() === "POST" &&
+          new URL(reply.url()).pathname.endsWith("/web-studio/publish"),
+      );
+
       await dialog
         .getByRole("button", { name: "Publish and change 3 addresses" })
         .click();
+      const paired = await publication;
+      expect(paired.status(), await paired.text()).toBe(200);
+      z.object({
+        pageReleaseId: z.guid(),
+        navigationReleaseId: z.guid(),
+      }).parse(await paired.json());
       await expect(dialog).toBeHidden();
       await expect(
         inspector.getByText(`Web address: /${renamedSlug}`),
@@ -2670,7 +2816,45 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await expect(
         page.getByText(`/${renamedSlug}/team`, { exact: true }),
       ).toBeVisible();
+      await menus.verify(
+        browser,
+        info,
+        `/${parentSlug}/team`,
+        `/${renamedSlug}/team`,
+      );
+
+      const published = async (path: string) => {
+        const result = await db.query(
+          "select r.body from public.admit_public_request_v2($1,$2) a cross join lateral public.read_public_release($1,$2,a.release_id) r",
+          ["give-hope-demo.localhost", path],
+        );
+
+        return z.tuple([z.object({ body: z.json() })]).parse(result.rows)[0]
+          .body;
+      };
+
+      await expect(published(`/${renamedSlug}`)).resolves.toMatchObject({
+        blocks: [
+          { blockType: "hero", backgroundImageId: picture },
+          { blockType: "cards", items: [{ title: "Reading together" }] },
+        ],
+      });
+      const article = await published(`/${renamedSlug}/team/lead`);
+
+      expect(article).toMatchObject({ articleDate: "2026-11-12" });
+      expect(JSON.stringify(article)).toContain("Qx9_rBdf-H0");
+    } catch (error) {
+      await page
+        .screenshot({ path: info.outputPath("branch-before-cleanup.png") })
+        .catch(() => undefined);
+      throw error;
     } finally {
+      await db.end();
+
+      const restored = await menus
+        ?.restore(withdrawPublishedPage)
+        .catch((error: unknown) => error);
+
       for (const id of [...publishedIds].reverse()) {
         await withdrawPublishedPage(
           page,
@@ -2684,6 +2868,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
           () => undefined,
         );
       }
+
+      await clearDemonstration(page, headers, formId, picture);
+      expect(restored).toBeUndefined();
     }
   });
 });

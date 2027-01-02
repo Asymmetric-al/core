@@ -80,6 +80,12 @@ const LEGACY_CORRECTION_NOTIFICATION_TABLES = new Set([
   "contribution_notification_settings",
 ]);
 
+const AL_2683_IDENTITY_TABLES = new Set([
+  "private.erased_parties",
+  "private.identity_obligations",
+  "private.person_erasures",
+]);
+
 const AL_2266_TABLES = new Set([
   "platform.tenant_provisioning",
   "private.crm_donor_giving",
@@ -124,6 +130,17 @@ const DONOR_MOVE_INVOKERS = new Set([
   "private.donor_logins: private.move_donor_account_back (SECURITY INVOKER, owner postgres)",
 ]);
 
+const AL_1148_TABLES = new Set([
+  "private.field_account_assessment_determinations",
+  "private.field_account_close_items",
+  "private.field_account_close_lines",
+  "private.field_account_closes",
+  "private.field_account_ingestion",
+  "private.field_account_integrity_cases",
+  "private.field_account_integrity_checkpoints",
+  "private.field_account_integrity_events",
+]);
+
 const AL_1144_TABLES = new Set(["private.field_account_provider_dates"]);
 
 function reviewer(table: string) {
@@ -136,6 +153,10 @@ function reviewer(table: string) {
 
   if (AL_1140_TABLES.has(table)) {
     return /^AL-1140 Field Accounts access review, 2026-12-30$/;
+  }
+
+  if (AL_1148_TABLES.has(table)) {
+    return /^AL-1148 Field Accounts access review, 2027-01-01$/;
   }
 
   if (AL_1144_TABLES.has(table)) {
@@ -152,6 +173,10 @@ function reviewer(table: string) {
 
   if (AL_1390_TABLES.has(table)) {
     return /^AL-1390 picture permission review, 2026-12-30$/;
+  }
+
+  if (AL_2683_IDENTITY_TABLES.has(table)) {
+    return /^AL-2683 identity lifecycle, 2027-01-01$/;
   }
 
   if (AL_1355_REPAIR_TABLES.has(table)) {
@@ -315,11 +340,27 @@ describe(LIST, () => {
               migrationSql,
             );
         } else if (
+          p === "private.field_account_integrity_state (view, owner postgres)"
+        ) {
+          ok =
+            (e.table === "private.field_account_integrity_events" ||
+              e.table === "private.field_account_integrity_cases") &&
+            migrationSql.includes("VIEW private.field_account_integrity_state");
+        } else if (
+          p === "private.field_account_integrity_scopes (view, owner postgres)"
+        ) {
+          ok =
+            e.table === "private.field_account_integrity_checkpoints" &&
+            migrationSql.includes(
+              "VIEW private.field_account_integrity_scopes",
+            );
+        } else if (
           routine &&
           (routine[3] === "DEFINER" ||
             AL_2266_TABLES.has(e.table) ||
             AL_1140_TABLES.has(e.table) ||
             AL_1144_TABLES.has(e.table) ||
+            AL_1148_TABLES.has(e.table) ||
             AL_570_TABLES.has(e.table) ||
             DONOR_MOVE_INVOKERS.has(`${e.table}: ${p}`))
         ) {

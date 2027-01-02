@@ -23,7 +23,10 @@ import { AlertCircle, NotebookTabs, RefreshCw } from "lucide-react";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { useDayName } from "../_lib/moment";
 import { runDetached } from "../_lib/route-guards";
+import { standingOf } from "./cycles/cycle-words";
+import { useSupportCycles } from "./cycles/cycles-api";
 import { useSubmittedExpenses } from "./expenses/submitted-expenses-api";
 import {
   DOORWAY_QUERY_KEY,
@@ -33,6 +36,7 @@ import {
 } from "./field-accounts-api";
 import { MissionaryView } from "./publication/missionary-view";
 import { useReimbursements } from "./reimbursements/reimbursements-api";
+import { WayToChecks } from "./way-to-checks";
 import { SupportAssignments } from "./support-assignments";
 
 import type {
@@ -304,6 +308,32 @@ function Reimbursements() {
   ) : null;
 }
 
+const EVERY_CYCLE =
+  "Lock the figures of a period, for one legal entity and currency at a time.";
+
+function SupportCycles() {
+  const dayName = useDayName();
+  const { data, isError } = useSupportCycles(null);
+  const [first] = data?.pages ?? [];
+
+  const only = first?.scopes.length === 1 ? first.cycle : null;
+
+  return first && !isError ? (
+    <WayTo
+      title="Support cycles"
+      description={(only && standingOf(only, dayName)) ?? EVERY_CYCLE}
+    >
+      <ButtonLink
+        variant="outline"
+        size="sm"
+        render={<Link href="/field-accounts/cycles" />}
+      >
+        See support cycles
+      </ButtonLink>
+    </WayTo>
+  ) : null;
+}
+
 function FieldAccountsContent({
   canViewAssignments,
   canManageAssignments,
@@ -311,6 +341,7 @@ function FieldAccountsContent({
   canPublish,
   canReviewExpenses,
   canReimburse,
+  canCloseCycles,
 }: {
   canViewAssignments: boolean;
   canManageAssignments: boolean;
@@ -318,6 +349,7 @@ function FieldAccountsContent({
   canPublish: boolean;
   canReviewExpenses: boolean;
   canReimburse: boolean;
+  canCloseCycles: boolean;
 }) {
   const queryClient = useQueryClient();
 
@@ -368,8 +400,10 @@ function FieldAccountsContent({
             <About />
           </>
         ) : null}
+        {canCloseCycles ? <SupportCycles /> : null}
         {canReviewExpenses ? <SubmittedExpenses /> : null}
         {canReimburse ? <Reimbursements /> : null}
+        <WayToChecks />
         {canPublish && data && !isError ? <MissionaryView /> : null}
       </div>
     </Shell>
@@ -391,6 +425,7 @@ export default function FieldAccountsPage() {
       canManagePeople={capabilities.includes("field_accounts.manage_people")}
       canReviewExpenses={capabilities.includes("expenses.review")}
       canReimburse={capabilities.includes("expenses.reimburse")}
+      canCloseCycles={capabilities.includes("field_accounts.close_cycles")}
     />
   ) : (
     <NoAccess />

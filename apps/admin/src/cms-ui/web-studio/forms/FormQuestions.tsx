@@ -302,7 +302,7 @@ export function FormQuestions({
       <div className="grid gap-2">
         <h3 className="font-medium">Add a question</h3>
         <p className="text-sm text-muted-foreground">
-          Up to five extra questions.
+          Up to {MAX_EXTRA_QUESTIONS} extra questions.
         </p>
         <div className="flex flex-wrap gap-2">
           {Object.entries(questionTypes).map(([type, label]) => (
