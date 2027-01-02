@@ -89,7 +89,8 @@
 --    gift. The gift's entry stands for it, and nobody is asked.
 -- 7. The rights are those of an entry by hand (accounting.manage_setup), and so is the rule
 --    about a second person: who needs one waits for it, and the row says so
---    (second_person_needed). Funds of a missionary and of the system can't be chosen.
+--    (second_person_needed). A missionary’s Fund cannot be chosen. The page also omits system
+--    Funds, though the command accepts the card-fee Fund.
 -- 8. Such an entry counts as booked, with its share by Fund, wherever Core asks what is known
 --    of a movement: the members of a payout, a payout without a list, and the end of a month
 --    (private.accounting_payout_members, accounting_payout_window, close_payouts). Once it
@@ -4348,7 +4349,7 @@ BEGIN
           THEN (v_choice ->> 'account_id')::UUID END;
 
         IF v_fact.funds IS NOT NULL THEN
-          -- The money went back from where the opening has it, whoever's Fund that is.
+          -- The opening limits the choice to the Funds that held the payment.
           IF v_choice ->> 'fund_id' IS NOT NULL AND NOT v_fact.funds @> pg_catalog.jsonb_build_array(
                pg_catalog.jsonb_build_object('fund_id', v_choice -> 'fund_id')) THEN
             refusals := refusals || pg_catalog.jsonb_build_object(
