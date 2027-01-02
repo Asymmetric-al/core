@@ -63,6 +63,15 @@ to erased records. `private.owe_images` uses the bucket named `profiles` and
 the organization ID in each object name. None of these operations uses
 `profiles.tenant_id` as authority.
 
+Three functions of the outside journal also read `public.account_links` by user
+ID. `private.outside_journal_record_identity` uses it to tell a donor account move
+from ended access. `private.outside_journal_has_donor_account` and
+`private.outside_journal_end_donor_account` check and end the donor account of one
+organization when a restore is replayed. Each takes the organization from the
+decision, never from the profile, and only `postgres` may run them.
+`private.outside_journal_apply_identity` reads a profile only by user ID, to see
+whether the login was closed. It names no organization of a profile.
+
 ## History: the person anchor
 
 Owner: #2256 (#506 slice c). Migration:

@@ -60,6 +60,12 @@ describe("AL-2683: the command line of the outside journal", () => {
       ["write", ...database, ...store, ...database],
       "--database-url-env is given more than once",
     ],
+    [["replay", ...database, ...store, "--apply"], "--receipt is missing"],
+    [
+      ["replay", ...database, ...store, "--receipt", "12"],
+      "--receipt must be a receipt",
+    ],
+    [["write", ...database, ...store, "--receipt", "1:ab"], "--receipt"],
     [["write", ...database, ...store, "--keep-days", "0"], "at least 1"],
     [["write", ...database, ...store, "--keep-days", "a month"], "at least 1"],
     [["write", "--database-url-env", "NOWHERE", ...store], "is not set"],
