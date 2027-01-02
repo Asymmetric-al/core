@@ -17067,6 +17067,7 @@ export type Database = {
         Row: {
           audience: string;
           body: NonNullable<Json>;
+          capacity_profile: number | null;
           content_digest: string;
           doc_id: string;
           doc_kind: string;
@@ -17095,6 +17096,7 @@ export type Database = {
         Insert: {
           audience?: string;
           body: NonNullable<Json>;
+          capacity_profile?: number | null;
           content_digest: string;
           doc_id: string;
           doc_kind: string;
@@ -17122,6 +17124,7 @@ export type Database = {
         Update: {
           audience?: string;
           body?: NonNullable<Json>;
+          capacity_profile?: number | null;
           content_digest?: string;
           doc_id?: string;
           doc_kind?: string;
@@ -30892,6 +30895,15 @@ export type Database = {
           worker_security_level_source: string;
         }[];
       };
+      web_studio_links_to_page: {
+        Args: {
+          p_hrefs: string[] | null;
+          p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: string[];
+      };
       web_studio_live_site_pages: {
         Args: {
           p_locale?: string | null;
@@ -30906,6 +30918,22 @@ export type Database = {
       web_studio_menu_placements: {
         Args: {
           p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      web_studio_menu_placements_v2: {
+        Args: {
+          p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      web_studio_menu_preview: {
+        Args: {
+          p_body: Json | null;
           p_site_id: string | null;
           p_tenant_id: string;
         };

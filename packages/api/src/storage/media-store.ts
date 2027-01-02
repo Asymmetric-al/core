@@ -1,5 +1,6 @@
 import "server-only";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { createHash } from "node:crypto";
 
 import {
@@ -656,7 +657,7 @@ async function uploadObjectIfAbsent(
 
 type StoredVariantDigestJson = StoredVariantJson & { sha256?: string };
 
-const CMS_READ_TIMEOUT_MS = 15_000;
+const CMS_READ_TIMEOUT_MS = budgetLimit("picture.storageReadTime");
 const STAGING_CLEANUP_TIMEOUT_MS = 5000;
 
 type MediaAdmin = ReturnType<typeof requireMediaAdminClient>;
@@ -1234,7 +1235,7 @@ export async function finalizeMediaUpload(
     }
 
     const preparation = await picture?.begin();
-    const duration = 110_000;
+    const duration = budgetLimit("picture.preparationTime");
     const deadline = preparation ? AbortSignal.timeout(duration) : undefined;
 
     const read = mediaReader(admin, {
@@ -1678,7 +1679,7 @@ export async function finalizeMediaUpload(
     return await withMediaTransformSlot(transform, input.signal);
   }
 
-  const wait = AbortSignal.timeout(60_000);
+  const wait = AbortSignal.timeout(budgetLimit("picture.transformWaitTime"));
   const signal = input.signal ? AbortSignal.any([wait, input.signal]) : wait;
 
   if (activeMediaTransforms >= MEDIA_MAX_CONCURRENT_TRANSFORMS) {
@@ -2165,8 +2166,8 @@ async function executeMediaPurgeAndSweep(options: {
   disposableTenantId: string | null;
 }): Promise<MediaPurgeRunSummary> {
   const admin = requireMediaAdminClient();
-  const limit = options.limit ?? 50;
-  const ttlSeconds = options.ttlSeconds ?? 900;
+  const limit = options.limit ?? budgetLimit("purge.batchRows");
+  const ttlSeconds = options.ttlSeconds ?? budgetLimit("purge.leaseSeconds");
 
   const { data: opened, error: openError } = await admin.rpc(
     "open_media_purge_run",

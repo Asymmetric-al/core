@@ -1,5 +1,6 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadWithLimits } from "../fixtures/cms-capacity";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { entryAt } from "../fixtures/defined";
 import {
@@ -57,6 +58,18 @@ beforeEach(() => {
 afterEach(restorePublicCmsRpc);
 
 describe("readPublicWorkerFrame", () => {
+  it.each([200, 240])(
+    "shows a display name of %i characters",
+    async (length) => {
+      const name = "A".repeat(length);
+      state.answer = { data: [{ ...WORKER_ROW, name }], error: null };
+
+      await expect(
+        readPublicWorkerFrame(HOST, "/w-ok", R1),
+      ).resolves.toMatchObject({ name });
+    },
+  );
+
   it("reads the frame through read_public_worker_frame with the host, path and release ID, as plain text", async () => {
     await expect(readPublicWorkerFrame(HOST, "/w-ok", R1)).resolves.toEqual({
       workerId: WORKER,
@@ -222,7 +235,7 @@ describe("readPublicWorkerFrame", () => {
     ["no name", null],
     ["a name with a direction control", "Alias‮ok"],
     ["a name with a control character", "Alias\u0007ok"],
-    ["a name past 160 characters", "A".repeat(161)],
+    ["a name past 240 characters", "A".repeat(241)],
     ["a blank name", "   "],
   ])("names nobody for %s", async (_label, name) => {
     state.answer = { data: [{ ...WORKER_ROW, name }], error: null };
@@ -522,4 +535,57 @@ describe("an update's text is plain paragraphs: no link, image or embed", () => 
       expect(plainUpdateParagraphs(content)).toEqual([]);
     },
   );
+});
+
+test("applies each public text limit independently and counts whole characters", async () => {
+  const { readPublicWorkerFrame: worker, readPublicProjectFrame: project } =
+    await loadWithLimits(
+      [
+        ["public.workerNameCharacters", 4],
+        ["public.taglineCharacters", 5],
+        ["public.updateTitleCharacters", 6],
+        ["public.projectNameCharacters", 7],
+        ["public.projectNoteCharacters", 8],
+      ],
+      () => import("../../src/cms/public/frames"),
+    );
+
+  const showWorker = (suffix: string) => {
+    state.answer.data = [
+      {
+        ...WORKER_ROW,
+        name: `Jo 🌱${suffix}`,
+        tagline: `Serve${suffix}`,
+        updates: [{ ...WORKER_ROW.updates[0], title: `Newest${suffix}` }],
+      },
+    ];
+
+    return worker(HOST, "/w-ok", R1);
+  };
+
+  await expect(showWorker("")).resolves.toMatchObject({
+    name: "Jo 🌱",
+    tagline: "Serve",
+    updates: [{ title: "Newest" }],
+  });
+  await expect(showWorker("!")).resolves.toMatchObject({
+    name: null,
+    tagline: null,
+    updates: [{ title: null }],
+  });
+
+  const showProject = (name: string, note: string) => {
+    state.answer.data = [{ ...PROJECT_ROW, name, public_note: note }];
+
+    return project(HOST, "/p-ok", R1);
+  };
+
+  await expect(showProject("Library", "New site")).resolves.toMatchObject({
+    name: "Library",
+    publicNote: "New site",
+  });
+  await expect(showProject("Library", "New site!")).resolves.toMatchObject({
+    publicNote: null,
+  });
+  await expect(showProject("Library!", "New site")).resolves.toBeNull();
 });

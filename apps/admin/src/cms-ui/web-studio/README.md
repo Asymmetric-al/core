@@ -48,14 +48,15 @@ The rules they follow are in [`cms-runtime.md`](../../../../../docs/guides/archi
 2. **Do** use TanStack Form (or `useAsymForm` from `@asym/ui`) for wizards and Mission Control–only dialogs.
 3. After changing Payload component paths: `NODE_ENV=test bun run cms:importmap` from repo root.
 4. New **staff** HTTP handlers that touch Supabase belong in `packages/api` with thin re-exports under `apps/admin/app/api/`.
-5. Keep the interim draft preview authenticated under
-   `/web-studio/preview/pages/:id` (the one previewed collection since WP6
-   part 2b); public donor routes stay
-   published-only. Do not treat its Payload login, `overrideAccess: false`, or
-   URL as Phase 22 D10 authority: Public Ministry Preview must migrate to one
-   exact saved revision/candidate with current Phase 12/10/D9 authorization,
-   the production-equivalent renderer, inert effects, and private/no-store/
-   non-indexable responses.
+5. Keep the interim previews authenticated under
+   `/web-studio/preview/pages/:id` (the newest draft of a page) and
+   `/web-studio/preview/navigation/:id` (the saved menu with the pages that
+   visitors can see now). No other collection has a preview, and public donor
+   routes stay published-only. Do not treat the previews' Payload login,
+   `overrideAccess: false`, or URL as Phase 22 D10 authority: Public Ministry
+   Preview must migrate to one exact saved revision/candidate with current
+   Phase 12/10/D9 authorization, the production-equivalent renderer, inert
+   effects, and private/no-store/non-indexable responses.
 6. Treat Payload SEO fields/plugins, CMS publish state, public URL helpers,
    mutable/original media, provider status, and current social controls as
    authoring or migration seams only—not Phase 22 D14 authority. D14 permits one

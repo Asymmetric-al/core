@@ -52,6 +52,107 @@ describe("wp5-column-references (AL-2678 WP5-Expand)", () => {
     ).toEqual(["chain"]);
   });
 
+  it.each([
+    [
+      "a select list held in a constant",
+      `const COLUMNS = "id, role";\nawait client.from("profiles").select(COLUMNS);`,
+      ["select:role"],
+    ],
+    [
+      "a typed or asserted constant",
+      `const COLUMNS: string = "id, profile_id" as const;\nawait client.from("donors").select(COLUMNS);`,
+      ["select:profile_id"],
+    ],
+    [
+      "a constant inside a template",
+      `const COLUMNS = \`id, profile_id\`;\nawait client.from("missionaries").select(\`\${COLUMNS}, bio\`);`,
+      ["select:profile_id"],
+    ],
+    [
+      "a constant built from another constant",
+      `const BASE = "id, role";\nconst COLUMNS = \`\${BASE}, phone\`;\nawait client.from("profiles").select(COLUMNS);`,
+      ["select:role"],
+    ],
+    [
+      "a filter column held in a constant",
+      `const COLUMN = "tenant_id";\nawait client.from("profiles").select("id").eq(COLUMN, t);`,
+      ["eq:tenant_id"],
+    ],
+    [
+      "a written row held in a constant",
+      `const row = { id, tenant_id: t };\nawait client.from("profiles").upsert(row);`,
+      ["upsert:tenant_id"],
+    ],
+    [
+      "a shorthand key of a written row",
+      `await client.from("profiles").update({ phone, role });`,
+      ["update:role"],
+    ],
+    [
+      "a constant alias of another constant",
+      `const BASE = "id, role";\nconst COLUMNS = BASE;\nawait client.from("profiles").select(COLUMNS);`,
+      ["select:role"],
+    ],
+    [
+      "a later declarator in a multi-binding const statement",
+      `const OTHER = "id", COLUMNS = "role";\nawait client.from("profiles").select(COLUMNS);`,
+      ["select:role"],
+    ],
+    [
+      "a shorthand key in a later row of an array write",
+      `await client.from("profiles").upsert([{ phone }, { role }]);`,
+      ["upsert:role"],
+    ],
+    [
+      "a shorthand key in a cast row",
+      `await client.from("profiles").update({ phone, role } as never);`,
+      ["update:role"],
+    ],
+    [
+      "a shorthand key in a satisfies row",
+      `await client.from("profiles").insert({ role } satisfies Insert);`,
+      ["insert:role"],
+    ],
+    [
+      "a shorthand key in a cast array write",
+      `await client.from("profiles").insert([{ role }] as Insert[]);`,
+      ["insert:role"],
+    ],
+    [
+      "a shorthand key in a cast element inside an array write",
+      `await client.from("profiles").insert([{ phone }, { role } as Insert]);`,
+      ["insert:role"],
+    ],
+    [
+      "a shorthand key in a cast constant row",
+      `const row = { role } as Update;\nawait client.from("profiles").update(row);`,
+      ["update:role"],
+    ],
+  ])("finds a retired column through %s", (_form, text, uses) => {
+    expect(scanText("packages/api/src/a.ts", text)).toMatchObject([
+      { kind: "chain", uses },
+    ]);
+  });
+
+  it("leaves a constant alone when the chain does not pass it, when it embeds another table's column, or when it names a value", () => {
+    expect(
+      kinds(
+        "packages/api/src/a.ts",
+        [
+          `const OTHER = "id, role";`,
+          `const COLUMNS = "id, phone, membership:memberships(role)";`,
+          `const role = "staff";`,
+          `await client.from("memberships").select(OTHER);`,
+          `await client.from("profiles").select(COLUMNS).eq("id", role);`,
+          `await client.from("profiles").update({ settings: { a, role, b } });`,
+          `const A = B;\nconst B = A;\nawait client.from("profiles").select(A);`,
+          `await client.from("profiles").update({ phone: role });`,
+          `await client.from("profiles").update(next(role, tenant_id));`,
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
   it("keeps the nested FROM and quoted source aligned after non-BMP characters", () => {
     const query = (table: string) =>
       `WITH m AS (SELECT 1 AS "🚀🚀🚀🚀🚀", d.* FROM (SELECT * FROM public."${table}") d)

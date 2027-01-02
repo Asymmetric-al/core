@@ -2,7 +2,11 @@
 // (packages/ui/components/reui/data-grid). Import ReUI column helpers
 // (DataGridColumnHeader, DataGridColumnFilter, DataGridTableRowSelect, ...)
 // from their files; this module adds the Core composition around them.
-export { DataGridPanel, DataGridRefreshNotice } from "./data-grid-panel";
+export {
+  DataGridPanel,
+  DataGridRefreshNotice,
+  usePanelWidth,
+} from "./data-grid-panel";
 
 export { useDataGridPanelShowsCards } from "./data-grid-panel-layout";
 

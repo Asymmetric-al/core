@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -8,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, assert, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -18,6 +20,7 @@ import {
   npxFallbackArgs,
   parseQueryRows,
   parseResetTarget,
+  readLinkedProjectRef,
 } from "../../../scripts/supabase-cli.mjs";
 
 const dispatchCommand = z.looseObject({
@@ -378,6 +381,165 @@ describe("guardReset", () => {
   );
 });
 
+describe("guardReset on seed and rollback commands (ADR-0226)", () => {
+  const run = (
+    args: string[],
+    productionCandidateRef: string | null = null,
+    kind = "disposable",
+  ) => {
+    const seen: string[] = [];
+
+    const target = () =>
+      guardReset(args, {
+        productionCandidateRef,
+        requireUrl: ({
+          databaseUrl,
+          action,
+        }: {
+          databaseUrl: string;
+          action?: string;
+        }) => {
+          seen.push(`${action} ${databaseUrl}`);
+
+          return { ok: true, kind: "disposable" };
+        },
+        localUrl: () => "local-url",
+        readLinked: ({ projectRef }: { projectRef: string | null }) => {
+          seen.push(`linked ${projectRef}`);
+
+          return kind;
+        },
+        linkedRef: ({ projectRef }: { projectRef: string | null }) =>
+          projectRef,
+      });
+
+    return { seen, target };
+  };
+
+  it.each<[string[], string[]]>([
+    [["db", "push", "--include-seed", "--local"], ["seed local-url"]],
+    [
+      ["db", "push", "--include-seed", "--db-url", "postgresql://h/d"],
+      ["seed postgresql://h/d"],
+    ],
+    [["db", "push", "--include-seed"], ["linked null"]],
+    [["db", "push", "--include-seed", "--project-ref", "abc"], ["linked abc"]],
+    [
+      ["db", "push", "-p", "x", "--include-seed", "--local"],
+      ["seed local-url"],
+    ],
+    [["seed", "buckets"], ["seed local-url"]],
+    [["migration", "down"], ["reset local-url"]],
+    [["migrations", "down", "--last", "2"], ["reset local-url"]],
+    [["db", "push", "--include-seed=false"], []],
+    [["db", "push", "--local"], []],
+    [["migration", "up", "--local"], []],
+  ])("%j checks %j", (args, checks) => {
+    const { seen, target } = run(args);
+    target();
+    expect(seen).toEqual(checks);
+  });
+
+  it("refuses a seeding push to a linked project that is not disposable", () => {
+    expect(
+      run(["db", "push", "--include-seed"], null, "shared").target,
+    ).toThrow(/^refusing to seed the linked project: it is marked shared/);
+  });
+
+  it.each(
+    [null, "abcdefghijklmnopqrst"].flatMap((candidate) =>
+      ["0", "f", "FALSE", "false", "1", "true", ""].flatMap((value) =>
+        ["--local", "--linked"].map(
+          (flag) => [`${flag}=${value}`, candidate] as const,
+        ),
+      ),
+    ),
+  )("refuses %s, with the production candidate %s", (flag, candidate) => {
+    for (const command of [
+      ["db", "reset"],
+      ["db", "push", "--include-seed"],
+      ["seed", "buckets"],
+    ]) {
+      const { seen, target } = run([...command, flag], candidate);
+      expect(target).toThrow(
+        /^refusing to (reset|seed): give --(local|linked) without a value/,
+      );
+      expect(seen).toEqual([]);
+    }
+  });
+
+  it.each([
+    [["db", "reset", "--no-linked"]],
+    [["db", "push", "--include-seed", "--no-local"]],
+    [["db", "reset", "--db-url", "postgresql://a/d", "--db-url=b"]],
+    [["db", "reset", "--linked", "--project-ref=a", "--project-ref=b"]],
+  ])("refuses a target the CLI may read otherwise: %j", (args) => {
+    const { seen, target } = run(args, "abcdefghijklmnopqrst");
+    expect(target).toThrow(/^refusing to (reset|seed): .*more than one way/);
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("readLinkedProjectRef", () => {
+  const project = (ref?: string) => {
+    const root = mkdtempSync(path.join(tmpdir(), "core-supabase-link-"));
+    roots.add(root);
+    mkdirSync(path.join(root, "supabase", ".temp"), { recursive: true });
+    mkdirSync(path.join(root, "apps", "admin"), { recursive: true });
+    writeFileSync(path.join(root, "supabase", "config.toml"), "");
+
+    if (ref) {
+      writeFileSync(
+        path.join(root, "supabase", ".temp", "project-ref"),
+        `${ref}\n`,
+      );
+    }
+
+    return root;
+  };
+
+  const none = { projectRef: null, workdir: null };
+
+  it("takes the flag, then SUPABASE_PROJECT_ID, then the link file", () => {
+    const cwd = project("file");
+    const env = { NODE_ENV: "test", SUPABASE_PROJECT_ID: "env" } as const;
+    expect(
+      readLinkedProjectRef({ ...none, projectRef: "flag" }, { env, cwd }),
+    ).toBe("flag");
+    expect(readLinkedProjectRef(none, { env, cwd })).toBe("env");
+    expect(readLinkedProjectRef(none, { env: { NODE_ENV: "test" }, cwd })).toBe(
+      "file",
+    );
+  });
+
+  it("finds the link file from a subfolder, --workdir or SUPABASE_WORKDIR", () => {
+    const root = project("file");
+    const elsewhere = project();
+    const sub = path.join(root, "apps", "admin");
+    expect(
+      readLinkedProjectRef(none, { env: { NODE_ENV: "test" }, cwd: sub }),
+    ).toBe("file");
+    expect(
+      readLinkedProjectRef(
+        { ...none, workdir: root },
+        {
+          env: { NODE_ENV: "test", SUPABASE_WORKDIR: elsewhere },
+          cwd: elsewhere,
+        },
+      ),
+    ).toBe("file");
+    expect(
+      readLinkedProjectRef(none, {
+        env: { NODE_ENV: "test", SUPABASE_WORKDIR: root },
+        cwd: elsewhere,
+      }),
+    ).toBe("file");
+    expect(
+      readLinkedProjectRef(none, { env: { NODE_ENV: "test" }, cwd: elsewhere }),
+    ).toBeNull();
+  });
+});
+
 // Council round 2, A8c: `config push` would switch hosted TOTP off and
 // overwrite the hosted site URL and redirect allowlist with local values.
 describe("guardConfigPush", () => {
@@ -438,7 +600,11 @@ describe.skipIf(process.platform === "win32")(
   "the wrapper refuses a reset before the CLI runs",
   () => {
     /** Runs the wrapper with fake supabase, npx and psql on PATH; returns what each was asked. */
-    function reset(args: string[], env: Record<string, string> = {}) {
+    function reset(
+      args: string[],
+      env: Record<string, string> = {},
+      { candidate, linkedRef }: { candidate?: string; linkedRef?: string } = {},
+    ) {
       const root = mkdtempSync(path.join(tmpdir(), "core-supabase-reset-"));
       roots.add(root);
       const log = path.join(root, "commands.jsonl");
@@ -476,8 +642,25 @@ if (sql.includes("to_regprocedure")) { console.log("t"); process.exit(0); }
 console.log(process.env.TEST_DB_KIND || "");`,
       );
 
-      const result = spawnSync(process.execPath, [wrapper, ...args], {
-        cwd: root,
+      const project = path.join(root, "project");
+      const linkDir = path.join(project, "supabase", ".temp");
+      mkdirSync(linkDir, { recursive: true });
+
+      if (linkedRef) {
+        writeFileSync(path.join(linkDir, "project-ref"), linkedRef);
+      }
+
+      const entry = candidate
+        ? [
+            "--input-type=module",
+            "-e",
+            `const { main } = await import(${JSON.stringify(pathToFileURL(wrapper).href)});
+process.exit(main(${JSON.stringify(args)}, { productionCandidateRef: ${JSON.stringify(candidate)} }));`,
+          ]
+        : [wrapper, ...args];
+
+      const result = spawnSync(process.execPath, entry, {
+        cwd: project,
         env: {
           PATH: root,
           TEST_COMMAND_LOG: log,
@@ -583,6 +766,139 @@ console.log(process.env.TEST_DB_KIND || "");`,
       );
       expect(linked.resets.map((c) => c.args)).toEqual([
         ["db", "reset", "--linked", "--project-ref", "abc"],
+      ]);
+    });
+
+    const candidate = "abcdefghijklmnopqrst";
+    const other = "tsrqponmlkjihgfedcba";
+
+    const ranTarget = (commands: { command: string; args: string[] }[]) =>
+      commands.filter(
+        (c) =>
+          c.command === "psql" ||
+          (c.command === "supabase" &&
+            !["--version", "status"].includes(c.args[0] ?? "")),
+      );
+
+    it.each<[string, string[], Record<string, string>, string | undefined]>([
+      [
+        "a linked reset by flag",
+        ["db", "reset", "--linked", "--project-ref", candidate],
+        {},
+        other,
+      ],
+      [
+        "a linked reset by environment",
+        ["db", "reset", "--linked"],
+        { SUPABASE_PROJECT_ID: candidate },
+        other,
+      ],
+      [
+        "a linked reset by link file",
+        ["db", "reset", "--linked"],
+        {},
+        candidate,
+      ],
+      [
+        "a linked reset with no link",
+        ["db", "reset", "--linked"],
+        {},
+        undefined,
+      ],
+      [
+        "a linked rollback",
+        ["migration", "down", "--last", "1", "--linked"],
+        {},
+        candidate,
+      ],
+      [
+        "the default seeding push",
+        ["db", "push", "--include-seed"],
+        {},
+        candidate,
+      ],
+      ["a linked bucket seed", ["seed", "buckets", "--linked"], {}, candidate],
+      [
+        "a direct reset",
+        [
+          "db",
+          "reset",
+          "--db-url",
+          `postgresql://postgres@db.${candidate}.supabase.co:5432/postgres?sslmode=verify-full`,
+        ],
+        {},
+        undefined,
+      ],
+      [
+        "a pooled seeding push",
+        [
+          "db",
+          "push",
+          "--include-seed",
+          "--db-url",
+          `postgresql://postgres.${candidate}@aws-0-us-west-2.pooler.supabase.com:6543/postgres?sslmode=verify-full`,
+        ],
+        {},
+        undefined,
+      ],
+    ])(
+      "refuses %s of the production candidate without contacting it",
+      (_name, args, env, linkedRef) => {
+        const { result, commands } = reset(
+          args,
+          {
+            TEST_LINKED_KIND: "disposable",
+            TEST_DB_KIND: "disposable",
+            ...env,
+          },
+          { candidate, linkedRef },
+        );
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toMatch(
+          /refusing to (reset|seed) .*production candidate/,
+        );
+        expect(ranTarget(commands)).toEqual([]);
+      },
+    );
+
+    it("resets the local stack while this checkout is linked to the candidate", () => {
+      const { result, resets } = reset(
+        ["db", "reset", "--local"],
+        { TEST_DB_KIND: "disposable", SUPABASE_PROJECT_ID: candidate },
+        { candidate, linkedRef: candidate },
+      );
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(resets.map((c) => c.args)).toEqual([["db", "reset", "--local"]]);
+    });
+
+    it("pins the checked project on the marker read and on the reset", () => {
+      const { result, commands, resets } = reset(
+        ["db", "reset", "--linked"],
+        { TEST_LINKED_KIND: "disposable" },
+        { candidate, linkedRef: other },
+      );
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(
+        commands.find((c) => c.args[1] === "query")?.args.slice(2, 5),
+      ).toEqual(["--linked", "--project-ref", other]);
+      expect(resets.map((c) => c.args)).toEqual([
+        ["db", "reset", "--linked", "--project-ref", other],
+      ]);
+    });
+
+    it("leaves a push without seed data to the candidate alone", () => {
+      const { result, commands } = reset(
+        ["db", "push", "--linked"],
+        {},
+        { candidate, linkedRef: candidate },
+      );
+
+      expect(result.status).toBe(0);
+      expect(ranTarget(commands).map((c) => c.args)).toEqual([
+        ["db", "push", "--linked"],
       ]);
     });
 
