@@ -445,9 +445,9 @@ describe.skipIf(!ADMIN_URL)("AL-1150 finds a gift that is not counted", () => {
           RENAME TO field_account_gift_gaps_right;
         CREATE FUNCTION private.field_account_gift_gaps(
           p_tenant_id uuid, p_legal_entity_id uuid, p_currency text, p_started_at timestamptz, p_zone text)
-        RETURNS TABLE (posted_gift_id uuid, reason text, first_day date)
+        RETURNS TABLE (posted_gift_id uuid, reason text, first_day date, pending jsonb)
         LANGUAGE sql STABLE AS $$
-          SELECT g.posted_gift_id, 'gift_of_a_later_version', g.first_day
+          SELECT g.posted_gift_id, 'gift_of_a_later_version', g.first_day, g.pending
             FROM private.field_account_gift_gaps_right($1, $2, $3, $4, $5) AS g $$`);
 
       const failed = { outcome: "failed", code: "0A000" };
