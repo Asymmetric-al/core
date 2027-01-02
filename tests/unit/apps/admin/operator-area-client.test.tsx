@@ -27,6 +27,7 @@ import {
   vi,
 } from "vitest";
 
+import type { operatorOrganizationsAnswerSchema } from "../../../../packages/api/src/operator/tenant-answers";
 import type {
   Enrolment,
   FactorState,
@@ -34,6 +35,8 @@ import type {
   PlatformHistory,
   VerifiedFactor,
 } from "@asym/auth/operator-mfa";
+
+type OrganizationsAnswer = z.input<typeof operatorOrganizationsAnswerSchema>;
 
 type ActionAnswer = { ok: true } | OperatorMfaFailure;
 
@@ -44,6 +47,7 @@ const mfa = {
     vi.fn<(factorId: string, code: string) => Promise<ActionAnswer>>(),
   removeFactor: vi.fn<(factorId: string) => Promise<ActionAnswer>>(),
   readPlatformHistory: vi.fn<() => Promise<PlatformHistory>>(),
+  readOrganizations: vi.fn<() => Promise<OrganizationsAnswer>>(),
 };
 
 const session = {
@@ -62,6 +66,10 @@ async function operatorResponse(path: string, init: RequestInit) {
   switch (request) {
     case "GET /api/operator/mfa": {
       return Response.json(await mfa.readFactorState());
+    }
+
+    case "GET /api/operator/tenants?search=": {
+      return Response.json(await mfa.readOrganizations());
     }
 
     case "GET /api/operator/history": {
@@ -107,7 +115,7 @@ async function operatorResponse(path: string, init: RequestInit) {
 const { OperatorAreaClient } =
   await import("../../../../apps/admin/app/(operator)/operator/operator-area-client");
 
-const { getQueryClient } =
+const { getQueryClient, QueryProvider } =
   await import("../../../../packages/database/providers");
 
 const VERIFIED = "Your session is verified with a second factor.";
@@ -200,6 +208,8 @@ beforeEach(() => {
   mfa.removeFactor.mockReset();
   mfa.readPlatformHistory.mockReset();
   mfa.readPlatformHistory.mockResolvedValue({ kind: "rows", rows: [] });
+  mfa.readOrganizations.mockReset();
+  mfa.readOrganizations.mockResolvedValue({ organizations: [], more: false });
   session.signOutRequest.mockReset();
   session.domAtSignOut = "";
   onTestFinished(
@@ -219,6 +229,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
 
   if (cookieSetter) {
     Object.defineProperty(Document.prototype, "cookie", cookieSetter);
@@ -266,7 +277,7 @@ function expectNothingLeaked() {
 
 async function openEnrolment() {
   mfa.readFactorState.mockResolvedValue({ kind: "enrol" });
-  render(<OperatorAreaClient />);
+  render(<OperatorAreaClient />, { wrapper: QueryProvider });
   fireEvent.click(
     await screen.findByRole("button", { name: "Set up an authenticator" }),
   );
@@ -278,14 +289,18 @@ async function openEnrolment() {
 describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("shows a skeleton and nothing about the person while the state loads", () => {
     mfa.readFactorState.mockReturnValue(new Promise(() => {}));
-    const { container } = render(<OperatorAreaClient />);
+
+    const { container } = render(<OperatorAreaClient />, {
+      wrapper: QueryProvider,
+    });
+
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(container.textContent).toBe("");
   });
 
   it("offers enrolment, and never says verified, when there is no verified factor", async () => {
     mfa.readFactorState.mockResolvedValue({ kind: "enrol" });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await expect(
       screen.findByRole("button", { name: "Set up an authenticator" }),
     ).resolves.toBeTruthy();
@@ -384,6 +399,38 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     expectNothingLeaked();
   });
 
+  it("asks for the organizations only in a verified session, and returns to the code when the second factor lapses (AL-2683, FR-84)", async () => {
+    mfa.readFactorState.mockResolvedValue({
+      kind: "challenge",
+      factorIds: ["v1"],
+    });
+    const first = render(<OperatorAreaClient />, { wrapper: QueryProvider });
+    await screen.findByRole("heading", { name: "Enter your code" });
+    expect(mfa.readOrganizations).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Organizations" })).toBeNull();
+    first.unmount();
+
+    mfa.readFactorState.mockResolvedValueOnce({
+      kind: "area",
+      factors: [factorRow("v1", "Phone")],
+    });
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) =>
+      path.startsWith("/api/operator/tenants") ||
+      path.startsWith("/api/operator/domains")
+        ? Response.json(
+            { error: "Refused.", code: "FORBIDDEN", requestId: "r-1" },
+            { status: 403 },
+          )
+        : await operatorResponse(path, init),
+    );
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Check my session" }),
+    );
+    await screen.findByRole("heading", { name: "Enter your code" });
+    expect(screen.queryByRole("heading", { name: "Organizations" })).toBeNull();
+  });
+
   it("clears the enrolment before signing out", async () => {
     await openEnrolment();
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -409,7 +456,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       reread: false,
       mismatch: false,
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     fireEvent.click(
       await screen.findByRole("button", { name: "Set up an authenticator" }),
     );
@@ -425,7 +472,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "challenge",
       factorIds: ["v1"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await expect(screen.findByText("Enter your code")).resolves.toBeTruthy();
     expect(
       screen.getByText(
@@ -463,7 +510,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "challenge",
       factorIds: ["v1", "v2"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByText("Enter your code");
     await typeCode(codeField(), "111111");
     mfa.verifyCode
@@ -492,7 +539,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "challenge",
       factorIds: ["v1"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByText("Enter your code");
 
     const field = codeField();
@@ -529,7 +576,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "challenge",
       factorIds: ["v1"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     fireEvent.click(
       await screen.findByRole("button", { name: "Lost your authenticator?" }),
     );
@@ -546,7 +593,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "area",
       factors: [factorRow("v1", "Authenticator 2026-11-20 10:00:00 UTC")],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await expect(screen.findByText(VERIFIED)).resolves.toBeTruthy();
     expect(
       screen.getByText("Authenticator 2026-11-20 10:00:00 UTC"),
@@ -563,7 +610,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "area",
       factors: [factorRow("v1", "Phone"), factorRow("v2", "Laptop")],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByText(VERIFIED);
     const removes = screen.getAllByRole("button", { name: /^Remove/ });
     expect(removes).toHaveLength(2);
@@ -590,7 +637,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
 
   it("shows the database's refusal, never verified, with a way to sign out", async () => {
     mfa.readFactorState.mockResolvedValue({ kind: "refused" });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await expect(screen.findByText(REFUSED)).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain(VERIFIED);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -602,7 +649,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "failed",
       message: "Something went wrong. Try again.",
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await expect(
       screen.findByText("Something went wrong. Try again."),
     ).resolves.toBeTruthy();
@@ -614,7 +661,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "area",
       factors: [factorRow("v1", "Phone")],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     fireEvent.click(
       await screen.findByRole("button", { name: "Add another authenticator" }),
     );
@@ -651,7 +698,7 @@ function codeForm() {
 
 async function showArea(factors: ReturnType<typeof factorRow>[]) {
   mfa.readFactorState.mockResolvedValue({ kind: "area", factors });
-  render(<OperatorAreaClient />);
+  render(<OperatorAreaClient />, { wrapper: QueryProvider });
   await screen.findByText(VERIFIED);
 }
 
@@ -667,7 +714,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       kind: "challenge",
       factorIds: ["v1", "v2"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByText("Enter your code");
     await typeCode(codeForm().field, "222222");
     mfa.verifyCode.mockResolvedValue({
@@ -686,7 +733,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       kind: "challenge",
       factorIds: ["v1", "v2"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByText("Enter your code");
     await typeCode(codeForm().field, "333333");
     mfa.verifyCode.mockResolvedValue({
@@ -730,7 +777,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       kind: "challenge",
       factorIds: ["v1"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByText("Enter your code");
     const challenge = codeForm();
     await typeCode(challenge.field, "12345");
@@ -813,7 +860,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       kind: "challenge",
       factorIds: ["v1", "v2"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByText("Enter your code");
     await typeCode(codeForm().field, "444444");
     const firstVerify = deferred<ActionAnswer>();
@@ -839,7 +886,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     mfa.readFactorState.mockResolvedValue({ kind: "enrol" });
     onTestFinished(registerClientSessionCleanup(() => () => false));
     session.signOutRequest.mockResolvedValue({ ok: true });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByRole("button", { name: "Set up an authenticator" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(session.signOutRequest).toHaveBeenCalledOnce());
@@ -908,7 +955,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
         kind: "challenge",
         factorIds: ["v1"],
       });
-      render(<OperatorAreaClient />);
+      render(<OperatorAreaClient />, { wrapper: QueryProvider });
       await screen.findByText("Enter your code");
       await typeCode(codeForm().field, "555555");
       const verify = deferred<ActionAnswer>();
@@ -940,7 +987,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       kind: "challenge",
       factorIds: ["v1", "v2"],
     });
-    render(<OperatorAreaClient />);
+    render(<OperatorAreaClient />, { wrapper: QueryProvider });
     await screen.findByText("Enter your code");
     await typeCode(codeForm().field, "666666");
     const firstVerify = deferred<ActionAnswer>();
