@@ -487,7 +487,14 @@ $old$),
     v_way := private.accounting_movement_in_the_way(
       v_by_hand -> v_fact.refund_id::TEXT, CASE
         WHEN v_fact.event IN ('refund', 'dispute_opened') THEN -v_fact.amount
-        WHEN v_fact.event = 'dispute_lost_more' THEN -v_fact.amount
+        -- Earlier ready takes in this review draw on the same withdrawal. Released takes
+        -- already count in v_by_hand, and a waiting take reserves nothing.
+        WHEN v_fact.event = 'dispute_lost_more' THEN -v_fact.amount - COALESCE((
+          SELECT pg_catalog.sum((i.item #>> '{shown,amount}')::BIGINT)
+            FROM pg_catalog.jsonb_array_elements(v_items) AS i(item)
+           WHERE i.item #>> '{shown,event}' = 'dispute_lost_more'
+             AND i.item #>> '{shown,state}' = 'ready'
+             AND i.item #>> '{shown,dispute,id}' = v_fact.dispute ->> 'id'), 0)
         WHEN v_fact.event <> 'dispute_lost' THEN v_fact.amount
         WHEN v_fact.dispute ->> 'opening' IS NOT NULL THEN 0
         ELSE LEAST(0, -v_fact.amount - COALESCE((

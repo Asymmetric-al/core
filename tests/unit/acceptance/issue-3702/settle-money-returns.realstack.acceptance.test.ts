@@ -12,6 +12,7 @@ import {
 import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import {
+  bookedFor,
   dayIn,
   giftOn,
   refunded,
@@ -76,6 +77,8 @@ import {
   refundTold,
   refusalsOf,
   settledIn,
+  sendMoney,
+  settlingMoney,
   settledMoney,
   takingMoneyBack,
   waitingMoney,
@@ -613,7 +616,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await expect(faultsIn(db, org)).resolves.toStrictEqual(planted);
     });
 
-    async function lostAfterRefunds(opened: boolean) {
+    async function lostAfterRefunds(opened: boolean, third = false) {
       const { org, water, operating } = await payoutBooks(db);
       const processor = processorFor(db, org);
 
@@ -626,6 +629,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       for (const [id, cents] of [
         ["re_a", 1000],
         ["re_b", 2000],
+        ...(third ? [["re_c", 500] as const] : []),
       ] as const) {
         await refunded(db, org, gift, cents, dayIn(-1, 5), id);
         await processor.counts(refundOf(gift, id, dayIn(-1, 5), cents));
@@ -653,13 +657,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       }
 
       await expect(waitingMoney(db, org)).resolves.toStrictEqual([
-        ["excess", -3000, null],
+        ["excess", third ? -3500 : -3000, null],
       ]);
 
-      const fail = async (second = false) => {
-        const [cents, id, on] = second
-          ? ([2000, "re_b", dayIn(-1, 14)] as const)
-          : ([1000, "re_a", dayIn(-1, 12)] as const);
+      const fail = async (cents: 500 | 1000 | 2000 = 1000, day = 12) => {
+        const id = { 500: "re_c", 1000: "re_a", 2000: "re_b" }[cents];
+        const on = dayIn(-1, day);
 
         await refundFailed(db, org, gift, cents, on, id);
         await processor.counts(refundOf(gift, id, on, cents, true));
@@ -678,8 +681,118 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await releaseAll(db, org);
       };
 
-      return { org, operating, fail, win };
+      return { org, operating, fail, win, processor, water };
     }
+
+    it.each([
+      [false, false],
+      [true, false],
+      [true, true],
+    ])(
+      "counts later takes together without holding another refund (larger first %s, third %s)",
+      async (large, third) => {
+        const { org, operating, fail, processor, water } =
+          await lostAfterRefunds(false, third);
+
+        const other = await giftOn(db, org, dayIn(-1, 4), [
+          { amount: 5000, fund: water },
+        ]);
+
+        await processor.counts(chargeOf(other, dayIn(-1, 4), 5000, 0));
+        await releaseAll(db, org);
+        await fail(large ? 2000 : 1000, 11);
+        const id = await onlyMoney(db, org);
+        await bookedAsCost(db, org, operating);
+        await fail(large ? 1000 : 2000, 12);
+
+        if (third) {
+          await fail(500, 13);
+        }
+
+        await refunded(db, org, other, 700, dayIn(-1, 14), "re_other");
+        await processor.counts(refundOf(other, "re_other", dayIn(-1, 14), 700));
+
+        const takes = (await stateOf(db, org)).filter(
+          ([event]) => event === "dispute_lost_more",
+        );
+
+        expect(takes.slice(0, 2).map((row) => row.slice(1, 3))).toStrictEqual([
+          ["in", null],
+          ["waits", "booked_by_hand"],
+        ]);
+        expect(takes).toHaveLength(third ? 3 : 2);
+        await releaseRefunds(db, org);
+        await expect(bookedFor(db, other.gift)).resolves.toMatchObject([
+          {
+            event: "refund",
+            lines: expect.arrayContaining([
+              ["processor_clearing", water, 700, expect.anything()],
+            ]),
+          },
+        ]);
+        await settledMoney(db, org, takingMoneyBack(id));
+        await releaseAll(db, org);
+        await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      },
+    );
+
+    it.each([true, false])(
+      "leaves no decision after a win (both refunds failed %s)",
+      async (both) => {
+        const { org, operating, fail, win } = await lostAfterRefunds(true);
+        const id = await onlyMoney(db, org);
+        await bookedAsCost(db, org, operating);
+        await fail();
+
+        await (both
+          ? fail(2000, 14)
+          : settledMoney(db, org, takingMoneyBack(id)));
+
+        await win();
+        await expect(waitingMoney(db, org)).resolves.toStrictEqual([]);
+
+        if (both) {
+          await settledMoney(db, org, takingMoneyBack(id));
+          await releaseAll(db, org);
+        }
+
+        await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      },
+    );
+
+    it.each([true, false])(
+      "holds the return until the changed loss goes (opened %s)",
+      async (opened) => {
+        const { org, operating, fail, win } = await lostAfterRefunds(opened);
+        const id = await onlyMoney(db, org);
+        await bookedAsCost(db, org, operating);
+        const entry = await entryNow(db, org);
+        await fail();
+        await releaseAll(db, org);
+        await win();
+        const money = await onlyMoney(db, org);
+        const income = await accountFor(db, org, "other_income");
+        const choice = goingTo(money, "other_income", income.id, operating);
+        await expect(decidedBy(db, org)).resolves.toMatchObject([
+          {
+            amount: 2000,
+            reason: "decide_the_other_first",
+            belongs_to: { ...entry, amount: -3000 },
+          },
+        ]);
+        const preview = await previewedMoney(db, org, choice);
+        expect(refusalsOf(preview)).toContain("decide_the_other_first");
+        const command = settlingMoney(org, choice, preview);
+        await expect(sendMoney(db, org, command)).resolves.toMatchObject({
+          outcome: "refused",
+          reason: "decide_the_other_first",
+        });
+        await settledMoney(db, org, takingMoneyBack(id));
+        await releaseAll(db, org);
+        await expect(waitingMoney(db, org)).resolves.toStrictEqual([]);
+        await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      },
+    );
 
     it.each([
       [true, true],
@@ -724,7 +837,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
 
       for (const second of [false, true]) {
-        await fail(second);
+        await fail(second ? 2000 : 1000, second ? 14 : 12);
         await expect(statesNow(db, org)).resolves.toContainEqual([
           "money_settled",
           second ? -2000 : -3000,

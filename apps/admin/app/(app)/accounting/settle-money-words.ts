@@ -366,12 +366,12 @@ const HAS_TO_GO: Partial<Record<SettledState, string>> = {
   cost_found:
     "Your payment processor calls this a fee now, and Asym books fees by itself. Take this entry back.",
   changed:
-    "Your payment processor changed this since, so this entry isn’t right any more. Take it back, then decide again.",
+    "The amount or what it covers has changed. Take this entry back and check what still needs a decision.",
 };
 
 export function afterTakeBack(state: SettledState) {
   if (state === "gift_found") {
-    return "Asym can then book the gift.";
+    return "Asym can then book it.";
   }
 
   if (state === "cost_found") {

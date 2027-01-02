@@ -1077,7 +1077,7 @@ describe("AL-3702: money at the payment processor that no gift explains", () => 
   });
 
   it.each([
-    ["gift_found", "Asym can then book the gift."],
+    ["gift_found", "Asym can then book it."],
     ["cost_found", "Asym can then book the fee."],
     ["stands", "After that this money waits for a decision again."],
   ] as const)(
@@ -1113,7 +1113,7 @@ describe("AL-3702: money at the payment processor that no gift explains", () => 
     ],
     [
       "changed",
-      "Your payment processor changed this since, so this entry isn’t right any more. Take it back, then decide again.",
+      "The amount or what it covers has changed. Take this entry back and check what still needs a decision.",
     ],
   ] as const)(
     "puts an entry that has to go before the eyes of the team: %s",
