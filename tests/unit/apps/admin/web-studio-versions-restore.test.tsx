@@ -326,6 +326,24 @@ describe("Restore from the page comparison", () => {
     },
   );
 
+  it.each([
+    [403, "You are not allowed to perform this action."],
+    [404, "Not Found"],
+  ])(
+    "says that the version is gone when the server answers a restore with %i",
+    async (status, message) => {
+      const trigger = await compare();
+      network.answers.push(failed(status, { errors: [{ message }] }));
+      await confirmRestore(trigger);
+
+      expect(pageAlerts()).toEqual([
+        "This version is no longer available to you.",
+      ]);
+      expect(screen.queryByText(message)).toBeNull();
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
+
   it("announces a lost answer once and returns focus to the action that checks it", async () => {
     const trigger = await compare();
     network.answers.push(disconnected, failed(423, undefined, CHECKED));
