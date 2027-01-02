@@ -339,6 +339,30 @@ describe("the image's own way to delete it", () => {
     expect(stored("media")).toBe("My words");
   });
 
+  it("asks who is editing before it deletes the file", async () => {
+    const asked: string[] = [];
+    await typeWords("media");
+    await press(imageDelete());
+    river("media").takesOver();
+
+    network.session = (pathname) => {
+      asked.push(pathname);
+
+      return null;
+    };
+
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(1500);
+    expect(asked.filter((path) => path.includes("/media/"))).toEqual([]);
+    expect(imageWindow()?.textContent).toContain(
+      "Someone else is editing this image. Wait until they finish, then try again.",
+    );
+    expect(noticeText()).toContain("river@example.org is editing this image.");
+    expect(noticeText()).toContain(KEPT);
+    expect(asksBeforeUnload()).toBe(true);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("leaves my words unsaved when it fails", async () => {
     network.session = (pathname) =>
       pathname.endsWith("/api/cms/media/delete") ? serverError() : null;

@@ -51,6 +51,15 @@ const json = (status: number, body: unknown) =>
     headers: { "content-type": "application/json" },
   });
 
+const NOBODY = {
+  state: "nobody",
+  holder: null,
+  email: null,
+  generation: 0,
+  lastActivity: null,
+  savedAt: "2026-12-01T08:00:00.000Z",
+};
+
 const documentFetch =
   vi.fn<(address: string, init?: RequestInit) => Promise<Response>>();
 
@@ -76,6 +85,10 @@ beforeEach(() => {
       }
 
       return mediaRequests(address, init);
+    }
+
+    if (address.startsWith("/web-studio/api/web-studio/editing?")) {
+      return Promise.resolve(json(200, NOBODY));
     }
 
     if (

@@ -14,10 +14,12 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
+import { DOCUMENT_NAMES, heldByAnother } from "../../../cms/stale-document";
 import {
   DELETE_TIME_LIMIT_MS,
   unknownDeletion,
 } from "../shell/web-studio-document-delete";
+import { lookAtEditing } from "../shell/web-studio-editing";
 import { runWithin } from "../shell/web-studio-save-request";
 import type { JsonBodyValue } from "../../../../lib/value-guards";
 
@@ -739,12 +741,24 @@ export async function uploadMediaFile(
 }
 
 export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
-  const deleted = await runWithin(undefined, DELETE_TIME_LIMIT_MS, (signal) =>
-    ownApiFetch("/api/cms/media/delete", {
-      ...jsonPost({ assetId: id }),
-      signal,
-    }),
+  const deleted = await runWithin(
+    undefined,
+    DELETE_TIME_LIMIT_MS,
+    async (signal) => {
+      const now = await lookAtEditing({ collection: "media", id }, signal);
+
+      return now?.state === "another"
+        ? "another"
+        : await ownApiFetch("/api/cms/media/delete", {
+            ...jsonPost({ assetId: id }),
+            signal,
+          });
+    },
   );
+
+  if (deleted === "another") {
+    return { ok: false, message: heldByAnother(DOCUMENT_NAMES.media) };
+  }
 
   if (!deleted) {
     return { ok: false, message: unknownDeletion("the image") };
