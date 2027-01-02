@@ -34,6 +34,7 @@ export const RECORDS = [
   "plan_revisions",
   "staged_rows",
   "plan_decisions",
+  "held_review_requests",
   "held_rows",
   "held_reviews",
   "row_outcomes",
@@ -329,6 +330,18 @@ const activitySchema = z.array(
     activity: z.string(),
     operation_id: z.string(),
     actor_id: z.string(),
+    import_revision: z.number().nullable(),
+  }),
+);
+
+const auditSchema = z.array(
+  z.object({
+    id: z.string(),
+    action: z.string(),
+    actor: z.string(),
+    facts: z.json(),
+    ip_address: z.string().nullable(),
+    user_agent: z.string().nullable(),
   }),
 );
 
@@ -344,6 +357,7 @@ const outcomesSchema = z.array(
     ]),
     reason_code: z.string().nullable(),
     added_record_id: z.string().nullable(),
+    changed_record_id: z.string().nullable(),
     left_out_fields: z.array(z.string()).nullable(),
   }),
 );
@@ -394,7 +408,10 @@ export async function finishAt(db: Client, importId: string, moment: Date) {
 
   await withoutTriggers(db, [imports], async () => {
     await db.query(
-      `update ${imports} set finished_at = $2 where id = $1 and finished_at is not null`,
+      `update ${imports} set finished_at = $2,
+          reversal_deadline = case when first_finished_at is null and reversal_deadline = finished_at + interval '720 hours'
+                                   then $2::timestamptz + interval '720 hours' else reversal_deadline end
+        where id = $1 and finished_at is not null`,
       [importId, moment.toISOString()],
     );
   });
@@ -534,7 +551,7 @@ export async function realWorld(
     },
     outcomes: async (importId) => {
       const { rows } = await db.query(
-        `select row_number, outcome, reason_code, added_record_id, left_out_fields
+        `select row_number, outcome, reason_code, added_record_id, changed_record_id, left_out_fields
            from public.imports_migration_row_outcomes
           where import_id = $1 order by row_number`,
         [importId],
@@ -544,13 +561,24 @@ export async function realWorld(
     },
     activity: async (importId) => {
       const { rows } = await db.query(
-        `select sequence, activity, operation_id, actor_id
+        `select sequence, activity, operation_id, actor_id, import_revision
            from public.imports_migration_import_activity
           where import_id = $1 order by sequence`,
         [importId],
       );
 
       return activitySchema.parse(rows);
+    },
+    audited: async (importId) => {
+      const { rows } = await db.query(
+        `select id, action, user_id as actor, details as facts, ip_address, user_agent
+           from public.audit_logs
+          where resource_type = 'import' and resource_id = $1
+          order by created_at`,
+        [importId],
+      );
+
+      return auditSchema.parse(rows);
     },
     staffOf,
     receiving: async ({ tenantId, importId, fileId, from }) => {
@@ -638,6 +666,26 @@ export async function realWorld(
         await db.query(`delete from ${uploads} where import_id = $1`, [
           importId,
         ]);
+      });
+    },
+    sweepRows: async (importId, upToRow) => {
+      const decided = [
+        "public.imports_migration_held_rows",
+        "public.imports_migration_plan_decisions",
+      ];
+
+      await inTransaction(async () => {
+        await withoutTriggers(db, decided, async () => {
+          for (const table of [
+            ...decided,
+            "public.imports_migration_staged_rows",
+          ]) {
+            await db.query(
+              `delete from ${table} where import_id = $1 and ($2::integer is null or row_number <= $2)`,
+              [importId, upToRow ?? null],
+            );
+          }
+        });
       });
     },
     loseRows: async (importId) => {

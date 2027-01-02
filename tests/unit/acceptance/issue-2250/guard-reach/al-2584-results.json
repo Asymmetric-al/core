@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2584: import_people_saved says of an ended import whether it added or changed anybody. It is a postgres-owned SECURITY INVOKER function with an empty search path that reads only the row outcomes of the import it is given, and only the guard may execute it. The five functions replaced beside it keep their owners and grants, and the guard gains no privilege on a table."
+  ],
+  "entries": [
+    "tenant_guard.import_people_saved(public.imports_migration_imports) EXECUTE"
+  ]
+}

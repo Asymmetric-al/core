@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import {
   readOldAddresses,
   repairAddress,
@@ -24,13 +25,16 @@ const historyQuery = z.strictObject({ siteId: uuid, docId: uuid, offset });
 const targetQuery = z.strictObject({
   siteId: uuid,
   docId: uuid.optional(),
-  search: z.string().max(200).default(""),
+  search: z.string().max(budgetLimit("address.searchCharacters")).default(""),
   offset,
 });
 
 const repairBody = z.strictObject({
   siteId: uuid,
-  path: z.string().min(2).max(201),
+  path: z
+    .string()
+    .min(2)
+    .max(budgetLimit("page.addressCharacters") + 1),
   targetReleaseId: uuid.nullable(),
   revision: uuid.nullable(),
   requestKey: uuid,

@@ -269,6 +269,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
     recorded: Json,
     id: string,
     reason: ImportStop = "authority_lost",
+    reversalDeadline: string | null = null,
   ): Json =>
     z
       .array(z.array(z.record(z.string(), z.json())))
@@ -283,6 +284,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
                 writing_token: null,
                 revision: Number(row.revision) + 1,
                 finished_at: null,
+                reversal_deadline: reversalDeadline,
                 updated_at: null,
               }
             : row,
@@ -342,8 +344,16 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       ]);
 
       expect(s.asked).toHaveLength(CHUNK_ROWS);
+
+      const { rows } = await db.query(
+        `select to_jsonb(finished_at + interval '720 hours') as deadline from ${IMPORTS} where id = $1`,
+        [id],
+      );
+
+      const { deadline } = z.object({ deadline: z.string() }).parse(rows[0]);
+
       expect(settled(await world.recorded(), id)).toEqual(
-        ended(kept, id, reason),
+        ended(kept, id, reason, deadline),
       );
     },
   );

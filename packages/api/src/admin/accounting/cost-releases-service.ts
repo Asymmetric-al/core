@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { costIdsSchema, costTreatmentSchema } from "./cost-releases-answer";
 import { costReviewRow } from "./cost-releases-rows";
+import { factIdsSchema, monthTreatmentSchema } from "./evidence-review-answer";
 import { setupNotStartedRow } from "./policy-rows";
 import {
   booksNotStartedRow,
@@ -35,12 +35,12 @@ export type CostReviewResult =
 const reviewSchema = z.object({
   monthStart: z.iso.date().nullable(),
   after: z.guid().nullable(),
-  treatment: costTreatmentSchema,
+  treatment: monthTreatmentSchema,
 });
 
 const releaseSchema = z.object({
-  costIds: costIdsSchema,
-  treatment: costTreatmentSchema,
+  costIds: factIdsSchema,
+  treatment: monthTreatmentSchema,
   reviewSha256: z.string().regex(/^[0-9a-f]{64}$/u),
   reason: z.string(),
   commandId: z.guid(),

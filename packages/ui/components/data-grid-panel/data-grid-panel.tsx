@@ -139,6 +139,7 @@ export interface DataGridPanelProps<TData extends object> {
    * Defaults to "table", which shows cards only below md.
    */
   view?: "table" | "list" | "auto";
+  availableWidth?: number | null;
   /**
    * "balanced" fits up to three cards per row from xl, widening trailing
    * pairs (or a sole result) to fill the row. At md, an odd last card fills
@@ -157,9 +158,10 @@ const useIsomorphicLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** The element's width, measured before paint and kept up to date. */
-function usePanelWidth<T extends HTMLElement>(
+export function usePanelWidth<T extends HTMLElement>(
   ref: RefObject<T | null>,
   enabled: boolean,
+  remeasureOn?: boolean,
 ) {
   const [width, setWidth] = useState<number | null>(null);
   useIsomorphicLayoutEffect((): (() => void) | undefined => {
@@ -192,7 +194,7 @@ function usePanelWidth<T extends HTMLElement>(
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [enabled, ref]);
+  }, [enabled, ref, remeasureOn]);
 
   return width;
 }
@@ -440,6 +442,7 @@ export function DataGridPanel<TData extends object>({
   virtual,
   renderMobileRow,
   view = "table",
+  availableWidth = null,
   cardLayout = "default",
   tableLayout,
   footer,
@@ -450,10 +453,12 @@ export function DataGridPanel<TData extends object>({
   const hydrated = useIsHydrated();
   const sectionRef = useRef<HTMLElement>(null);
 
-  const panelWidth = usePanelWidth(
+  const ownWidth = usePanelWidth(
     sectionRef,
-    view === "auto" && Boolean(renderMobileRow),
+    view === "auto" && Boolean(renderMobileRow) && availableWidth === null,
   );
+
+  const panelWidth = availableWidth ?? ownWidth;
 
   const columnsWidth = table
     .getVisibleLeafColumns()

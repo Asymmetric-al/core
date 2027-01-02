@@ -31,6 +31,8 @@ export const CMS_BROWSER_INPUTS = Object.freeze([
   "tests/e2e/helpers/auth-mail.ts",
   "tests/e2e/helpers/cms-local-login.ts",
   "tests/e2e/helpers/fixture-contract.ts",
+  "tests/e2e/helpers/library-folders.ts",
+  "tests/e2e/helpers/menu-placements.ts",
   "tests/e2e/helpers/received-bodies.ts",
   "tests/e2e/helpers/require-value.ts",
   "tests/e2e/helpers/tenant-address.ts",

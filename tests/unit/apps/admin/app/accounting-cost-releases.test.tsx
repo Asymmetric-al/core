@@ -151,6 +151,7 @@ const MADE: ReleaseSummary = {
     charged: { costs: 2, amount: 466 },
     returned: { costs: 0, amount: 0 },
   },
+  payoutTotals: null,
   periodStart: "2026-02-01",
   currency: "usd",
   giftCount: 2,
@@ -198,6 +199,7 @@ const DETAIL: ReleaseDetail = {
       dates: releasedOn("2026-01-31", "2026-02-01"),
     },
   ],
+  payouts: [],
   shortfalls: [],
   recorded: [
     line("debit", 466, { gifts: [idOf(1), idOf(2)] }),

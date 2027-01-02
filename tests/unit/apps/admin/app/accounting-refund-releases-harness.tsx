@@ -141,6 +141,7 @@ export const MADE: ReleaseSummary = {
     disputes: [],
   },
   costTotals: null,
+  payoutTotals: null,
   reason: "All checked.",
   releasedAt: "2026-03-03T10:00:00Z",
   releasedByName: "Ada Finance",
@@ -174,6 +175,7 @@ export const DETAIL: ReleaseDetail = {
     },
   ],
   costs: [],
+  payouts: [],
   shortfalls: [{ fundId: "fund-one", fundName: "Water wells", amount: 700 }],
   recorded: REVIEW.recorded,
 };

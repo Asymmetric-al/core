@@ -3986,6 +3986,18 @@ one at a time.
 
 **Status:** Ratified and adversarially hardened on 2026-08-23.
 
+**Implementation note (2026-12-29, AL-1376):** Payload’s built-in hierarchy /
+folders feature stays off in `4.0.0-beta.9`. Content Library folders are
+implemented directly through two private, tenant- and site-scoped collections
+(`library-folders` and `library-placements`), one server command boundary
+(`/web-studio/api/web-studio/folders`), one append-only privacy-safe audit table
+(`cms.library_folder_audit`), server-side `Pages.admin.baseFilter`, and Web
+Studio UI controls on the Pages list and page editor sidebar. This delivers
+D18’s five-level tree plus derived **Unfiled**, bounded all-or-none moves, and
+safe non-cascading removal without adding any folder column or hook to
+`cms.pages` or enabling Payload’s recursive hierarchy deletion. Export/import of
+the folder tree and P23 operational health numbers remain unbuilt.
+
 > **C-prime-amended-and-hardened (C-prime-R) — one optional, private,
 > purpose-bounded Content Library Folder contract over an exact-qualified,
 > replaceable Payload hierarchy adapter:** D18 gives each exact Tenant ×

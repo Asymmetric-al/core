@@ -5,6 +5,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { Client } from "pg";
 import { describe, expect, it, test } from "vitest";
 
@@ -345,6 +346,64 @@ describe.skipIf(!ADMIN_URL)(
 
       return readColumn(rows[0], "review");
     }
+
+    it("gives the last open confirmation of an organization to one of two people who publish at the same time", async () => {
+      await withFixture(async (f, [first, second, admin]) => {
+        const limit = budgetLimit("publish.openConfirmations");
+
+        await admin.query(
+          `insert into public.publish_intents
+            (tenant_id, site_id, requested_by, assignment_id, resolved_reach, page_doc_id, page_version_id,
+             page_path, subject_kind, expected_page_head_revision, expires_at)
+           select $1, $2, $3, $4, 'listed', gen_random_uuid(), gen_random_uuid(), '/open-' || n, 'standard', 0,
+                  now() + interval '5 minutes'
+             from generate_series(1, $5::int) n`,
+          [f.tenant, f.site, f.publisher, f.devAssignment, limit - 1],
+        );
+
+        const ask = (client: Client, slug: string) =>
+          client.query(
+            `select public.request_site_publish($1, $2, $3, $4, $5, 'standard', null, null, '{}', '{}',
+              null, null, 'listed', 'en')`,
+            [f.tenant, f.site, randomUUID(), randomUUID(), slug],
+          );
+
+        const firstPid = await backendPid(first);
+        const secondPid = await backendPid(second);
+        await beginAsUser(first, f.publisher, f.tenant, f.devAssignment);
+        await beginAsUser(second, f.admin, f.tenant, f.adminAssignment);
+
+        const actor = async (client: Client) =>
+          readColumn(
+            (await client.query("select auth.uid() as actor")).rows[0],
+            "actor",
+          );
+
+        expect([await actor(first), await actor(second)]).toEqual([
+          f.publisher,
+          f.admin,
+        ]);
+
+        await ask(first, "one");
+        const pending = settle(ask(second, "two"));
+        await waitsOn(admin, secondPid, firstPid);
+        await first.query("commit");
+
+        await expect(pending).resolves.toMatchObject({
+          ok: false,
+          code: "55006",
+          hint: "too_many_open_confirmations",
+        });
+        await second.query("rollback");
+
+        const { rows } = await admin.query(
+          "select count(*)::int as open from public.publish_intents where tenant_id = $1",
+          [f.tenant],
+        );
+
+        expect(rows).toEqual([{ open: limit }]);
+      });
+    });
 
     it("shows a visitor only the complete old or new branch, preserves a published menu link and rejects an overlapping move", async () => {
       await withFixture(async (f, [writer, reader, admin]) => {

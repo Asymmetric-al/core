@@ -12,7 +12,7 @@
   - `navigation`
   - `media` (editorial records; no upload until WP6 part 2c)
 - Two more collections without a Web Studio list: `site-presentations` (one per Core Site, made by provisioning) and `principal-links` (Payload's auth collection, one row per login)
-- Authenticated draft preview at `/web-studio/preview/pages/:id`
+- Authenticated previews: the newest draft of a page at `/web-studio/preview/pages/:id`, and a saved menu with the pages that visitors can see now at `/web-studio/preview/navigation/:id`
 - Editor state strip for dirty, saving, autosave, validation, lock, trash, preview, and publish state
 - CMS tables in Postgres `cms` schema
 - Tenant-aware collection access controls
@@ -119,6 +119,7 @@ bun run dev:donor
   - `/web-studio/collections/navigation`
   - `/web-studio/collections/media`
 - Open a saved draft from `pages` and confirm Payload's preview button opens `/web-studio/preview/pages/<id>` while unauthenticated access redirects to `/login`.
+- Open a saved menu from `navigation` and confirm its preview button opens `/web-studio/preview/navigation/<id>` in the same way.
 - Confirm the edit shell state strip changes for unsaved edits, save/publish, autosave, validation errors, and preview availability.
 - Confirm collection lists show only the signed-in person's organization.
 - Confirm retired `/api/cms/public/*` paths and `/web-studio/api/graphql` return `404` and donor unmatched CMS routes render the not-found page.

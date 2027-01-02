@@ -325,6 +325,8 @@ const LOWERED: Record<ReleaseRole, string> = {
   promise_receivable: "a promise it had paid",
   processor_fee: "fees of the payment processor",
   dispute_fee: "fees for disputes",
+  payout_in_transit: "payouts on their way to your bank",
+  bank: "your bank account",
 };
 
 const HOLDS: Partial<Record<RefundEvent, (sum: string) => string>> = {
