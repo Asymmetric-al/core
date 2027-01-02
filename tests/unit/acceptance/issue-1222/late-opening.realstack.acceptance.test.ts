@@ -60,6 +60,7 @@ import {
   colleague,
   otherPolicy,
   link,
+  linkWithoutAccount,
   moved,
   movedWithoutMoney,
   posted,
@@ -1893,6 +1894,227 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({
           items: [{ cause: "coverage_gap", reviewedSha256: null }],
         });
+      }));
+
+    it.each(["x2", "x5", "x7", "x8", "seed203"] as const)(
+      "clears waiting count for an old left-out gift after a link and shared refund (%s)",
+      (story) =>
+        inTx(db, async () => {
+          const org = await shadowOrg(db);
+          const second = await addFund(db, org, "Second general");
+
+          const g = await posted(
+            db,
+            org,
+            [
+              { amount: 4000, fund: org.loose },
+              { amount: 1000, fund: second },
+            ],
+            { on: "2026-02-10", at: "2026-02-10T15:00:00Z" },
+          );
+
+          await flush(db);
+          await start(org);
+          await link(db, org, org.x, source("fund", org.loose));
+
+          if (story !== "x5" && story !== "seed203") {
+            await linkWithoutAccount(db, org, source("fund", second));
+          }
+
+          const refKey = randomUUID();
+          await role(db, null);
+          await db.query(
+            `INSERT INTO public.posted_gift_entries
+               (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+                entry_kind, amount_delta_cents, source_key, created_at, effective_at)
+             SELECT $1, $2, s.line, $3, 'usd', 'refund_reversal', s.delta,
+                    $4 || '/' || s.line::text, '2026-03-12T15:00:00Z', '2026-03-12T15:00:00Z'
+               FROM unnest($5::uuid[], $6::bigint[]) AS s(line, delta)`,
+            [org.tenant, g.gift, org.entity, refKey, g.lines, [-4000, -1000]],
+          );
+          await flush(db);
+
+          if (story === "x7") {
+            await role(db, null);
+            await db.query(
+              `INSERT INTO private.field_accounts
+               SELECT (jsonb_populate_record(a, jsonb_build_object(
+                 'id', gen_random_uuid(),
+                 'support_assignment_id', s.id,
+                 'command_id', gen_random_uuid(),
+                 'created_at', now()
+               ))).*
+                 FROM private.field_accounts AS a
+                 JOIN private.field_support_assignments AS s
+                   ON s.tenant_id = a.tenant_id AND s.label = 'Field abroad'
+                WHERE a.id = $1`,
+              [org.x],
+            );
+            await settleAgain(db, org.tenant, g.gift);
+            await flush(db);
+          }
+
+          if (story === "x8" || story === "seed203") {
+            await role(db, null);
+            await db.query(
+              `INSERT INTO public.posted_gift_entries
+                 (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+                  entry_kind, amount_delta_cents, source_key, created_at, effective_at)
+               SELECT $1, $2, s.line, $3, 'usd', 'refund_reinstatement', s.delta,
+                      $4 || '/' || s.line::text, '2026-03-13T15:00:00Z', '2026-03-13T15:00:00Z'
+                 FROM unnest($5::uuid[], $6::bigint[]) AS s(line, delta)`,
+              [org.tenant, g.gift, org.entity, refKey, g.lines, [4000, 1000]],
+            );
+            await flush(db);
+          }
+
+          if (story === "seed203") {
+            await transfer(
+              org,
+              g.gift,
+              readText(g.lines[0]),
+              org.loose,
+              org.water,
+              4000,
+              "2026-03-14",
+            );
+            await count(org);
+          }
+
+          await settleAgain(db, org.tenant, g.gift);
+          await flush(db);
+          await expect(
+            serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
+          ).resolves.toMatchObject({ outcome: "found", items: [] });
+          await role(db, null);
+
+          const { rows } = await db.query(
+            `SELECT amount_minor, pending_count
+               FROM private.field_account_live_balance($1, $2)`,
+            [org.tenant, org.x],
+          );
+
+          expect(rows).toEqual([{ amount_minor: "0", pending_count: "0" }]);
+          await expect(settledBalances(org)).resolves.toMatchObject({
+            [org.x]: "0",
+            [org.y]: story === "seed203" ? "4000" : "0",
+          });
+          await cyclesFor(db, org).closeNext();
+        }),
+    );
+
+    it("keeps a late gift on Finance's list when its fund is linked to an assignment without an account in the currency", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        await linkWithoutAccount(db, org, source("fund", org.loose));
+        await start(org);
+        await posted(db, org, [{ amount: 5000, fund: org.loose }], {
+          on: "2026-02-26",
+        });
+        await flush(db);
+        await expect(
+          serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
+        ).resolves.toMatchObject({
+          outcome: "found",
+          items: [{ cause: "missing_link", reviewedSha256: null }],
+        });
+        await cyclesFor(db, org).closeNext();
+      }));
+
+    it("holds the second of two later refunds when their combined sum would overdraw an earlier waiting refund", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        await start(org);
+
+        const g = await posted(
+          db,
+          org,
+          [
+            { amount: 10_000, fund: org.water },
+            { amount: 5000, fund: org.loose },
+          ],
+          { on: "2026-02-25" },
+        );
+
+        await flush(db);
+        await count(org);
+        await link(db, org, org.x, source("fund", org.loose));
+        const sharedKey = randomUUID();
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.posted_gift_entries
+             (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+              entry_kind, amount_delta_cents, source_key, created_at, effective_at)
+           SELECT $1, $2, s.line, $3, 'usd', 'refund_reversal', s.delta,
+                  $4 || '/' || s.line::text, '2026-03-11T15:00:00Z', '2026-03-11T15:00:00Z'
+             FROM unnest($5::uuid[], $6::bigint[]) AS s(line, delta)`,
+          [org.tenant, g.gift, org.entity, sharedKey, g.lines, [-6000, -3000]],
+        );
+        await db.query(
+          `INSERT INTO public.posted_gift_entries
+             (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+              entry_kind, amount_delta_cents, source_key, created_at, effective_at)
+           SELECT $1, $2, s.line, $3, 'usd', 'refund_reinstatement', s.delta,
+                  $4 || '/' || s.line::text, '2026-03-12T15:00:00Z', '2026-03-12T15:00:00Z'
+             FROM unnest($5::uuid[], $6::bigint[]) AS s(line, delta)`,
+          [org.tenant, g.gift, org.entity, sharedKey, g.lines, [6000, 3000]],
+        );
+        await db.query(
+          `INSERT INTO public.posted_gift_entries
+             (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+              entry_kind, amount_delta_cents, source_key, created_at, effective_at)
+           VALUES
+             ($1, $2, $3, $4, 'usd', 'refund_reversal', -3000, $5, '2026-03-13T15:00:00Z', '2026-03-13T15:00:00Z'),
+             ($1, $2, $3, $4, 'usd', 'refund_reversal', -3000, $6, '2026-03-14T15:00:00Z', '2026-03-14T15:00:00Z')`,
+          [
+            org.tenant,
+            g.gift,
+            readText(g.lines[0]),
+            org.entity,
+            randomUUID(),
+            randomUUID(),
+          ],
+        );
+        await flush(db);
+        await expect(balances(db, org.tenant)).resolves.toMatchObject({
+          [org.y]: "7000",
+          [org.x]: "0",
+        });
+        await count(org);
+        await expect(settledBalances(org)).resolves.toEqual({
+          [org.y]: "4000",
+          [org.x]: "5000",
+        });
+        await cyclesFor(db, org).closeNext();
+      }));
+
+    it("records no_account_in_currency for a linked fund without an account in the currency", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        await linkWithoutAccount(db, org, source("fund", org.loose));
+        await start(org);
+        await posted(
+          db,
+          org,
+          [
+            { amount: 10_000, fund: org.water },
+            { amount: 5000, fund: org.loose },
+          ],
+          { on: "2026-02-26" },
+        );
+        await flush(db);
+        await count(org);
+        await role(db, null);
+
+        const result = await db.query(
+          "SELECT content::jsonb->'excluded' AS excluded FROM private.field_account_opening_successors WHERE tenant_id=$1",
+          [org.tenant],
+        );
+
+        expect(readRow(result.rows[0]).excluded).toMatchObject([
+          { reason: "no_account_in_currency", amountMinor: "5000" },
+        ]);
+        await cyclesFor(db, org).closeNext();
       }));
 
     it.each([7320, 7318])(

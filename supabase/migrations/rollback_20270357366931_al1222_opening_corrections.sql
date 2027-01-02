@@ -83,7 +83,9 @@ BEGIN
     ('private.field_account_gift_targets(uuid,uuid)', ') AS t ON m.id IS NOT NULL',
      ' AND NOT private.field_account_excluded_designation(g.tenant_id, g.id, l.id, m.id)'),
     ('private.field_account_line_changes(uuid,uuid)', ') AS link ON e.action = ''fund_correction''',
-     ' AND NOT private.field_account_excluded_designation(p_tenant_id, p_gift_id, h.line, e.successor)')
+     ' AND NOT private.field_account_excluded_designation(p_tenant_id, p_gift_id, h.line, e.successor)'),
+    ('private.field_account_live_balance(uuid,uuid)', 'AND link.support_assignment_id = a.support_assignment_id',
+     E'\n                  AND (l.id = ANY (w.late) OR NOT COALESCE(w.posted_at < (\n                    SELECT r.first_day::TIMESTAMP AT TIME ZONE r.zone\n                      FROM private.field_account_correction_root(a.tenant_id, a.legal_entity_id, a.currency) AS r\n                  ), FALSE))')
   ) AS edits(signature, anchor, predicate)
   LOOP
     v_text := pg_catalog.pg_get_functiondef(v_edit.signature::REGPROCEDURE);

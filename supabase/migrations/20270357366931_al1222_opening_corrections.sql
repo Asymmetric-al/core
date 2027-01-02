@@ -183,7 +183,9 @@ BEGIN
     ('private.field_account_gift_targets(uuid,uuid)', ') AS t ON m.id IS NOT NULL',
      ' AND NOT private.field_account_excluded_designation(g.tenant_id, g.id, l.id, m.id)'),
     ('private.field_account_line_changes(uuid,uuid)', ') AS link ON e.action = ''fund_correction''',
-     ' AND NOT private.field_account_excluded_designation(p_tenant_id, p_gift_id, h.line, e.successor)')
+     ' AND NOT private.field_account_excluded_designation(p_tenant_id, p_gift_id, h.line, e.successor)'),
+    ('private.field_account_live_balance(uuid,uuid)', 'AND link.support_assignment_id = a.support_assignment_id',
+     E'\n                  AND (l.id = ANY (w.late) OR NOT COALESCE(w.posted_at < (\n                    SELECT r.first_day::TIMESTAMP AT TIME ZONE r.zone\n                      FROM private.field_account_correction_root(a.tenant_id, a.legal_entity_id, a.currency) AS r\n                  ), FALSE))')
   ) AS edits(signature, anchor, predicate)
   LOOP
     v_text := pg_catalog.pg_get_functiondef(v_edit.signature::REGPROCEDURE);
@@ -223,7 +225,8 @@ AS $$
   ), excluded AS MATERIALIZED (
     -- Identify the unlinked Fund at the time of each waiting fact.
     -- A worker's share stays visible while the linked shares can count.
-    SELECT w.*, link.id IS NOT NULL OR f.missionary_id IS NOT NULL OR l.missionary_id IS NOT NULL AS needs_link
+    SELECT w.*, link.id IS NOT NULL AS linked,
+           link.id IS NOT NULL OR f.missionary_id IS NOT NULL OR l.missionary_id IS NOT NULL AS needs_link
       FROM waiting AS w CROSS JOIN gift AS g
       JOIN public.posted_gift_lines AS l ON l.tenant_id = p_tenant_id AND l.posted_gift_id = g.id
        AND l.id = w.posted_gift_line_id
@@ -354,7 +357,8 @@ AS $$
   SELECT pg_catalog.jsonb_build_object(
     'giftDay', g.day, 'postedAt', g.posted_at, 'discoveredAt', g.first_seen,
     'excluded', (SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-      'reason', 'not_linked', 'lineId', x.posted_gift_line_id, 'amountMinor', x.amount_minor::TEXT,
+      'reason', CASE WHEN x.linked THEN 'no_account_in_currency' ELSE 'not_linked' END,
+      'lineId', x.posted_gift_line_id, 'amountMinor', x.amount_minor::TEXT,
       'sourceId', x.coverage -> 0 -> 'source_id') ORDER BY x.posted_gift_line_id, x.coverage) FROM excluded AS x),
     'facts', p.facts, 'adverse', p.adverse, 'policyId', (SELECT id FROM policy),
     'cause', CASE
