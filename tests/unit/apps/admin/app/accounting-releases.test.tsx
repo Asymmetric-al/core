@@ -57,6 +57,7 @@ const gift = (
   contributionId: `gift-${place}`,
   state: "in",
   reason: null,
+  inTheWay: null,
   date: `2026-01-0${place}`,
   amount,
   currency: "usd",
@@ -175,6 +176,7 @@ const DETAIL: ReleaseDetail = {
   refunds: [],
   costs: [],
   payouts: [],
+  money: [],
   shortfalls: [],
   recorded: REVIEW.recorded,
 };
@@ -208,6 +210,7 @@ const ENTRY: EntryDetail = {
     dispute: null,
     cost: null,
     payout: null,
+    money: null,
     dates: null,
     contributionId: "gift-1",
     releaseId: MADE.id,
@@ -516,6 +519,40 @@ describe("AL-1062: the review of the gifts to release", () => {
     expect(says(view)).toContain("None of these gifts can be released now.");
   });
 
+  it("names the entry by hand that has to go before Asym books its gift", async () => {
+    const byHand = (place: number, entryDate: string) =>
+      gift(place, 100, {
+        state: "waits",
+        reason: "booked_by_hand",
+        inTheWay: { entryId: `entry-${place}`, entryDate },
+      });
+
+    answers.review = reviewed({
+      gifts: [
+        byHand(1, "2026-01-05"),
+        byHand(2, "2026-01-05"),
+        byHand(3, "2026-01-09"),
+      ],
+      recorded: [],
+      reviewSha256: null,
+    });
+    const view = await show();
+
+    const [first, second] = within(
+      view.getByRole("list", { name: "Left out, and why" }),
+    )
+      .getAllByRole("listitem")
+      .map(({ textContent }) => textContent)
+      .filter((words) => words.includes("by hand"));
+
+    expect(first).toContain("Booked by hand on January 5, 2026");
+    expect(first).toContain("2 gifts");
+    expect(first).toContain(
+      "Take that entry back under “Refunds and disputes”, in “Decided so far”. Then Asym books the gift.",
+    );
+    expect(second).toContain("Booked by hand on January 9, 2026");
+  });
+
   it("says that the team settles undecided donor terms on this page", async () => {
     answers.review = reviewed({
       gifts: [
@@ -568,6 +605,10 @@ describe("AL-1062: the review of the gifts to release", () => {
   });
 
   it.each<[ReviewedGift["reason"], RegExp]>([
+    [
+      "gift_recorded_outside_asym",
+      /No release takes these\..*under “Entries”, with “Record gifts from another system”/u,
+    ],
     ["fund_not_settled", /under “Funds for your missionaries”/u],
     [
       "gift_toward_missionary",
@@ -1052,6 +1093,64 @@ describe("AL-1063: the release", () => {
       `${ROUTE}/release?legalEntityId=${ENTITY}&releaseId=${MADE.id}`,
     );
     click(view, "Hide release 1");
+    expect(view.queryByRole("table")).toBeNull();
+  });
+
+  it("opens an original gift-only release beside a newer release with the amounts intact", async () => {
+    const giftOnly = {
+      id: MADE.id,
+      sequence: MADE.sequence,
+      periodStart: MADE.periodStart,
+      currency: MADE.currency,
+      giftCount: MADE.giftCount,
+      amount: MADE.amount,
+      reason: MADE.reason,
+      releasedAt: MADE.releasedAt,
+      releasedByName: MADE.releasedByName,
+      reviewSha256: MADE.reviewSha256,
+    };
+
+    answers.list = json({
+      state: "found",
+      list: {
+        legalEntityId: ENTITY,
+        releases: [{ ...MADE, sequence: 2, id: "release-two" }, giftOnly],
+        nextBefore: null,
+      },
+    });
+    answers.one = json({
+      state: "found",
+      release: {
+        ...giftOnly,
+        legalEntityId: ENTITY,
+        policyVersion: DETAIL.policyVersion,
+        mappingVersion: DETAIL.mappingVersion,
+        evidenceSha256: OTHER_SHA,
+        gifts: DETAIL.gifts,
+        recorded: DETAIL.recorded,
+      },
+    });
+    const view = await show();
+    await view.findByRole("button", { name: "Show release 2" });
+    click(view, "Show release 1");
+    await view.findByRole("table", { name: `Fund: ${FUND}` });
+    expect(says(view)).toContain("$50.00, of which $15.00 went back");
+    expect(says(view)).toContain("Balanced in this fund$75.00$75.00");
+    expect(says(view)).toContain(OTHER_SHA);
+  });
+
+  it("refuses an incomplete money release instead of presenting it as an old gift", async () => {
+    const money = { ...MADE, holds: "money" } as const;
+    answers.list = listed([money]);
+    answers.one = json({
+      state: "found",
+      release: { ...DETAIL, ...money, gifts: [], money: undefined },
+    });
+    const view = await show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Show release 1" }),
+    );
+    await view.findByText("Release 1 couldn’t load");
     expect(view.queryByRole("table")).toBeNull();
   });
 

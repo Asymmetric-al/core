@@ -21,7 +21,7 @@ import {
 } from "../issue-1091/refunds-harness";
 import type { Gift } from "../issue-1091/refunds-harness";
 import { findingOf } from "./hard-close-harness";
-import { releaseCosts } from "../issue-1099/fees-harness";
+import { balancesOf, releaseCosts } from "../issue-1099/fees-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
 import { month } from "./accounting-periods-harness";
 import {
@@ -453,8 +453,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         disputeMoved(gift, dispute, LEFT, 5000, { fee: 5000 }),
       ]);
       await bookedMovements(db, org);
+      await expect(balancesOf(db, org)).resolves.toMatchObject({
+        dispute_fee: 5000,
+        processor_clearing: 9000,
+      });
       expect(waitsIn(await payoutReview(db, org))[0]).toStrictEqual([
-        ["dispute_not_released", 1, -10_000],
+        ["dispute_not_released", 1, -5000],
       ]);
       await releaseRefunds(db, org);
       expect(stepsIn(await payoutReview(db, org))[0]).toStrictEqual([
@@ -716,19 +720,23 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         id: dispute,
       });
       await releaseAll(db, org);
-      await expect(disputesIn(db, org)).resolves.toStrictEqual([]);
-      await expect(atTheEndOf(db, org)).resolves.toMatchObject({
+      await expect(disputesIn(db, org)).resolves.toStrictEqual([
+        ["dispute_lost", "waits", "booked_by_core", 10_000, 10_000, 0],
+      ]);
+      await expect(atTheEndOf(db, org)).resolves.toStrictEqual(CLEAR);
+      await expect(
+        findingOf(db, org, month(-1), "ended_disputes"),
+      ).resolves.toMatchObject({
         state: "open",
         found: 1,
-        amount: 4000,
-        items: [
-          {
-            kind: "entry",
-            what: "dispute_lost",
-            state: "left_behind",
-            amount: -4000,
-          },
-        ],
+        items: [{ what: "step_not_booked", amount: 10_000, date: ENDED }],
+      });
+      await expect(
+        findingOf(db, org, month(-1), "gift_changes"),
+      ).resolves.toMatchObject({
+        state: "open",
+        found: 1,
+        items: [{ what: "dispute" }],
       });
     });
 

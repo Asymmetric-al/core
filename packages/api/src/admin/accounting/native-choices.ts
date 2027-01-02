@@ -14,11 +14,8 @@ const answered = <const Answers extends readonly [string, ...string[]]>(
 
 const wholeUpTo = (limit: number) => z.number().int().nonnegative().max(limit);
 
-const formerFeeAnswerSchema = answered("fund_of_the_gift", "general_fund");
-
 const choicesWithAnAnswer = z.strictObject({
   opening_restriction_evidence: answered("donor_terms", "accountant_schedule"),
-  processor_fee_fund: formerFeeAnswerSchema,
   shared_cash: answered("by_fund_balance"),
   loans_between_funds: answered("each_authorized", "none_allowed"),
   donor_preference: answered("accepted_terms_decide"),
@@ -63,9 +60,12 @@ export const costRuleSchema = z.strictObject({
 
 export type CostRule = z.infer<typeof costRuleSchema>;
 
+const formerFeeAnswerSchema = answered("fund_of_the_gift", "general_fund");
+
 export type FormerFeeAnswer = z.infer<typeof formerFeeAnswerSchema>;
 
 export const nativeChoicesSchema = choicesWithAnAnswer.extend({
+  processor_fee_fund: formerFeeAnswerSchema.optional(),
   processor_costs: costRuleSchema.optional(),
 });
 

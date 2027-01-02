@@ -1,0 +1,42 @@
+{
+  "reasons": [
+    "AL-3702 (20270357367008): a person may say where money at the payment processor belongs that no gift explains, or take such an entry back. The list, the preview and the command ask postgres-owned private functions what waits, what would be booked and every reason why it can't be. Five are definers, because the guard may not read the lines of a posted gift or the entries: accounting_money_facts, accounting_money_pairs, accounting_money_passed_on, accounting_movements_booked and accounting_open_disputes. Each refuses any organization but the one entered and writes nothing. All others run as their caller. Only accounting_store_money, accounting_store_money_release and accounting_money_returns write, with the rights the guard had already."
+  ],
+  "entries": [
+    "private.accounting_excess_came_back(uuid,uuid[],text[]) EXECUTE",
+    "private.accounting_money_after(uuid,uuid,uuid) EXECUTE",
+    "private.accounting_money_booked(uuid,uuid) EXECUTE",
+    "private.accounting_money_by_hand(tenant_guard.command_context,uuid,jsonb,text) EXECUTE",
+    "private.accounting_money_choice_valid(jsonb) EXECUTE",
+    "private.accounting_money_coming_back(uuid,date,timestamp with time zone,uuid,integer) EXECUTE",
+    "private.accounting_money_content(jsonb,jsonb) EXECUTE",
+    "private.accounting_money_excess_id(uuid,integer) EXECUTE",
+    "private.accounting_money_fact_id(text,uuid) EXECUTE",
+    "private.accounting_money_facts(uuid,uuid,date,timestamp with time zone,uuid[]) EXECUTE",
+    "private.accounting_money_lines(jsonb) EXECUTE",
+    "private.accounting_money_movement_id(uuid,text) EXECUTE",
+    "private.accounting_money_not_before(uuid,date,uuid,uuid,integer,uuid,uuid) EXECUTE",
+    "private.accounting_money_pairs(uuid,uuid,date,text[]) EXECUTE",
+    "private.accounting_money_parts(uuid,uuid,date,timestamp with time zone,uuid,uuid,text,text) EXECUTE",
+    "private.accounting_money_passed_on(uuid,uuid,bigint,date,timestamp with time zone) EXECUTE",
+    "private.accounting_money_returns(tenant_guard.command_context,private.accounting_releases,uuid[],uuid) EXECUTE",
+    "private.accounting_money_review(uuid,uuid,jsonb,jsonb) EXECUTE",
+    "private.accounting_money_review_lines(jsonb) EXECUTE",
+    "private.accounting_money_roles(text,text,bigint) EXECUTE",
+    "private.accounting_money_rows(bigint,jsonb,jsonb,jsonb) EXECUTE",
+    "private.accounting_money_text_rows(jsonb) EXECUTE",
+    "private.accounting_money_turned_rows(uuid,uuid,boolean) EXECUTE",
+    "private.accounting_money_undoing(private.accounting_posting_intents,text) EXECUTE",
+    "private.accounting_money_units(jsonb) EXECUTE",
+    "private.accounting_movement_exceeded(bigint,bigint,bigint) EXECUTE",
+    "private.accounting_movement_in_the_way(jsonb,bigint,boolean) EXECUTE",
+    "private.accounting_movements_booked(uuid,uuid,text[],uuid[]) EXECUTE",
+    "private.accounting_movements_to_compare(uuid,uuid) EXECUTE",
+    "private.accounting_open_disputes(uuid,uuid) EXECUTE",
+    "private.accounting_opening_dispute_parts_found(uuid,uuid,jsonb,jsonb,jsonb,text,jsonb) EXECUTE",
+    "private.accounting_payments_by_source(uuid,uuid[]) EXECUTE",
+    "private.accounting_refund_parts_found(uuid,uuid,jsonb,text,jsonb,jsonb) EXECUTE",
+    "private.accounting_store_money(uuid,uuid,bigint,text,jsonb,uuid) EXECUTE",
+    "private.accounting_store_money_release(tenant_guard.command_context,private.accounting_releases,uuid[],uuid) EXECUTE"
+  ]
+}

@@ -229,7 +229,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await releaseCosts(db, org);
 
       const review = await payoutReview(db, org);
-      expect(waitsIn(review)).toContainEqual([["gift_not_released", 1, 1900]]);
+      expect(waitsIn(review)).toContainEqual([["gift_not_released", 1, 2000]]);
       expect(JSON.stringify(review)).not.toContain(gift.gift);
       await released(db, org, {}, month(-1));
       await releasePayouts(db, org);

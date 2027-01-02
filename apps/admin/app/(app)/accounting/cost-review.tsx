@@ -15,9 +15,9 @@ import {
   costsIn,
   costsInWords,
   revisedInWords,
-  unreadGroups,
+  waitingGroups,
 } from "./cost-words";
-import { Day } from "./moment";
+import { Day, useDayName } from "./moment";
 import { MonthDecided } from "./month-decision";
 import { RecordedLines } from "./release-lines";
 import { ReviewSteps, isSettling } from "./review-steps";
@@ -82,6 +82,8 @@ function Happened({
   review,
   ...choosing
 }: MonthChoosing & { review: CostReview }) {
+  const dayName = useDayName();
+
   return (
     <>
       <MonthDecided
@@ -95,7 +97,10 @@ function Happened({
         label="Fees not released yet"
         groups={costGroups(review.costs)}
       />
-      <CostGroups label="Fees that wait" groups={unreadGroups(review.costs)} />
+      <CostGroups
+        label="Fees that wait"
+        groups={waitingGroups(review.costs, dayName)}
+      />
     </>
   );
 }

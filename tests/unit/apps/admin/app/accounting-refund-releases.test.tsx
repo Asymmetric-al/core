@@ -97,7 +97,7 @@ describe("AL-1091: the review of refunds", () => {
     expect(view.queryByRole("button", { name: NEXT })).toBeNull();
   });
 
-  it("only says that a refund of money already passed on waits, with nothing to do and no advice", async () => {
+  it("leads a refund of money already passed on to where finance decides it, with no advice", async () => {
     answers.review = reviewed({
       ...NOTHING_LEFT,
       refunds: [waiting(1, "nothing_left")],
@@ -105,13 +105,29 @@ describe("AL-1091: the review of refunds", () => {
     const view = await show();
     const [item] = itemsOf(view);
     expect(item?.textContent).toContain(
-      "Your books hold too little of this gift. This waits for a decision. Asym can’t book it yet.",
+      "Your books hold too little of this gift. Finance staff say what it was, below under “Waiting for your decision”.",
     );
     expect(item?.textContent).not.toMatch(/by hand|enter|accountant/iu);
     expect(
       within(view.container).queryAllByRole("button", { hidden: true }),
     ).toEqual([]);
     expect(view.queryByRole("combobox")).toBeNull();
+  });
+
+  it("names the entry by hand that has to go before Asym books the refund itself", async () => {
+    answers.review = reviewed({
+      ...NOTHING_LEFT,
+      refunds: [
+        waiting(1, "booked_by_hand", {
+          inTheWay: { entryId: "entry-one", entryDate: "2026-02-12" },
+        }),
+      ],
+    });
+    const [item] = itemsOf(await show());
+    expect(item?.textContent).toContain(
+      "Booked by hand on February 12, 2026. Take that entry back below, under “Decided so far”. Then Asym books this.",
+    );
+    expect(item?.textContent).not.toContain("Its gift");
   });
 
   it("asks for nothing when a refund failed that the books never took", async () => {
@@ -165,6 +181,20 @@ describe("AL-1091: the review of refunds", () => {
     const [item] = itemsOf(await show());
     expect(item?.textContent).toContain("Its gift never goes into these books");
     expect(item?.textContent).not.toContain("yet");
+  });
+
+  it("says what to do about a refund of a gift that a person may have recorded from another system", async () => {
+    answers.review = reviewed({
+      ...NOTHING_LEFT,
+      refunds: [
+        waiting(1, "gift_recorded_outside_asym", { state: "excluded" }),
+      ],
+    });
+    const [item] = itemsOf(await show());
+    expect(item?.textContent).toContain(
+      "Its gift was recorded outside Asym first. No release takes it. If you recorded the gift under “Entries”, reverse that entry, then record what is left of the gift.",
+    );
+    expect(item?.textContent).not.toContain("never goes into");
   });
 
   it("says that a refund waits for a gift the books never held", async () => {
@@ -637,7 +667,7 @@ describe("AL-3702: the steps of a dispute in the same review", () => {
     const items = itemsOf(await show()).map((item) => item.textContent);
     expect(items[0]).toContain("New dispute of $60.00");
     expect(items[0]).toContain(
-      "$40.00 of this dispute was above what was left of this gift. Asym hasn’t recorded that part in your books yet.",
+      "$40.00 of this dispute was above what was left of this gift. If you lose it, finance staff say what that part was, under “Waiting for your decision”.",
     );
     expect(items[1]).not.toContain("above what was left");
     expect(items[2]).toContain(
@@ -645,6 +675,54 @@ describe("AL-3702: the steps of a dispute in the same review", () => {
     );
     expect(items[2]).toContain(
       "$100.00 of this dispute was above what was left of this gift.",
+    );
+  });
+
+  it.each([
+    [
+      "dispute_lost",
+      {},
+      "Finance staff say what that part was, under “Waiting for your decision”.",
+    ],
+    ["dispute_won", {}, "It came back too, so your books need nothing for it."],
+    [
+      "dispute_won_after_loss",
+      {},
+      "It came back too, so your books need nothing for it.",
+    ],
+    [
+      "dispute_won_after_loss",
+      { comesBack: { moneyId: idOf(9), amount: 4000 } },
+      "Your team had decided what that part was. This release undoes that entry of $40.00 as well.",
+    ],
+  ] as const)(
+    "says for %s what happens with the part above the gift",
+    async (event, back, words) => {
+      const above = {
+        disputed: 10_000,
+        aboveTheGift: 4000,
+        id: "one",
+        step: 2,
+      };
+
+      answers.review = reviewed({
+        refunds: [held(event, 1, 6000, { dispute: { ...above, ...back } })],
+      });
+      const [item] = itemsOf(await show());
+      expect(item?.textContent).toContain(
+        `$40.00 of this dispute was above what was left of this gift. ${words}`,
+      );
+    },
+  );
+
+  it("says that a step is done when finance decided what it was", async () => {
+    answers.review = reviewed({
+      ...NOTHING_LEFT,
+      refunds: [waiting(1, "settled_by_hand", { state: "excluded" })],
+    });
+    const [item] = itemsOf(await show());
+    expect(item?.textContent).toContain(
+      "Your team decided what this was. Nothing to release: its entry is in your books, below under “Decided so far”.",
     );
   });
 

@@ -11,6 +11,8 @@ const REPORT_RESULTS =
   "packages/api/src/agents/database.ts imports ../admin/accounting/reports-results";
 
 const ALLOWED = {
+  "apps/admin/app/(app)/settings/funds/page-client.tsx imports ../../accounting/fund-loan-notice":
+    "Staff who can read Accounting see outstanding loans before closing a Fund, and closing still works without the notice.",
   "apps/admin/lib/proxy-pipeline.ts imports @asym/api/admin/accounting/connection-return":
     "The proxy sends a person who comes back from QuickBooks or Xero without a session to the Accounting page. It compares one address and reads no data.",
   "packages/api/src/agent-endpoint/tools.ts imports ../admin/accounting/reports-answer":

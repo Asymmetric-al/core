@@ -5,7 +5,8 @@ import type { Client } from "pg";
 
 import { INTENTS } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
-import { START, confirm } from "../issue-1041/accounting-policy-harness";
+import { START, confirm, read } from "../issue-1041/accounting-policy-harness";
+import type { Org } from "../issue-1041/accounting-policy-harness";
 import {
   callReleases,
   listOf,
@@ -48,6 +49,24 @@ export const feeChoices = (
     native_books:
       costs === null ? native : { ...native, processor_costs: costs },
   };
+};
+
+export const confirmRules = async (
+  db: Client,
+  org: Org,
+  choices: JsonObject,
+) => {
+  const shown = readRow((await read(db, org, { p_choices: choices })).data);
+
+  if (shown.outcome === "refused") {
+    return shown;
+  }
+
+  const { data, error } = await confirm(db, org, choices, {
+    p_reason: "The accountant named the Fund for fees.",
+  });
+
+  return error ? { error: error.code } : readRow(data);
 };
 
 export const confirmFeeRule = async (

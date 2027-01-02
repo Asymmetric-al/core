@@ -16,6 +16,8 @@ import {
   shortfallSchema,
 } from "./releases-answer";
 
+import { bookedEntrySchema } from "./settle-money-facts";
+
 import type { ReleaseBlock } from "./releases-answer";
 
 export const REFUND_LIMIT = 100;
@@ -44,6 +46,7 @@ export const REFUND_REASONS = [
   "opening_restriction_unknown",
   "returned_after_the_opening",
   "nothing_left",
+  "settled_by_hand",
   "another_refund_first",
   "dispute_rules_not_confirmed",
   "dispute_loss_not_recorded",
@@ -98,6 +101,7 @@ const reviewedRefundSchema = z.object({
   currency: z.string(),
   state: z.enum(REFUND_STATES),
   reason: z.enum(REFUND_REASONS).nullable(),
+  inTheWay: bookedEntrySchema.nullable().default(null),
   happenedOn: z.iso.date().nullable(),
   recordedOn: z.iso.date().nullable(),
   accountingDate: z.iso.date().nullable(),
@@ -116,6 +120,9 @@ const reviewedRefundSchema = z.object({
             amount: cents.positive(),
           }),
         )
+        .optional(),
+      comesBack: z
+        .object({ moneyId: z.string(), amount: cents.positive() })
         .optional(),
     })
     .nullable(),

@@ -210,6 +210,10 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/entries`                                | Node.js (no `runtime` segment export) | Caller-session entries of the books, read and post (`withOperation`)        |
 | admin      | `/api/admin/accounting/entries/[entryId]`                      | Node.js (no `runtime` segment export) | Caller-session read of one entry (`withOperation`)                          |
 | admin      | `/api/admin/accounting/entries/preview`                        | Node.js (no `runtime` segment export) | Caller-session check of an entry that stores nothing (`withOperation`)      |
+| admin      | `/api/admin/accounting/entries/import`                         | Node.js (no `runtime` segment export) | Preview and post journal imports (`withOperation`)                          |
+| admin      | `/api/admin/accounting/named-entries`                          | Node.js (no `runtime` segment export) | Read gift lines and post named entries by Fund (`withOperation`)            |
+| admin      | `/api/admin/accounting/named-entries/preview`                  | Node.js (no `runtime` segment export) | Preview a named entry (`withOperation`)                                     |
+| admin      | `/api/admin/accounting/auditor-export`                         | Node.js (no `runtime` segment export) | Download the audited records of a closed year (`withOperation`)             |
 | admin      | `/api/admin/accounting/fund-transfers`                         | Node.js (no `runtime` segment export) | Caller-session move of money between funds (`withOperation`)                |
 | admin      | `/api/admin/accounting/fund-transfers/preview`                 | Node.js (no `runtime` segment export) | Caller-session check of a move between funds (`withOperation`)              |
 | admin      | `/api/admin/accounting/reports`                                | Node.js (no `runtime` segment export) | Caller-session figures of the reports (`withOperation`)                     |
@@ -648,6 +652,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/profile/withdraw`                                        | Node.js (no `runtime` segment export) | Request-scoped own-ministry profile revision withdrawal                     |
 | missionary | `/api/updates/media/start`                                     | Node.js (no `runtime` segment export) | Start an own-ministry image upload                                          |
 | missionary | `/api/updates/media/finalize`                                  | Node.js (no `runtime` segment export) | Finalize an own-ministry image upload                                       |
+| admin      | `/api/admin/accounting/settle-money`                           | Node.js (no `runtime` segment export) | Caller-session read and settle processor money (`withOperation`)            |
+| admin      | `/api/admin/accounting/settle-money/preview`                   | Node.js (no `runtime` segment export) | Caller-session preview of a processor settlement (`withOperation`)          |
 
 AL-2681 retired admin `/api/donate/outbox` (part C-2a) and `/api/webhooks/stripe` on all three
 apps (part C-2b); donor `/api/donations` answers `GET` only.

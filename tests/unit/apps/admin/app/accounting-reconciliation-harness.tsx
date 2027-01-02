@@ -94,6 +94,7 @@ const chart: AccountingChart = {
       name: "General",
       restrictionClass: "unrestricted",
       isActive: true,
+      holdsAddedFees: false,
     },
   ],
 };

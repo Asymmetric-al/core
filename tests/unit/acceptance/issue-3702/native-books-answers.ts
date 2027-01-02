@@ -181,7 +181,6 @@ export const CHART = [
 
 export const NATIVE = {
   opening_restriction_evidence: "not_decided",
-  processor_fee_fund: "not_decided",
   shared_cash: "by_fund_balance",
   loans_between_funds: "each_authorized",
   donor_preference: "accepted_terms_decide",

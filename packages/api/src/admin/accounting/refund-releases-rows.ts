@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { refundReviewSchema } from "./refund-releases-answer";
 import {
+  bookedEntryRow,
   disputeStepRow,
   heldRow,
   recordedRow,
@@ -31,6 +32,7 @@ const reviewedRefundRow = z
     currency: z.string(),
     state: z.string(),
     reason: z.string().nullable(),
+    by_hand: bookedEntryRow.optional(),
     happened_on: z.string().nullable(),
     recorded_on: z.string().nullable(),
     accounting_date: z.string().nullable(),
@@ -53,6 +55,7 @@ const reviewedRefundRow = z
     currency: row.currency,
     state: row.state,
     reason: row.reason,
+    ...(row.by_hand !== undefined && { inTheWay: row.by_hand }),
     happenedOn: row.happened_on,
     recordedOn: row.recorded_on,
     accountingDate: row.accounting_date,

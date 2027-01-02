@@ -6,6 +6,7 @@ import { ENTRY_BLOCKED, ENTRY_CHANGED, ENTRY_REFUSED } from "./entries-answer";
 import {
   NO_STORE,
   answerChange,
+  answerFailure,
   failed,
   notFound,
   refuse,
@@ -165,3 +166,13 @@ export const POST = withOperation(
     ),
   MANAGE,
 );
+
+export const IMPORT = withOperation(async (context) => {
+  const result = await serviceOf(context).importJournals(
+    await ensureJsonBody(context.request),
+  );
+
+  return result.outcome === "answered"
+    ? NextResponse.json(result.answer, { headers: NO_STORE })
+    : answerFailure("admin.accounting.import_journals", result, ENTRY_BLOCKED);
+}, MANAGE);

@@ -133,6 +133,8 @@ export function mappingServiceFor(db: Client, who: Staff) {
 
 export type World = Side & { finance: Staff; admin: Staff };
 
+export type MappedOrg = Pick<World, "tenant" | "entity" | "finance">;
+
 export type Change = { missionary_id: string; fund_id: string | null };
 
 export async function preparedWorld(
@@ -217,7 +219,7 @@ export async function setFundOpen(db: Client, fund: string, open: boolean) {
 
 export async function readMapping(
   db: Client,
-  world: Pick<World, "tenant" | "entity" | "finance">,
+  world: MappedOrg,
   who = world.finance,
 ) {
   return await callMapping(db, who, "read_accounting_fund_mapping", {
@@ -226,14 +228,12 @@ export async function readMapping(
   });
 }
 
-export const mappingOf = async (
-  db: Client,
-  world: Pick<World, "tenant" | "entity" | "finance">,
-) => readRow((await readMapping(db, world)).data);
+export const mappingOf = async (db: Client, world: MappedOrg) =>
+  readRow((await readMapping(db, world)).data);
 
 export async function activation(
   db: Client,
-  world: World,
+  world: MappedOrg,
   changes: Change[],
   extra: JsonObject = {},
 ): Promise<JsonObject> {
@@ -257,7 +257,7 @@ export const activateWith = async (db: Client, who: Staff, args: JsonObject) =>
 
 export const activate = async (
   db: Client,
-  world: World,
+  world: MappedOrg,
   changes: Change[],
   extra: JsonObject = {},
   who = world.finance,

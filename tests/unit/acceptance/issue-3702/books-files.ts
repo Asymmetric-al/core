@@ -31,6 +31,14 @@ const FILES = [
   "20270357366937_al3702_money_at_the_processor.sql",
   "20270357366938_al3702_payout_own_costs.sql",
   "20270357366939_al3702_gift_terms_and_kinds.sql",
+  "20270357367001_al3702_auditor_export.sql",
+  "20270357367002_al3702_imported_journals.sql",
+  "20270357367003_al3702_fee_fund.sql",
+  "20270357367004_al3702_named_entries.sql",
+  "20270357367005_al3702_fund_loans.sql",
+  "20270357367006_al3702_loan_authorization.sql",
+  "20270357367007_al3702_field_activity_lookup.sql",
+  "20270357367008_al3702_settle_processor_money.sql",
 ] as const;
 
 export type BooksFile = (typeof FILES)[number];

@@ -733,6 +733,32 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       debit_amount: cents,
       donor_restriction: "not_applicable",
     }),
+    "private.accounting_entry_subjects": ({ rows, side }) => ({
+      legal_entity_id: side.entity,
+      act: "gift_from_history",
+      in_kind: false,
+      terms_key: "no_words_saved",
+      terms_version: 1,
+      gift_id: rows.get("public.posted_gifts")?.id,
+      posted_gift_line_id: rows.get("public.posted_gift_lines")?.id,
+    }),
+    "private.accounting_fund_loans": ({
+      rows,
+      side,
+      marker,
+      cents,
+      staff: actor,
+    }) => ({
+      legal_entity_id: side.entity,
+      native_preparation: 1,
+      opening_amount: cents,
+      reason: `${marker} approved opening`,
+      authorized_at: "now",
+      lender_id: side.fund,
+      borrower_id: rows.get("closed fund")?.id,
+      authorized_by: actor.user,
+      authorized_by_assignment_id: actor.assignment,
+    }),
     "private.accounting_release_reviews": ({ rows, marker }) => ({
       sequence: 1,
       finding: "not_released",
@@ -3604,6 +3630,14 @@ async function seedOrganization(
   );
 
   organization.rows.set("cost of the processor", readRow(costs[0]));
+
+  const { rows: movements } = await db.query(
+    `SELECT private.accounting_money_movement_id(settlement_account_id, component_id) AS id
+       FROM private.settlement_components WHERE tenant_id = $1`,
+    [side.tenant],
+  );
+
+  organization.rows.set("movement at the processor", readRow(movements[0]));
 
   const { rows: payouts } = await db.query(
     `SELECT private.accounting_payout_fact_id(settlement_account_id, payout_id, 'payout_left') AS id

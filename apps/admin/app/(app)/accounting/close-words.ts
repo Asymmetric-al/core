@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { inDollars } from "./amounts";
 import { reasonProblem } from "./books-words";
-import { providerWords } from "./close-payout-words";
+import { needsMoneyTakeBack, providerWords } from "./close-payout-words";
 import { LEFT_OUT, giftsInWords, inMoney } from "./release-words";
 import type { Section } from "./section-ids";
 
@@ -40,9 +40,16 @@ const RESTRICTIONS: Place = {
   section: "restrictions",
 };
 
+const REFUNDS: Place = { label: "Go to Refunds", section: "refunds" };
+
 const RECONCILIATION: Place = {
   label: "Go to Reconciliation",
   href: "/accounting/reconciliation",
+};
+
+const HISTORY: Place = {
+  label: "Record gifts from another system",
+  section: "entries",
 };
 
 const PERIOD_WORDS = new Map([
@@ -89,7 +96,7 @@ export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
       `${giftsInWords(found)} changed later, and these books don’t show it yet.${items.some(isCorrection) ? " Asym can’t record corrections yet." : ""}`,
     waits: "Refunds and other changes to gifts",
     done: "Every refund and other change to a gift is in these books.",
-    place: { label: "Go to Refunds", section: "refunds" },
+    place: REFUNDS,
   },
   provider_messages: {
     open: (found) =>
@@ -151,7 +158,7 @@ export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
       `${counted(found, "dispute isn’t", "disputes aren’t")} finished in these books yet.`,
     waits: "Disputes",
     done: "Everything that happened in a dispute up to the end of this month is in these books, and no dispute that ended still has an amount in them.",
-    place: { label: "Go to Refunds", section: "refunds" },
+    place: REFUNDS,
   },
   bank_accounts: {
     open: (found) =>
@@ -196,7 +203,7 @@ export const CLOSE_WORDS: Record<CloseCode, CloseWords> = {
   },
 };
 
-export function placeFor({ code, items }: CloseFinding) {
+function placeFor({ code, items }: CloseFinding) {
   if (
     code === "gift_changes" &&
     !items.some(({ what }) => what === "refund" || what === "dispute")
@@ -232,10 +239,61 @@ const DISPUTE_STEPS = new Map([
   ["still_owed", "It ended, but these books still show it as owed"],
 ]);
 
+const BY_HAND = new Set([
+  "gift_recorded_outside_asym",
+  "history_entry_differs",
+]);
+
+const ELSEWHERE: readonly [ReadonlySet<string>, Place][] = [
+  [new Set(["by_hand_differs"]), ENTRIES],
+  [
+    new Set([
+      "before_the_opening",
+      "dispute_above_gift",
+      "movement_not_ready",
+      "not_in_giving",
+    ]),
+    REFUNDS,
+  ],
+];
+
+export function placesOf(finding: CloseFinding): readonly Place[] {
+  const { code, items } = finding;
+  const place = placeFor(finding);
+
+  if (code === "payouts") {
+    const first = ELSEWHERE.flatMap(([states, elsewhere]) =>
+      items.some(({ state }) => states.has(state ?? "")) ? [elsewhere] : [],
+    );
+
+    if (items.some(needsMoneyTakeBack)) {
+      return [
+        REFUNDS,
+        ...first.filter((item) => item !== REFUNDS),
+        ...(place ? [place] : []),
+      ];
+    }
+
+    return place ? [...first, place] : first;
+  }
+
+  const byHand = items.filter(({ state }) => BY_HAND.has(state ?? ""));
+
+  if (code !== "gifts" || byHand.length === 0) {
+    return place ? [place] : [];
+  }
+
+  return place && byHand.length < items.length ? [place, HISTORY] : [HISTORY];
+}
+
 const leftOut = z.enum(LEFT_OUT_REASONS);
 
 function whyOf({ kind, state, what, waitsFor }: CloseItem) {
   if (kind === "gift") {
+    if (state === "history_entry_differs") {
+      return "Changed after its entry was posted";
+    }
+
     const reason = leftOut.safeParse(state);
 
     return reason.success ? LEFT_OUT[reason.data].title : "Not released yet";

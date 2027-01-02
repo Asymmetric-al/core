@@ -92,6 +92,7 @@ const fundOf = (fundId: string, name: string, isActive = true) => ({
   name,
   restrictionClass: "purpose_restricted" as const,
   isActive,
+  holdsAddedFees: false,
 });
 
 const FUNDS: AccountingChart["funds"] = [
@@ -105,8 +106,7 @@ const chart: AccountingChart = {
   state: "native",
   today: TODAY,
   accounts: ACCOUNTS,
-  funds: FUNDS,
-  feeCoverFund: { fundId: COVER, name: "Fee cover", isActive: true },
+  funds: [...FUNDS, fundOf(COVER, "Fee cover")],
   policy: { confirmed: true, notDecided: [] },
 };
 
@@ -257,6 +257,7 @@ const entryOf = (
     returnsEntryId: null,
     cost: null,
     payout: payoutOf(payout),
+    money: null,
     dates: {
       happenedOn: LEFT_ON,
       recordedOn: "2026-03-15",
@@ -460,7 +461,7 @@ const checkedPayout = async () => {
 const opening = async (canManage = true) => {
   const view = render(
     <QueryClientProvider client={client}>
-      <Entries chart={chart} canManage={canManage} />
+      <Entries chart={chart} canManage={canManage} canDecide />
     </QueryClientProvider>,
   );
 
@@ -557,7 +558,7 @@ describe("AL-3702: a person says whose money a payout is", () => {
     const view = await settling(
       render(
         <QueryClientProvider client={client}>
-          <StartedBooks canManage />
+          <StartedBooks canManage canDecide />
         </QueryClientProvider>,
       ),
     );
@@ -1845,7 +1846,7 @@ describe("AL-3702: a step that a person posted can be taken back", () => {
 
     const view = render(
       <QueryClientProvider client={client}>
-        <Entries chart={chart} canManage />
+        <Entries chart={chart} canManage canDecide />
       </QueryClientProvider>,
     );
 

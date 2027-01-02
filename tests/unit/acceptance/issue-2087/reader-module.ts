@@ -5,7 +5,7 @@ import ts from "typescript";
 
 export const READER = "packages/lib/import/xlsx/";
 
-const WRITER = "packages/lib/xlsx/";
+const WRITERS = ["packages/lib/xlsx/", "packages/api/src/shared/stored-zip.ts"];
 
 const WRITES_ONLY = new Set(["constants", "crc32", "deflateRaw"]);
 
@@ -81,7 +81,7 @@ function onlyWrites(file: string, text: string, specifier: string): boolean {
   const names = namesFrom(text, specifier);
 
   return (
-    file.startsWith(WRITER) &&
+    WRITERS.some((writer) => file.startsWith(writer)) &&
     specifier === "node:zlib" &&
     names.length > 0 &&
     names.every((name) => WRITES_ONLY.has(name))

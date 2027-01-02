@@ -4,6 +4,7 @@ import type { RefundTreatment } from "@asym/api/admin/accounting/refund-releases
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { focusSoon } from "./books-form";
 import { useMonthName } from "./moment";
@@ -28,7 +29,13 @@ interface Place {
   after: string | null;
 }
 
-export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
+export function RefundReleases({
+  legalEntityId,
+  children,
+}: {
+  legalEntityId: string;
+  children?: ReactNode;
+}) {
   const headingId = SECTIONS.refunds;
   const heading = useRef<HTMLHeadingElement>(null);
   const nameOf = useMonthName();
@@ -208,6 +215,7 @@ export function RefundReleases({ legalEntityId }: { legalEntityId: string }) {
           <Skeleton className="h-24 rounded-lg" />
         </div>
       )}
+      {children}
     </section>
   );
 }

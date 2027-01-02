@@ -237,6 +237,7 @@ export const DETAIL: ReleaseDetail = {
   gifts: [],
   refunds: [],
   costs: [],
+  money: [],
   payouts: [
     releasedStep(1, "payout_left", "2026-01-31", "2026-02-01"),
     releasedStep(2, "payout_arrived", "2026-02-02"),

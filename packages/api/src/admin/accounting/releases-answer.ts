@@ -24,6 +24,12 @@ import {
   payoutTotalsSchema,
   releasedPayoutSchema,
 } from "./processor-payouts";
+import {
+  BOOKED_ALREADY,
+  SETTLED_ROLES,
+  bookedEntrySchema,
+  releasedMoneySchema,
+} from "./settle-money-facts";
 
 export const GIFT_STATES = [
   "in",
@@ -59,6 +65,7 @@ export const LEFT_OUT_REASONS = [
   "posted_by_another_owner",
   "gift_in_another_period",
   "fund_not_settled",
+  ...BOOKED_ALREADY,
 ] as const;
 
 export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number];
@@ -74,6 +81,7 @@ export const RELEASE_ROLES = [
   "dispute",
   ...COST_ROLES,
   ...PAYOUT_ROLES,
+  ...SETTLED_ROLES,
 ] as const;
 
 export type ReleaseRole = (typeof RELEASE_ROLES)[number];
@@ -103,7 +111,6 @@ const releaseHoldSchema = z.enum([
   "rules_unsupported",
   "cost_fund_missing",
   "cost_fund_not_usable",
-  "fees_by_gift_not_ready",
   "payout_rules_not_confirmed",
   "mapping_missing",
   "policy_choice_not_decided",
@@ -162,11 +169,9 @@ export const RELEASE_BLOCKED: Record<ReleaseBlock, string> = {
   rules_unsupported:
     "Asym can’t use this version of your rules yet. Asym has to update it.",
   cost_fund_missing:
-    "Say first which fund pays the payment processor’s fees, under “How your books record gifts”.",
+    "Say first which fund pays what your payment processor charges, under “How your books record gifts”.",
   cost_fund_not_usable:
-    "The fund that pays the payment processor’s fees can’t take them any more: it’s closed, or it has a donor purpose now. Choose another one under “How your books record gifts”.",
-  fees_by_gift_not_ready:
-    "Your rules say that the fund of each gift pays its fee. Asym can’t divide fees that way yet, so they wait. There’s nothing for your team to do.",
+    "The fund that pays what your payment processor charges can’t do that any more: it’s closed, it has a donor purpose, or it’s for a missionary, a project or a campaign. Choose another one under “How your books record gifts”.",
   payout_rules_not_confirmed:
     "Your rules are older than payouts. Confirm the newest ones first, under “How your books record gifts”.",
   mapping_missing:
@@ -207,6 +212,7 @@ const reviewedGiftSchema = z.object({
   contributionId: z.string().nullable(),
   state: z.enum(GIFT_STATES),
   reason: z.enum(LEFT_OUT_REASONS).nullable(),
+  inTheWay: bookedEntrySchema.nullable().default(null),
   date: z.iso.date().nullable(),
   amount: cents,
   currency: z.string(),
@@ -326,7 +332,7 @@ export type RefundTotals = z.infer<typeof refundTotalsSchema>;
 const releaseSummarySchema = z.object({
   id: z.string(),
   sequence: z.number().int().positive(),
-  holds: z.enum(["gifts", "refunds", "costs", "payouts"]),
+  holds: z.enum(["gifts", "refunds", "costs", "payouts", "money"]),
   periodStart: z.iso.date(),
   currency: z.string(),
   giftCount: z.number().int().positive(),
@@ -403,7 +409,7 @@ export const shortfallSchema = z.object({
 
 export type Shortfall = z.infer<typeof shortfallSchema>;
 
-export const releaseDetailSchema = releaseSummarySchema.extend({
+const releaseDetail = releaseSummarySchema.extend({
   legalEntityId: z.string(),
   policyVersion: z.number().int().positive(),
   mappingVersion: z.number().int().positive().nullable(),
@@ -421,21 +427,28 @@ export const releaseDetailSchema = releaseSummarySchema.extend({
   refunds: z.array(releasedRefundSchema),
   costs: z.array(releasedCostSchema),
   payouts: z.array(releasedPayoutSchema),
+  money: z.array(releasedMoneySchema).default([]),
   shortfalls: z.array(shortfallSchema),
   recorded: z.array(recordedLineSchema),
 });
+
+export const releaseDetailSchema = releaseDetail.refine(
+  ({ holds, money }) => holds !== "money" || money.length > 0,
+);
 
 export type ReleaseDetail = z.infer<typeof releaseDetailSchema>;
 
 const earlierRelease = z
   .strictObject({
-    ...releaseDetailSchema.omit({
+    ...releaseDetail.omit({
       ...afterGiftReleases,
       refunds: true,
       costs: true,
       payouts: true,
+      money: true,
       shortfalls: true,
     }).shape,
+    mappingVersion: z.number().int().positive(),
   })
   .transform((detail) => ({
     ...detail,
@@ -443,6 +456,7 @@ const earlierRelease = z
     refunds: [],
     costs: [],
     payouts: [],
+    money: [],
     shortfalls: [],
   }));
 

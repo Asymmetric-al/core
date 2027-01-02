@@ -36,6 +36,7 @@ import {
   decided,
   missionBooks,
 } from "./missionary-gifts-harness";
+import { conditionMet } from "./named-entries-harness";
 import { ANSWERS } from "./native-books-answers";
 import { releaseOf } from "./restrictions-harness";
 
@@ -88,15 +89,19 @@ export const REACHES_A_BOOKED_GIFT = [
   "confirm_accounting_book_check",
   "create_accounting_release",
   "hard_close_accounting_period",
+  "import_accounting_journals",
   "keep_opening_file",
   "link_bank_ledger",
   "post_accounting_entry",
   "post_fund_transfer",
+  "post_named_entry",
   "post_restriction_release",
   "prepare_native_books",
   "preview_accounting_entry",
   "preview_fund_transfer",
+  "preview_named_entry",
   "preview_restriction_release",
+  "preview_settled_money",
   "preview_settled_payout",
   "read_accounting_book_check",
   "read_accounting_books",
@@ -118,19 +123,25 @@ export const REACHES_A_BOOKED_GIFT = [
   "read_accounting_report_gaps",
   "read_accounting_report_lines",
   "read_accounting_restrictions",
+  "read_accounting_year_export",
   "read_bank_evidence_changes",
   "read_bank_reconciliation",
   "read_bank_reconciliation_list",
   "read_bank_reconciliations",
   "read_finished_bank_reconciliation",
+  "read_fund_loans",
+  "read_money_to_settle",
+  "read_named_entry_choices",
   "read_opening_package",
   "read_payout",
   "read_processor_money",
   "read_restriction_evidence",
+  "record_opening_fund_loan",
   "review_restriction_evidence",
   "save_bank_reconciliation",
   "settle_bank_reconciliation",
   "settle_payout",
+  "settle_processor_money",
 ];
 
 export const TOUCHES_ANOTHER_DIGEST = new Set([
@@ -557,6 +568,8 @@ export function callsFor(
       p_list: "books",
       p_only_open: false,
       p_toward_missionaries: true,
+      p_year_start: month(-1),
+      p_part: "year",
     }),
   );
 
@@ -587,11 +600,51 @@ export function callsFor(
     key: NO_WORDS_TO_MISSIONARIES,
   };
 
+  const act = conditionMet([{ line: randomUUID(), cents: 7500 }]);
   const letGo = releaseOf(restriction, [{ passedOn: month(-1), cents: 7500 }]);
   const move = transferOf(books, restriction, books.general, 7500);
 
   return [
     ...readers,
+    { name: "read_fund_loans", args: place, expected: '"loans":' },
+    {
+      name: "record_opening_fund_loan",
+      args: {
+        ...command(),
+        p_opening_entry_id: entry,
+        p_lender_id: books.general,
+        p_borrower_id: books.relief,
+        p_amount: 100,
+      },
+      expected: '"outcome":"refused"',
+    },
+    {
+      name: "read_named_entry_choices",
+      args: { ...place, p_entry_id: entry, p_after_gift_id: null },
+      expected: '"parts":',
+    },
+    {
+      name: "preview_named_entry",
+      args: { ...place, p_act: act },
+      expected: '"preview_sha256":"',
+    },
+    {
+      name: "post_named_entry",
+      args: {
+        ...command(),
+        p_act: act,
+        p_preview_sha256: "0".repeat(64),
+      },
+      expected: '"outcome":"',
+    },
+    {
+      name: "import_accounting_journals",
+      args: {
+        ...command(),
+        p_request: { action: "mapping", source: "Payroll" },
+      },
+      expected: '"outcome":"mapping"',
+    },
     {
       name: "read_restriction_evidence",
       args: {
@@ -750,6 +803,29 @@ export function callsFor(
       name: "link_bank_ledger",
       args: linking(org, bank, books.bank.id, 1),
       expected: "link_is_used",
+    },
+    {
+      name: "read_money_to_settle",
+      args: place,
+      expected: '"outcome":"found"',
+    },
+    {
+      name: "preview_settled_money",
+      args: {
+        ...place,
+        p_money: { money_id: randomUUID(), confirm: true },
+      },
+      expected: "not_found",
+    },
+    {
+      name: "settle_processor_money",
+      args: {
+        ...command(),
+        p_money: { money_id: randomUUID(), confirm: true },
+        p_review_sha256: "0".repeat(64),
+        p_reason: "The provider's letter says what it was.",
+      },
+      expected: "not_found",
     },
     {
       name: "preview_settled_payout",

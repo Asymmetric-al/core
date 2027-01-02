@@ -11,9 +11,11 @@ import {
 import type { PolicyBlock } from "./answer";
 import { REFUND_EVENTS, refundDatesSchema } from "./corrections-answer";
 import { activityRegionSchema, expenseFunctionSchema } from "./expense-answers";
+import { NAMED_WORDS_LIMIT, namedFactSchema } from "./named-facts";
 import { ACCOUNT_ROLES, nativeChoicesSchema } from "./native-choices";
 import { COST_EVENTS, costOfEntrySchema } from "./processor-costs";
 import { BOOKED_PAYOUT_EVENTS, payoutOfEntrySchema } from "./processor-payouts";
+import { MONEY_EVENTS, moneyOfEntrySchema } from "./settle-money-facts";
 import { restrictionKeySchema } from "./terms-answer";
 
 export const ENTRY_KINDS = ["ordinary", "adjusting", "reconciling"] as const;
@@ -86,6 +88,7 @@ export const askedEntrySchema = z.discriminatedUnion("correction", [
   z.strictObject({
     ...askedWords,
     correction: z.null(),
+    separate: z.array(z.guid()).min(1).optional(),
     lines: askedLines,
   }),
   z.strictObject({
@@ -132,18 +135,24 @@ const entrySource = z
       ...REFUND_EVENTS,
       ...COST_EVENTS,
       ...BOOKED_PAYOUT_EVENTS,
+      ...MONEY_EVENTS,
     ]),
     ...releasedGift.shape,
     giftEntryId: z.string().nullable(),
     returnsEntryId: z.string().nullable(),
     cost: costOfEntrySchema.nullable().default(null),
     payout: payoutOfEntrySchema.nullable().default(null),
+    money: moneyOfEntrySchema.nullable().default(null),
     dates: refundDatesSchema.nullable(),
     dispute: z
       .object({ disputed: cents, ofTheGift: cents, aboveTheGift: cents })
       .nullable()
       .default(null),
   })
+  .refine(
+    ({ event, money }) =>
+      MONEY_EVENTS.some((kind) => kind === event) === (money !== null),
+  )
   .or(
     releasedGift.transform((gift) => ({
       ...gift,
@@ -152,6 +161,7 @@ const entrySource = z
       returnsEntryId: null,
       cost: null,
       payout: null,
+      money: null,
       dates: null,
       dispute: null,
     })),
@@ -225,8 +235,18 @@ const shownLines = {
 };
 
 export const entryDetailSchema = z.object({
+  journalImport: z
+    .object({
+      source: z.string(),
+      version: z.number().int().positive(),
+      importedAt: z.iso.datetime({ offset: true }),
+      importedByName: z.string().nullable(),
+    })
+    .optional(),
+  named: namedFactSchema.optional(),
   ...entryWords,
   ...shownLines,
+  loanId: z.guid().optional(),
   legalEntityId: z.string(),
   correctedBy: z
     .object({ entryId: z.string(), correction: correctionSchema })
@@ -308,6 +328,9 @@ export const entryRefusalSchema = z.enum([
   "second_person_needed",
   "entry_unknown",
   "entry_already_corrected",
+  "entry_replaced",
+  "same_by_hand",
+  "separate_changed",
   "entry_from_source",
   "entry_is_opening",
   "reversal_before_original",
@@ -315,6 +338,18 @@ export const entryRefusalSchema = z.enum([
   "not_a_release_account",
   "entry_is_transfer",
   "not_a_transfer_account",
+  "loans_not_allowed",
+  "loans_not_decided",
+  "loan_needs_decider",
+  "loan_fund_closed",
+  "loan_unknown",
+  "loan_already_undone",
+  "loan_before_start",
+  "loan_already_repaid",
+  "loan_too_much",
+  "loan_release_needed",
+  "loan_opening_short",
+  "loan_opening_unknown",
   "fund_share_short",
   "fund_money_restricted",
   "fund_terms_differ",
@@ -322,6 +357,7 @@ export const entryRefusalSchema = z.enum([
   "terms_need_decider",
   "transfer_again",
   "missionary_money_stays",
+  "fund_takes_no_restricted_money",
   "restriction_not_named",
   "restriction_unknown",
   "restriction_short",
@@ -340,6 +376,38 @@ export const entryRefusalSchema = z.enum([
   "earlier_expense_not_decided",
   "other_restriction_ends_first",
   "balance_is_reconciled",
+  "gift_unknown",
+  "nothing_stands",
+  "more_than_stands",
+  "before_the_gift",
+  "terms_known",
+  "gift_already_booked",
+  "gift_has_release",
+  "gift_before_opening",
+  "gift_void",
+  "gift_in_other_currency",
+  "gift_fund_not_settled",
+  "agent_choice_not_decided",
+  "preference_choice_not_decided",
+  "fund_terms_missing",
+  "gift_in_kind_beside_money",
+  "fee_above_gifts",
+  "fee_fund_unavailable",
+  "account_does_not_fit",
+  "fee_account_does_not_fit",
+  "given_missing",
+  "given_too_long",
+  "given_malformed",
+  "valued_missing",
+  "valued_too_long",
+  "valued_malformed",
+  "file_unknown",
+  "evidence_missing",
+  "released_since",
+  "income_used_since",
+  "gift_moved_since",
+  "entry_undone_for_good",
+  "entry_is_named",
 ]);
 
 export type EntryRefusal = z.infer<typeof entryRefusalSchema>;
@@ -372,7 +440,7 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   net_assets_account:
     "Only the opening of the books changes net assets. Choose another account.",
   gift_account:
-    "This account only takes gifts, and they come from Contributions. Record or correct the gift there.",
+    "This account only takes gifts. Gifts that came in through Asym are recorded in Contributions. Under Entries, use “Record a gift in kind” or “Record gifts from another system” for those. If a condition was met or you passed money on, open the entry of that gift.",
   processor_account:
     "This account only takes what the payment processor reports. Choose another one.",
   fund_loan_account:
@@ -395,6 +463,11 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   second_person_needed:
     "Your organization asks for two people here. Asym can’t yet pass an entry to a second person, so this one can’t be posted.",
   entry_unknown: "This entry isn’t in these books.",
+  same_by_hand:
+    "The same day, accounts, funds and amounts are already in the books. If this is a separate event, say so below.",
+  separate_changed:
+    "The earlier entry changed. Go back and check this entry again.",
+  entry_replaced: "An entry with the same day and amounts is in the books.",
   entry_already_corrected:
     "This entry was already corrected. Correct the newest entry instead.",
   entry_from_source:
@@ -409,10 +482,30 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "A move between funds can only be reversed as it is. Then move the right amount.",
   not_a_transfer_account:
     "Money moves between funds on one bank account. This account can’t be part of it.",
+  loans_not_allowed: "Your organization doesn’t allow loans between funds.",
+  loans_not_decided:
+    "Choose whether funds may lend to one another in the rules for your books first.",
+  loan_needs_decider:
+    "Ask someone who can confirm the rules for your books to authorize this loan.",
+  loan_fund_closed:
+    "Only open funds can make a new loan. Closed funds can still pay back or receive a payment.",
+  loan_unknown:
+    "Choose a loan between these two funds and pay the fund that lent the money.",
+  loan_already_undone:
+    "A reversal of a loan or repayment can’t be reversed. Make a new move instead.",
+  loan_before_start: "Choose the day the loan began or a later day.",
+  loan_already_repaid: "Reverse the repayments before reversing the loan.",
+  loan_too_much:
+    "That’s more than this fund owes on this day or a later one. Check the repayments and reduce the amount.",
+  loan_release_needed:
+    "Release the borrower’s expenses that met a donor restriction under Donor restrictions, then try the repayment again.",
+  loan_opening_short:
+    "The opening has less left to pair for one of these funds. Check the amounts and try again.",
+  loan_opening_unknown: "Choose the current opening of these books.",
   fund_share_short:
-    "This fund doesn’t have that much of its own in this bank account on this date, or wouldn’t on a later one. The rest belongs to other funds, and Asym can’t record a loan between funds yet.",
+    "This fund doesn’t have that much of its own in this bank account on this date, or wouldn’t on a later one. Choose a smaller amount or a different account.",
   fund_money_restricted:
-    "The rest of this fund’s money has another use, on this date or a later one: its other donor restrictions, gifts whose condition isn’t met yet, money it holds for others, or what it owes another fund.",
+    "This fund can’t spare that much cash on this day or a later one. Check donor restrictions, conditions and money held for others. A new loan or permanent move must also leave enough to repay other funds.",
   fund_terms_differ:
     "No donor terms of the other fund restrict money that ends in the same way and on the same day, so this money can’t go there. Decide its terms under Donor terms first, or choose another fund.",
   terms_not_compared:
@@ -423,6 +516,8 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "This would take restricted money to another fund again. Make a new move instead, so that someone compares what the donors of both funds asked for.",
   missionary_money_stays:
     "This money was given toward missionaries, and your books don’t say which of them. It can’t move to another fund here yet.",
+  fund_takes_no_restricted_money:
+    "This fund holds what donors pay in fees, so it takes no restricted money.",
   not_a_release_account:
     "A release only moves money out of a donor’s restriction. This account can’t be part of it.",
   restriction_not_named: "Say which donor restriction this money belongs to.",
@@ -459,6 +554,58 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "Another restriction that this expense fits ends sooner. Release that one first, or say why you chose this one.",
   balance_is_reconciled:
     "A finished reconciliation covers this date, so nothing can change the balance of its bank account. Reopen that reconciliation first, or use a later date.",
+  gift_unknown:
+    "This gift isn’t in these books. Reload the page and choose it again.",
+  nothing_stands:
+    "Nothing of this gift is waiting anymore. Someone may have recorded it already, or the donor got the money back.",
+  more_than_stands: "That’s more than what is still waiting for this gift.",
+  before_the_gift:
+    "The gift came later than this date. Use the day of the gift or a later one.",
+  terms_known:
+    "Your organization already decided the donor terms of this gift, so leave out the answer about restrictions.",
+  gift_already_booked: "This gift already has an entry in these books.",
+  gift_has_release:
+    "This gift came in through Asym, so a release brings it into these books, not an entry by hand.",
+  gift_before_opening:
+    "This gift is from before these books opened, so the opening balances already include it.",
+  gift_void:
+    "This gift was voided or written off, or it was only a test, so there’s nothing to record.",
+  gift_in_other_currency:
+    "This gift is in another currency. Asym can’t record it in these books yet.",
+  gift_fund_not_settled:
+    "This gift is toward a missionary, and these books don’t know which fund that goes to yet. Your team settles that under “Funds for your missionaries”.",
+  agent_choice_not_decided:
+    "This gift is held for someone else, and your organization hasn’t decided yet how to record such gifts. Your team decides this under “How your books record gifts”.",
+  preference_choice_not_decided:
+    "This gift is toward a missionary, and your organization hasn’t decided yet how to record such gifts. Your team decides this under “How your books record gifts”.",
+  fund_terms_missing:
+    "Nobody has decided yet how your books treat the gifts to this fund.",
+  gift_in_kind_beside_money:
+    "A gift in kind can’t be in one entry with gifts of money or with a fee. Record it on its own.",
+  fee_above_gifts: "The fee is more than the gifts you chose.",
+  fee_fund_unavailable:
+    "Choose an open fund without restrictions that isn’t holding these gifts for someone else. If there isn’t one, open a fund without restrictions first.",
+  account_does_not_fit:
+    "This account doesn’t fit here. Choose one that the form offers.",
+  fee_account_does_not_fit: "Choose an expense account for the fee.",
+  given_missing: "Say what was given.",
+  given_too_long: `Keep what was given to ${NAMED_WORDS_LIMIT} characters or fewer.`,
+  given_malformed: "Write what was given on one line, in plain text.",
+  valued_missing: "Say how you found its value.",
+  valued_too_long: `Keep how you found its value to ${NAMED_WORDS_LIMIT} characters or fewer.`,
+  valued_malformed: "Write how you found its value on one line, in plain text.",
+  file_unknown: "This file isn’t there anymore. Add it again.",
+  evidence_missing: "Add a file, or a reference to what shows this.",
+  released_since:
+    "A release has used this income since. Reverse that release first.",
+  income_used_since:
+    "A refund or a lost dispute has used part of this income since, so it can’t go back unless that money comes back first.",
+  gift_moved_since:
+    "Another entry about this gift came after this one. Reverse that entry first.",
+  entry_undone_for_good:
+    "This took an entry about a gift back, so it can’t be reversed itself. Record the gift again, and Asym checks it as it is now.",
+  entry_is_named:
+    "This entry names a gift, so it can only be reversed as it is. Then record it again the right way.",
 };
 
 const reconciledSchema = z.object({
@@ -485,19 +632,23 @@ export const ENTRY_BLOCKED: Record<PolicyBlock, string> = {
 export const ENTRY_CHANGED =
   "Something this entry rests on changed after you checked it, so it wasn’t posted. Check it again.";
 
-const foundRefusalSchema = z.object({
+export const foundRefusalSchema = z.object({
   reason: entryRefusalSchema,
   line: z.number().int().positive().nullable(),
   fundId: z.string().nullable(),
   entryId: z.string().nullable(),
   amountCents: cents.nullable().default(null),
   reconciled: reconciledSchema.nullable().default(null),
+  imported: z.boolean().optional(),
+  reference: z.string().optional(),
+  match: z.enum(["amounts", "payment", "reference"]).optional(),
 });
 
 export type FoundRefusal = z.infer<typeof foundRefusalSchema>;
 
 export const entryPreviewSchema = z.object({
   ...shownLines,
+  restrictedAmountCents: cents.nullable().optional(),
   previewSha256: z.string().length(64).nullable(),
   amountCents: cents.nullable(),
   refusals: z.array(foundRefusalSchema),

@@ -11,6 +11,7 @@ import {
 import { transactionClassSchema } from "./payouts-answer";
 import { COST_EVENTS, COST_ROLES } from "./processor-costs";
 import { RELEASE_BLOCKED } from "./releases-answer";
+import { BOOKED_ALREADY, bookedEntrySchema } from "./settle-money-facts";
 
 import type { ReleaseBlock } from "./releases-answer";
 
@@ -46,7 +47,10 @@ const reviewedCostSchema = z.object({
   whole: cents.nullable(),
   bookedBefore: cents,
   state: z.enum(EVIDENCE_STATES),
-  reason: z.enum([...UNREAD_COSTS, ...LATE_COSTS]).nullable(),
+  reason: z
+    .enum([...UNREAD_COSTS, ...BOOKED_ALREADY, ...LATE_COSTS])
+    .nullable(),
+  inTheWay: bookedEntrySchema.nullable().default(null),
   happenedOn: z.iso.date(),
   recordedOn: z.iso.date(),
   accountingDate: z.iso.date().nullable(),

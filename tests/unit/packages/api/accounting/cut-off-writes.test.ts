@@ -4,7 +4,9 @@ import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { PUT as PAIR } from "../../../../../packages/api/src/admin/accounting/fund-transfers";
 import { POST as START } from "../../../../../packages/api/src/admin/accounting";
+import { IMPORT as IMPORT_JOURNALS } from "../../../../../packages/api/src/admin/accounting/entries";
 import { POST as CLOSE } from "../../../../../packages/api/src/admin/accounting/close";
 import { POST as CONFIRM_CORRECTIONS } from "../../../../../packages/api/src/admin/accounting/corrections";
 import { ACCEPTANCE } from "../../../../../packages/api/src/admin/accounting/reconciliation";
@@ -15,6 +17,7 @@ import { POST as SETTLE_PAYOUT } from "../../../../../packages/api/src/admin/acc
 import { POST as CONFIRM } from "../../../../../packages/api/src/admin/accounting/policy";
 import { POST as RELEASE_REFUNDS } from "../../../../../packages/api/src/admin/accounting/refund-releases";
 import { POST as RELEASE } from "../../../../../packages/api/src/admin/accounting/releases";
+import { POST as SETTLE_MONEY } from "../../../../../packages/api/src/admin/accounting/settle-money";
 import { staffRequests, staffRpc } from "../admin/staff-requests";
 
 const TENANT = randomUUID();
@@ -94,6 +97,57 @@ const SETTLED = {
   reason: "The bank's letter names the fund.",
 };
 
+const IMPORTED = {
+  request: {
+    action: "post",
+    source: "Payroll",
+    preview: "a".repeat(64),
+    file: {
+      size: 50,
+      sha256: "a".repeat(64),
+      version: 0,
+      mapping: {
+        columns: { date: "Date" },
+        accounts: {},
+        funds: {},
+        functions: {},
+      },
+      journals: [
+        {
+          date: "2026-01-01",
+          reference: "Run",
+          reverse: false,
+          reason: "",
+          lines: [
+            {
+              row: 2,
+              account: "A",
+              fund: "B",
+              cents: 500,
+              purpose: "",
+              region: "",
+            },
+          ],
+        },
+      ],
+    },
+  },
+};
+
+const SETTLED_MONEY = {
+  money: {
+    moneyId: randomUUID(),
+    treatment: null,
+    role: "other_asset",
+    accountId: randomUUID(),
+    fundId: randomUUID(),
+    expenseFunction: null,
+    activityRegion: null,
+  },
+  previewSha256: "a".repeat(64),
+  reason: "The missionary pays it back.",
+};
+
 const WRITES = [
   ["a release", RELEASE, RELEASED, "create_accounting_release"],
   [
@@ -114,7 +168,30 @@ const WRITES = [
     RELEASED_PAYOUTS,
     "create_accounting_release",
   ],
+  [
+    "an import of journals",
+    IMPORT_JOURNALS,
+    IMPORTED,
+    "import_accounting_journals",
+  ],
+  [
+    "a loan in the opening",
+    PAIR,
+    {
+      openingEntryId: randomUUID(),
+      lenderId: randomUUID(),
+      borrowerId: randomUUID(),
+      amountCents: 200,
+    },
+    "record_opening_fund_loan",
+  ],
   ["a payout that a person settles", SETTLE_PAYOUT, SETTLED, "settle_payout"],
+  [
+    "money that no gift explains",
+    SETTLE_MONEY,
+    SETTLED_MONEY,
+    "settle_processor_money",
+  ],
   [
     "the bank account of the payouts",
     LINK_DESTINATION,

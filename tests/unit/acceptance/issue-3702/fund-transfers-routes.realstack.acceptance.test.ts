@@ -12,6 +12,8 @@ import {
   entryPreviewAnswerSchema,
 } from "../../../../packages/api/src/admin/accounting/entries-answer";
 import {
+  GET,
+  PUT,
   POST,
   PREVIEW,
 } from "../../../../packages/api/src/admin/accounting/fund-transfers";
@@ -32,7 +34,15 @@ import {
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import { ADMIN_URL, inTx, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
-import { month } from "./accounting-periods-harness";
+import {
+  BANK,
+  NET_ASSETS,
+  openingOrg,
+  carried,
+  saved,
+  opened,
+} from "./openings-harness";
+import { month, opensIn } from "./accounting-periods-harness";
 import { askLines, figuresOf, reportOf } from "./accounting-reports-harness";
 import { addFund } from "./chart-of-accounts-harness";
 import { askTransfers, movedKey } from "./fund-transfers-harness";
@@ -155,6 +165,100 @@ describe.skipIf(!ADMIN_URL)(
         await run({ books, wells, other });
       });
     };
+
+    it("shows Finance the maximum it can still match between two Funds", () =>
+      inTx(db, async () => {
+        const { org, fund } = await openingOrg(db);
+        const borrower = await addFund(db, org);
+        await saved(
+          db,
+          org,
+          [
+            carried("1300", fund, 10_000),
+            carried(NET_ASSETS, fund, -10_000),
+            carried("2500", borrower, -10_000),
+            carried(BANK, borrower, 10_000),
+          ],
+          { attested: true, answers: opensIn(month(-3)) },
+        );
+        const openingEntryId = await opened(db, org);
+        signIn(org.finance);
+
+        const response = await PUT(
+          new NextRequest(ROUTE, {
+            method: "PUT",
+            headers: {
+              ...caller.headers(),
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              legalEntityId: org.entity,
+              openingEntryId,
+              lenderId: fund,
+              borrowerId: borrower,
+              amountCents: 10_001,
+              commandId: randomUUID(),
+            }),
+          }),
+        );
+
+        expect(response.status).toBe(422);
+        await expect(response.json()).resolves.toMatchObject({
+          code: "loan_opening_short",
+          error: "At most $100.00 can be matched between these two funds.",
+        });
+      }));
+
+    it("lends restricted money, reads the outstanding balance and accepts a repayment", async () => {
+      await inBooks(async (scene) => {
+        const { books, other } = scene;
+
+        const transfer = moveFor(scene, 20_000, {
+          act: "loan",
+          sameTerms: false,
+          restrictionKey: null,
+          dueOn: month(0),
+        });
+
+        await expect(checked(transfer)).resolves.toMatchObject({
+          restrictedAmountCents: 20_000,
+          refusals: [],
+        });
+        const response = await post(await posting(transfer));
+        const { entryId } = entryPostedSchema.parse(await response.json());
+        await settleAll(db);
+
+        const repay = {
+          ...transfer,
+          act: "repayment",
+          loanId: entryId,
+          fromFundId: other,
+          toFundId: books.relief,
+          dueOn: null,
+          amountCents: 10_000,
+        };
+
+        const posted = await post(await posting(repay));
+        expect(posted.status).toBe(200);
+        await settleAll(db);
+
+        const read = await GET(
+          new NextRequest(ROUTE, { headers: caller.headers() }),
+        );
+
+        await expect(read.json()).resolves.toMatchObject({
+          state: "found",
+          loans: [
+            {
+              loanId: entryId,
+              lentCents: 20_000,
+              paidCents: 10_000,
+              openCents: 10_000,
+            },
+          ],
+        });
+      });
+    });
 
     it("checks a move, posts it once, and shows the restriction in the Fund that has the money now", async () => {
       await inBooks(async (scene) => {

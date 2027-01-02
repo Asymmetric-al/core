@@ -1235,11 +1235,17 @@ describe("AL-3702: what an opening still misses", () => {
     world.review = {
       findings: [
         finding("evidence_missing", { line: 2 }),
+        finding("fund_takes_no_restricted_money", { line: 2, fundId: GENERAL }),
         finding("fund_unbalanced", { fundId: GENERAL, amount: 25_000 }),
       ],
     };
     const view = await opening();
-    expect(view.getByText("2 things are still missing")).toBeTruthy();
+    expect(view.getByText("3 things are still missing")).toBeTruthy();
+    expect(
+      view.getByRole("link", {
+        name: "Line 2: General holds what donors pay in fees, so it takes no restricted money.",
+      }),
+    ).toBeTruthy();
 
     const link = view.getByRole("link", {
       name: "Line 2: Choose the file that proves this restriction.",

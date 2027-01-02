@@ -197,6 +197,30 @@ export function TickBox({
   );
 }
 
+export function SeparateEvent({
+  id,
+  checked,
+  disabled = false,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <TickBox
+      id={id}
+      checked={checked}
+      disabled={disabled}
+      onChange={onChange}
+      problem={undefined}
+    >
+      This is a separate event
+    </TickBox>
+  );
+}
+
 export function RadioQuestion({
   id,
   question,

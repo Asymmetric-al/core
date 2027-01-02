@@ -206,11 +206,19 @@ const PROVIDER_ITEMS: [string, CloseItem][] = [
     fromProvider("provider_movement", "payout_not_read", "payout"),
   ],
   [
-    "Part of a dispute above what its gift had left, which Asym can’t record yet",
+    "Payment that your payment processor changed after a payout had counted it",
+    fromProvider("provider_movement", "amount_differs", "charge"),
+  ],
+  [
+    "Part of a dispute above what its gift had left",
     fromProvider("provider_movement", "dispute_above_gift", "dispute"),
   ],
   [
-    "A kind of transaction Asym can’t record yet",
+    "Transaction only partly in your opening balances",
+    fromProvider("provider_movement", "before_the_opening", "refund"),
+  ],
+  [
+    "A kind of transaction Asym can’t record without your team",
     fromProvider("provider_movement", "movement_not_ready", "topup"),
   ],
   [
@@ -232,6 +240,18 @@ const PROVIDER_ITEMS: [string, CloseItem][] = [
   [
     "Payout that came back · Your payment processor never counted this money",
     fromProvider("entry", "not_at_the_processor", "payout_returned"),
+  ],
+  [
+    "Decision of your team · Your books have this money twice · Take that entry back under “Refunds and disputes”, in “Decided so far”",
+    fromProvider("entry", "booked_twice", "money_settled"),
+  ],
+  [
+    "Money that moved back · Your payment processor counted another amount · Take that entry back under “Refunds and disputes”, in “Decided so far”",
+    fromProvider("entry", "amount_differs", "money_returned"),
+  ],
+  [
+    "Lost dispute · Your payment processor counted another amount",
+    fromProvider("entry", "amount_differs", "dispute_lost"),
   ],
   [
     "Your payment processor and these books don’t agree on this",
@@ -605,6 +625,29 @@ describe("AL-3702: closing a month for good", () => {
     },
   );
 
+  it.each([
+    ["booked_twice", "money_settled"],
+    ["amount_differs", "money_returned"],
+  ] as const)("links to Refunds first for %s on %s", async (state, what) => {
+    answers.close = closeOf({
+      findings: findings({
+        code: "payouts",
+        state: "open",
+        found: 1,
+        amountCents: null,
+        items: [fromProvider("entry", state, what)],
+      }),
+    });
+    const view = await open();
+    await view.findByText(/^1 point is left/u);
+    const todo = view.getByRole("list", { name: "Still to do" });
+    expect(
+      within(todo)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toStrictEqual(["Go to Refunds", "Go to Payouts to your bank"]);
+  });
+
   it.each(PROVIDER_ITEMS)(
     "says what is left of a payout or fee in words: %s",
     async (words, one) => {
@@ -705,6 +748,34 @@ describe("AL-3702: closing a month for good", () => {
         .getByRole("link", { name: /po_by_hand_1/u })
         .getAttribute("href"),
     ).toContain("payout=po_by_hand_1");
+  });
+
+  it.each([
+    "before_the_opening",
+    "dispute_above_gift",
+    "movement_not_ready",
+    "not_in_giving",
+  ])("leads to where your team decides about %s", async (state) => {
+    answers.close = closeOf({
+      findings: findings({
+        code: "payouts",
+        state: "open",
+        found: 1,
+        amountCents: null,
+        items: [fromProvider("provider_movement", state, "dispute")],
+      }),
+    });
+    const view = await open();
+    await view.findByText(/^1 point is left/u);
+    const todo = view.getByRole("list", { name: "Still to do" });
+    expect(
+      within(todo)
+        .getAllByRole("link", { name: /^Go to/u })
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      ["Go to Refunds", "#accounting-refunds"],
+      ["Go to Payouts to your bank", "#accounting-payout-releases"],
+    ]);
   });
 
   it("has dedicated words for every kind, state and what that private.close_payouts can emit", () => {
@@ -974,6 +1045,52 @@ describe("AL-3702: closing a month for good", () => {
       }
     }
   });
+
+  it.each([
+    ["gift_recorded_outside_asym", "$100.00 · Recorded outside Asym first"],
+    ["history_entry_differs", "$100.00 · Changed after its entry was posted"],
+  ])(
+    "leads a gift from another system to the entries, where a person records it: %s",
+    async (state, words) => {
+      const outside = {
+        ...gifts,
+        found: 1,
+        items: [{ ...item, state }],
+      };
+
+      answers.close = closeOf({ findings: findings(outside) });
+      const view = await open();
+      await view.findByText(/^1 point is left/u);
+      const todo = view.getByRole("list", { name: "Still to do" });
+      expect(todo.textContent).toContain(words);
+      expect(
+        within(todo)
+          .getByRole("link", { name: "Record gifts from another system" })
+          .getAttribute("href"),
+      ).toBe("#accounting-entries");
+      expect(
+        within(todo).queryByRole("link", { name: "Go to Releases" }),
+      ).toBeNull();
+      view.unmount();
+
+      answers.close = closeOf({
+        findings: findings({
+          ...outside,
+          found: 2,
+          items: [...outside.items, { ...item, id: OTHER }],
+        }),
+      });
+      const both = await open();
+      await both.findByText(/^1 point is left/u);
+
+      for (const name of [
+        "Go to Releases",
+        "Record gifts from another system",
+      ]) {
+        expect(both.getByRole("link", { name })).toBeTruthy();
+      }
+    },
+  );
 
   it("says why a dispute keeps the month open, and leads to it", async () => {
     const dispute = { ...item, kind: "dispute", state: null };

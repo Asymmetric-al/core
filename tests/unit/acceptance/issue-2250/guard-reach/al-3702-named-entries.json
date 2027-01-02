@@ -1,0 +1,26 @@
+{
+  "reasons": [
+    "AL-3702: an entry that names its gift. The two commands and the read ask postgres-owned private functions what a gift still has in a liability, which gifts of another system wait for an entry, which lines the entry gets and why it would be refused. All but one run as their caller, so the guard sees only what its own rights show. private.accounting_history_gifts is a definer, because the guard may not read the lines of a posted gift; it refuses any organization but the entered one and answers IDs, Funds, dates, amounts and the donor terms of a line, never a donor. The missionary of a line goes only into the lines of the entry, and no command or read answers it. Only private.accounting_store_subjects writes: the rows of private.accounting_entry_subjects of the entry being posted, which nobody can change or remove."
+  ],
+  "entries": [
+    "private.accounting_gift_parts(uuid,uuid,bigint,uuid[],integer[],boolean) EXECUTE",
+    "private.accounting_goods_and_days_hold(uuid,uuid) EXECUTE",
+    "private.accounting_history_gifts(uuid,uuid,bigint,uuid[],date) EXECUTE",
+    "private.accounting_history_lines(uuid,uuid,bigint,jsonb) EXECUTE",
+    "private.accounting_moved_lines(uuid,uuid,bigint,jsonb) EXECUTE",
+    "private.accounting_named_asked(jsonb) EXECUTE",
+    "private.accounting_named_check(tenant_guard.command_context,uuid,jsonb) EXECUTE",
+    "private.accounting_named_evidence(private.accounting_entries) EXECUTE",
+    "private.accounting_named_expense_valid(jsonb) EXECUTE",
+    "private.accounting_named_lines_hold(uuid,uuid,text,text,uuid) EXECUTE",
+    "private.accounting_named_problems(private.accounting_entries,jsonb,jsonb,jsonb[]) EXECUTE",
+    "private.accounting_named_restriction_known(uuid,uuid,date,timestamp with time zone,uuid,jsonb,uuid,jsonb) EXECUTE",
+    "private.accounting_named_shown(uuid,uuid,bigint,jsonb,jsonb) EXECUTE",
+    "private.accounting_opening_standing(uuid,uuid,bigint,integer[]) EXECUTE",
+    "private.accounting_posted_terms(uuid,uuid,uuid,timestamp with time zone) EXECUTE",
+    "private.accounting_store_subjects(private.accounting_entries,jsonb) EXECUTE",
+    "private.accounting_subject_content(private.accounting_entry_subjects) EXECUTE",
+    "private.accounting_subject_roles() EXECUTE",
+    "private.accounting_subjects_digest(uuid,uuid) EXECUTE"
+  ]
+}

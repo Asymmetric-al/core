@@ -11,10 +11,6 @@ import type {
   EntryDetail,
   EntryKind,
 } from "@asym/api/admin/accounting/entries-answer";
-import {
-  ACTIVITY_REGIONS,
-  EXPENSE_FUNCTIONS,
-} from "@asym/api/admin/accounting/expense-answers";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -28,18 +24,17 @@ import {
   KIND_OPTIONS,
   PLACE_HELP,
   PRIVACY_NOTE,
-  PURPOSE_HELP,
-  PURPOSE_WORDS,
-  REGION_WORDS,
   RESTRICTION_WORDS,
   amountsOf,
   dayProblem,
   emptyLine,
   oneLine,
   referenceProblem,
+  takesNoRestrictedMoney,
 } from "./entries-words";
 import { EntryLines } from "./entry-lines";
-import { RestrictionField } from "./restriction-field";
+import { ExpenseFields, NO_EXPENSE, askedExpense } from "./expense-fields";
+import { RESTRICTION_BY_HAND, RestrictionField } from "./restriction-field";
 import { TextField } from "./text-field";
 
 import type { Choice } from "./choice-field";
@@ -89,17 +84,6 @@ const DESCRIPTIONS = {
     "The reversal has the same lines with debit and credit swapped. Both entries stay.",
 };
 
-const PURPOSES = EXPENSE_FUNCTIONS.map((value) => ({
-  value,
-  label: PURPOSE_WORDS[value].question,
-}));
-
-const PLACES = ACTIVITY_REGIONS.map((value) => ({
-  value,
-  label: REGION_WORDS[value].title,
-  note: REGION_WORDS[value].note,
-}));
-
 function useLineChoices(
   chart: AccountingChart,
   { rolesByHand, activityLocation }: AccountingEntries,
@@ -113,6 +97,7 @@ function useLineChoices(
 
   return {
     placeHelp: PLACE_HELP[activityLocation],
+    addedFees: chart.funds.find(({ holdsAddedFees }) => holdsAddedFees),
     isExpense: ({ accountId }: DraftLine) => {
       const role = roleOf(accountId);
 
@@ -152,6 +137,16 @@ const isRestricted = (
   donorRestriction === "with_donor_restrictions" &&
   choices.restrictionsOf(accountId).length > 0;
 
+const refusesRestriction = (line: DraftLine, choices: LineChoices) =>
+  choices.addedFees !== undefined &&
+  line.fundId === choices.addedFees.fundId &&
+  isRestricted(line, choices);
+
+const asksWhichRestriction = (line: DraftLine, choices: LineChoices) =>
+  line.fundId !== "" &&
+  isRestricted(line, choices) &&
+  !refusesRestriction(line, choices);
+
 const lineIds = (id: string, { key }: DraftLine) => ({
   account: `${id}-${key}-account`,
   fund: `${id}-${key}-fund`,
@@ -176,13 +171,9 @@ function askedLine(line: DraftLine, choices: LineChoices): AskedLine | null {
 
   const isExpense = choices.isExpense(line);
 
-  const expenseFunction = isExpense
-    ? (EXPENSE_FUNCTIONS.find((one) => one === line.expenseFunction) ?? null)
-    : null;
-
-  const activityRegion = isExpense
-    ? (ACTIVITY_REGIONS.find((one) => one === line.activityRegion) ?? null)
-    : null;
+  const { expenseFunction, activityRegion } = askedExpense(
+    isExpense ? line : NO_EXPENSE,
+  );
 
   if (
     !amounts ||
@@ -229,13 +220,18 @@ function lineProblems(
         "Say whether donors restricted it.",
       ),
     },
+    {
+      id: ids.restriction,
+      message: needs(
+        refusesRestriction(line, choices),
+        takesNoRestrictedMoney(choices.addedFees?.name ?? ""),
+      ),
+    },
     { id: ids.fund, message: needs(!line.fundId, "Choose a fund.") },
     {
       id: ids.whichRestriction,
       message: needs(
-        line.fundId !== "" &&
-          isRestricted(line, choices) &&
-          !line.restrictionKey,
+        asksWhichRestriction(line, choices) && !line.restrictionKey,
         ENTRY_REFUSED.restriction_not_named,
       ),
     },
@@ -372,7 +368,7 @@ function LineFields({
             />
           </div>
         ) : null}
-        {line.fundId && isRestricted(line, choices) ? (
+        {asksWhichRestriction(line, choices) ? (
           <div className="sm:col-span-2">
             <RestrictionField
               id={ids.whichRestriction}
@@ -380,6 +376,7 @@ function LineFields({
               fundId={line.fundId}
               value={line.restrictionKey}
               takesOut={line.debit.trim() !== ""}
+              description={RESTRICTION_BY_HAND}
               onChange={(restrictionKey, restricted) =>
                 onChange({ ...line, restrictionKey, onlyTakesOut: !restricted })
               }
@@ -388,34 +385,13 @@ function LineFields({
           </div>
         ) : null}
         {choices.isExpense(line) ? (
-          <>
-            <ChoiceField
-              id={ids.purpose}
-              label="What was it for?"
-              placeholder="Choose an answer"
-              choices={PURPOSES}
-              value={line.expenseFunction}
-              onChange={(expenseFunction) =>
-                onChange({ ...line, expenseFunction })
-              }
-              problem={problemOf(ids.purpose)}
-              description={PURPOSE_HELP}
-              required
-            />
-            <ChoiceField
-              id={ids.place}
-              label="Where was the activity?"
-              placeholder="Choose a place"
-              choices={PLACES}
-              value={line.activityRegion}
-              onChange={(activityRegion) =>
-                onChange({ ...line, activityRegion })
-              }
-              problem={problemOf(ids.place)}
-              description={choices.placeHelp}
-              required
-            />
-          </>
+          <ExpenseFields
+            id={`${id}-${line.key}`}
+            draft={line}
+            placeHelp={choices.placeHelp}
+            problemOf={problemOf}
+            onChange={(answers) => onChange({ ...line, ...answers })}
+          />
         ) : null}
         <TextField
           id={ids.debit}

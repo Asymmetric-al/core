@@ -552,6 +552,30 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     });
   });
 
+  it("AL-3702: POST close says that the fund pays the processing fees, whatever its name is", async () => {
+    const message =
+      "Schema relation pays your processing fees. Choose another fund for them first.";
+
+    const { transport } = makeRpcClient({
+      data: null,
+      error: { code: "23514", message, hint: "fund_pays_processing_fees" },
+    });
+
+    const res = await closeFund(
+      fundRequest({
+        transport,
+        request: jsonRequest("POST", { reason: "The program ended" }),
+      }),
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: message,
+      reason: "fund_pays_processing_fees",
+    });
+  });
+
   it("AL-696: GET fails when it cannot tell which codes are fixed", async () => {
     const { transport } = makeRpcClient(
       { data: [], error: null },

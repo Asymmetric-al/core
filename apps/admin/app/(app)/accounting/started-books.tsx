@@ -20,6 +20,7 @@ import { ProcessorMoney } from "./processor-money";
 import { RefundReleases } from "./refund-releases";
 import { Releases } from "./releases";
 import { Restrictions } from "./restrictions";
+import { MoneyToDecide } from "./settle-money";
 import { ChartStatus, useChart } from "./use-chart";
 
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
@@ -45,7 +46,13 @@ function StillToDecide({ policy }: Pick<AccountingChart, "policy">) {
   );
 }
 
-export function StartedBooks({ canManage }: { canManage: boolean }) {
+export function StartedBooks({
+  canManage,
+  canDecide,
+}: {
+  canManage: boolean;
+  canDecide: boolean;
+}) {
   const reading = useChart();
   const { chart } = reading;
 
@@ -56,16 +63,18 @@ export function StartedBooks({ canManage }: { canManage: boolean }) {
         <>
           <StillToDecide policy={chart.policy} />
           <Releases legalEntityId={chart.legalEntityId} />
-          <RefundReleases legalEntityId={chart.legalEntityId} />
+          <RefundReleases legalEntityId={chart.legalEntityId}>
+            <MoneyToDecide chart={chart} canManage={canManage} />
+          </RefundReleases>
           <CostReleases legalEntityId={chart.legalEntityId} />
           <PayoutReleases
             legalEntityId={chart.legalEntityId}
-            funds={[chart.funds, chart.feeCoverFund ?? []].flat()}
+            funds={chart.funds}
             canManage={canManage}
           />
           <ProcessorMoney legalEntityId={chart.legalEntityId} />
           <Periods canManage={canManage} />
-          <Entries chart={chart} canManage={canManage} />
+          <Entries chart={chart} canManage={canManage} canDecide={canDecide} />
           <Restrictions chart={chart} canManage={canManage} />
           <Accounts chart={chart} canManage={canManage} />
           <BooksFunds funds={chart.funds} />

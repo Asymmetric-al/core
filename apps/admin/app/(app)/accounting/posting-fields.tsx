@@ -49,11 +49,13 @@ export function PostingFields({
   posting,
   onChange,
   problemOf,
+  referenceHelp,
 }: {
   id: string;
   posting: PostingDraft;
   onChange: (posting: PostingDraft) => void;
   problemOf: (id: string) => string | undefined;
+  referenceHelp?: string;
 }) {
   return (
     <>
@@ -73,7 +75,8 @@ export function PostingFields({
         <div className="min-w-0 flex-1 basis-56">
           <TextField
             id={`${id}-reference`}
-            label="Reference (optional)"
+            label={referenceHelp ? "Reference" : "Reference (optional)"}
+            description={referenceHelp}
             value={posting.reference}
             onChange={(reference) => onChange({ ...posting, reference })}
             problem={problemOf(`${id}-reference`)}

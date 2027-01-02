@@ -16,13 +16,24 @@ import {
   TERMS_OWNER,
 } from "../issue-1041/accounting-effects-harness";
 import { addMissionary } from "../issue-1055/fund-mapping-harness";
-import { dayIn, giftOn, withoutTheRight } from "../issue-1091/refunds-harness";
+import {
+  dayIn,
+  giftOn,
+  refundBooks,
+  withoutTheRight,
+} from "../issue-1091/refunds-harness";
 import {
   chargeOn,
+  confirmFeeRule,
+  feeRule,
   providerFeeOn,
   releaseCosts,
 } from "../issue-1099/fees-harness";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+} from "../issue-2681/wp8a-rest2a-harness";
 import { LINES } from "./accounting-entries-harness";
 import { month } from "./accounting-periods-harness";
 import { filesFrom, undoing } from "./books-files";
@@ -43,6 +54,7 @@ import {
   bookedMovements,
   booksOpenedWith,
   chargeOf,
+  fundsOf,
   linkedChecking,
   onItsWay,
   onePayout,
@@ -606,19 +618,44 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       expect(paid.amount).toBe(9700);
     });
 
-    it("goes back and forward while the books are kept", async () => {
+    it("keeps the settlement evidence when books already hold a gift", async () => {
       const books = await payoutBooks(db);
-      const { org } = books;
       await onePayout(db, books);
+      await bookedMovements(db, books.org);
+      const before = await moneyOf(db, books.org);
+
+      const settlement = filesFrom(
+        "20270357367008_al3702_settle_processor_money.sql",
+      );
+
+      await expect(
+        attempt(db, undoing(settlement).map(sqlOf).join("\n")),
+      ).resolves.toMatchObject({
+        ok: false,
+        code: "23514",
+        message: "the books hold gifts or entries; repair forward instead",
+      });
+      await expect(moneyOf(db, books.org)).resolves.toStrictEqual(before);
+    });
+
+    it("goes back and forward while the books are kept", async () => {
+      const later = filesFrom(PROCESSOR_MONEY_MIGRATION).slice(1);
+      await db.query([...undoing(later).map(sqlOf), TERMS_OWNER].join("\n"));
+      const org = await refundBooks(db);
+      await expect(
+        confirmFeeRule(db, org, feeRule(org), {
+          processor_fee_fund: "general_fund",
+        }),
+      ).resolves.toMatchObject({ outcome: "applied" });
+      await onePayout(db, await fundsOf(db, org));
       await bookedMovements(db, org);
-      const stack = filesFrom(PROCESSOR_MONEY_MIGRATION);
       const now = await ledgerDefinitions(db);
       const before = await moneyOf(db, org);
-      await db.query(undoing(stack).map(sqlOf).join("\n"));
+      await db.query(sqlOf(`rollback_${PROCESSOR_MONEY_MIGRATION}`));
       expect(JSON.stringify(await ledgerDefinitions(db))).not.toMatch(
         /processor_money|payout_in_books/u,
       );
-      await db.query([...stack.map(sqlOf), TERMS_OWNER].join("\n"));
+      await db.query(sqlOf(PROCESSOR_MONEY_MIGRATION));
       await expect(ledgerDefinitions(db)).resolves.toStrictEqual(now);
       await expect(moneyOf(db, org)).resolves.toStrictEqual(before);
     });

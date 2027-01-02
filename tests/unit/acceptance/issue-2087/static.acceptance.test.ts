@@ -111,6 +111,7 @@ describe("#2087 S1 the module", () => {
       `${DOMAIN}fixture.ts`,
       "packages/lib/import/text/reader.ts",
       "packages/lib/xlsx/zip.ts",
+      "packages/api/src/shared/stored-zip.ts",
     ]) {
       expect(otherReaders(withLine(file, line))).toEqual([
         expect.stringContaining(`${file}: imports`),

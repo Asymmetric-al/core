@@ -786,6 +786,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/login",
       `/${DEMO}`,
       `/${DEMO}/accounting`,
+      `/${DEMO}/accounting/reports/auditor`,
       "/api/admin/accounting",
       "/api/admin/accounting/policy",
       "/api/admin/accounting/books",
@@ -1365,6 +1366,34 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       name: "How your books record gifts",
     });
 
+    const fees = rules.getByRole("combobox", {
+      name: "Which fund pays what your payment processor charges?",
+    });
+
+    await expect(fees).toHaveAccessibleDescription(
+      /Gifts stay whole in their own funds/,
+    );
+    await fees.press("Enter");
+    await expect(
+      page.getByRole("option", { name: "Not decided yet" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(fees).toBeFocused();
+    await expect(
+      rules.getByRole("radiogroup", { name: /processing fees/i }),
+    ).toHaveCount(0);
+
+    const borrowing = rules.getByRole("radiogroup", {
+      name: "May one fund borrow from another?",
+    });
+
+    const requireApproval = borrowing.getByRole("radio", {
+      name: "Yes, when somebody authorizes each loan",
+    });
+
+    await requireApproval.press("Space");
+    await expect(requireApproval).toBeChecked();
+    await expect(requireApproval).toBeFocused();
     await rules
       .getByRole("radiogroup", { name: /unexplained difference/ })
       .getByRole("radio", { name: "Yes, up to an amount" })
@@ -1376,6 +1405,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     ).toBeFocused();
     await page.keyboard.type("25.00");
     await expect(rules.getByText("Yes, up to $25.00")).toBeVisible();
+    await expect(requireApproval).toBeChecked();
     await expectAccessible(page);
     await capture(page, "books-prepared");
 
@@ -2134,6 +2164,35 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await page.goto(`/${DEMO}/accounting`);
     await expect(page.getByText("No access to Accounting")).toBeVisible();
     await expect(page.getByText("Ready for Accounting")).toHaveCount(0);
+    await page.goto(`/${DEMO}/accounting/reports/auditor`);
+    await expect(page.getByText("No access to Accounting")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Before you send it" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /Download the file/ }),
+    ).toHaveCount(0);
+  });
+
+  test("finance staff can read the auditor page on a narrow screen and return to Accounting by keyboard", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting/reports/auditor`);
+    await expect(
+      page.getByRole("heading", { name: "Before you send it" }),
+    ).toBeVisible();
+    await expect(page.getByText("Asym doesn’t keep these books")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Download the file/ }),
+    ).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+    await expectAccessible(page);
+    await page.getByRole("link", { name: "Back to Accounting" }).press("Enter");
+    await expect(
+      page.getByRole("list", { name: "Accounting records" }),
+    ).toBeVisible();
   });
 });
 

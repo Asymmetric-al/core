@@ -10,6 +10,12 @@ import type {
 } from "@asym/api/admin/accounting/releases-answer";
 
 import { inDollars } from "./amounts";
+import {
+  BOOKED_TITLES,
+  bookedAlready,
+  isBookedAlready,
+  takeBackFirst,
+} from "./booked-words";
 
 export function inMoney(amount: number, currency: string) {
   if (currency === "usd") {
@@ -47,10 +53,12 @@ export interface LeftOutWords {
   who: string;
 }
 
+const BOOKED_FIRST = takeBackFirst("the gift");
+
 export const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   gift_recorded_outside_asym: {
     title: "Recorded outside Asym first",
-    who: NEVER,
+    who: "No release takes these. In books that Asym keeps, a person records them under “Entries”, with “Record gifts from another system”.",
   },
   test_payment: { title: "Test payments", who: NEVER },
   gift_void: { title: "Voided gifts", who: LATER },
@@ -119,6 +127,9 @@ export const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
     title: "No open fund chosen for the missionary",
     who: "Your team settles this under “Funds for your missionaries”.",
   },
+  booked_by_hand: { title: BOOKED_TITLES.booked_by_hand, who: BOOKED_FIRST },
+  booked_by_core: { title: BOOKED_TITLES.booked_by_core, who: LATER },
+  more_than_moved: { title: BOOKED_TITLES.more_than_moved, who: LATER },
 };
 
 export const HELD: LeftOutWords = {
@@ -131,13 +142,27 @@ export interface LeftOutGroup extends LeftOutWords {
   gifts: ReviewedGift[];
 }
 
-export function leftOutGroups(gifts: readonly ReviewedGift[]) {
+function whyLeft(
+  { reason, inTheWay }: Pick<ReviewedGift, "reason" | "inTheWay">,
+  dayName: (day: string) => string,
+) {
+  if (isBookedAlready(reason)) {
+    return bookedAlready(reason, inTheWay, { dayName, takeBack: BOOKED_FIRST });
+  }
+
+  return reason === null ? HELD : LEFT_OUT[reason];
+}
+
+export function leftOutGroups(
+  gifts: readonly ReviewedGift[],
+  dayName: (day: string) => string,
+) {
   const groups = new Map<string, LeftOutGroup>();
 
   for (const gift of gifts) {
     if (gift.state !== "in" && gift.state !== "released") {
-      const key = gift.reason ?? gift.state;
-      const words = gift.reason ? LEFT_OUT[gift.reason] : HELD;
+      const words = whyLeft(gift, dayName);
+      const key = `${gift.reason ?? gift.state}-${words.title}`;
       const group = groups.get(key) ?? { key, ...words, gifts: [] };
       group.gifts.push(gift);
       groups.set(key, group);
@@ -187,6 +212,10 @@ const ROLE_WORDS: Record<ReleaseRole, string> = {
   dispute_fee: "fees for disputes",
   payout_in_transit: "payouts on their way to your bank",
   bank: "your bank account",
+  expense: "costs",
+  other_asset: "what others owe you",
+  other_income: "other income",
+  other_liability: "what you owe others",
 };
 
 export const heldInWords = (
@@ -207,6 +236,31 @@ const ROLE_LINES: Partial<Record<ReleaseRole, string>> = {
   agent_gift_liability: "Gifts you hold for someone else, never income",
   refund: "Refunds, shown under contribution income",
   dispute: "Lost disputes, shown under contribution income",
+};
+
+const SETTLED_LINES: Partial<
+  Record<ReleaseRole, Record<RecordedLine["side"], string>>
+> = {
+  expense: {
+    debit: "A cost of your organization",
+    credit: "Less cost of your organization",
+  },
+  other_asset: {
+    debit: "Owed to your organization",
+    credit: "No longer owed to your organization",
+  },
+  other_income: {
+    debit: "Less other income",
+    credit: "Other income, not a gift",
+  },
+  other_liability: {
+    debit: "No longer owed by your organization",
+    credit: "Owed by your organization",
+  },
+  bank: {
+    debit: "More in your bank account",
+    credit: "Less in your bank account",
+  },
 };
 
 function giftsLine({
@@ -252,6 +306,7 @@ export function lineInWords(line: RecordedLine) {
   }
 
   return (
+    SETTLED_LINES[accountRole]?.[side] ??
     (side === "debit" ? LOWERED[accountRole] : undefined) ??
     ROLE_LINES[accountRole] ??
     giftsLine(line)

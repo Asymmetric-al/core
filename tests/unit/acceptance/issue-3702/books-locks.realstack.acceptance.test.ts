@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+
+import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -25,11 +28,13 @@ import { readRow, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asCaller,
   blockedBy,
   pidOf,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import {
+  LAST,
   entryBooks,
   entryOf,
   posting,
@@ -39,7 +44,7 @@ import {
 import { month, tenantAdmin } from "./accounting-periods-harness";
 import { NO_WORDS_TO_A_FUND, decided } from "./missionary-gifts-harness";
 import { setTaxTimeZone } from "./native-books-harness";
-import { APPLIED, disputesKit } from "./openings-disputes-harness";
+import { disputesKit } from "./openings-disputes-harness";
 import {
   BANK,
   NET_ASSETS,
@@ -193,14 +198,90 @@ describe.skipIf(!ADMIN_URL)(
       ];
     }
 
+    async function anImport(): Promise<Prepared> {
+      const books = await entryBooks(db);
+      const { org } = books;
+      const funds = await twoFunds(org);
+
+      const j = (ref: string, fund: string, row: number) => ({
+        reference: ref,
+        date: LAST,
+        reverse: false,
+        reason: "",
+        lines: [
+          {
+            row,
+            account: "cost",
+            fund,
+            cents: CENTS,
+            purpose: "P",
+            region: "united_states",
+          },
+          {
+            row: row + 1,
+            account: "cash",
+            fund,
+            cents: -CENTS,
+            purpose: "",
+            region: "",
+          },
+        ],
+      });
+
+      const file = {
+        size: 120,
+        sha256: "a".repeat(64),
+        version: 0,
+        mapping: {
+          columns: { date: "Date" },
+          accounts: { cost: books.expense.id, cash: books.bank.id },
+          funds: { H: funds.high, L: funds.low },
+          functions: { P: "program" },
+        },
+        journals: [j("one", "H", 2), j("two", "L", 4)],
+      };
+
+      const ask = async (session: Client, request: JsonObject) => {
+        const answer = await asCaller(
+          session,
+          org.finance,
+          "SELECT public.import_accounting_journals($1,$2,$3,$4,$5) AS r",
+          [
+            org.tenant,
+            org.entity,
+            JSON.stringify({ source: "Gusto", file, ...request }),
+            randomUUID(),
+            randomUUID(),
+          ],
+        );
+
+        if (!answer.ok) {
+          throw new Error(JSON.stringify(answer));
+        }
+
+        return readRow(answer.rows[0]?.r);
+      };
+
+      const { preview } = await ask(db, { action: "preview" });
+      const admin = await tenantAdmin(db, org);
+
+      return [
+        { tenant: org.tenant, admin },
+        funds,
+        async (session) =>
+          await ask(session, { action: "post", preview: readText(preview) }),
+      ];
+    }
+
     it.each([
-      ["an opening", anOpening, CENTS],
-      ["a release of two gifts", aRelease, CENTS],
-      ["a release of two refunds", aReleaseOfRefunds, 2 * CENTS],
-      ["an entry by hand", anEntryByHand, CENTS],
+      ["an opening", anOpening, "applied", CENTS],
+      ["a release of two gifts", aRelease, "applied", CENTS],
+      ["a release of two refunds", aReleaseOfRefunds, "applied", 2 * CENTS],
+      ["an entry by hand, looked at before", anEntryByHand, "stale", 0],
+      ["an import of two journals, looked at before", anImport, "refused", 0],
     ])(
-      "never meets %s in a circle: both wait their turn, and both are done",
-      async (_, prepared, debited) => {
+      "never meets %s in a circle: both wait their turn, and it is %s",
+      async (_, prepared, outcome, debited) => {
         const session = () => new Client({ connectionString: copy.url });
         const [holder, giving, books] = [session(), session(), session()];
 
@@ -251,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await expect(
             Promise.all([closing(), writing(), lettingGo()]),
-          ).resolves.toMatchObject([{ ok: true }, APPLIED, undefined]);
+          ).resolves.toMatchObject([{ ok: true }, { outcome }, undefined]);
 
           const { rows } = await db.query(
             `SELECT l.fund_id, sum(l.debit_amount)::int AS cents
@@ -266,10 +347,11 @@ describe.skipIf(!ADMIN_URL)(
               readText(readRow(row).fund_id),
               readRow(row).cents,
             ]),
-          ).toEqual([
-            [low, debited],
-            [high, debited],
-          ]);
+          ).toEqual(
+            [low, high].flatMap((fund) =>
+              debited > 0 ? [[fund, debited]] : [],
+            ),
+          );
         } finally {
           await db.query("ROLLBACK");
           await Promise.all([holder.end(), giving.end(), books.end()]);

@@ -187,6 +187,7 @@ describe.skipIf(!ADMIN_URL)(
             "bookedBefore",
             "state",
             "reason",
+            "inTheWay",
             "happenedOn",
             "recordedOn",
             "accountingDate",

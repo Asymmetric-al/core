@@ -92,6 +92,7 @@ describe("releases from when only gifts could be released", () => {
     };
 
     expect(release.gifts).toMatchObject([{ entryId: "entry", amount: 1000 }]);
+    expect(release.money).toEqual([]);
     expect(
       releaseDetailAnswerSchema.parse({ state: "found", release: earlier }),
     ).toEqual({ state: "found", release });
@@ -103,6 +104,50 @@ describe("releases from when only gifts could be released", () => {
     ).toBe(false);
     expect(
       releaseDetailRow.safeParse({ ...detail, refund_totals: null }).success,
+    ).toBe(false);
+    expect(
+      releaseDetailRow.safeParse({ ...detail, mapping_version: null }).success,
+    ).toBe(false);
+    expect(
+      releaseDetailAnswerSchema.safeParse({
+        state: "found",
+        release: { ...earlier, mappingVersion: null },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts pre-settlement releases without money lines only for earlier kinds", () => {
+    const before = {
+      ...detail,
+      holds: "gifts",
+      refund_totals: null,
+      cost_totals: null,
+      payout_totals: null,
+      refunds: [],
+      costs: [],
+      payouts: [],
+      shortfalls: [],
+    };
+
+    const release = releaseDetailRow.parse(before);
+    const { money, ...previous } = release;
+
+    expect(money).toEqual([]);
+    expect(
+      releaseDetailAnswerSchema.parse({ state: "found", release: previous }),
+    ).toEqual({ state: "found", release });
+    expect(
+      releaseDetailRow.safeParse({
+        ...before,
+        holds: "money",
+        mapping_version: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      releaseDetailAnswerSchema.safeParse({
+        state: "found",
+        release: { ...previous, holds: "money", mappingVersion: null },
+      }).success,
     ).toBe(false);
   });
 });

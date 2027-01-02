@@ -5,6 +5,7 @@ import {
   formatMoney,
   isSupportedCurrency,
   minorUnitExponent,
+  minorUnitsToDecimal,
   parseMoneyToMinorUnits,
 } from "@asym/api/money";
 
@@ -27,6 +28,7 @@ describe("Phase 2 canonical currency amounts", () => {
     (code, exponent, major, minor, display) => {
       expect(minorUnitExponent(code)).toBe(exponent);
       expect(parseMoneyToMinorUnits(major, code)).toBe(minor);
+      expect(minorUnitsToDecimal(minor, code)).toBe(major);
       expect(formatMoney(minor, code, "en-US")).toBe(display);
     },
   );
@@ -90,6 +92,20 @@ describe("Phase 2 canonical currency amounts", () => {
       );
     },
   );
+
+  it("exports signed amounts exactly without rounding or locale formatting", () => {
+    expect(minorUnitsToDecimal(-1, "BHD")).toBe("-0.001");
+    expect(minorUnitsToDecimal(-0, "USD")).toBe("0.00");
+    expect(minorUnitsToDecimal(Number.MAX_SAFE_INTEGER, "USD")).toBe(
+      "90071992547409.91",
+    );
+    expect(() => minorUnitsToDecimal(1.5, "USD")).toThrow(
+      "Money must use safe integer minor units.",
+    );
+    expect(() => minorUnitsToDecimal(1, "ZZZ")).toThrow(
+      "Unknown monetary currency: ZZZ",
+    );
+  });
 
   it("parses exact decimal units at the safe integer boundary", () => {
     expect(parseMoneyToMinorUnits("90071992547409.91", "USD")).toBe(

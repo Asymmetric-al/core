@@ -46,6 +46,7 @@ const fundKindSchema = z.enum([
 const fundSchema = z.object({
   id: z.string(),
   name: z.string(),
+  legal_entity_id: z.string().nullish(),
   fund_kind: fundKindSchema,
   public_visibility: visibilitySchema,
   restriction_class: restrictionClassSchema.nullable(),

@@ -41,6 +41,9 @@ const PAYOUT_RELEASES_SERVICE =
 const BY_HAND_SERVICE =
   "packages/api/src/admin/accounting/payouts-by-hand-service.ts";
 
+const AUDITOR_SERVICE =
+  "packages/api/src/admin/accounting/auditor-export-service.ts";
+
 const CLOSE_SERVICE = "packages/api/src/admin/accounting/close-service.ts";
 
 const DESTINATIONS_SERVICE =
@@ -68,8 +71,14 @@ const REFUNDS_SERVICE =
 const RESTRICTIONS_SERVICE =
   "packages/api/src/admin/accounting/restrictions-service.ts";
 
+const SETTLE_MONEY_SERVICE =
+  "packages/api/src/admin/accounting/settle-money-service.ts";
+
 const TRANSFERS_SERVICE =
   "packages/api/src/admin/accounting/fund-transfers-service.ts";
+
+const NAMED_SERVICE =
+  "packages/api/src/admin/accounting/named-entries-service.ts";
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -87,6 +96,7 @@ function filesNamingTheDatabase() {
 describe("AL-1041: one way in to Accounting", () => {
   it("names the accounting tables and commands in the services, schedules and agents' reads alone, besides the kinds of its files, the list of causes in the answer of the correction rules and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
+      AUDITOR_SERVICE,
       ...BANK_SERVICES,
       CHANGES_SERVICE,
       CLOSE_SERVICE,
@@ -94,6 +104,7 @@ describe("AL-1041: one way in to Accounting", () => {
       CORRECTIONS_SERVICE,
       COSTS_SERVICE,
       TRANSFERS_SERVICE,
+      NAMED_SERVICE,
       OPENING_SERVICE,
       DESTINATIONS_SERVICE,
       PAYOUT_RELEASES_SERVICE,
@@ -105,6 +116,7 @@ describe("AL-1041: one way in to Accounting", () => {
       REFUNDS_SERVICE,
       RESTRICTIONS_SERVICE,
       SERVICE,
+      SETTLE_MONEY_SERVICE,
       SETTLEMENT_SERVICE,
       AGENTS_READS,
       "packages/api/src/files/kinds.ts",
@@ -155,6 +167,7 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("read_accounting_entry"',
       '.rpc("preview_accounting_entry"',
       '.rpc("post_accounting_entry"',
+      '.rpc("import_accounting_journals"',
       '.rpc("read_accounting_connection"',
       '.rpc("begin_accounting_connection"',
       '.rpc("consume_accounting_connection"',
@@ -323,6 +336,30 @@ describe("AL-1041: one way in to Accounting", () => {
     ).toStrictEqual(['.rpc("preview_settled_payout"', '.rpc("settle_payout"']);
   });
 
+  it("lists, checks and posts money that no gift explains through three commands alone", () => {
+    const service = read(SETTLE_MONEY_SERVICE);
+
+    expect(service).not.toMatch(/private\.|\.from\(/u);
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_money_to_settle"',
+      '.rpc("preview_settled_money"',
+      '.rpc("settle_processor_money"',
+    ]);
+    expect(
+      read("packages/api/src/admin/accounting/settle-money.ts").match(
+        /capability: "[a-z._]+"/gu,
+      ),
+    ).toStrictEqual([
+      'capability: "accounting.view"',
+      'capability: "accounting.manage_setup"',
+      'capability: "accounting.manage_setup"',
+    ]);
+  });
+
   it("reads what a month needs and closes it through two commands alone", () => {
     const service = read(CLOSE_SERVICE);
 
@@ -371,7 +408,7 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
-  it("never touches a table of the books from transfers, only their two commands", () => {
+  it("never touches a table of the books from transfers and loans, only their four commands", () => {
     const service = read(TRANSFERS_SERVICE);
 
     expect(service).not.toMatch(/private\.|\.from\(/u);
@@ -380,8 +417,25 @@ describe("AL-1041: one way in to Accounting", () => {
         .match(/\.rpc\(\s*"[a-z_]+"/gu)
         ?.map((call) => call.replace(/\s+/u, "")),
     ).toStrictEqual([
+      '.rpc("read_fund_loans"',
+      '.rpc("record_opening_fund_loan"',
       '.rpc("preview_fund_transfer"',
       '.rpc("post_fund_transfer"',
+    ]);
+  });
+
+  it("never touches a table of the books from the entries that name a gift, only their three commands", () => {
+    const service = read(NAMED_SERVICE);
+
+    expect(service).not.toMatch(/private\.|\.from\(/u);
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_named_entry_choices"',
+      '.rpc("preview_named_entry"',
+      '.rpc("post_named_entry"',
     ]);
   });
 
@@ -477,6 +531,8 @@ describe("AL-1041: one way in to Accounting", () => {
       ["terms/placed", "GET, POST", "placed-gifts"],
       ["releases/refunds", "POST", "refund-releases"],
       ["releases/refunds/review", "REVIEW as POST", "refund-releases"],
+      ["settle-money", "GET, POST", "settle-money"],
+      ["settle-money/preview", "PREVIEW as POST", "settle-money"],
       ["releases/release", "GET", "release"],
       ["releases/review", "GET", "release-review"],
     ]) {
@@ -572,6 +628,7 @@ describe("AL-1041: one way in to Accounting", () => {
 
     for (const [route, exported] of [
       ["entries", "GET, POST"],
+      ["entries/import", "IMPORT as POST"],
       ["entries/preview", "PREVIEW as POST"],
       ["entries/[entryId]", "ENTRY as GET"],
     ]) {
@@ -597,13 +654,24 @@ describe("AL-1041: one way in to Accounting", () => {
     }
 
     for (const [route, exported] of [
-      ["fund-transfers", "POST"],
+      ["fund-transfers", "GET, POST, PUT"],
       ["fund-transfers/preview", "PREVIEW as POST"],
     ]) {
       expect(
         read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
       ).toBe(
         `export { ${exported} } from "@asym/api/admin/accounting/fund-transfers";`,
+      );
+    }
+
+    for (const [route, exported] of [
+      ["named-entries", "GET, POST"],
+      ["named-entries/preview", "PREVIEW as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(
+        `export { ${exported} } from "@asym/api/admin/accounting/named-entries";`,
       );
     }
 
@@ -639,7 +707,20 @@ describe("AL-1041: one way in to Accounting", () => {
       ).trim(),
     ).toBe('export { GET } from "@asym/api/admin/accounting/book-changes";');
 
+    expect(
+      read(
+        "apps/admin/app/api/admin/accounting/auditor-export/route.ts",
+      ).trim(),
+    ).toBe('export { GET } from "@asym/api/admin/accounting/auditor-export";');
+
     for (const file of [
+      "auditor-export-answer.ts",
+      "auditor-export-checks.ts",
+      "auditor-export-csv.ts",
+      "auditor-export-files.ts",
+      "auditor-export-policy.ts",
+      "auditor-export-rows.ts",
+      "auditor-export.ts",
       "bank.ts",
       "bank-reading.ts",
       "bank-answer.ts",
@@ -649,6 +730,8 @@ describe("AL-1041: one way in to Accounting", () => {
       "entries.ts",
       "entries-rows.ts",
       "expense-answers.ts",
+      "journal-answer.ts",
+      "file-values.ts",
       "index.ts",
       "policy.ts",
       "policy-responses.ts",
@@ -718,6 +801,10 @@ describe("AL-1041: one way in to Accounting", () => {
       "restrictions.ts",
       "restrictions-answer.ts",
       "restrictions-rows.ts",
+      "settle-money-answer.ts",
+      "settle-money-facts.ts",
+      "settle-money-rows.ts",
+      "settle-money.ts",
       "terms.ts",
       "responses.ts",
     ]) {
@@ -726,7 +813,13 @@ describe("AL-1041: one way in to Accounting", () => {
       );
     }
 
-    for (const file of ["credential-seal.ts", "quickbooks.ts", "xero.ts"]) {
+    for (const file of [
+      "auditor-export-book.ts",
+      "auditor-export-manifest.ts",
+      "credential-seal.ts",
+      "quickbooks.ts",
+      "xero.ts",
+    ]) {
       expect(read(`packages/api/src/admin/accounting/${file}`)).not.toMatch(
         /\.rpc\(|(?<!\bBuffer)\.from\(|supabase/u,
       );
@@ -734,215 +827,15 @@ describe("AL-1041: one way in to Accounting", () => {
   });
 
   it("gives the page the answer shapes only, never the service", () => {
-    const page = [
-      "accounting-api.ts",
-      "accounts.tsx",
-      "amounts.ts",
-      "bank-api.ts",
-      "bank-forms.tsx",
-      "bank-import-columns.tsx",
-      "bank-import-look.tsx",
-      "bank-import.tsx",
-      "bank-reading-words.ts",
-      "bank-rows.tsx",
-      "bank-statements.tsx",
-      "bank-words.ts",
-      "bank.tsx",
-      "book-changes-words.ts",
-      "book-check-api.ts",
-      "book-check-findings.tsx",
-      "book-check-result.tsx",
-      "book-check-words.ts",
-      "book-check.tsx",
-      "books-form.tsx",
-      "books-funds.tsx",
-      "books-preparation.tsx",
-      "books-words.ts",
-      "books.tsx",
-      "change-fields.tsx",
-      "change-form.tsx",
-      "change-of-books.tsx",
-      "changed-notice.tsx",
-      "chart-fields.tsx",
-      "chart-list.tsx",
-      "chart-words.ts",
-      "choice-field.tsx",
-      "close-payout-words.ts",
-      "close-words.ts",
-      "close.tsx",
-      "connection-api.ts",
-      "connection-review.tsx",
-      "connection-words.ts",
-      "connection.tsx",
-      "correction-rules-form.tsx",
-      "correction-rules-preview.tsx",
-      "correction-rules-words.ts",
-      "correction-rules.tsx",
-      "designations.tsx",
-      "donor-terms-api.ts",
-      "donor-terms-form.tsx",
-      "donor-terms-item.tsx",
-      "donor-terms-words.ts",
-      "donor-terms.tsx",
-      "doorway-states.tsx",
-      "entries-words.ts",
-      "entries.tsx",
-      "entry-form.tsx",
-      "entry-lines.tsx",
-      "entry-page.tsx",
-      "entry-writer.tsx",
-      "evidence-picker.tsx",
-      "evidence-releases.tsx",
-      "evidence-words.ts",
-      "fund-mapping-api.ts",
-      "fund-mapping-list.tsx",
-      "fund-mapping-review.tsx",
-      "fund-mapping-words.ts",
-      "fund-mapping.tsx",
-      "gift-rules-form.tsx",
-      "gift-rules-words.ts",
-      "gift-rules.tsx",
-      "moment.tsx",
-      "month-decision.tsx",
-      "month-select.tsx",
-      "native-fields.tsx",
-      "native-words.ts",
-      "opening-answers.tsx",
-      "opening-api.ts",
-      "opening-between.tsx",
-      "opening-file.ts",
-      "opening-files.tsx",
-      "opening-import.tsx",
-      "opening-line-form.tsx",
-      "opening-lines.tsx",
-      "opening-look.tsx",
-      "opening-merge.ts",
-      "opening-missing.tsx",
-      "opening-processor.tsx",
-      "open-badge.tsx",
-      "opening-words.ts",
-      "opening.tsx",
-      "page-client.tsx",
-      "page.tsx",
-      "payout-destinations-api.ts",
-      "payout-destinations.tsx",
-      "payout-release-words.ts",
-      "payout-releases.tsx",
-      "payout-review.tsx",
-      "payouts-by-hand-api.ts",
-      "payouts-by-hand-words.ts",
-      "payouts-by-hand.tsx",
-      "placed-gifts-api.ts",
-      "placed-gifts-item.tsx",
-      "placed-gifts-words.ts",
-      "placed-gifts.tsx",
-      "processor-money-api.ts",
-      "processor-money-words.ts",
-      "processor-money.tsx",
-      "periods-words.ts",
-      "periods.tsx",
-      "posting-steps.tsx",
-      "reading-failed.tsx",
-      "posting-fields.tsx",
-      "reconciliation/chosen.tsx",
-      "reconciliation/accept-evidence.tsx",
-      "reconciliation/enter-row.tsx",
-      "reconciliation/evidence.tsx",
-      "reconciliation/figures.tsx",
-      "reconciliation/finish.tsx",
-      "reconciliation/held.tsx",
-      "reconciliation/list-filters.tsx",
-      "reconciliation/matches.tsx",
-      "reconciliation/matching.tsx",
-      "reconciliation/overview.tsx",
-      "reconciliation/page-client.tsx",
-      "reconciliation/page.tsx",
-      "reconciliation/pages.tsx",
-      "reconciliation/proposals.tsx",
-      "reconciliation/reconciliation-address.ts",
-      "reconciliation/reconciliation-api.ts",
-      "reconciliation/reconciliation-words.ts",
-      "reconciliation/side-items.tsx",
-      "reconciliation/side-list.tsx",
-      "reconciliation/statement-form.tsx",
-      "reconciliation/unanswered.tsx",
-      "reconciliation/use-evidence.tsx",
-      "reconciliation/use-reconciliation.tsx",
-      "reconciliation/work.tsx",
-      "cost-releases.tsx",
-      "cost-review.tsx",
-      "cost-rule-fields.tsx",
-      "cost-rule-words.ts",
-      "cost-words.ts",
-      "refund-releases.tsx",
-      "refund-review.tsx",
-      "refund-words.ts",
-      "release-lines.tsx",
-      "release-list.tsx",
-      "release-review.tsx",
-      "release-words.ts",
-      "release-writer.tsx",
-      "releases-api.ts",
-      "releases.tsx",
-      "reports/activities.tsx",
-      "reports/figure-lines.tsx",
-      "reports/financial-position.tsx",
-      "reports/page-client.tsx",
-      "reports/page.tsx",
-      "reports/report-address.ts",
-      "reports/report-choices.tsx",
-      "reports/report-state.tsx",
-      "reports/report-table.tsx",
-      "reports/report-words.ts",
-      "reports/reports-api.ts",
-      "reports/trial-balance.tsx",
-      "reports/use-reports.ts",
-      "restriction-field.tsx",
-      "restriction-item.tsx",
-      "restriction-review.tsx",
-      "restrictions-api.ts",
-      "restrictions-words.ts",
-      "restrictions.tsx",
-      "review-steps.tsx",
-      "rule-list.tsx",
-      "settlements/page-client.tsx",
-      "settlements/page.tsx",
-      "settlements/payout-address.ts",
-      "sets-of-books.tsx",
-      "settlements/payout-amount.tsx",
-      "settlements/payout-detail.tsx",
-      "settlements/payout-list.tsx",
-      "settlements/payout-parts.tsx",
-      "settlements/payout-transactions.tsx",
-      "settlements/payout-words.ts",
-      "settlements/payouts-api.ts",
-      "settlements/use-payouts.ts",
-      "started-books.tsx",
-      "text-field.tsx",
-      "transfer-writer.tsx",
-      "transfers-api.ts",
-      "use-bank.ts",
-      "use-book-check.ts",
-      "use-change.tsx",
-      "use-chart-change.tsx",
-      "use-chart.tsx",
-      "use-close.tsx",
-      "use-connection.ts",
-      "use-donor-terms.ts",
-      "use-entries.tsx",
-      "use-fund-mapping.ts",
-      "use-payout-destinations.ts",
-      "use-placed-gifts.ts",
-      "use-periods.tsx",
-      "use-releases.ts",
-      "use-restrictions.ts",
-    ]
-      .map((file) => read(`apps/admin/app/(app)/accounting/${file}`))
+    const page = appSources()
+      .filter((file) => file.startsWith("apps/admin/app/(app)/accounting/"))
+      .map(read)
       .join("\n");
 
     expect(new Set(page.match(/@asym\/api\/[a-z/-]+/gu))).toStrictEqual(
       new Set([
         "@asym/api/admin/accounting/answer",
+        "@asym/api/admin/accounting/auditor-export-answer",
         "@asym/api/admin/accounting/bank-answer",
         "@asym/api/admin/accounting/book-changes-answer",
         "@asym/api/admin/accounting/book-check-answer",
@@ -954,6 +847,10 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/entries-answer",
         "@asym/api/admin/accounting/expense-answers",
         "@asym/api/admin/accounting/evidence-review-answer",
+        "@asym/api/admin/accounting/file-values",
+        "@asym/api/admin/accounting/journal-answer",
+        "@asym/api/admin/accounting/named-entries-answer",
+        "@asym/api/admin/accounting/named-facts",
         "@asym/api/admin/accounting/payout-destinations-answer",
         "@asym/api/admin/accounting/payout-releases-answer",
         "@asym/api/admin/accounting/payouts-by-hand-answer",
@@ -977,6 +874,8 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/reports-answer",
         "@asym/api/admin/accounting/reports-figures",
         "@asym/api/admin/accounting/restrictions-answer",
+        "@asym/api/admin/accounting/settle-money-answer",
+        "@asym/api/admin/accounting/settle-money-facts",
       ]),
     );
   });

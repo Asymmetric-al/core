@@ -72,6 +72,7 @@ const cost = (
   bookedBefore: 0,
   state: "in",
   reason: null,
+  inTheWay: null,
   happenedOn: "2026-02-10",
   recordedOn: "2026-02-11",
   accountingDate: "2026-02-10",
@@ -200,6 +201,7 @@ const DETAIL: ReleaseDetail = {
     },
   ],
   payouts: [],
+  money: [],
   shortfalls: [],
   recorded: [
     line("debit", 466, { gifts: [idOf(1), idOf(2)] }),
@@ -436,6 +438,29 @@ describe("AL-3702: the review of the payment processor's fees", () => {
     expect(view.queryByRole("button", { name: NEXT })).toBeNull();
   });
 
+  it("names the entry by hand that has to go before Asym books a fee", async () => {
+    answers.review = reviewed({
+      costs: [
+        cost(1, 320),
+        cost(2, 1500, {
+          state: "waits",
+          reason: "booked_by_hand",
+          accountingDate: null,
+          inTheWay: { entryId: "entry-one", entryDate: "2026-02-12" },
+        }),
+        cost(3, 700, { state: "waits", reason: "more_than_moved" }),
+      ],
+    });
+    const view = await show();
+    const groups = groupsOf(view, "Fees that wait");
+    expect(groups).toHaveLength(2);
+    expect(groups.join(" ")).toContain(
+      "Booked by hand on February 12, 2026$15.00Take that entry back under “Refunds and disputes”, in “Decided so far”. Then Asym books the fee.",
+    );
+    expect(groups.join(" ")).not.toMatch(/[a-z]_[a-z]|undefined/u);
+    expect(groupsOf(view, "Fees not released yet")).toHaveLength(1);
+  });
+
   it("releases the fees it is sure of while others wait", async () => {
     answers.review = reviewed({
       costs: [cost(1, 320), unread(2, "cost_not_read")],
@@ -479,7 +504,6 @@ describe("AL-3702: the review of the payment processor's fees", () => {
   it.each([
     ["cost_fund_missing", "Say first which fund pays"],
     ["cost_fund_not_usable", "Choose another one"],
-    ["fees_by_gift_not_ready", "nothing for your team to do"],
   ] as const)(
     "says what a team does when no fund can take the fees (%s)",
     async (reason, words) => {

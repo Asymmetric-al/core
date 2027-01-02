@@ -23992,6 +23992,16 @@ export type Database = {
           open_count: number;
         }[];
       };
+      import_accounting_journals: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_request: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       import_bank_statement: {
         Args: {
           p_accepts_changes: boolean | null;
@@ -26313,6 +26323,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      post_named_entry: {
+        Args: {
+          p_act: Json | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_preview_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       post_restriction_release: {
         Args: {
           p_command_id: string | null;
@@ -26480,6 +26501,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_named_entry: {
+        Args: {
+          p_act: Json | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       preview_posted_gift_change: {
         Args: {
           p_action: string | null;
@@ -26512,6 +26541,14 @@ export type Database = {
         Args: {
           p_legal_entity_id: string | null;
           p_release: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      preview_settled_money: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_money: Json | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -26817,6 +26854,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_accounting_year_export: {
+        Args: {
+          p_after_id: string | null;
+          p_after_ordinal: number | null;
+          p_close_sequence: number | null;
+          p_legal_entity_id: string | null;
+          p_part: string | null;
+          p_tenant_id: string;
+          p_year_start: string | null;
+        };
+        Returns: Json;
+      };
       read_active_import: { Args: Record<PropertyKey, never>; Returns: Json };
       read_bank_evidence: {
         Args: {
@@ -27082,6 +27131,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_fund_loans: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_held_import_rows: {
         Args: {
           p_actor_user_id: string | null;
@@ -27250,6 +27303,19 @@ export type Database = {
           p_dispatch_id: string | null;
           p_expected_tenant_id: string;
           p_invitation_id: string | null;
+        };
+        Returns: Json;
+      };
+      read_money_to_settle: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_named_entry_choices: {
+        Args: {
+          p_after_gift_id: string | null;
+          p_entry_id: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -27864,6 +27930,19 @@ export type Database = {
               isSetofReturn: true;
             };
           };
+      record_opening_fund_loan: {
+        Args: {
+          p_amount: number | null;
+          p_borrower_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_lender_id: string | null;
+          p_opening_entry_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       record_provider_event_failure: {
         Args: {
           p_attempt: number | null;
@@ -29623,6 +29702,18 @@ export type Database = {
           p_correlation_id: string | null;
           p_legal_entity_id: string | null;
           p_payout: Json | null;
+          p_reason: string | null;
+          p_review_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      settle_processor_money: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_money: Json | null;
           p_reason: string | null;
           p_review_sha256: string | null;
           p_tenant_id: string;

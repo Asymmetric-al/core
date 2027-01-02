@@ -1,6 +1,7 @@
 import type { CloseItem } from "@asym/api/admin/accounting/close-answer";
 import { PAYOUT_EVENTS } from "@asym/api/admin/accounting/processor-payouts";
 
+import { TAKE_IT_BACK } from "./booked-words";
 import { COST_UNREAD } from "./cost-words";
 import {
   PAYOUT_WAITS,
@@ -8,6 +9,7 @@ import {
   unclearArrival,
 } from "./payout-release-words";
 
+import { REFUND_NAMES } from "./refund-words";
 import type { LeftOutWords } from "./release-words";
 
 type Words = ReadonlyMap<string, string>;
@@ -73,37 +75,34 @@ const MOVED: Words = new Map([
 const MOVEMENTS: Words = new Map([
   ["payment_failed", "Payment that failed after its gift was posted"],
   ["payout_not_read", "Payout that Asym hasn’t read yet"],
-  [
-    "dispute_above_gift",
-    "Part of a dispute above what its gift had left, which Asym can’t record yet",
-  ],
+  ["dispute_above_gift", "Part of a dispute above what its gift had left"],
   ["gift_not_posted", "Payment whose gift isn’t posted in Contributions yet"],
+  ["before_the_opening", "Transaction only partly in your opening balances"],
   [
-    "before_the_opening",
-    "Transaction only partly in your opening balances, which Asym can’t record yet",
+    "movement_not_ready",
+    "A kind of transaction Asym can’t record without your team",
   ],
-  ["movement_not_ready", "A kind of transaction Asym can’t record yet"],
 ]);
 
 const ENTRIES: Words = new Map([
+  ...Object.entries(REFUND_NAMES),
   ["gift_posted", "Gift"],
-  ["refund", "Refund"],
-  ["refund_returned", "Failed refund"],
-  ["dispute_opened", "New dispute"],
-  ["dispute_won", "Won dispute"],
-  ["dispute_called_off", "Called-off dispute"],
-  ["dispute_lost", "Lost dispute"],
-  ["dispute_won_after_loss", "Won-back dispute"],
   ["processor_cost", "Fee"],
   ["processor_cost_returned", "Returned fee"],
   ["payout_returned", "Payout that came back"],
   ["payout_taken_back", "Payout step that was taken back"],
 ]);
 
+const BY_HAND: Words = new Map([
+  ["money_settled", "Decision of your team"],
+  ["money_returned", "Money that moved back"],
+]);
+
 const ENTRY_STATES: Words = new Map([
   ["not_at_the_processor", "Your payment processor never counted this money"],
   ["amount_differs", "Your payment processor counted another amount"],
   ["left_behind", "Your payment processor already paid out without it"],
+  ["booked_twice", "Your books have this money twice"],
 ]);
 
 type Told = CloseItem & { state: string; what: string };
@@ -131,6 +130,18 @@ function openingWords({ state, what, unclearPayouts }: Told) {
     : (OPENINGS.get(what) ?? DISAGREES);
 }
 
+export const needsMoneyTakeBack = ({ kind, what }: CloseItem) =>
+  kind === "entry" && BY_HAND.has(what ?? "");
+
+function entryWords({ state, what }: Told) {
+  const byHand = BY_HAND.get(what);
+  const why = ENTRY_STATES.get(state) ?? DISAGREES;
+
+  return byHand === undefined
+    ? [ENTRIES.get(what) ?? "Entry", why]
+    : [byHand, why, TAKE_IT_BACK];
+}
+
 function payoutWords({ id, state, what, amountCents }: Told) {
   const event = PAYOUT_EVENTS.find((one) => one === what);
 
@@ -144,10 +155,21 @@ function payoutWords({ id, state, what, amountCents }: Told) {
   ];
 }
 
-const movementWords = ({ state, what }: Told) =>
-  state === "not_in_giving"
-    ? `${MOVED.get(what) ?? "Transaction"} at your payment processor that Giving doesn’t know`
-    : (MOVEMENTS.get(state) ?? DISAGREES);
+const OF_A_KIND: Words = new Map([
+  ["not_in_giving", "at your payment processor that Giving doesn’t know"],
+  [
+    "amount_differs",
+    "that your payment processor changed after a payout had counted it",
+  ],
+]);
+
+function movementWords({ state, what }: Told) {
+  const why = OF_A_KIND.get(state);
+
+  return why === undefined
+    ? (MOVEMENTS.get(state) ?? DISAGREES)
+    : `${MOVED.get(what) ?? "Transaction"} ${why}`;
+}
 
 const balanceWords = ({ state, what }: Told) =>
   state === "balance_differs" && what === "processor_clearing"
@@ -163,13 +185,7 @@ const WORDS = new Map<string, (item: Told) => string | string[]>([
     ({ state }) => ["Fee", COST_STATES.get(state) ?? NOT_IN_BOOKS],
   ],
   ["provider_movement", movementWords],
-  [
-    "entry",
-    ({ state, what }) => [
-      ENTRIES.get(what) ?? "Entry",
-      ENTRY_STATES.get(state) ?? DISAGREES,
-    ],
-  ],
+  ["entry", entryWords],
   ["balance", balanceWords],
 ]);
 

@@ -14,7 +14,7 @@ import { fateOf } from "./donor-terms-words";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
-export function useDecideTerms(onSaved: () => void) {
+export function useDecideTerms(onSaved?: () => void) {
   const queryClient = useQueryClient();
   const attempt = useRef({ id: "", content: "" });
 

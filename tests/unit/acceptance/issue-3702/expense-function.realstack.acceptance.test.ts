@@ -538,7 +538,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
           await expect(listEntries(db, org)).resolves.toMatchObject({
             activity_location: rule,
           });
-          await posted(db, org, abroad);
+          await posted(db, org, { ...abroad, reference: rule });
         }
       });
     });

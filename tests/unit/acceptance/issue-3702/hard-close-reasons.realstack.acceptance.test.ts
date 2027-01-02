@@ -42,6 +42,7 @@ import {
   decideTerms,
   entryWith,
   received,
+  receiving,
   releasedFrom,
   restrictionBooks,
   review,
@@ -254,9 +255,18 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             findingOf(db, org, THIRD, "due_releases"),
           ).resolves.toMatchObject({ state: "open", amount: 60_050 });
-          await received(db, books, other, 1000, dayIn(-3, 20));
+          const tents = await received(db, books, other, 1000, dayIn(-3, 20));
           const later = await decideTerms(db, org, relief, "Wells", "purpose");
-          await received(db, books, later, 1000, dayIn(-3, 20));
+          await posted(
+            db,
+            org,
+            entryWith(books, {
+              entry_date: dayIn(-3, 20),
+              reason: "Second gift, for wells.",
+              lines: receiving(books, later, 1000),
+              separate: [tents],
+            }),
+          );
 
           const items = rowsIn(
             (await findingOf(db, org, THIRD, "due_releases")).items,

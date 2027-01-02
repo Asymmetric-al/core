@@ -870,6 +870,19 @@ describe.skipIf(!ADMIN_URL)(
           await expect(kit.audits(world.tenant)).resolves.toHaveLength(2);
         }));
 
+      it("lets Finance decide how to book a gift with no saved words before one arrives", () =>
+        inTx(db, async () => {
+          const world = await kit.books();
+          const fund = await kit.fund(world);
+
+          expect(
+            (await decide(db, world, { fund, key: NO_WORDS })).data,
+          ).toMatchObject({ ...APPLIED, fund_id: fund, terms_key: NO_WORDS });
+          await expect(kit.stored(world.tenant)).resolves.toMatchObject([
+            { fund_id: fund, terms_key: NO_WORDS, read_from_line_id: null },
+          ]);
+        }));
+
       it("refuses other words, a late version, no change and a reason that is no plain short text, and writes nothing", () =>
         inTx(db, async () => {
           const world = await kit.books();
@@ -879,7 +892,10 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const [extra, reason] of [
             [{ p_terms_key: "a".repeat(64) }, "terms_not_found"],
-            [{ p_terms_key: NO_WORDS }, "terms_not_found"],
+            [
+              { p_fund_id: randomUUID(), p_terms_key: NO_WORDS },
+              "terms_not_found",
+            ],
             [{ p_fund_id: randomUUID() }, "terms_not_found"],
             [{ p_fund_id: world.fund }, "terms_not_found"],
             [{ p_reason: null }, "reason_missing"],
@@ -1099,14 +1115,19 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_decisions_unproven",
           "private.accounting_gift_kind",
           "private.accounting_gift_line_terms",
+          "private.accounting_goods_and_days_hold",
+          "private.accounting_history_gifts",
           "private.accounting_line_decision_key",
+          "private.accounting_named_problems",
           "private.accounting_placed_gifts",
+          "private.accounting_posted_terms",
           "private.accounting_refund_release_complete",
           "private.accounting_release_complete",
           "private.accounting_report_gaps",
           "private.accounting_terms_line",
           "private.accounting_terms_not_decided",
           "private.accounting_terms_sets",
+          "private.accounting_year_record",
           "private.native_decisions_hold",
           "private.native_restriction_ends",
           "private.native_restriction_is_known",
