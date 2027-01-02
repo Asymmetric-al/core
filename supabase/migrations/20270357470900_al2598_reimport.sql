@@ -20,7 +20,7 @@
 --    For every other archived person it still names nothing to fill in.
 -- 7. import_person_restrictions collects the restrictions that the rows of a person in Asym ask for. It reads
 --    only the rows that ask for one, by an index of its own. import_new_person_restrictions does the same for
---    people who aren't in Asym yet. Their rows name each other (20270357366957), and the second index finds
+--    people who aren't in Asym yet. Their rows name each other (20270357366905), and the second index finds
 --    the rows that name a given one.
 -- 8. read_import_people_restrictions tells the page these restrictions, and after the import the rows that
 --    restored somebody. A colleague can restore a person between the check and the import, and then no row did.
@@ -44,7 +44,7 @@ CREATE INDEX IF NOT EXISTS imports_migration_staged_rows_related_idx
   ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, related_row)
   WHERE related_row IS NOT NULL;
 
--- Both functions below follow the rule for reading this table in 20270357366957: with enable_sort off, ORDER BY
+-- Both functions below follow the rule for reading this table in 20270357366905: with enable_sort off, ORDER BY
 -- picks the index. Otherwise a file that has just been checked could be read once for each of its rows.
 
 -- Only rows that the import may write count. A row that needs fixing, is held or left out asks for nothing.
