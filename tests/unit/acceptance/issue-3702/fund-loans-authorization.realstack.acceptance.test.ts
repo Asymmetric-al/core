@@ -34,6 +34,7 @@ import {
   openingOrg,
   saved,
 } from "./openings-harness";
+import { sqlOf } from "./posted-gifts-harness";
 import { behindTheGuards, faultsIn } from "./restore-check-harness";
 
 async function allChecked(db: Client) {
@@ -189,6 +190,27 @@ describe.skipIf(!ADMIN_URL)(
           }),
       };
     };
+
+    it.each([
+      [
+        "rollback_20270357367005_al3702_fund_loans.sql",
+        "accounting_fund_loans_exist",
+      ],
+      [
+        "rollback_20270357367006_al3702_loan_authorization.sql",
+        "accounting_loan_authorizations_exist",
+      ],
+    ])("refuses to undo a posted loan with %s", (migration, message) =>
+      inTx(db, async () => {
+        const { lend } = await school();
+        await lend(0);
+        await allChecked(db);
+        await expect(db.query(sqlOf(migration))).rejects.toMatchObject({
+          code: "23514",
+          message,
+        });
+      }),
+    );
 
     it("keeps Wells' 500.00 after rent even without borrowing, including for an earlier transfer", () =>
       inTx(db, async () => {

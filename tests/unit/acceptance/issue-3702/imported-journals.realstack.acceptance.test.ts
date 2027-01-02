@@ -1149,6 +1149,22 @@ describe.skipIf(!ADMIN_URL)("Imported journals", () => {
       });
     }));
 
+  it("refuses to undo the writer after a journal was imported", async () =>
+    await inTx(db, async () => {
+      const migration = "20270357367002_al3702_imported_journals.sql";
+      await db.query(undoing(filesFrom(migration)).map(sqlOf).join("\n"));
+      await db.query(sqlOf(migration));
+      const b = await entryBooks(db);
+      idOf(await postFile(db, b, fileOf(b)));
+      await role(db, null);
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await expect(
+        db.query(sqlOf(`rollback_${migration}`)),
+      ).rejects.toMatchObject({
+        message: "journals_already_imported",
+      });
+    }));
+
   it("keeps the separate decision if someone tries to remove the journal writer", async () =>
     await inTx(db, async () => {
       const migration = "20270357367002_al3702_imported_journals.sql";
