@@ -354,8 +354,11 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         );
 
       const later = filesFrom(FEES_MIGRATION);
-      const up = later.map(sqlOf).join("\n");
-      const down = undoing(later).map(sqlOf).join("\n");
+      const up = [...later.map(sqlOf), "RESET search_path;"].join("\n");
+
+      const down = [...undoing(later).map(sqlOf), "RESET search_path;"].join(
+        "\n",
+      );
 
       it("goes back and forward while the books hold nothing", async () => {
         const now = await definitions();

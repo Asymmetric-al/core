@@ -1,6 +1,6 @@
 -- Rollback for 20270357366942_al2687_accounting_names.sql.
 --
--- Restores the 21 functions byte for byte and drops the helper. Accounting then shows
+-- Restores the 22 functions byte for byte and drops the helper. Accounting then shows
 -- the profile's name of a protected worker again, so take this only to undo a fault.
 -- No stored fact is changed.
 
@@ -29,14 +29,15 @@ BEGIN
       ('tenant_guard.read_accounting_fund_mapping(uuid,uuid)', 'cf6eee51c95a4f62ba6587f1252026a0'),
       ('tenant_guard.read_accounting_periods(uuid,uuid)', '9e0d0253a481205d1b306234e1c83e8a'),
       ('tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)', 'b96d028cbe5305aeb5621463d72894ff'),
-      ('tenant_guard.read_accounting_release(uuid,uuid,uuid)', 'f4e7e225ccb79efaef145c0b5d1ef523'),
-      ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', 'ee0978f4865c0d8ea476aa42c9fde37d'),
+      ('tenant_guard.read_accounting_release(uuid,uuid,uuid)', '3c87a4c936d835b32d7173c8ecf1fd16'),
+      ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', '05b035354f59850ae1dd87ad1b631922'),
       ('tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)', '33cc2389c1dc0b9cb9037973ff49c68e'),
       ('tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', '6aa5ccbe17701474f721fcf9cbeb29d0'),
+      ('tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)', '8fe1749c6a7b60e18ca46c12a160002c'),
       ('tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)', '5da1aa23cb7d79ab543e0d8846f27a73'),
-      ('tenant_guard.read_bank_reconciliations(uuid,uuid)', '6b2520d17e2fa2a4115231a49c5b579b'),
+      ('tenant_guard.read_bank_reconciliations(uuid,uuid)', '6c1725bc059e22d48c3cf45af8b04337'),
       ('tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)', 'a09976da91603c0ffa65894dfe4ad27e'),
-      ('tenant_guard.read_opening_package(uuid,uuid,bigint)', '803a8486edbb73f8b5ebee577dbf606f')
+      ('tenant_guard.read_opening_package(uuid,uuid,bigint)', 'a1e3223fa21cbff5629ec72d351609aa')
     ) AS r (signature, body)
   LOOP
     IF (SELECT pg_catalog.md5(p.prosrc)
@@ -103,6 +104,7 @@ BEGIN
       ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', 1, 'v_ctx.tenant_id'),
       ('tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)', 1, 'v_ctx.tenant_id'),
       ('tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', 1, 'v_ctx.tenant_id'),
+      ('tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)', 1, 'v_ctx.tenant_id'),
       ('tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)', 2, 'v_ctx.tenant_id'),
       ('tenant_guard.read_bank_reconciliations(uuid,uuid)', 1, 'v_ctx.tenant_id'),
       ('tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)', 1, 'v_ctx.tenant_id'),
@@ -147,14 +149,15 @@ BEGIN
       ('tenant_guard.read_accounting_fund_mapping(uuid,uuid)', '43fb7abdc768c96b0e43fb400c54100d'),
       ('tenant_guard.read_accounting_periods(uuid,uuid)', '677ceb4da56165d4f91bf450bd4214d6'),
       ('tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)', '78856a2be4e59f957a7105f3dcd8f94c'),
-      ('tenant_guard.read_accounting_release(uuid,uuid,uuid)', 'c165925b18194d70a2ced9ab96261e97'),
-      ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', 'bd8f877650555f6f0186b9f2eb1347b6'),
+      ('tenant_guard.read_accounting_release(uuid,uuid,uuid)', 'fa47954a9fd060f4ed0e0e37c458f21c'),
+      ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', '14785ad5e6198e693a6b68b3306e6166'),
       ('tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)', 'a96c9368f78ba75cb331761a265ad99f'),
       ('tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', 'fc9e984450e696b0173a473a367f5e66'),
+      ('tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)', '4ddf3b6bd6bad09814563c987dd22583'),
       ('tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)', '3aa936af6fb0486e7ecab3ec21f149a6'),
-      ('tenant_guard.read_bank_reconciliations(uuid,uuid)', '84cce011f124fd04479a1867ac435eda'),
+      ('tenant_guard.read_bank_reconciliations(uuid,uuid)', 'eded5e985c569df99d283ac957c67f62'),
       ('tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)', '8c4d03321c8d6bdada4c5a5b84d68b55'),
-      ('tenant_guard.read_opening_package(uuid,uuid,bigint)', '58ad53c0dcc041f80c7c188677b5c539')
+      ('tenant_guard.read_opening_package(uuid,uuid,bigint)', 'f79782f2a6b18d1d45e4ed3131ce4812')
     ) AS r (signature, body)
   LOOP
     IF (SELECT pg_catalog.md5(p.prosrc)

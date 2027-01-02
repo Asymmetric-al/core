@@ -491,6 +491,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migration(name));
         }
 
+        await db.query("RESET search_path");
         await expect(textOf()).resolves.toEqual(whole);
       });
     });

@@ -16,6 +16,7 @@ export const ACCOUNTING_NAME_LOOKUPS = {
   "tenant_guard.read_accounting_releases(uuid,uuid,bigint)": 1,
   "tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)": 1,
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)": 1,
+  "tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)": 1,
   "tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)": 2,
   "tenant_guard.read_bank_reconciliations(uuid,uuid)": 1,
   "tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)": 1,

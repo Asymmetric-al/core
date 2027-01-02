@@ -78,6 +78,7 @@ import {
   designating,
 } from "../issue-3702/chart-of-accounts-harness";
 import { readTerms } from "../issue-3702/donor-terms-harness";
+import { closed } from "../issue-3702/hard-close-harness";
 import { booksOf } from "../issue-3702/native-books-harness";
 import { packageAt } from "../issue-3702/openings-harness";
 import {
@@ -95,6 +96,12 @@ import {
   restrictionBooks,
   review,
 } from "../issue-3702/restrictions-harness";
+import {
+  OPENED_WITH,
+  accept,
+  changesOf,
+  finishedMonth,
+} from "../issue-3702/year-end-harness";
 import { readColumn, readRow, readText } from "../../../fixtures/pg-results";
 import { ACCOUNTING_NAME_LOOKUPS } from "./accounting-names-harness";
 
@@ -598,6 +605,33 @@ describe.skipIf(!ADMIN_URL)(
           org,
           [asks("check", async () => await readCheck(db, org))],
           ["check.posted_by_name", "check.recorded_by_name"],
+        );
+      });
+    });
+
+    it("in the changes of bank evidence that someone accepted", async () => {
+      await inTx(db, async () => {
+        const books = await desk(db);
+        const { org } = books;
+        const { id } = await finishedMonth(db, books, -3, OPENED_WITH);
+        await softClose(db, org, month(-3));
+        await closed(db, org, month(-3));
+        await imported(db, books, [
+          bankRow(day(-3, 27), -40, "Late, a fee"),
+          bankRow(day(-3, 28), 40, "Late, given back"),
+        ]);
+        await expect(accept(db, org, id)).resolves.toMatchObject({
+          outcome: "applied",
+        });
+
+        await onlyTheNameChanges(
+          db,
+          org,
+          [
+            asks("accepted", async () => await changesOf(db, org, id)),
+            asks("reconciliations", async () => await overview(db, org)),
+          ],
+          ["accepted.accepted_by_name", "reconciliations.changed_by_name"],
         );
       });
     });

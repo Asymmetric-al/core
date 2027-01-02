@@ -11,10 +11,11 @@
 --    This is the rule of the CRM notes (private.crm_note_author_names). Every other login
 --    keeps the name it has today. Outside the organization's own command it returns
 --    nothing.
--- 2. The 21 functions below ask it instead of private.profile_display_name(...), in 25
+-- 2. The 22 functions below ask it instead of private.profile_display_name(...), in 26
 --    places. Three of them came with the check after a restore (AL-3702) and a change of
---    books (AL-1051). private.native_book_check_shown(...) is not told the organization, so
---    it asks for the one of the command. Nothing else in them changes: each must have the
+--    books (AL-1051), and read_bank_evidence_changes(...) with the close of a year
+--    (AL-3702). private.native_book_check_shown(...) is not told the organization, so it
+--    asks for the one of the command. Nothing else in them changes: each must have the
 --    exact body and number of lookups, and only the start of the call is replaced.
 --    CREATE OR REPLACE keeps each owner, grant, setting and comment. It runs as the owner
 --    of each function, so tenant_guard may create in its schema until the last block ends.
@@ -28,7 +29,7 @@
 --
 -- Running release: the names stay text or null, so its code reads the same answers.
 --
--- Locks. Catalog locks on the 21 functions, bounded by lock_timeout = '5s'. No table.
+-- Locks. Catalog locks on the 22 functions, bounded by lock_timeout = '5s'. No table.
 --
 -- Recovery. This file runs in one transaction. A second run stops at CREATE FUNCTION
 -- with SQLSTATE 42723 (duplicate_function) and changes nothing. The check is true only
@@ -95,14 +96,15 @@ BEGIN
       ('tenant_guard.read_accounting_fund_mapping(uuid,uuid)', '43fb7abdc768c96b0e43fb400c54100d'),
       ('tenant_guard.read_accounting_periods(uuid,uuid)', '677ceb4da56165d4f91bf450bd4214d6'),
       ('tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)', '78856a2be4e59f957a7105f3dcd8f94c'),
-      ('tenant_guard.read_accounting_release(uuid,uuid,uuid)', 'c165925b18194d70a2ced9ab96261e97'),
-      ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', 'bd8f877650555f6f0186b9f2eb1347b6'),
+      ('tenant_guard.read_accounting_release(uuid,uuid,uuid)', 'fa47954a9fd060f4ed0e0e37c458f21c'),
+      ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', '14785ad5e6198e693a6b68b3306e6166'),
       ('tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)', 'a96c9368f78ba75cb331761a265ad99f'),
       ('tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', 'fc9e984450e696b0173a473a367f5e66'),
+      ('tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)', '4ddf3b6bd6bad09814563c987dd22583'),
       ('tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)', '3aa936af6fb0486e7ecab3ec21f149a6'),
-      ('tenant_guard.read_bank_reconciliations(uuid,uuid)', '84cce011f124fd04479a1867ac435eda'),
+      ('tenant_guard.read_bank_reconciliations(uuid,uuid)', 'eded5e985c569df99d283ac957c67f62'),
       ('tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)', '8c4d03321c8d6bdada4c5a5b84d68b55'),
-      ('tenant_guard.read_opening_package(uuid,uuid,bigint)', '58ad53c0dcc041f80c7c188677b5c539')
+      ('tenant_guard.read_opening_package(uuid,uuid,bigint)', 'f79782f2a6b18d1d45e4ed3131ce4812')
     ) AS r (signature, body)
   LOOP
     IF (SELECT pg_catalog.md5(p.prosrc)
@@ -169,6 +171,7 @@ BEGIN
       ('tenant_guard.read_accounting_releases(uuid,uuid,bigint)', 1, 'v_ctx.tenant_id'),
       ('tenant_guard.read_accounting_restrictions(uuid,uuid,uuid,integer,integer)', 1, 'v_ctx.tenant_id'),
       ('tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)', 1, 'v_ctx.tenant_id'),
+      ('tenant_guard.read_bank_evidence_changes(uuid,uuid,uuid)', 1, 'v_ctx.tenant_id'),
       ('tenant_guard.read_bank_reconciliation(uuid,uuid,uuid)', 2, 'v_ctx.tenant_id'),
       ('tenant_guard.read_bank_reconciliations(uuid,uuid)', 1, 'v_ctx.tenant_id'),
       ('tenant_guard.read_finished_bank_reconciliation(uuid,uuid,uuid,integer,integer,integer)', 1, 'v_ctx.tenant_id'),

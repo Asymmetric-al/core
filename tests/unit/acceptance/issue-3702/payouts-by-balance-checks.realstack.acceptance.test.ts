@@ -308,8 +308,11 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       describe("the migration", () => {
         const stack = filesFrom(BY_BALANCE_MIGRATION);
-        const up = stack.map(sqlOf).join("\n");
-        const down = undoing(stack).map(sqlOf).join("\n");
+        const up = [...stack.map(sqlOf), "RESET search_path;"].join("\n");
+
+        const down = [...undoing(stack).map(sqlOf), "RESET search_path;"].join(
+          "\n",
+        );
 
         it("goes back and forward while the books hold nothing", async () => {
           const now = await ledgerDefinitions(db);
