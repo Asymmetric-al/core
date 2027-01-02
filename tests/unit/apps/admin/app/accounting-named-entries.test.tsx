@@ -1304,6 +1304,36 @@ describe("AL-3702: entries that name the gift they are about", () => {
     expect(view.queryByRole("button", { name: "Check entry" })).toBeNull();
   });
 
+  it("names the part refused when checking an unconfirmed posting again", async () => {
+    const view = await openGift();
+
+    const check = async () => {
+      fireEvent.click(
+        await view.findByRole("button", { name: "A condition was met" }),
+      );
+      type(view, PART, "25");
+      reasoned(view);
+      click(view, "Check entry");
+    };
+
+    answers.post = () => Promise.reject(new TypeError("Failed to fetch"));
+    await check();
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry isn’t confirmed");
+    click(view, "Cancel");
+    answers.preview = previewWith({
+      previewSha256: null,
+      refusals: [{ reason: "more_than_stands", part: 1, amountCents: 1000 }],
+    });
+    await check();
+    await view.findByText("An earlier posting isn’t confirmed");
+    expect(
+      view.getByText(
+        `${PART}: ${ENTRY_REFUSED.more_than_stands} At most $10.00 can be used.`,
+      ),
+    ).toBeTruthy();
+  });
+
   it("names the part a refusal is about, and opens the entry that stands in the way", async () => {
     answers.preview = previewWith({
       previewSha256: null,
