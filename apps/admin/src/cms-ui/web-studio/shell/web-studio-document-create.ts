@@ -40,6 +40,13 @@ const CREATING: SaveProblem = {
 
 export const UNCONFIRMED_CREATE = saveAdvice(CREATING);
 
+const CORRECTING: SaveProblem = {
+  ...CREATING,
+  created: true,
+  reason: "correcting",
+  unconfirmed: false,
+};
+
 type Form = {
   problem: SaveProblem | null;
   pending: Command | null;
@@ -185,6 +192,13 @@ export function createRequests() {
       form.problem = null;
       form.pending = null;
 
+      if (response.status === 413 && command.text !== text) {
+        form.problem = form.created && CORRECTING;
+        notify();
+        form.pending = await commandFor(request, text, form.created);
+        continue;
+      }
+
       if (form.created && !response.ok) {
         const check =
           response.status === 403 && !refusal
@@ -233,13 +247,7 @@ export function createRequests() {
       }
 
       form.created = { ...doc, by: form.created?.by ?? command };
-      form.problem = {
-        ...CREATING,
-        created: true,
-        reason: "correcting",
-        unconfirmed: false,
-      };
-
+      form.problem = CORRECTING;
       notify();
       form.pending = await commandFor(request, text, doc);
     }

@@ -435,11 +435,9 @@ export function sendDocumentSave(
         keepSavedForm(key, savedAt, command.sentForm);
       }
 
-      if (
-        command !== wanted &&
-        isSettled &&
-        !(await sameSave(command, wanted))
-      ) {
+      const isOver = isSettled || read?.response.status === 413;
+
+      if (command !== wanted && isOver && !(await sameSave(command, wanted))) {
         settleEarlierSave(key);
         command = wanted;
         continue;

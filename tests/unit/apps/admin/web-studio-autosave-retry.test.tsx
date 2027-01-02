@@ -694,6 +694,53 @@ describe("FR-88: when a retry is sent", () => {
     ["pages", "title", "Save Draft"],
     ["navigation", "label", "Save"],
   ] as const)(
+    "goes on with the shorter %s words once the earlier ones turn out too large",
+    async (collection, fieldName, button) => {
+      await openStudioEditor({ collection });
+      network.answers.push(disconnected);
+      network.otherwise = (save) =>
+        save.bytes.length > 2048 ? failed(413)(save) : saved(save);
+
+      const send = async () => {
+        fireEvent.click(screen.getByRole("button", { name: button }));
+        await pass(1000);
+      };
+
+      type(fieldName, "a".repeat(4096));
+      await send();
+      const heard = observeAnnouncements();
+      type(fieldName, "Short");
+      await send();
+      heard.disconnect();
+      expect(network.saves).toHaveLength(3);
+      expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+      expect(network.saves[2]?.body[fieldName]).toBe("Short");
+      expect(network.saves[2]?.headers.get(KEY)).not.toBe(
+        network.saves[0]?.headers.get(KEY),
+      );
+      expect(heard.messages).toEqual(["Your changes are saved."]);
+      expect(shownAlerts()).toEqual([]);
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
+
+  it("autosaves shorter words once the earlier ones turn out too large", async () => {
+    await openStudioEditor();
+    network.answers.push(disconnected);
+    network.otherwise = (save) =>
+      save.bytes.length > 2048 ? failed(413)(save) : saved(save);
+    await typeAndWait("a".repeat(4096));
+    type("title", "Short");
+    await pass(5100);
+    expect(titles().map((title) => title?.length)).toEqual([4096, 4096, 5]);
+    expect(shownAlerts()).toEqual([]);
+    expect(asksBeforeUnload()).toBe(false);
+  });
+
+  it.each([
+    ["pages", "title", "Save Draft"],
+    ["navigation", "label", "Save"],
+  ] as const)(
     "clears the old refusal as soon as the earlier %s save is accepted",
     async (collection, name, button) => {
       await openStudioEditor({ collection });

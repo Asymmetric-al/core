@@ -611,6 +611,59 @@ describe("Web Studio create requests", () => {
     },
   );
 
+  it.each(["POST", "PATCH"])(
+    "goes on with shorter words once the lost %s turns out too large",
+    async (method) => {
+      const { answer, calls, submit, loseAll, creates } = editor();
+
+      if (method === "PATCH") {
+        await loseAll();
+        answer.mockResolvedValueOnce(success());
+      }
+
+      answer.mockRejectedValue(new Error("Lost reply"));
+      const sending = submit("a".repeat(4096));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await sending).status).toBe(503);
+      expect(creates.hasUnconfirmedCreate()).toBe(true);
+      const before = calls.length;
+
+      const seen: (string | null)[] = [];
+      const shown: (string | null | undefined)[] = [];
+
+      creates.subscribe(() => {
+        seen.push(creates.paused("/navigation"));
+      });
+
+      answer.mockReset().mockImplementation(async () => {
+        if ((calls.at(-1)?.body.length ?? 0) > 2048) {
+          return new Response(null, { status: 413 });
+        }
+
+        shown.push(seen.at(-1));
+
+        return success();
+      });
+
+      expect((await submit("Short")).ok).toBe(true);
+      expect(shown).toEqual([
+        method === "POST"
+          ? null
+          : "This was created. Saving your latest changes.",
+      ]);
+      expect(calls).toHaveLength(before + 2);
+      expect(calls[before]?.body).toBe(calls[before - 1]?.body);
+      expect(calls[before]?.key).toBe(calls[before - 1]?.key);
+      expect(calls.at(-1)).toMatchObject({
+        method,
+        body: '{"label":"Short"}',
+        loaded: method === "POST" ? null : updatedAt,
+      });
+      expect(calls.at(-1)?.key).not.toBe(calls[before]?.key);
+      expect(creates.paused("/navigation")).toBeNull();
+    },
+  );
+
   it.each([408, 425, 429])(
     "distinguishes an answered %i from a lost creation",
     async (status) => {
