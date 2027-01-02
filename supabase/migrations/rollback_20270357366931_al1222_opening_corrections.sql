@@ -69,6 +69,34 @@ DROP FUNCTION private.staff_field_account_corrections(UUID, UUID, TEXT, UUID, UU
 DROP FUNCTION private.field_account_correction_digest(UUID, TEXT, UUID, JSONB, TEXT);
 DROP FUNCTION private.field_account_correction_authority(UUID, UUID, UUID, UUID);
 DROP FUNCTION private.field_account_correction_proof(UUID, UUID, UUID, TEXT);
+-- A zero opening excluded every original already known to it. The first
+-- later designation starts that share's supported history, even if a new
+-- link now points both ends of the move to the same account.
+DO $outside$
+DECLARE
+  v_text TEXT;
+  v_edit RECORD;
+BEGIN
+  FOR v_edit IN SELECT * FROM (VALUES
+    ('private.field_account_gift_targets(uuid,uuid)', ') AS s ON true',
+     ' AND NOT private.field_account_excluded_designation(g.tenant_id, g.id, l.id, NULL)'),
+    ('private.field_account_gift_targets(uuid,uuid)', ') AS t ON m.id IS NOT NULL',
+     ' AND NOT private.field_account_excluded_designation(g.tenant_id, g.id, l.id, m.id)'),
+    ('private.field_account_line_changes(uuid,uuid)', ') AS link ON e.action = ''fund_correction''',
+     ' AND NOT private.field_account_excluded_designation(p_tenant_id, p_gift_id, h.line, e.successor)')
+  ) AS edits(signature, anchor, predicate)
+  LOOP
+    v_text := pg_catalog.pg_get_functiondef(v_edit.signature::REGPROCEDURE);
+    IF pg_catalog.length(v_text) - pg_catalog.length(pg_catalog.replace(v_text, v_edit.anchor || v_edit.predicate, ''))
+         <> pg_catalog.length(v_edit.anchor || v_edit.predicate) THEN
+      RAISE EXCEPTION 'Unexpected designation lookup in %', v_edit.signature USING ERRCODE = '55000';
+    END IF;
+    EXECUTE pg_catalog.replace(v_text, v_edit.anchor || v_edit.predicate, v_edit.anchor);
+  END LOOP;
+END;
+$outside$;
+DROP FUNCTION private.field_account_excluded_designation(UUID, UUID, UUID, UUID);
+
 DROP FUNCTION private.field_account_correction_root(UUID, UUID, TEXT);
 DROP FUNCTION private.field_records_of_opening_correction(UUID, UUID);
 DROP TABLE private.field_account_opening_corrections;

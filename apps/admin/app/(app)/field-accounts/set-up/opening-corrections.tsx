@@ -18,13 +18,14 @@ import type { Correction } from "./opening-corrections-api";
 import type { OpeningScope } from "./opening-shadow-api";
 
 const CAUSES = {
-  policy_changed: "Verify the assessment rules for this legal entity.",
+  policy_changed:
+    "The current assessment rules don’t allow this correction. Check the rules for this legal entity with Finance.",
   overlap:
     "A share may have been counted twice. Compare the gift with the amount already counted.",
   missing_link:
-    "A share has no field account. Check which fund or worker it belongs to and verify the link.",
+    "A share has no field account. Link the fund or worker to a support assignment with an account in this currency. An unlinked share doesn’t hold the close. Once linked, review and record the amount due before closing.",
   coverage_gap:
-    "The opening doesn’t show where every share belongs. Check the original gift against the opening records.",
+    "The gift records disagree. Contact support with the gift link before recording a correction.",
   giving_review:
     "Giving hasn’t confirmed every change. Ask the Giving team to check the source entries.",
 };
@@ -210,7 +211,9 @@ function Review(scope: OpeningScope) {
       <p>
         Check gifts from before <Day on={data.firstDay} /> ({data.timeZone}).
         Recording a correction changes the field accounts now. The original
-        opening and earlier closes stay as they were.
+        opening and earlier closes stay as they were. Record linked shares now,
+        even if another share is waiting for a link. A share left out at the
+        opening stays outside until a change of fund.
       </p>
       <p className="text-muted-foreground">
         Checked <Moment at={data.checkedAt} /> · {scope.currency.toUpperCase()}

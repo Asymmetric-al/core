@@ -11,6 +11,9 @@
 | `private.field_account_correction_digest(uuid, text, uuid, jsonb, text)`                         | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_correction_proof(uuid, uuid, uuid, text)`                                 | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_correction_root(uuid, uuid, text)`                                        | INVOKER  | `postgres` (owner)                      |
+| `private.field_account_excluded_designation(uuid, uuid, uuid, uuid)`                             | INVOKER  | `postgres` (owner)                      |
+| `private.field_account_gift_targets(uuid, uuid)`                                                 | INVOKER  | `postgres` (owner)                      |
+| `private.field_account_line_changes(uuid, uuid)`                                                 | INVOKER  | `postgres` (owner)                      |
 | `private.field_records_of_opening_correction(uuid, uuid)`                                        | INVOKER  | `postgres` (owner)                      |
 | `private.process_field_account_gift(uuid, uuid, boolean, uuid)`                                  | INVOKER  | `postgres` (owner)                      |
 | `private.staff_field_account_corrections(uuid, uuid, text, uuid, uuid, uuid)`                    | DEFINER  | `postgres` (owner), `tenant_guard`      |

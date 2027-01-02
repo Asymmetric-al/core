@@ -27,7 +27,7 @@ import {
   onControl,
 } from "../issue-1140/occurrences-harness";
 import { givingKit } from "../issue-3702/openings-harness";
-import { addFund } from "../issue-1055/fund-mapping-harness";
+import { addFund, addMissionary } from "../issue-1055/fund-mapping-harness";
 import { effectsKit } from "../issue-1041/accounting-effects-harness";
 import {
   chargeOf,
@@ -61,9 +61,11 @@ import {
   moved,
   movedWithoutMoney,
   posted,
+  recorded,
   scope,
   serviceFor,
   shadowOrg,
+  stopLink,
   withAccounts,
   ZONE,
 } from "../issue-1219/opening-shadow-harness";
@@ -928,16 +930,318 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("does not guess coverage for an older source first linked after start", () =>
+    it.each([true, false])(
+      "a first link after a departure counts the arrival on the move day, closed %s",
+      (closed) =>
+        inTx(db, async () => {
+          const org = await shadowOrg(db);
+          await start(org);
+          const g = await lateGift(org);
+          await count(org);
+          await transfer(
+            org,
+            g.gift,
+            g.line,
+            org.water,
+            org.loose,
+            7319,
+            "2026-03-16",
+          );
+
+          if (closed) {
+            await cyclesFor(db, org).closeNext();
+          }
+
+          await link(db, org, org.x, source("fund", org.loose));
+          await flush(db);
+          const service = serviceFor(db, org.finance);
+          await expect(
+            service.readOpeningCorrections(scope(org)),
+          ).resolves.toMatchObject({
+            items: [{ changes: [{ amountMinor: "7319", day: "2026-03-16" }] }],
+          });
+          await expect(cyclesFor(db, org).review()).resolves.toMatchObject({
+            holds: [{ code: "gift_before_start" }],
+          });
+          await count(org);
+          await expect(settledBalances(org)).resolves.toEqual({
+            [org.x]: "7319",
+            [org.y]: "0",
+          });
+          await change(db, org, g, -7319, "2026-03-17", "refund_reversal");
+          await flush(db);
+          await expect(settledBalances(org)).resolves.toEqual({
+            [org.x]: "0",
+            [org.y]: "0",
+          });
+          await cyclesFor(db, org).closeNext();
+        }),
+    );
+
+    it.each(["before", "after", "moved"])(
+      "leaves the original outside on a first link, refund or move %s",
+      (order) =>
+        inTx(db, async () => {
+          const org = await shadowOrg(db);
+
+          const g = await posted(db, org, [{ amount: 5000, fund: org.loose }], {
+            on: "2026-02-10",
+            at: "2026-02-10T15:00:00Z",
+          });
+
+          const line = readText(g.lines[0]);
+          await flush(db);
+          await start(org);
+
+          const connect = async () => {
+            await link(db, org, org.x, source("fund", org.loose));
+            await flush(db);
+          };
+
+          if (order === "before") {
+            await connect();
+          }
+
+          if (order !== "moved") {
+            await change(
+              db,
+              org,
+              { gift: g.gift, line },
+              -1000,
+              "2026-03-10",
+              "refund_reversal",
+              "2026-03-10T15:00:00Z",
+            );
+            await flush(db);
+
+            if (order === "after") {
+              await connect();
+            }
+          }
+
+          await expect(settledBalances(org)).resolves.toEqual({
+            [org.x]: "0",
+            [org.y]: "0",
+          });
+          await expect(cyclesFor(db, org).review()).resolves.toMatchObject({
+            holds: [],
+          });
+          const amount = order === "moved" ? 5000 : 4000;
+          await transfer(
+            org,
+            g.gift,
+            line,
+            org.loose,
+            org.water,
+            amount,
+            "2026-03-16",
+          );
+          await expect(
+            serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
+          ).resolves.toMatchObject({
+            items: [
+              { changes: [{ amountMinor: String(amount), day: "2026-03-16" }] },
+            ],
+          });
+          await count(org);
+
+          if (order === "moved") {
+            await connect();
+          }
+
+          await expect(settledBalances(org)).resolves.toEqual({
+            [org.x]: "0",
+            [org.y]: String(amount),
+          });
+          await expect(cyclesFor(db, org).review()).resolves.toMatchObject({
+            holds: [],
+          });
+          await transfer(
+            org,
+            g.gift,
+            line,
+            org.water,
+            org.loose,
+            amount,
+            "2026-03-18",
+            2,
+          );
+          await count(org);
+          await expect(settledBalances(org)).resolves.toEqual({
+            [org.x]: String(amount),
+            [org.y]: "0",
+          });
+          await cyclesFor(db, org).closeNext();
+        }),
+    );
+
+    it("leaves only the unlinked worker share waiting and removes a departure immediately", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        const own = await addFund(db, org, "Nia's work");
+        const worker = await addMissionary(db, org, "Nia");
+        await role(db, null);
+        await db.query(
+          "UPDATE public.funds SET missionary_id=$2,fund_kind='missionary' WHERE id=$1",
+          [own, worker],
+        );
+        await start(org);
+
+        const g = await posted(
+          db,
+          org,
+          [
+            { amount: 10_000, fund: org.water },
+            { amount: 5000, fund: own },
+          ],
+          { on: "2026-02-25" },
+        );
+
+        await flush(db);
+        await count(org);
+        await expect(balances(db, org.tenant)).resolves.toMatchObject({
+          [org.y]: "10000",
+        });
+        const service = serviceFor(db, org.finance);
+        await expect(
+          service.readOpeningCorrections(scope(org)),
+        ).resolves.toMatchObject({
+          items: [{ cause: "missing_link", reviewedSha256: null }],
+        });
+        await expect(cyclesFor(db, org).review()).resolves.toMatchObject({
+          holds: [],
+        });
+        await transfer(
+          org,
+          g.gift,
+          readText(g.lines[0]),
+          org.water,
+          own,
+          10_000,
+          "2026-03-16",
+        );
+        await expect(balances(db, org.tenant)).resolves.toMatchObject({
+          [org.y]: "0",
+        });
+        await link(db, org, org.x, source("fund", own));
+        await flush(db);
+        await expect(cyclesFor(db, org).review()).resolves.toMatchObject({
+          holds: [{ code: "gift_before_start" }],
+        });
+        await count(org);
+        await expect(settledBalances(org)).resolves.toEqual({
+          [org.x]: "15000",
+          [org.y]: "0",
+        });
+        await cyclesFor(db, org).closeNext();
+      }));
+
+    it("counts the arrival and departure of a newly linked original together", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        await start(org);
+
+        const g = await posted(
+          db,
+          org,
+          [
+            { amount: 10_000, fund: org.water },
+            { amount: 5000, fund: org.loose },
+          ],
+          { on: "2026-02-25" },
+        );
+
+        await flush(db);
+        await count(org);
+        await transfer(
+          org,
+          g.gift,
+          readText(g.lines[1]),
+          org.loose,
+          org.water,
+          5000,
+          "2026-03-16",
+        );
+        await count(org);
+        await link(db, org, org.x, source("fund", org.loose));
+        await flush(db);
+        await expect(
+          serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
+        ).resolves.toMatchObject({
+          items: [
+            {
+              changes: [
+                { day: "2026-02-25", amountMinor: "5000" },
+                { day: "2026-03-16", amountMinor: "-5000" },
+              ],
+            },
+          ],
+        });
+        await count(org);
+        await expect(settledBalances(org)).resolves.toEqual({
+          [org.x]: "0",
+          [org.y]: "15000",
+        });
+        await cyclesFor(db, org).closeNext();
+      }));
+
+    it("leaves a share already moved between general Funds before opening outside until its next move", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        const second = await addFund(db, org, "Other general work");
+
+        const gift = await posted(
+          db,
+          org,
+          [{ amount: 5000, fund: org.loose }],
+          { on: "2026-02-10", at: "2026-02-10T16:00:00Z" },
+        );
+
+        const line = readText(gift.lines[0]);
+        await transfer(
+          org,
+          gift.gift,
+          line,
+          org.loose,
+          second,
+          5000,
+          "2026-02-15",
+        );
+        await start(org);
+        await link(db, org, org.x, source("fund", second));
+        await flush(db);
+        await expect(settledBalances(org)).resolves.toEqual({
+          [org.x]: "0",
+          [org.y]: "0",
+        });
+        await transfer(
+          org,
+          gift.gift,
+          line,
+          second,
+          org.water,
+          5000,
+          "2026-03-16",
+          2,
+        );
+        await count(org);
+        await stopLink(db, org, source("fund", second, 1));
+        await flush(db);
+        await expect(settledBalances(org)).resolves.toEqual({
+          [org.x]: "0",
+          [org.y]: "5000",
+        });
+        await cyclesFor(db, org).closeNext();
+      }));
+
+    it("keeps an unmoved original outside when its Fund first links after start", () =>
       inTx(db, async () => {
         const org = await shadowOrg(db);
 
-        const earlier = await posted(
-          db,
-          org,
-          [{ amount: 700, fund: org.loose }],
-          { on: "2026-02-23", at: "2026-02-23T15:00:00Z" },
-        );
+        await posted(db, org, [{ amount: 700, fund: org.loose }], {
+          on: "2026-02-23",
+          at: "2026-02-23T15:00:00Z",
+        });
 
         await flush(db);
         await start(org);
@@ -947,14 +1251,7 @@ describe.skipIf(!ADMIN_URL)(
           serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
         ).resolves.toMatchObject({
           version: 0,
-          items: [
-            {
-              giftId: earlier.gift,
-              cause: "coverage_gap",
-              changes: [],
-              reviewedSha256: null,
-            },
-          ],
+          items: [],
         });
       }));
 
@@ -1395,6 +1692,64 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }),
     );
+
+    it("refuses unequal halves of a move even when the destination is outside", () =>
+      inTx(db, async () => {
+        const org = await shadowOrg(db);
+        await start(org);
+        const g = await lateGift(org);
+        await count(org);
+        const gift = { gift: g.gift, lines: [g.line] };
+        const at = "2026-03-16T15:00:00Z";
+        const move = await movedWithoutMoney(db, org, gift, org.loose, at);
+        await recorded(db, org, gift, -7319, { at, key: `${move}:from` });
+        await recorded(db, org, gift, 7318, { at, key: `${move}:to` });
+        await flush(db);
+        await expect(
+          serviceFor(db, org.finance).readOpeningCorrections(scope(org)),
+        ).resolves.toMatchObject({
+          items: [{ cause: "coverage_gap", reviewedSha256: null }],
+        });
+        await expect(balances(db, org.tenant)).resolves.toMatchObject({
+          [org.y]: "7319",
+        });
+      }));
+
+    it("keeps a single full refund intact while a newly linked share awaits review", () =>
+      inTx(db, async () => {
+        const org = await withAccounts(
+          db,
+          await effectsKit(db).books({ ready: false, confirmed: false }),
+        );
+
+        await start(org);
+
+        const gift = await giftOn(db, org, "2026-02-25", [
+          { amount: 10_000, fund: org.water },
+          { amount: 5000, fund: org.loose },
+        ]);
+
+        await flush(db);
+        await count(org);
+        await link(db, org, org.x, source("fund", org.loose));
+        await refunded(db, org, gift, 15_000, "2026-03-17");
+        await flush(db);
+        await expect(balances(db, org.tenant)).resolves.toEqual({
+          [org.y]: "10000",
+          [org.x]: "0",
+        });
+        await count(org);
+        await expect(settledBalances(org)).resolves.toEqual({
+          [org.y]: "0",
+          [org.x]: "0",
+        });
+        await expect(
+          db.query(
+            "SELECT count(*)::int AS total FROM private.field_account_occurrences WHERE posted_gift_id=$1 AND kind='gift_reversal'",
+            [gift.gift],
+          ),
+        ).resolves.toMatchObject({ rows: [{ total: 1 }] });
+      }));
 
     it("keeps all shares of a refund together when one share needs an unapproved move", () =>
       inTx(db, async () => {

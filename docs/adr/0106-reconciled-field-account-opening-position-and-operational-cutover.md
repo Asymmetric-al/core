@@ -108,15 +108,21 @@ correction requires fresh finance and source proof and cannot silently uplift a
 balance. Mandatory adverse corrections remain continuous. After activation,
 smallest-scope containment applies without suppressing those adverse effects.
 
-A late gift follows the same designation history as a live gift. Count each
-linked share and leave a general Fund without a link out as `not_linked`.
-Record that reason and amount with the correction. A general Fund needs no
-link to release other shares or to close the cycle. A move out of support
-removes the counted amount immediately. A move into support from an excluded
-Fund requires Finance review and counts on the day of the move, even if the
-original gift predates the opening. A later refund or dispute follows the
-then-current designation. A missing worker link or a linked assignment with
-no account in the currency still requires review.
+After Finance records the waiting changes, a late gift must match a live
+gift with the same history on every account, including amounts, dates and
+holds. A share left out at the opening stays outside even after a first
+link, and only its next change of Fund brings in the remaining amount on
+the day of that change, after any refunds or disputes.
+
+For a gift recorded late, count linked shares independently. Record the
+amount and reason for each unlinked share. A worker’s unlinked Fund stays
+visible with instructions to link it. Neither a general Fund nor a worker’s
+Fund without a link holds the close. A first link makes the newly supported
+history due on its original dates and holds the close until Finance records it.
+A move to any Fund without an account removes the counted amount immediately.
+A move between accounts waits intact for Finance. A refund or dispute that
+depends on a waiting credit or move waits as one event across all its shares.
+Splitting it would lose the single occurrence that identifies the event.
 
 Phase 29 owns private byte identity, storage/access mechanics, malware hygiene,
 and access audit. Phase 30 owns import-session/upload UX, replaceable transport

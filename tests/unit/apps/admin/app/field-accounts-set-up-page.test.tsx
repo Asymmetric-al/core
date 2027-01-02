@@ -2288,6 +2288,22 @@ describe("late gifts after the opening", () => {
     );
   });
 
+  it.each([
+    ["missing_link", /link the fund.*doesn’t hold.*close/iu],
+    ["coverage_gap", /contact support.*gift/iu],
+  ] as const)("explains the next step for %s", async (cause, words) => {
+    corrections.mockReturnValueOnce(
+      Response.json({
+        ...proof,
+        items: [{ ...item, cause, changes: [], reviewedSha256: null }],
+      }),
+    );
+    show(<SetUpPage />, rights);
+    const pane = await screen.findByRole("region", region);
+    expect(pane.textContent).toMatch(words);
+    expect(within(pane).queryByRole("button")).toBeNull();
+  });
+
   it("explains gaps without exposing a gift identifier or offering an unsafe correction", async () => {
     corrections.mockReturnValueOnce(
       Response.json({
