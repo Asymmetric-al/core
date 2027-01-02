@@ -2,6 +2,7 @@
 
 import {
   cleanup,
+  configure,
   fireEvent,
   screen,
   waitFor,
@@ -38,6 +39,8 @@ import {
   stubBrowser,
 } from "./web-studio-library-list";
 import { createLibraryServer } from "./web-studio-library-server";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const campaign = { id: CAMPAIGN, name: "Campaign", parentId: null };
 

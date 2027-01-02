@@ -2,7 +2,13 @@
 
 import { newPublicForm } from "@asym/lib/cms/public-form";
 import { pageVideo } from "../../../fixtures/existing-page-text";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -11,9 +17,11 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 import type { Mock } from "vitest";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { isValidElement } from "react";
 import { NextRequest } from "next/server";
 import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
@@ -26,7 +34,10 @@ import { z } from "zod";
 import PreviewPage, * as previewPage from "../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page";
 import { PreviewDocument } from "../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/PreviewDocument";
 import { LinkedWebsite } from "../../../../apps/admin/app/(auth)/web-studio/organization/linked-website";
-import { WebStudioPageScope } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
+import {
+  WebStudioDocument,
+  WebStudioPageScope,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { createPageLayoutField } from "../../../../apps/admin/src/cms/collections/page-builders";
 import {
   PUBLIC_BLOCK_TYPES,
@@ -484,12 +495,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function renderPreview(
-  observe?: Mock<typeof renderPublicBlocks>,
-  id = DRAFT_PAGE,
-) {
+async function readPreview(collection: "pages" | "navigation", id: string) {
   const page: unknown = await PreviewPage({
-    params: Promise.resolve({ collection: "pages", id }),
+    params: Promise.resolve({ collection, id }),
   });
 
   if (
@@ -498,6 +506,15 @@ async function renderPreview(
   ) {
     throw new TypeError("Expected the Web Studio page scope");
   }
+
+  return page;
+}
+
+async function renderPreview(
+  observe?: Mock<typeof renderPublicBlocks>,
+  id = DRAFT_PAGE,
+) {
+  const page = await readPreview("pages", id);
 
   if (!observe) {
     return render(page);
@@ -541,6 +558,48 @@ const savedMenu = {
     },
   ],
 };
+
+test.each([
+  ["pages", DRAFT_PAGE],
+  ["navigation", RELEASE],
+] as const)(
+  "names the organization and the website above a private preview of %s",
+  async (collection, id) => {
+    if (collection === "navigation") {
+      fixture.findByID.mockResolvedValue(savedMenu);
+    }
+
+    const preview = await readPreview(collection, id);
+
+    render(
+      <PathnameContext value={`/web-studio/preview/${collection}/${id}`}>
+        <WebStudioDocument
+          scope={preview.props.scope}
+          organization={{
+            name: "Alpha Mission",
+            canSwitch: false,
+            testSystem: true,
+            website: { id: ROW, label: "give.alpha.example", canSwitch: true },
+            missionControlHref: `/${TA}`,
+          }}
+        >
+          {preview}
+        </WebStudioDocument>
+      </PathnameContext>,
+    );
+
+    const header = screen
+      .getByRole("heading", { level: 1 })
+      .closest<HTMLElement>("header");
+
+    assert(header);
+    const place = within(header);
+    expect(place.getByText("Alpha Mission")).toBeTruthy();
+    expect(place.getByText("give.alpha.example")).toBeTruthy();
+    expect(place.getByText("English")).toBeTruthy();
+    expect(place.getByText("Test system")).toBeTruthy();
+  },
+);
 
 describe("Web Studio private menu preview", () => {
   it("gives the main menu the full preview width outside the editor instructions", async () => {

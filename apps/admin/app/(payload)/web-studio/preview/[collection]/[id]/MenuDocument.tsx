@@ -8,6 +8,7 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { ButtonLink } from "@asym/ui/components/shadcn/button";
 import type { SavedMenuPreview } from "@/src/cms/preview/saved-menu";
+import { StudioOrganizationName } from "@/src/cms-ui/web-studio/shell/studio-organization-name";
 
 const column = "mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-6";
 
@@ -94,10 +95,15 @@ export function MenuDocument({
     <main className="min-h-dvh bg-background text-foreground">
       <div className={column}>
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {preview.status === "ready" ? MENU_NAMES[preview.purpose] : "Menu"}{" "}
-            preview
-          </h1>
+          <div className="min-w-0 space-y-1">
+            <StudioOrganizationName className="w-fit max-w-full" />
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {preview.status === "ready"
+                ? MENU_NAMES[preview.purpose]
+                : "Menu"}{" "}
+              preview
+            </h1>
+          </div>
           <ButtonLink
             variant="outline"
             render={

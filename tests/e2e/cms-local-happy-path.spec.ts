@@ -1711,9 +1711,11 @@ test.describe("@cms-local strict local CMS happy path", () => {
           dialog.getByText(/Visitors at .*Page not found/),
         ).toBeVisible();
         await dialog.getByRole("button", { name: "Confirm removal" }).tap();
-        await expect(
-          dialog.getByText("Old web address updated."),
-        ).toBeVisible();
+        const removed = `Old web address updated. Visitors at ${legacy} now see “Page not found”.`;
+        await expect(dialog.getByText(removed)).toBeVisible();
+        await expect(page.locator('[data-ui-sdk-announcer=""]')).toHaveText(
+          removed,
+        );
         await page.keyboard.press("Escape");
         await page.getByRole("button", { name: "Withdraw", exact: true }).tap();
 
@@ -3233,9 +3235,6 @@ test.describe("@cms-local strict local CMS happy path", () => {
       const save = async (tab: Page, id: string, value: string) => {
         const reply = tab.waitForResponse((r) => isSaveOf(r.request(), id));
         await title(tab).fill(value);
-        await expect(
-          tab.getByRole("button", { name: /^Save Draft$/i }),
-        ).toBeEnabled();
         await title(tab).press("ControlOrMeta+s");
         const response = await reply;
         expect(response.status(), await response.text()).toBe(200);

@@ -47,6 +47,11 @@ import {
   writeHeaders,
 } from "./helpers/web-studio";
 import {
+  CLIPBOARD,
+  clipboardOf,
+  openLayoutClipboard,
+} from "./helpers/web-studio-clipboard";
+import {
   comeBackTo,
   editingAnswer,
   editingNotice,
@@ -2115,45 +2120,161 @@ async function requestWebsiteSwitch(page: Page) {
   await page.getByRole("menuitem", { name: "Switch website" }).press("Enter");
 }
 
-async function inspectWebsiteChoice(page: Page, element: "header" | "main") {
-  const region =
-    element === "header" ? "[data-web-studio-shell] > header" : "main";
+async function expectAccessible(page: Page, region: string) {
+  const audit = await new AxeBuilder({ page })
+    .include(region)
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+
+  expect(
+    audit.violations.filter(
+      ({ impact }) => impact === "critical" || impact === "serious",
+    ),
+  ).toEqual([]);
+}
+
+const expectToFit = (box: Locator) =>
+  expect
+    .poll(() => box.evaluate((node) => node.scrollWidth <= node.clientWidth))
+    .toBe(true);
+
+const expectWholeName = (name: Locator) =>
+  expect
+    .poll(() =>
+      name.evaluate((node) => {
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        const lines = [...text.getClientRects()];
+
+        const shown = lines.every(({ left, right, top, bottom }) =>
+          [left + 1, (left + right) / 2, right - 1].every((x) =>
+            node.contains(document.elementFromPoint(x, (top + bottom) / 2)),
+          ),
+        );
+
+        return (
+          lines.length > 0 && shown && node.scrollWidth <= node.clientWidth
+        );
+      }),
+    )
+    .toBe(true);
+
+const showNames = (names: Locator, texts: readonly string[]) =>
+  names.evaluateAll((nodes, values) => {
+    for (const [index, node] of nodes.entries()) {
+      node.textContent = values[index] ?? "";
+    }
+  }, texts);
+
+async function inspectAccountMenu(page: Page) {
+  const menu = page.getByRole("menu");
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 940 });
+    await page.getByRole("button", { name: /account menu/ }).press("Enter");
+    await expect(menu).toContainText(organizationLabel(SECOND));
+    await expect(
+      menu.getByRole("menuitem", { name: "Switch website" }),
+    ).toBeVisible();
+    await expectAccessible(page, '[role="menu"]');
+    await page.screenshot({
+      path: test.info().outputPath(`account-menu-${width}.png`),
+    });
+    await expectToFit(page.locator("html"));
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  }
+}
+
+const choiceRegion = {
+  header: "[data-web-studio-shell] > header",
+  main: "main",
+  preview: "main",
+};
+
+async function inspectLongNames(page: Page) {
+  const preview = page.locator(choiceRegion.preview);
+  const names = preview.locator("p [title]");
+  const long = "summer-camps.harbor-light-mission-north.example.org";
+  await expect(names).toHaveCount(2);
+  await showNames(names, [long, long]);
+
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 940 });
+    await expectWholeName(names.first());
+    await expectWholeName(names.last());
+    await expectToFit(preview);
+    await page.screenshot({
+      path: test.info().outputPath(`long-names-${width}.png`),
+    });
+  }
+}
+
+async function inspectCompactNames(page: Page) {
+  const names = page.locator(choiceRegion.header).locator("p [title]");
+  await expect(names).toHaveCount(2);
+  const shown = await names.allTextContents();
+  await page.setViewportSize({ width: 1024, height: 940 });
+
+  for (const website of [
+    "missioninternational.org",
+    "missioninternational.net",
+  ]) {
+    await showNames(names, ["OM", website]);
+    await expectWholeName(names.first());
+    await expectWholeName(names.last());
+  }
+
+  await showNames(names, [
+    "Harbor Light Mission International Fellowship",
+    "Site 1",
+  ]);
+  await expectWholeName(names.last());
+
+  await page.screenshot({
+    path: test.info().outputPath("compact-names-1024.png"),
+  });
+  await showNames(names, shown);
+}
+
+async function inspectWebsiteChoice(
+  page: Page,
+  element: keyof typeof choiceRegion,
+) {
+  const region = choiceRegion[element];
 
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 940 });
     const surface = page.locator(region);
     await expect(surface).toContainText(organizationLabel(SECOND));
 
-    if (element === "header") {
+    if (element !== "main") {
       await expect(
         surface.getByText("Test system", { exact: true }),
       ).toBeVisible();
       await expect(surface.getByText("English", { exact: true })).toBeVisible();
+      const names = surface.locator("p [title]");
+      await expect(names.first()).toBeVisible();
+      await expectWholeName(names.last());
     }
 
     await expect(surface).toContainText(
       /Site 1|harbor-light-mission\.localhost/,
     );
-    await expect
-      .poll(() =>
-        surface.evaluate((node) => node.scrollWidth <= node.clientWidth),
-      )
-      .toBe(true);
-
-    const audit = await new AxeBuilder({ page })
-      .include(region)
-      .withTags(["wcag2a", "wcag2aa"])
-      .analyze();
-
-    expect(
-      audit.violations.filter(
-        ({ impact }) => impact === "critical" || impact === "serious",
-      ),
-    ).toEqual([]);
+    await expectToFit(surface);
+    await expectAccessible(page, region);
 
     await page.screenshot({
       path: test.info().outputPath(`website-${element}-${width}.png`),
     });
+  }
+
+  if (element === "header") {
+    await inspectCompactNames(page);
+  }
+
+  if (element === "preview") {
+    await inspectLongNames(page);
   }
 }
 
@@ -2204,6 +2325,7 @@ test("@cms Switch website keeps unsaved menu text on Stay, then discards it on L
     const label = page.getByRole("textbox", { name: /^Label/ }).first();
     await expect(label).toHaveValue(name);
     await inspectWebsiteChoice(page, "header");
+    await inspectAccountMenu(page);
     await markDocument(page);
     await label.fill(`Unsaved ${name}`);
     await requestWebsiteSwitch(page);
@@ -2279,6 +2401,7 @@ test("@cms Switch website keeps unsaved menu text on Stay, then discards it on L
     await page.getByRole("button", { name: "Switch to it" }).click();
     await expect(page).toHaveURL(preview);
     await expect(page.getByText("Private preview")).toBeVisible();
+    await inspectWebsiteChoice(page, "preview");
     await page.goto(url);
     await expect(label).toHaveValue(`Saved ${name}`);
     expect(dialogs).toEqual([]);
@@ -2368,6 +2491,7 @@ test("@cms Switch website keeps same-named pages separate in a filtered list, bu
     await expect(
       page.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
+    await inspectWebsiteChoice(page, "preview");
     expect(await siteOf(page, base)).toBe(first);
     expect(await restTitles(page, base, "pages", title)).toEqual([title]);
   } finally {
@@ -3325,16 +3449,6 @@ test("@cms an address under the chooser lands on the chooser in one document loa
   expect(loads).toEqual(["/web-studio/organization"]);
 });
 
-const CLIPBOARD = "_payloadClipboard";
-
-async function clipboardOf(page: Page) {
-  await page.waitForLoadState("load");
-
-  return await page
-    .evaluate((key) => localStorage.getItem(key), CLIPBOARD)
-    .catch(() => undefined);
-}
-
 async function draftPreviewPage(page: Page) {
   const listed = docsWithIdSchema.parse(
     await (
@@ -3352,15 +3466,6 @@ async function draftPreviewPage(page: Page) {
   }
 
   return String(id);
-}
-
-async function openLayoutClipboard(page: Page) {
-  const layout = page.locator(".field-type.blocks-field").first();
-  await expect(layout).toBeVisible();
-  await layout.getByRole("button", { name: "More options" }).first().click();
-  await expect(
-    page.getByRole("menuitem", { name: "Copy Field" }),
-  ).toBeVisible();
 }
 
 async function restoreFrom(page: Page, version: string) {

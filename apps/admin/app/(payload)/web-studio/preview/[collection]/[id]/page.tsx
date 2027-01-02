@@ -50,6 +50,7 @@ import type { WebStudioPreviewCollection } from "@/src/cms/preview/authenticated
 import type { WebStudioAccess } from "@/src/cms/web-studio-access";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
 import { PagePublicationStateBadge } from "@/src/cms-ui/web-studio/collections/shared/page-publication-badge";
+import { StudioOrganizationName } from "@/src/cms-ui/web-studio/shell/studio-organization-name";
 import { WebStudioPageScope } from "@/src/cms-ui/web-studio/shell/web-studio-document";
 
 type PageProps = {
@@ -400,7 +401,8 @@ export default async function WebStudioAuthenticatedPreviewPage({
       >
         <header className="border-border border-b bg-card px-4 py-4 sm:px-6">
           <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
+            <div className="min-w-0 space-y-1">
+              <StudioOrganizationName className="w-fit max-w-full" />
               {draftTrail.length > 0 ? (
                 <PageTrail
                   items={draftTrail}

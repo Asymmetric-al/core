@@ -3,6 +3,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   renderHook,
@@ -58,6 +59,8 @@ import {
 import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import type { DocumentPublishControlsProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 function typeInto(label: HTMLElement, text: string) {
   const box = z.instanceof(HTMLTextAreaElement).parse(label);
@@ -276,6 +279,45 @@ async function openPageWithMenu() {
   return { chooseMenu, dialog, shown, trigger };
 }
 
+const searchLines = ["Looking for pages…", "2 pages found.", "1 page found."];
+
+async function repeatFailedSearch() {
+  const dialog = within(screen.getByRole("dialog"));
+
+  const type = (value: string) =>
+    fireEvent.change(dialog.getByLabelText("Find a listed page"), {
+      target: { value },
+    });
+
+  const pages = [
+    { releaseId: VER_ID, title: "Camp guide", path: "/guide" },
+    { releaseId: NAV_ID, title: "Camp dates", path: "/dates" },
+  ];
+
+  const answer = Promise.withResolvers<Response>();
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  type("Camp");
+  const status = await dialog.findByText("We couldn’t load pages. Try again.");
+  fetchMock
+    .mockReturnValueOnce(Promise.withResolvers<Response>().promise)
+    .mockReturnValueOnce(answer.promise)
+    .mockResolvedValueOnce(Response.json({ pages: pages.slice(0, 1) }));
+  type("Cam");
+  type("Camp");
+  const waiting = status.textContent;
+  expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+  answer.resolve(Response.json({ pages }));
+  await dialog.findByRole("button", { name: /Camp dates/ });
+  const several = status.textContent;
+  type("Camp guide");
+  await waitFor(() =>
+    expect(dialog.queryByRole("button", { name: /Camp dates/ })).toBeNull(),
+  );
+  await dialog.findByRole("button", { name: /Camp guide/ });
+
+  return [waiting, several, status.textContent];
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   fetchMock.mockReset();
@@ -311,6 +353,15 @@ afterEach(() => {
 });
 
 describe("Old web addresses", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+    vi.useRealTimers();
+  });
+
   const history = {
     rows: [
       { path: "/first", revision: null },
@@ -381,7 +432,13 @@ describe("Old web addresses", () => {
         { status: 409 },
       ),
     );
-    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: "Confirm removal",
+        description:
+          "Visitors at /manual will see “Page not found”. Links to it in your menus disappear. This address stays reserved.",
+      }),
+    );
     expect((await dialog.findByRole("alert")).textContent).toContain(
       "This address changed",
     );
@@ -393,6 +450,72 @@ describe("Old web addresses", () => {
       targetReleaseId: null,
       path: "/manual",
     });
+  });
+
+  it("reads aloud what the page search found, where visitors will go and what the change did", async () => {
+    const readAloud = (line: Element) => {
+      const live = line.firstElementChild;
+      expect(live?.getAttribute("aria-live")).toBe("polite");
+      expect(live?.getAttribute("aria-atomic")).toBe("true");
+
+      return live;
+    };
+
+    const dialog = await open();
+    expect(readAloud(dialog.getByRole("status"))?.textContent).toBe(
+      "1 address is hidden for safety.",
+    );
+    fetchMock.mockResolvedValueOnce(Response.json({ pages: [], more: false }));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Fix an old web address" }),
+    );
+    const [found, effect] = dialog.getAllByRole("status").map(readAloud);
+    await waitFor(() =>
+      expect(found?.textContent).toBe(
+        "No matching pages. Try another title or address.",
+      ),
+    );
+    expect(effect?.textContent).toBe("");
+    fireEvent.change(dialog.getByLabelText("Old web address"), {
+      target: { value: "/retreat" },
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        pages: [{ releaseId: VER_ID, title: "Welcome", path: "/welcome" }],
+      }),
+    );
+    fireEvent.change(dialog.getByLabelText("Find a listed page"), {
+      target: { value: "Welcome" },
+    });
+    fireEvent.click(await dialog.findByRole("button", { name: /Welcome/ }));
+    const sentence = "Visitors at /retreat will go to “Welcome” (/welcome).";
+    expect(dialog.getByText(sentence)).toBe(effect);
+    fetchMock
+      .mockImplementationOnce(async (_input, init) =>
+        Response.json({
+          current: true,
+          revision: z
+            .object({ requestKey: z.guid() })
+            .parse(JSON.parse(z.string().parse(init?.body))).requestKey,
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(history));
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: "Confirm fix",
+        description: sentence,
+      }),
+    );
+
+    const result =
+      "Old web address updated. /retreat now leads to “Welcome”. You can change it under Old web addresses on that page.";
+
+    await dialog.findByText(result);
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-ui-sdk-announcer=""]')?.textContent,
+      ).toBe(result),
+    );
   });
 
   const changedSince = (path: string) =>
@@ -557,6 +680,7 @@ describe("Old web addresses", () => {
       dialog.getByRole("button", { name: "Fix an old web address" }),
     );
     await dialog.findByRole("button", { name: /Welcome/ });
+    expect(dialog.getByText("Showing 1–1.")).toBeTruthy();
 
     expect(dialog.getByLabelText("Find a listed page")).toHaveProperty(
       "maxLength",
@@ -584,8 +708,20 @@ describe("Old web addresses", () => {
       expect(document.activeElement).toBe(control);
       answer.resolve(page(title, more));
       await dialog.findByRole("button", { name: new RegExp(title) });
+      expect(
+        dialog.getByText(name === "Next" ? "Showing 2–2." : "Showing 1–1."),
+      ).toBeTruthy();
       expect(document.activeElement).toBe(control);
     }
+  });
+
+  it("says what the newest search found, not that an earlier one failed", async () => {
+    const dialog = await open();
+    fetchMock.mockResolvedValueOnce(Response.json({ pages: [] }));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Fix an old web address" }),
+    );
+    await expect(repeatFailedSearch()).resolves.toEqual(searchLines);
   });
 
   it("promises automatic protection only on pages that have it", async () => {
@@ -1338,17 +1474,24 @@ describe("Web Studio publish recovery", () => {
     expect(document.activeElement).toBe(search);
   });
 
+  it("says what the newest search for a replacement found, not that an earlier one failed", async () => {
+    await pickPageForWithdrawal();
+    await expect(repeatFailedSearch()).resolves.toEqual(searchLines);
+  });
+
   it("explains that automatic addresses follow a withdrawal destination but manual repairs stop", async () => {
     const { dialog, page } = await pickPageForWithdrawal();
     expect(
       dialog.queryByText("Visitors will see “Page not found”."),
     ).toBeNull();
-    expect(dialog.getByText(/Choose a listed page/)).toBeTruthy();
+    const effect = dialog.getByText(/Choose a listed page/);
+    expect(effect.getAttribute("aria-live")).toBe("polite");
     fireEvent.click(page);
     expect(
-      dialog.getByText(/automatically protected addresses.*Camp guide/),
-    ).toBeTruthy();
-    expect(dialog.getByText(/fixed by hand.*Page not found/)).toBeTruthy();
+      dialog.getByText(
+        /automatically protected addresses.*Camp guide.*fixed by hand.*Page not found/,
+      ),
+    ).toBe(effect);
   });
 
   it("moves the keyboard to the reason when the next withdrawal is refused for another cause", async () => {

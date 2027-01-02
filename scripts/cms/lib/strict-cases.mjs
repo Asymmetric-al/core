@@ -22,7 +22,7 @@ export const requiredCases = [
   },
   {
     file: scopeFile,
-    name: "a signed-in editor can stay with unsaved words or leave them behind on a website switch",
+    name: "a signed-in editor can stay with unsaved words, a copied block and a selected page, or leave them behind on a website switch",
   },
   ...[
     "copies a live page into an article draft",
