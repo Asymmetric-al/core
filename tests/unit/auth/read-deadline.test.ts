@@ -12,6 +12,8 @@ import {
 } from "../../../packages/auth/verified-name";
 import { allowUnitLoopback } from "../../setup/unit-network.mjs";
 
+import type { Database } from "@asym/database/types";
+
 const TA = "00000000-0000-0000-0000-000000000001";
 
 async function startResponder(script: string): Promise<{
@@ -238,7 +240,7 @@ s.listen(0, "127.0.0.1", () => console.log(s.address().port));`,
     );
 
     try {
-      const client = createClient(server.origin, "test-anon-key", {
+      const client = createClient<Database>(server.origin, "test-anon-key", {
         auth: { autoRefreshToken: false, persistSession: false },
       });
 
@@ -307,7 +309,7 @@ s.listen(0, "127.0.0.1", () => console.log(s.address().port));`,
     try {
       vi.stubEnv("DONOR_ACCOUNT_ZONE", "donor.asymmetric.al");
 
-      const client = createClient(server.origin, "test-anon-key", {
+      const client = createClient<Database>(server.origin, "test-anon-key", {
         auth: { autoRefreshToken: false, persistSession: false },
       });
 
