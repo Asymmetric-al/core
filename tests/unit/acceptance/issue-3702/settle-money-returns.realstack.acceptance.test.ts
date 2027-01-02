@@ -725,6 +725,11 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       for (const second of [false, true]) {
         await fail(second);
+        await expect(statesNow(db, org)).resolves.toContainEqual([
+          "money_settled",
+          second ? -2000 : -3000,
+          "changed",
+        ]);
         await expect(faultsIn(db, org)).resolves.toStrictEqual([]);
         await settledMoney(db, org, takingMoneyBack(id));
         await releaseAll(db, org);

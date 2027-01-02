@@ -5474,6 +5474,18 @@ BEGIN
                     AND b.money_intent_id = i.id
                     AND b.id = private.accounting_money_booked(b.tenant_id, b.money_id))
                  THEN 'came_back'
+               -- Each later take records the cumulative part of the loss now on the gift.
+               -- It can leave less above the gift, or nothing, before release.
+               WHEN i.source_event = 'money_settled'
+                 AND i.intent_content::JSONB #>> '{money,kind}' = 'excess'
+                 AND EXISTS (
+                   SELECT 1 FROM private.gift_dispute_steps AS t
+                    WHERE t.tenant_id = i.tenant_id
+                      AND t.gift_dispute_id = i.money_dispute_id
+                      AND t.step > i.source_revision AND t.kind = 'lost_more'
+                      AND t.gift_cents - t.amount_cents >
+                            (i.intent_content::JSONB #>> '{money,amount}')::BIGINT)
+                 THEN 'changed'
                WHEN m.fault IS NOT NULL THEN m.fault
                WHEN i.source_event = 'money_returned' THEN 'returned'
                ELSE 'stands' END AS state,
