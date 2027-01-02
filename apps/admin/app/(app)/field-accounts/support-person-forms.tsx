@@ -1,6 +1,5 @@
 "use client";
 
-import { isIdentityProtected } from "@asym/api/admin/workers/envelopes";
 import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -62,7 +61,10 @@ import type {
 } from "./support-person-words";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
-import { useWorkers } from "@/features/mission-control/workers/workers-api";
+import {
+  isIdentityProtected,
+  useWorkers,
+} from "@/features/mission-control/workers/workers-api";
 import type { Worker } from "@/features/mission-control/workers/workers-api";
 
 import { supportAssociationEndReasonSchema } from "@asym/api/field-accounts/answer";
