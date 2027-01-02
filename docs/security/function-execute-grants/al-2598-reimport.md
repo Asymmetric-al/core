@@ -17,7 +17,7 @@
 | `tenant_guard.record_import_plan_rows(uuid, uuid, bigint, jsonb)`                                                    | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.relate_source_rows(uuid, text, uuid, integer, integer[])`                                              | INVOKER  | `postgres` (owner), `tenant_guard`     |
 
-Migration `20270357470900_al2598_reimport.sql` adds `read_import_people_restrictions` with its wrapper and the helpers `import_person_restrictions`, `import_new_person_restrictions` and `join_address_people`. It replaces the nine others with their signatures, owners and grants unchanged, so an import can restore people whom an Import reversal archived.
+Migration `20270357366977_al2598_reimport.sql` adds `read_import_people_restrictions` with its wrapper and the helpers `import_person_restrictions`, `import_new_person_restrictions` and `join_address_people`. It replaces the nine others with their signatures, owners and grants unchanged, so an import can restore people whom an Import reversal archived.
 
 The check of a file finds these people by their source ID and gives each of their rows the reason `archived_by_import`. `record_import_plan_rows` accepts such a row only as one that needs a decision, for a person who is known and whom nobody can add as new, and it never takes an earlier decision over. `decide_import_review_rows` takes one decision for all of them. The server sends the number of rows it has read, and any other number, a list of rows, a single row or "add as new" changes nothing. The server sends that number only if the person who decides can open every one of these people. The assignment of that person is checked as for every other decision, under `imports.prepare`.
 

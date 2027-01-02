@@ -1,4 +1,4 @@
--- Rollback for 20270357470600_al2598_run_reversal.sql.
+-- Rollback for 20270357366976_al2598_run_reversal.sql.
 -- Only before any Import reversal has been confirmed or opened a turn.
 
 BEGIN;

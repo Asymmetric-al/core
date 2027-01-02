@@ -6,10 +6,10 @@ import { discoverProgramSuites } from "../../../../scripts/github/run-realstack-
 import { phase30Files, repositorySources } from "../shared/phase-30-sources";
 
 const MIGRATION =
-  "supabase/migrations/20270357470500_al2594_correct_people.sql";
+  "supabase/migrations/20270357366975_al2594_correct_people.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357470500_al2594_correct_people.sql";
+  "supabase/migrations/rollback_20270357366975_al2594_correct_people.sql";
 
 const FUNCTIONS = [
   "lock_people_corrections",

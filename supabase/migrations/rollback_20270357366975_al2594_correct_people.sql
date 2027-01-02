@@ -1,4 +1,4 @@
--- Takes 20270357470500_al2594_correct_people.sql back. The functions hold nothing, and nothing calls them
+-- Takes 20270357366975_al2594_correct_people.sql back. The functions hold nothing, and nothing calls them
 -- before an Import reversal can run.
 
 BEGIN;

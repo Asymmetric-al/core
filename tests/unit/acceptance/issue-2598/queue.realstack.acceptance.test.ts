@@ -55,7 +55,7 @@ import {
 } from "./turns";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const MIGRATION = "20270357470400_al2598_heavy_jobs.sql";
+const MIGRATION = "20270357366974_al2598_heavy_jobs.sql";
 const NOT_OPEN = { code: "55000", message: "imports: this turn is not open" };
 const PAUSED_IMPORTER = { state: "paused", phase: "apply" };
 const PAGE = 100;
