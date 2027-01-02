@@ -1167,14 +1167,31 @@ BEGIN
            LIMIT 50
         ) AS g
     ),
-    'queue', CASE WHEN v_clearance THEN pg_catalog.jsonb_build_object(
-      'counts', pg_catalog.jsonb_build_object(
-        'requests', (SELECT pg_catalog.count(*) FROM authz.identity_access_grants AS q WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id) AND q.state = 'requested'),
-        'live', (SELECT pg_catalog.count(*) FROM authz.identity_access_grants AS q WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id) AND q.state = 'granted' AND (q.expires_at IS NULL OR q.expires_at > v_now)),
-        'reviews', (SELECT pg_catalog.count(*) FROM authz.identity_access_grants AS q WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id) AND q.grant_type = 'break_glass' AND q.reviewed_at IS NULL)
-      ),
-      'requests', (
-        SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+    'queue', CASE WHEN v_clearance THEN (
+      WITH listed AS (
+        (SELECT 'requests' AS list, q.*
+           FROM authz.identity_access_grants AS q
+          WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id)
+            AND q.state = 'requested'
+          ORDER BY q.requested_at, q.id
+          LIMIT 200)
+        UNION ALL
+        (SELECT 'live' AS list, q.*
+           FROM authz.identity_access_grants AS q
+          WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id)
+            AND q.state = 'granted' AND (q.expires_at IS NULL OR q.expires_at > v_now)
+          ORDER BY q.requested_at, q.id
+          LIMIT 200)
+        UNION ALL
+        (SELECT 'reviews' AS list, q.*
+           FROM authz.identity_access_grants AS q
+          WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id)
+            AND q.grant_type = 'break_glass' AND q.reviewed_at IS NULL
+          ORDER BY q.requested_at, q.id
+          LIMIT 200)
+      ), items AS (
+        SELECT g.list, g.requested_at, g.id,
+               pg_catalog.jsonb_build_object(
                  'id', g.id,
                  'party_id', g.party_id,
                  'assignment_id', worker.id,
@@ -1196,97 +1213,28 @@ BEGIN
                      FROM private.sensitive_read_audit AS a
                     WHERE a.tenant_id = g.tenant_id AND a.grant_id = g.id
                  )
-               ) ORDER BY g.requested_at, g.id), '[]'::JSONB)
-          FROM (
-            SELECT q.*
-              FROM authz.identity_access_grants AS q
-             WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id)
-               AND q.state = 'requested'
-             ORDER BY q.requested_at, q.id
-             LIMIT 200
-          ) AS g
-          LEFT JOIN LATERAL (
-            SELECT m.id FROM public.missionaries AS m
-             WHERE m.tenant_id = g.tenant_id AND m.party_id = g.party_id
-             ORDER BY m.id LIMIT 1
-          ) AS worker ON true
-      ),
-      'live', (
-        SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-                 'id', g.id,
-                 'party_id', g.party_id,
-                 'assignment_id', worker.id,
-                 'worker_label', CASE WHEN worker.id IS NOT NULL THEN
-                   private.worker_public_name_in_tenant(g.tenant_id, worker.id) END,
-                 'user_id', g.user_id,
-                 'person_name', private.support_person_name(g.tenant_id, g.user_id),
-                 'own', private.is_same_person(v_ctx.actor_id, g.user_id),
-                 'grant_type', g.grant_type,
-                 'reason', g.reason,
-                 'requested_days', g.requested_days,
-                 'requested_at', g.requested_at,
-                 'granted_at', g.granted_at,
-                 'expires_at', g.expires_at,
-                 'ended_at', g.ended_at,
-                 'live', g.state = 'granted' AND (g.expires_at IS NULL OR g.expires_at > v_now),
-                 'reads', (
-                   SELECT pg_catalog.count(*)
-                     FROM private.sensitive_read_audit AS a
-                    WHERE a.tenant_id = g.tenant_id AND a.grant_id = g.id
-                 )
-               ) ORDER BY g.requested_at, g.id), '[]'::JSONB)
-          FROM (
-            SELECT q.*
-              FROM authz.identity_access_grants AS q
-             WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id)
-               AND q.state = 'granted' AND (q.expires_at IS NULL OR q.expires_at > v_now)
-             ORDER BY q.requested_at, q.id
-             LIMIT 200
-          ) AS g
-          LEFT JOIN LATERAL (
-            SELECT m.id FROM public.missionaries AS m
-             WHERE m.tenant_id = g.tenant_id AND m.party_id = g.party_id
-             ORDER BY m.id LIMIT 1
-          ) AS worker ON true
-      ),
-      'reviews', (
-        SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-                 'id', g.id,
-                 'party_id', g.party_id,
-                 'assignment_id', worker.id,
-                 'worker_label', CASE WHEN worker.id IS NOT NULL THEN
-                   private.worker_public_name_in_tenant(g.tenant_id, worker.id) END,
-                 'user_id', g.user_id,
-                 'person_name', private.support_person_name(g.tenant_id, g.user_id),
-                 'own', private.is_same_person(v_ctx.actor_id, g.user_id),
-                 'grant_type', g.grant_type,
-                 'reason', g.reason,
-                 'requested_days', g.requested_days,
-                 'requested_at', g.requested_at,
-                 'granted_at', g.granted_at,
-                 'expires_at', g.expires_at,
-                 'ended_at', g.ended_at,
-                 'live', g.state = 'granted' AND (g.expires_at IS NULL OR g.expires_at > v_now),
-                 'reads', (
-                   SELECT pg_catalog.count(*)
-                     FROM private.sensitive_read_audit AS a
-                    WHERE a.tenant_id = g.tenant_id AND a.grant_id = g.id
-                 )
-               ) ORDER BY g.requested_at, g.id), '[]'::JSONB)
-          FROM (
-            SELECT q.*
-              FROM authz.identity_access_grants AS q
-             WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id)
-               AND q.grant_type = 'break_glass' AND q.reviewed_at IS NULL
-             ORDER BY q.requested_at, q.id
-             LIMIT 200
-          ) AS g
+               ) AS item
+          FROM listed AS g
           LEFT JOIN LATERAL (
             SELECT m.id FROM public.missionaries AS m
              WHERE m.tenant_id = g.tenant_id AND m.party_id = g.party_id
              ORDER BY m.id LIMIT 1
           ) AS worker ON true
       )
+      SELECT pg_catalog.jsonb_build_object(
+        'counts', pg_catalog.jsonb_build_object(
+          'requests', (SELECT pg_catalog.count(*) FROM authz.identity_access_grants AS q WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id) AND q.state = 'requested'),
+          'live', (SELECT pg_catalog.count(*) FROM authz.identity_access_grants AS q WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id) AND q.state = 'granted' AND (q.expires_at IS NULL OR q.expires_at > v_now)),
+          'reviews', (SELECT pg_catalog.count(*) FROM authz.identity_access_grants AS q WHERE q.tenant_id = v_ctx.tenant_id AND (p_party_id IS NULL OR q.party_id = p_party_id) AND q.grant_type = 'break_glass' AND q.reviewed_at IS NULL)
+        ),
+        'requests', COALESCE(pg_catalog.jsonb_agg(i.item ORDER BY i.requested_at, i.id)
+          FILTER (WHERE i.list = 'requests'), '[]'::JSONB),
+        'live', COALESCE(pg_catalog.jsonb_agg(i.item ORDER BY i.requested_at, i.id)
+          FILTER (WHERE i.list = 'live'), '[]'::JSONB),
+        'reviews', COALESCE(pg_catalog.jsonb_agg(i.item ORDER BY i.requested_at, i.id)
+          FILTER (WHERE i.list = 'reviews'), '[]'::JSONB)
+      )
+        FROM items AS i
     ) END
   );
 END;
