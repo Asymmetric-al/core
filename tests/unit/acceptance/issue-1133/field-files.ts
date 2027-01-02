@@ -36,9 +36,18 @@ const TRANSACTIONAL_FILES = [
   "20270357366893_al3702_payout_own_costs.sql",
   "20270357366908_al3702_hard_close.sql",
   "20270357366909_al3702_year_end_close.sql",
+] as const;
+
+export const UNCLAIMED_MAIL_INDEX =
+  "20270357366859_al1806_unclaimed_mail_index.sql";
+
+const SUPPORT_CYCLE_FILES = [
   "20270357366928_al1148_support_cycle_close.sql",
   "20270357366929_al1144_gifts_at_the_start.sql",
   "20270357366931_al1150_field_account_integrity.sql",
+] as const;
+
+const OPENING_FILES = [
   "20270357366973_al1217_field_records.sql",
   "20270357366974_al1218_opening_manifest.sql",
   "20270357366975_al1218_opening_withdrawal.sql",
@@ -52,13 +61,16 @@ const TRANSACTIONAL_FILES = [
   "20270357366983_al1222_opening_corrections.sql",
 ] as const;
 
-export const UNCLAIMED_MAIL_INDEX =
-  "20270357366859_al1806_unclaimed_mail_index.sql";
+const ALL_FILES = [
+  ...TRANSACTIONAL_FILES,
+  ...SUPPORT_CYCLE_FILES,
+  ...OPENING_FILES,
+] as const;
 
-export type FieldFile = (typeof TRANSACTIONAL_FILES)[number];
+export type FieldFile = (typeof ALL_FILES)[number];
 
 export const filesFrom = (first: FieldFile): readonly string[] =>
-  TRANSACTIONAL_FILES.slice(TRANSACTIONAL_FILES.indexOf(first));
+  ALL_FILES.slice(ALL_FILES.indexOf(first));
 
 export const PROTECTED_NAME_JOINERS = [
   "20270357366915_al2671_protected_name_joiners.sql",

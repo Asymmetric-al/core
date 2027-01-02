@@ -277,12 +277,16 @@ export function AuditDetails({
         <Fact term="Digest of the cycle before">
           <Code>{audit.previousSha256}</Code>
         </Fact>
-        <Fact term="Digest of the accounts">
-          <Code>{audit.linesSha256}</Code>
-        </Fact>
-        <Fact term="Digest of the items">
-          <Code>{audit.itemsSha256}</Code>
-        </Fact>
+        {kept ? (
+          <>
+            <Fact term="Digest of the accounts">
+              <Code>{audit.linesSha256}</Code>
+            </Fact>
+            <Fact term="Digest of the items">
+              <Code>{audit.itemsSha256}</Code>
+            </Fact>
+          </>
+        ) : null}
         {reviewedSha256 ? (
           <Fact term="Digest of this review">
             <Code>{reviewedSha256}</Code>
