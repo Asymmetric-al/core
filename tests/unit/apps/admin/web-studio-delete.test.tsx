@@ -537,6 +537,108 @@ describe("the image's own way to delete it", () => {
     expect(asksBeforeUnload()).toBe(true);
   });
 
+  const deleteWithLateAnswer = async (
+    answer: (serve: () => Response) => Response,
+  ) => {
+    const asked: string[] = [];
+
+    editing.meet("GET", EDITING_PATH, async (serve) => {
+      const older = answer(serve);
+      await wait(5000);
+
+      return older;
+    });
+
+    network.session = (pathname) => {
+      asked.push(pathname);
+
+      return null;
+    };
+
+    await press(imageDelete());
+    await press(screen.getByRole("button", { name: "Delete" }));
+
+    return () => asked.filter((path) => path.includes("/media/"));
+  };
+
+  const leaveWhileSomebodyEdits = async () => {
+    const editor = await openDocument("media");
+    await pass(3000);
+    const mediaRequests = await deleteWithLateAnswer((serve) => serve());
+    river("media").types();
+    comeBackToTab();
+    await pass(1000);
+    expect(noticeText()).toContain("river@example.org is editing this image.");
+    await editor.leave();
+
+    return { editor, mediaRequests };
+  };
+
+  it("deletes nothing when I leave an image that somebody else edits now", async () => {
+    const { mediaRequests } = await leaveWhileSomebodyEdits();
+    await pass(5000);
+    expect(mediaRequests()).toEqual([]);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing and stays read-only when I come back before the late answer", async () => {
+    const { editor, mediaRequests } = await leaveWhileSomebodyEdits();
+
+    for (let look = 0; look < 3; look += 1) {
+      editing.meet("GET", EDITING_PATH, never);
+    }
+
+    await editor.returnTo();
+    await pass(5000);
+    expect(mediaRequests()).toEqual([]);
+    expect(noticeText()).toContain("river@example.org is editing this image.");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing when somebody is in the image after all", async () => {
+    const gone = () => Response.json(DOCUMENT_GONE, { status: 404 });
+    await openDocument("media");
+    await pass(3000);
+    const mediaRequests = await deleteWithLateAnswer(gone);
+    editing.meet("GET", EDITING_PATH, gone);
+    comeBackToTab();
+    await pass(1000);
+    expect(noticeText()).toContain("This image is no longer here.");
+    river("media").types();
+    comeBackToTab();
+    await pass(5000);
+    expect(mediaRequests()).toEqual([]);
+    expect(imageWindow()?.textContent).toContain(
+      "Someone else is editing this image. Wait until they finish, then try again.",
+    );
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("clears up after an image that somebody else deleted meanwhile", async () => {
+    await openDocument("media");
+    await pass(3000);
+    await press(imageDelete());
+    editing.remove("media", DOC);
+    network.session = imageServer();
+
+    for (const ms of [1000, 2000]) {
+      editing.meet("GET", EDITING_PATH, async (serve) => {
+        await wait(ms);
+
+        return serve();
+      });
+    }
+
+    comeBackToTab();
+    await pass(100);
+    await press(screen.getByRole("button", { name: "Delete" }));
+    await pass(1200);
+    expect(noticeText()).toContain("This image is no longer here.");
+    expect(router.push).not.toHaveBeenCalled();
+    await pass(1500);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(IMAGES);
+  });
+
   it.each([
     {
       says: "We don’t know yet whether the image was deleted. Check your connection, then try again.",

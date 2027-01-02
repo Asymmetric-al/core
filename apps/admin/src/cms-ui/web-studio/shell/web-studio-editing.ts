@@ -9,7 +9,6 @@ import {
   editingAnswer,
 } from "../../../cms/editor-calls";
 import {
-  isGone,
   isLastQuestion,
   loadedSaveKey,
   noteEditing,
@@ -29,6 +28,7 @@ export type EditedDocument = {
 
 type EditingAnswer = {
   readonly newest: Editing | null;
+  readonly question: number;
   readonly said: Editing | "gone";
 };
 
@@ -47,13 +47,13 @@ async function readAnswer(
   if (response.status === 404 && documentGone.safeParse(body).success) {
     noteGone(key, question);
 
-    return { newest: null, said: "gone" };
+    return { newest: null, question, said: "gone" };
   }
 
   const { data } = editingAnswer.safeParse(body);
 
   return response.ok && data
-    ? { newest: noteEditing(key, question, data), said: data }
+    ? { newest: noteEditing(key, question, data), question, said: data }
     : null;
 }
 
@@ -91,19 +91,28 @@ export async function lookAtEditing(
 export async function askWhoEdits(
   edited: EditedDocument,
 ): Promise<Editing | "gone" | null> {
-  const { newest = null, said = null } = (await ask(edited)) ?? {};
   const key = loadedSaveKey(edited.collection, edited.id);
+  const asked = readLoadedSave(key);
+  const answer = await ask(edited);
   const open = readLoadedSave(key);
 
-  if (!open || newest?.state === "another") {
-    return newest ?? said;
+  if (!answer || open?.owner !== asked?.owner) {
+    return null;
   }
 
-  if (said === "gone") {
-    return isGone(key) ? said : null;
+  const { question, said } = answer;
+
+  if (!open) {
+    return said;
   }
 
-  return newest === said && !open.isHeld ? said : null;
+  if (open.editing?.state === "another") {
+    return open.editing;
+  }
+
+  const isFree = said === "gone" || !open.isHeld;
+
+  return open.heard === question && isFree ? said : null;
 }
 
 export function takeOverEditing(

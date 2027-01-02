@@ -318,6 +318,7 @@ function openLoadedSave(
       : {
           ...NEVER_LOADED,
           ...hold,
+          heard: numberQuestion(),
           isHeld: hold !== null,
           opensByItself: hold !== null,
         }),
