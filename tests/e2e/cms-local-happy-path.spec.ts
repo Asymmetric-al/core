@@ -21,7 +21,11 @@ import { releaseOrigin } from "./helpers/public-release";
 import type { JsonBodyObject } from "../../apps/admin/lib/value-guards";
 import { budgetLimit } from "../../packages/lib/cms/capacity-profile";
 import { requireValue } from "./helpers/require-value";
-import { documentLocks, storedMenus } from "./helpers/web-studio-records";
+import {
+  documentTurns,
+  newestPageTitle,
+  storedMenus,
+} from "./helpers/web-studio-records";
 import { localLogin } from "./helpers/cms-local-login";
 import { pairedMenuJourney } from "./helpers/cms-menu-release";
 import {
@@ -3263,8 +3267,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
           await expect(title(editor)).toHaveValue(live);
           await publishDraft(editor);
           await title(editor).fill(`Typing ${stamp}`);
-          await expect.poll(() => documentLocks("pages", id)).toBe(1);
+          await expect.poll(() => documentTurns("pages", id)).toBe(1);
           await save(editor, id, privateTitle);
+          await expect.poll(() => newestPageTitle(id)).toBe(privateTitle);
           await editor.context().setOffline(true);
 
           return id;
@@ -3288,7 +3293,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
         await checkLive();
         await signInToStudio(page, `/web-studio/collections/pages/${id}`);
         await expect(title(page)).toHaveValue(privateTitle);
+        await expect(title(page)).not.toBeEditable();
         await takeOverEditing(page, "page");
+        await expect(title(page)).toBeEditable();
         await page.goto(`${pageEditor(id)}/versions`);
         await page
           .getByRole("link", { name: new RegExp(`^Compare ${first},`) })
