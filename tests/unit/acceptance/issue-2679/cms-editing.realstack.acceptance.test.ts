@@ -185,9 +185,9 @@ describe.skipIf(!ADMIN_URL)("Who is editing a document", () => {
 
       const { name } = await EDIT_VIEWS[kind]();
       expect(
-        s.payload.collections[kind].config.admin.components?.views?.edit,
+        s.payload.config.collections.find(({ slug }) => slug === kind),
       ).toHaveProperty(
-        "default.Component",
+        "admin.components.views.edit.default.Component",
         expect.stringMatching(new RegExp(`#${name}$`, "u")),
       );
     },
