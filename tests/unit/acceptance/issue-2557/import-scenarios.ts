@@ -30,7 +30,7 @@ import type { Stage, World } from "./harness";
 
 const refused = (code: OutcomeCode) => ({ outcome: "refused", code });
 
-type CommandName = keyof Stage["commands"];
+type CommandName = Exclude<keyof Stage["commands"], "downloadResults">;
 
 const PREPARE: readonly CommandName[] = [
   "start",
@@ -45,10 +45,12 @@ const PREPARE: readonly CommandName[] = [
   "saveColumns",
   "confirmColumns",
   "chooseMode",
+  "clearColumn",
   "buildPlan",
   "downloadRows",
   "editRows",
   "decideRow",
+  "decideHolder",
   "decideReason",
 ];
 
@@ -75,9 +77,23 @@ const requestOf = (
     saveColumns: { ...edit, columns: [{ column: 3, field: "last_name" }] },
     confirmColumns: { ...edit, columns: MATCHES },
     chooseMode: { ...edit, planRevision: 1, column: 1, mode: "fill_empty" },
+    clearColumn: {
+      ...edit,
+      planRevision: 1,
+      column: 1,
+      action: "take_back" as const,
+    },
     buildPlan: edit,
     downloadRows: { importId, planRevision: 1 },
     editRows: { ...edit, planRevision: 1, action: "exclude", row: 3 },
+    decideHolder: {
+      operationId,
+      importId,
+      planRevision: 1,
+      row: 3,
+      keepsAddress: true,
+      seenAddress: 1,
+    },
     decideRow: {
       operationId,
       importId,

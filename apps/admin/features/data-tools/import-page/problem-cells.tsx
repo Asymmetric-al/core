@@ -26,20 +26,34 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { RefObject } from "react";
 import { z } from "zod";
 
 import { UnsavedCorrection } from "./correction-draft";
 import type { CorrectionDraft } from "./correction-draft";
 import { changedAt, editRows, refusalOf } from "./import-api";
 import type { ReviewRow, RowEdit, RowGroup } from "./import-api";
+import { isOnItsWay } from "./own-changes";
 import { Cells } from "./row-values";
 import { Notice, Problem, TryAgain } from "./parts";
-import { changeProblem, useImportChange } from "./use-import-change";
+import { isWithdrawn } from "./polling";
+import { changeProblem, Content, useImportChange } from "./use-import-change";
 
 type Result = Awaited<ReturnType<typeof editRows>>;
 
 type Replace = Extract<RowEdit, { action: "replace" }>;
+
+const lostToAnother = (error: Error): boolean =>
+  changedAt(error) !== undefined ||
+  refusalOf(error)?.code === "changed_elsewhere";
 
 function savedWords(action: RowEdit["action"], count: number) {
   if (action === "fix" || action === "replace") {
@@ -65,6 +79,8 @@ export function useRowEdits({
   rows,
   correction,
   group,
+  heading,
+  isChanging,
   onRowAccess,
 }: {
   view: ImportAnswer;
@@ -74,8 +90,11 @@ export function useRowEdits({
   rows: readonly ReviewRow[];
   correction: CorrectionDraft;
   group: RowGroup;
+  heading: RefObject<HTMLHeadingElement | null>;
+  isChanging: boolean;
   onRowAccess: (current: boolean) => void;
 }) {
+  const client = useQueryClient();
   const announce = useStatusAnnouncer();
 
   const [done, setDone] = useState<{
@@ -91,25 +110,20 @@ export function useRowEdits({
     changed: number;
   }>();
 
-  const { draft, dismiss, keep } = correction;
+  const { draft, dismiss, giveUp, keep, onTry } = correction;
+  const [kept, setKept] = useState<Error>();
 
   const change = useImportChange<Result & { preview?: boolean }>({
     importId: view.id,
     onSaved: (result) => (result.preview ? undefined : refresh()),
     onOutOfDate: refresh,
     onRowAccess,
+    movesUp: true,
   });
 
   const planRevision = view.plan?.revision ?? 0;
   const waiting = done !== undefined && done.revision > view.revision;
-  const busy = change.isPending || !current || waiting || !editable;
-  const { reset, isIdle } = change;
-
-  useEffect(() => {
-    if (!editable && !isIdle) {
-      reset();
-    }
-  }, [editable, isIdle, reset]);
+  const busy = isChanging || !current || waiting || !editable;
 
   if (!editable && (preview || done)) {
     setPreview(undefined);
@@ -119,6 +133,7 @@ export function useRowEdits({
   const send = (request: RowEdit) => {
     if (
       busy ||
+      isOnItsWay(client, view.id) ||
       (draft &&
         (request.action !== "fix" || draft.planRevision !== planRevision))
     ) {
@@ -126,35 +141,37 @@ export function useRowEdits({
     }
 
     setPreview(undefined);
+    onTry();
+
     const expectedRevision = view.revision;
     change.mutate({
-      same: JSON.stringify([expectedRevision, planRevision, request]),
+      same: `edit/${expectedRevision}/${planRevision}`,
+      content: new Content(JSON.stringify(request)),
+      losesNothing: request.action === "replace" && request.preview,
+      keep: (error) => {
+        const isKept =
+          request.action === "fix" &&
+          !isWithdrawn(error) &&
+          keep(request, lostToAnother(error));
+
+        if (isKept) {
+          setKept(error);
+        }
+
+        return isKept;
+      },
       carryOut: async (operationId) => {
         const id = operationId(0);
 
-        let result: Result;
-
-        try {
-          result = await editRows(
-            {
-              importId: view.id,
-              operationId: id,
-              expectedRevision,
-            },
-            planRevision,
-            request,
-          );
-        } catch (error) {
-          if (
-            request.action === "fix" &&
-            error instanceof Error &&
-            (changedAt(error) || refusalOf(error)?.code === "changed_elsewhere")
-          ) {
-            keep(request);
-          }
-
-          throw error;
-        }
+        const result = await editRows(
+          {
+            importId: view.id,
+            operationId: id,
+            expectedRevision,
+          },
+          planRevision,
+          request,
+        );
 
         if (request.action === "replace" && request.preview) {
           setPreview({
@@ -191,7 +208,9 @@ export function useRowEdits({
     });
   };
 
-  const isLate = changedAt(change.error) !== undefined;
+  const isGivenUp = draft === undefined && change.error === kept;
+  const error = isGivenUp ? null : change.error;
+  const isLate = changedAt(error) !== undefined;
 
   const winner =
     draft && current
@@ -201,13 +220,17 @@ export function useRowEdits({
       : undefined;
 
   const withheld = winner?.value === null;
+  const mustGiveUp = withheld && !isChanging;
+
+  const onWithheld = useEffectEvent(() => {
+    giveUp();
+  });
 
   useLayoutEffect(() => {
-    if (withheld) {
-      dismiss();
-      reset();
+    if (mustGiveUp) {
+      onWithheld();
     }
-  }, [dismiss, reset, withheld]);
+  }, [mustGiveUp]);
 
   const latest =
     draft &&
@@ -216,7 +239,52 @@ export function useRowEdits({
       ? (winner?.value ?? undefined)
       : undefined;
 
+  const isSavedAnyway =
+    draft !== undefined && latest === draft.value && !isChanging;
+
+  const onSavedAnyway = useEffectEvent(dismiss);
+
+  useLayoutEffect(() => {
+    if (isSavedAnyway) {
+      onSavedAnyway();
+    }
+  }, [isSavedAnyway]);
+
   const undo = done?.undo;
+
+  const isAsking =
+    editable &&
+    !withheld &&
+    draft?.planRevision === planRevision &&
+    group === "needs_fixing" &&
+    (view.plan?.needsFixing ?? 0) > 0;
+
+  const [offersRetry, setOffersRetry] = useState(false);
+  const canRetry = latest !== undefined;
+
+  if (canRetry !== offersRetry && (canRetry || !busy)) {
+    setOffersRetry(canRetry);
+  }
+
+  const offersUndo =
+    editable && undo !== undefined && done?.revision === view.revision;
+
+  const offered = [
+    isAsking,
+    isAsking && offersRetry,
+    offersUndo,
+    preview !== undefined,
+  ].filter(Boolean).length;
+
+  const before = useRef(offered);
+
+  useEffect(() => {
+    if (offered < before.current && document.activeElement === document.body) {
+      heading.current?.focus();
+    }
+
+    before.current = offered;
+  }, [heading, offered]);
 
   const feedback = (
     <>
@@ -230,22 +298,20 @@ export function useRowEdits({
         </Notice>
       ) : null}
       <Problem
-        error={change.error}
-        otherwise={changeProblem(change.error)}
+        error={error}
+        otherwise={changeProblem(error)}
         nextStep={isLate ? CORRECTION_WORDS.checkLatest : undefined}
       >
         <TryAgain query={{ refetch: refresh }} />
       </Problem>
-      {editable &&
-      !withheld &&
-      draft &&
-      draft.planRevision === planRevision &&
-      group === "needs_fixing" &&
-      (view.plan?.needsFixing ?? 0) > 0 ? (
+      {draft && isAsking ? (
         <UnsavedCorrection
+          importId={view.id}
           draft={draft}
           busy={busy}
+          isChanging={isChanging}
           latest={latest}
+          offersRetry={offersRetry}
           retry={
             latest === undefined
               ? undefined
@@ -264,7 +330,7 @@ export function useRowEdits({
           }}
         />
       ) : null}
-      {editable && undo && done?.revision === view.revision ? (
+      {offersUndo ? (
         <Button
           className="self-start"
           type="button"
@@ -293,6 +359,44 @@ type Repair = NonNullable<ReviewRow["repairs"]>[number] & {
   problem: string;
   nextStep: string;
 };
+
+function Counted({
+  count,
+  isTooMany,
+  busy,
+  onReplace,
+}: {
+  count: number;
+  isTooMany: boolean;
+  busy: boolean;
+  onReplace: () => void;
+}) {
+  const result = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      result.current?.focus();
+    }
+  }, []);
+
+  return (
+    <div
+      ref={result}
+      tabIndex={-1}
+      className="rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {count === 0 ? (
+        <p className="text-sm">{CORRECTION_WORDS.noChanges}</p>
+      ) : null}
+      {count > 0 && isTooMany ? <p>{tooManyToReplace(count)}</p> : null}
+      {count > 0 && !isTooMany ? (
+        <Button type="button" disabled={busy} onClick={onReplace}>
+          {replaceIn(count)}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 function FindAndReplace({
   names,
@@ -332,8 +436,6 @@ function FindAndReplace({
     JSON.stringify(edits.preview?.request) === JSON.stringify(request)
       ? edits.preview?.changed
       : undefined;
-
-  const hasChanges = (count ?? 0) > 0;
 
   const items = [...names].map(([value, label]) => ({
     value,
@@ -409,22 +511,14 @@ function FindAndReplace({
           >
             {CORRECTION_WORDS.countChanges}
           </Button>
-        ) : null}
-        {count === 0 ? (
-          <p className="text-sm">{CORRECTION_WORDS.noChanges}</p>
-        ) : null}
-        {hasChanges && edits.preview?.overBudget ? (
-          <p>{tooManyToReplace(count ?? 0)}</p>
-        ) : null}
-        {hasChanges && !edits.preview?.overBudget ? (
-          <Button
-            type="button"
-            disabled={edits.busy}
-            onClick={() => edits.send({ ...request, preview: false })}
-          >
-            {replaceIn(count ?? 0)}
-          </Button>
-        ) : null}
+        ) : (
+          <Counted
+            count={count}
+            isTooMany={edits.preview?.overBudget === true}
+            busy={edits.busy}
+            onReplace={() => edits.send({ ...request, preview: false })}
+          />
+        )}
       </div>
     </div>
   );

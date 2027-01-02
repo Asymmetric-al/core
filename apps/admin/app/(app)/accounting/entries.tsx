@@ -9,6 +9,7 @@ import { AlertCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { inDollars } from "./amounts";
+import { SECTIONS } from "./section-ids";
 import { WaitsForCheck } from "./book-check";
 import { ChoiceField } from "./choice-field";
 import {
@@ -202,7 +203,7 @@ export function Entries({
   chart: AccountingChart;
   canManage: boolean;
 }) {
-  const headingId = useId();
+  const headingId = SECTIONS.entries;
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<View>(LIST);
   const [filters, setFilters] = useState<EntryFilters>({});

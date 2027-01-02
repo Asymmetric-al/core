@@ -6,6 +6,7 @@ import type {
   PeopleFieldKind,
   PersonAddition,
   PersonValue,
+  SharedAddress,
 } from "./import-owners";
 
 const OWN_PORT: ReadonlySet<PeopleFieldKind> = new Set([
@@ -61,16 +62,64 @@ export const partIdentity = {
     `${identity}/restriction/${restriction}`,
   optIn: (identity: string, field: string) => `${identity}/opt-in/${field}`,
   household: (identity: string) => `${identity}/household`,
+  clear: (identity: string, field: string) => `${identity}/clear/${field}`,
 } as const;
 
 export const personIdentity = (importId: string, row: number) =>
   `import/${importId}/row/${row}`;
+
+export function sharedAddressOf(
+  importId: string,
+  address:
+    | {
+        keeps: boolean;
+        holder: {
+          row: number;
+          record_id: string | null;
+          source_id: string | null;
+        };
+      }
+    | null
+    | undefined,
+): SharedAddress | undefined {
+  if (!address) {
+    return undefined;
+  }
+
+  const {
+    holder: { row, record_id: recordId, source_id: sourceId },
+    keeps,
+  } = address;
+
+  return {
+    keeps,
+    holder: {
+      row,
+      identity: personIdentity(importId, row),
+      ...(sourceId && { sourceId }),
+      ...(recordId && { recordId }),
+    },
+  };
+}
 
 export const planIdentity = (
   importId: string,
   planRevision: number,
   row: number,
 ) => `import/${importId}/plan/${planRevision}/row/${row}`;
+
+const CLEARED =
+  /^import\/[^/]+\/plan\/[^/]+\/row\/[^/]+\/clear\/(?<field>.+)$/u;
+
+export const fieldClearedBy = (identity: string): string | undefined =>
+  CLEARED.exec(identity)?.groups?.field;
+
+export const fieldsToClear = (
+  changes: readonly FieldChange[] | undefined,
+): readonly string[] =>
+  changes?.flatMap((change) =>
+    !change.kept && change.clears ? [change.field] : [],
+  ) ?? [];
 
 export function householdOf(
   use: Pick<ColumnUse, "fields">,
@@ -199,6 +248,7 @@ export function hasSomethingToWrite(
   const all = usedValues(use, row.effects);
 
   return (
+    fieldsToClear(changes).length > 0 ||
     restrictionsToAdd(all, changes).length > 0 ||
     toWrite(all, changes).some(
       ({ field: { kind } }) =>
@@ -239,6 +289,7 @@ export const matchedIdentities = (
   ),
   ...keysOf(use, "opt_in_date").map((key) => partIdentity.optIn(identity, key)),
   partIdentity.household(identity),
+  ...(use.clear ?? []).map((field) => partIdentity.clear(identity, field)),
 ];
 
 const flaggedIn = (used: Used, kind: "makes_current" | "makes_primary") =>

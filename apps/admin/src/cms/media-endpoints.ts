@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { readCmsUploads } from "@asym/api/cms/media/reads";
 import { libraryDetails } from "@asym/api/cms/media/receipt";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
@@ -25,13 +26,13 @@ const assetId = z
 const optionalText = z
   .string()
   .trim()
-  .max(500)
+  .max(budgetLimit("picture.textCharacters"))
   .nullish()
   .transform((value) => value || null);
 
 const detailSchema = z
   .object({
-    alt: z.string().trim().min(1).max(500),
+    alt: z.string().trim().min(1).max(budgetLimit("picture.textCharacters")),
     credit: optionalText,
     folder: optionalText,
   })

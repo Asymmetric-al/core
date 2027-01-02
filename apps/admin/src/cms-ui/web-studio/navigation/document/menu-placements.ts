@@ -8,14 +8,27 @@ export const MENU_PLACEMENTS_QUERY_KEY = [
   "menu-placements",
 ] as const;
 
+export const FROM_MENU = "fromMenu";
+
+const place = z.object({
+  group: z.string().nullable(),
+  label: z.string(),
+  home: z.boolean().optional(),
+});
+
 const menu = z.object({
   id: z.guid(),
   label: z.string(),
   purpose: z.enum(["primary", "footer"]),
   updatedAt: z.string(),
-  draft: z.boolean(),
+  draft: z.boolean().nullable(),
+  draftUnchecked: z.boolean().optional(),
   live: z.boolean().nullable(),
+  draftPlaces: z.array(place.extend({ id: z.string() })),
+  livePlaces: z.array(place).nullable(),
 });
+
+export type MenuPlace = z.output<typeof place>;
 
 export type MenuPosition = z.output<typeof menu>;
 

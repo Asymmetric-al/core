@@ -23,6 +23,7 @@ import {
 } from "vitest";
 
 import {
+  MenuPreview,
   SiteChromeProvider,
   SiteFooterBrandSlot,
   SiteFooterMenuSlot,
@@ -86,6 +87,71 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+function renderMenuPreview(purpose: "primary" | "footer") {
+  const { container } = render(
+    <MenuPreview
+      purpose={purpose}
+      siteName="North"
+      items={[
+        {
+          label: "Our work",
+          items: [{ label: "Teach with us", href: "/training/teams/teachers" }],
+        },
+        {
+          label: "Partners",
+          href: "https://example.org/",
+          opensInNewTab: true,
+        },
+      ]}
+    />,
+  );
+
+  expect(container.querySelector("a")).toBeNull();
+  expect(navigation.reads).toBe(0);
+
+  const menu = screen.getByRole("navigation", {
+    name: purpose === "primary" ? "Main navigation" : "Footer navigation",
+  });
+
+  expect(
+    within(menu)
+      .getByRole("button", {
+        name: /Partners.*opens in a new tab/,
+        description: "https://example.org/",
+      })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+
+  return within(menu);
+}
+
+const previewDestination = {
+  name: "Teach with us",
+  description: "/training/teams/teachers",
+};
+
+test("main preview shows the visitor groups and returns focus without following a destination", () => {
+  const menu = renderMenuPreview("primary");
+  const group = menu.getByText("Our work");
+  fireEvent.click(group);
+  expect(group.closest("details")?.open).toBe(true);
+
+  const link = menu.getByRole("button", previewDestination);
+  expect(link.getAttribute("aria-disabled")).toBe("true");
+  link.focus();
+  expect(document.activeElement).toBe(link);
+  fireEvent.keyDown(link, { key: "Escape" });
+  expect(document.activeElement).toBe(group);
+});
+
+test("footer preview shows the visitor groups without following a destination", () => {
+  const menu = renderMenuPreview("footer");
+  expect(menu.getByText("Our work")).toBeTruthy();
+  expect(
+    menu.getByRole("button", previewDestination).getAttribute("aria-disabled"),
+  ).toBe("true");
 });
 
 function publicNavbar() {

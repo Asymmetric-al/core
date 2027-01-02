@@ -8,7 +8,7 @@ import {
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { focusSoon } from "./books-form";
 import { Day, useMonthName } from "./moment";
@@ -17,6 +17,7 @@ import { ReadingFailed, STILL_THE_LAST } from "./reading-failed";
 import { ReleaseItems } from "./release-list";
 import { ReleaseReviewSteps } from "./release-review";
 import { CLOSED, partWords } from "./release-words";
+import { SECTIONS } from "./section-ids";
 import { useRelease, useReleaseList, useReleaseReview } from "./use-releases";
 
 import type { ReviewMonth } from "@asym/api/admin/accounting/releases-answer";
@@ -42,7 +43,7 @@ function MonthChoice({
 }
 
 export function Releases({ legalEntityId }: { legalEntityId: string }) {
-  const headingId = useId();
+  const headingId = SECTIONS.releases;
   const heading = useRef<HTMLHeadingElement>(null);
 
   const [place, setPlace] = useState<Omit<ReviewPlace, "legalEntityId">>({

@@ -1609,6 +1609,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
+          "private.accounting_close_content",
           "private.accounting_gift_admission",
           "private.accounting_gift_kind",
           "private.accounting_mapping_complete",
@@ -1625,6 +1626,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.read_accounting_fund_mapping",
           "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.create_accounting_release",
+          "tenant_guard.hard_close_accounting_period",
           "tenant_guard.read_accounting_donor_terms",
           "tenant_guard.read_accounting_fund_mapping",
           "tenant_guard.read_accounting_release_review",

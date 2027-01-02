@@ -1,3 +1,4 @@
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { runMediaPurgeAndSweep } from "../../storage/media-store";
 import type { MediaPurgeRunSummary } from "../../storage/media-store";
 import { inngest } from "../inngest/client";
@@ -13,7 +14,7 @@ export const mediaPurge = inngest.createFunction(
     id: "media-purge",
     triggers: [{ cron: "0 4 * * *" }],
     retries: 0,
-    concurrency: [{ limit: 1 }],
+    concurrency: [{ limit: budgetLimit("purge.parallelRuns") }],
   },
   async () => await mediaPurgeHandler(),
 );

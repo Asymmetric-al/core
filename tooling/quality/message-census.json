@@ -46,7 +46,8 @@
     "RUN-048",
     "RUN-049",
     "RUN-050",
-    "RUN-051"
+    "RUN-051",
+    "RUN-052"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -1302,6 +1303,22 @@
     },
     {
       "id": "RUN-051",
+      "place": "Person erasure removes queued notifications and clears the recipient address from contribution notifications in the same organization.",
+      "owner": "Mission Control",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20270357366911_al2683_erase_person.sql",
+          "symbol": "private.empty_records_about",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-052",
       "place": "What an Asym operator may read under a support grant: for receipt mail, its purpose, state, error code and times.",
       "owner": "Platform",
       "disposition": "not_a_message",

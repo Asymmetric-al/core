@@ -22,7 +22,12 @@ import {
 } from "./github-expression";
 import type { EvalContext, ExprNode, ExprValue } from "./github-expression";
 import { isBoolean, isNumber, isObject, isString } from "./workflow-values";
-import { MIGRATION_JOBS, PROGRAM_SHARDS, SEED_READY } from "./migrate-jobs";
+import {
+  MIGRATION_JOBS,
+  PROGRAM_SHARDS,
+  REHEARSAL_ENDED,
+  SEED_READY,
+} from "./migrate-jobs";
 import { REAL_DATABASE_TEST } from "../../../scripts/github/run-realstack-shard.mjs";
 import { validateCiGate } from "../../../scripts/verify/ci-build-policy.mjs";
 
@@ -179,6 +184,14 @@ export const PINNED_JOB_IFS: JobConditions = {
   "ci-gate": { role: "gate", jobIf: "always()" },
 };
 
+const PINNED_STEP_IFS = new Map<string, string | null>([
+  [
+    "migrate-release name:Rehearse a seed-free production bootstrap and roll it back",
+    null,
+  ],
+  ["migrate-release name:Apply demo seed", REHEARSAL_ENDED],
+]);
+
 function inheritedPolicyProblems(id: string | undefined): string[] {
   return id !== undefined && Object.hasOwn(Object.prototype, id)
     ? [`Job '${id}' conflicts with an inherited policy key`]
@@ -249,9 +262,12 @@ export function pinnedIfProblems(job: WorkflowJob): string[] {
 
   for (const [index, step] of allSteps(job).entries()) {
     let expected: string | null = null;
+    const exact = PINNED_STEP_IFS.get(`${jobId} ${stepIdentity(step)}`);
 
     if (pin.role === "reject" && index === 0) {
       expected = FORK_REJECT_IF;
+    } else if (exact !== undefined) {
+      expected = exact;
     } else if (
       jobId &&
       MIGRATION_JOBS.includes(jobId) &&
@@ -661,6 +677,12 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
     job: MIGRATION_JOB_KEYS,
     steps: {
       ...MIGRATION_SETUP_KEYS,
+      "name:Rehearse a seed-free production bootstrap and roll it back": [
+        "name",
+        "id",
+        "run",
+      ],
+      "name:Apply demo seed": ["name", "id", "if", "run"],
       "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)":
         ["name", "env", "if", "run"],
       "name:Install the connection pooler (PgBouncer)": ["name", "if", "run"],
@@ -880,9 +902,14 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     ]),
   ),
   "migrate-release": {
+    "name:Rehearse a seed-free production bootstrap and roll it back": {
+      index: 11,
+      run: "node scripts/verify/production-bootstrap.mjs",
+      env: {},
+    },
     "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)":
       {
-        index: 12,
+        index: 13,
         run: "bun x vitest run --no-file-parallelism tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts",
         env: {
           RELEASE_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
@@ -890,12 +917,12 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
         },
       },
     "name:Install the connection pooler (PgBouncer)": {
-      index: 13,
+      index: 14,
       run: "bash scripts/github/install-postgresql-client.sh pgbouncer",
       env: {},
     },
     "name:Qualify the pinned Payload release (cms:qualify)": {
-      index: 14,
+      index: 15,
       run: "bun run cms:qualify -- --database=payload_qualification --transaction-pooler",
       env: { PAYLOAD_QUALIFICATION_ADMIN_URL: `\${{ env.DATABASE_URL }}` },
     },

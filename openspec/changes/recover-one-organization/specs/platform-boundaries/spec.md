@@ -47,6 +47,17 @@ A repair SHALL put back only records that a person has named after seeing when e
 - **THEN** the other two come back and that one does not
 - **AND** an update that had been approved waits for staff to approve it again
 
+### Requirement: A Recovery Rehearsal Proves The Organization's Files
+
+A rehearsal SHALL read every stored file that one organization's records in the restored copy need, its media and issued receipts among them, and compare each with its recorded size and digest. It MUST fail when one is missing or differs. It MUST NOT change anything, read or name another organization's files, or report a name that a person chose.
+
+#### Scenario: A receipt file is missing or changed
+
+- **GIVEN** a restored copy of the database and an offline copy of the stored files
+- **WHEN** the rehearsal finds one issued receipt missing, cut off or with other bytes
+- **THEN** it fails, and names the file by its key and the reason
+- **AND** the rehearsal of another organization, whose files are whole, passes
+
 ### Requirement: A Donor's Stop Is Always Accepted During A Recovery
 
 A donor's request to stop a monthly gift MUST be accepted at any time while an organization is compared, repaired or recovered, and MUST hold afterwards.

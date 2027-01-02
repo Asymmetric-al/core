@@ -326,6 +326,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.imports_switches(uuid)",
       "platform.issue_admin_invitation(uuid, text, text, text)",
       "platform.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
+      "platform.lock_login(uuid, text)",
+      "public.lock_login(uuid, text)",
       "platform.open_support_access(uuid, text, integer)",
       "platform.open_support_grants()",
       "platform.operator_handoff_target(uuid, uuid, text, text)",

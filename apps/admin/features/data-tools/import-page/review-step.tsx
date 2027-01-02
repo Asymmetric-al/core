@@ -23,6 +23,7 @@ import { Notice, SubmitButton, TryAgain } from "./parts";
 import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
 import type { CorrectionDraft } from "./correction-draft";
+import type { ColumnClears } from "./use-column-clear";
 import type { Decisions } from "./use-decisions";
 
 const IN_THE_WAY = [
@@ -164,6 +165,7 @@ export function ReviewStep({
   modes,
   onMode,
   checkWaits,
+  clears,
   decisions,
   correction,
   refresh,
@@ -186,6 +188,7 @@ export function ReviewStep({
   modes: ReadonlyMap<number, ColumnMode>;
   onMode: (column: ModeColumn, mode: ColumnMode) => void;
   checkWaits: boolean;
+  clears: ColumnClears;
   decisions: Decisions;
   correction: CorrectionDraft;
   refresh: () => Promise<void>;
@@ -267,6 +270,7 @@ export function ReviewStep({
         view={view}
         isOpen={mayOpen}
         chosen={modes}
+        clears={clears}
         onChoose={onMode}
       />
       {view.cannotConfirm === null || view.readingChanged ? null : (
@@ -379,6 +383,7 @@ export function ReviewStep({
           correction={correction}
           refresh={refresh}
           isRefreshed={isRefreshed}
+          isChanging={busy}
           onRowAccess={onRowAccess}
         />
       )}

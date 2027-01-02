@@ -3,6 +3,7 @@ export const WEB_STUDIO_PREF_KEYS = {
   navCollapsed: "web-studio.navCollapsed",
   pagesListUi: "web-studio.pages.listUi",
   pagesDocWorkspace: "web-studio.pages.documentWorkspace",
+  pagesFolderColumn: "web-studio.pages.folderColumn",
 } as const;
 
 export const WEB_STUDIO_COLLECTION_PREFERENCE_MAP = {

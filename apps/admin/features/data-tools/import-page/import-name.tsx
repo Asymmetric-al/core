@@ -1,11 +1,11 @@
 "use client";
 
-import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   isTooLong,
   tidyName,
 } from "@asym/api/admin/imports-migration/import-name";
 import {
+  COLUMN_WORDS,
   NAME_WORDS,
   PAGE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
@@ -22,10 +22,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { RenamedBy } from "../components/renamed-by";
-import { importKey, renameImport } from "./import-api";
-import type { readInTurn } from "./import-turns";
-import { latestShown, Problem, SubmitButton } from "./parts";
-import { changeProblem, useImportChange } from "./use-import-change";
+import { importKey, isOutOfDate, renameImport } from "./import-api";
+import { nextTurn } from "./import-turns";
+import type { ImportRead } from "./import-turns";
+import { mayShow } from "./own-changes";
+import { latestShown, Notice, Problem, SubmitButton } from "./parts";
+import { isSignedOut, isWithdrawn } from "./polling";
+import { changeProblem, Content, useImportChange } from "./use-import-change";
 
 const problemOf = (name: string): string | undefined => {
   if (name === "") {
@@ -38,6 +41,7 @@ const problemOf = (name: string): string | undefined => {
 interface Draft {
   readonly text: string;
   readonly version: number;
+  readonly knownFrom?: number;
 }
 
 function NameForm({
@@ -128,13 +132,15 @@ function NameForm({
 export function ImportName({
   importId,
   hidden,
+  isHidden,
   name,
-  view,
+  read,
 }: {
   importId: string;
   hidden: boolean;
+  isHidden: boolean;
   name: string | null;
-  view: ImportAnswer | undefined;
+  read: ImportRead | undefined;
 }) {
   const client = useQueryClient();
   const announce = useStatusAnnouncer();
@@ -144,11 +150,19 @@ export function ImportName({
   const isOpening = useRef(false);
   const hasFocus = useRef(false);
   const [draft, setDraft] = useState<Draft>();
+  const view = read?.view;
   const version = view?.rename?.version;
   const isOpen = version !== undefined && draft !== undefined;
   const closed = version === undefined ? "title" : "button";
   const focusOn = isOpen ? "form" : closed;
   const shownName = hidden ? null : (view?.name ?? name);
+
+  const isBehind =
+    draft?.knownFrom !== undefined && (read?.turn ?? 0) < draft.knownFrom;
+
+  if (isOpen && draft.knownFrom !== undefined && !isBehind) {
+    setDraft({ text: draft.text, version });
+  }
 
   useEffect(() => {
     if (isOpening.current) {
@@ -162,41 +176,54 @@ export function ImportName({
     }
   }, [focusOn]);
 
-  const readLatest = async () => {
-    const queryKey = importKey(importId, hidden);
-    await client.invalidateQueries({ queryKey, exact: true });
+  const queryKey = importKey(importId, hidden);
 
-    return client.getQueryData<Awaited<ReturnType<typeof readInTurn>>>(queryKey)
-      ?.view.rename?.version;
+  const readAgain = async () => {
+    await client.invalidateQueries({ queryKey, exact: true });
   };
 
   const change = useImportChange({
     importId,
-    onSaved: async () => {
-      await readLatest();
+    isThere: !isHidden,
+    comesBack: true,
+    onLetGo: () => {
       setDraft(undefined);
-      announce("");
-      announce(NAME_WORDS.saved);
     },
-    onOutOfDate: async () => {
-      const latest = await readLatest();
+    onSaved: async () => {
+      await readAgain();
+      setDraft(undefined);
+
+      if (mayShow(client, importId)) {
+        announce("");
+        announce(NAME_WORDS.saved);
+      }
+    },
+    onOutOfDate: async (error) => {
+      const from = nextTurn();
+      await readAgain();
+      const isOver = isWithdrawn(error) && !isSignedOut(error);
+      const knownFrom = isOutOfDate(error) ? from : undefined;
 
       setDraft((written) =>
-        written === undefined || latest === undefined
-          ? undefined
-          : { ...written, version: latest },
+        written === undefined || isOver ? undefined : { ...written, knownFrom },
       );
     },
   });
 
-  const problem =
-    view === undefined ? null : (
-      <Problem
-        error={change.error}
-        otherwise={changeProblem(change.error)}
-        nextStep={latestShown(change.error, draft?.version === version)}
-      />
-    );
+  const refusal = isSignedOut(change.error) ? (
+    <Notice title={COLUMN_WORDS.signedOutBefore} nextStep={undefined} />
+  ) : (
+    <Problem
+      error={change.error}
+      otherwise={changeProblem(change.error)}
+      nextStep={latestShown(
+        change.error,
+        !isBehind && draft?.version === version,
+      )}
+    />
+  );
+
+  const problem = view === undefined || isHidden ? null : refusal;
 
   return (
     <div
@@ -244,8 +271,10 @@ export function ImportName({
             setDraft({ ...draft, text });
           }}
           onSave={(given) => {
+            setDraft({ ...draft, knownFrom: undefined });
             change.mutate({
-              same: `name/${draft.version}/${given}`,
+              same: `name/${draft.version}`,
+              content: new Content(given),
               carryOut: async (operationId) =>
                 await renameImport(importId, {
                   operationId: operationId(0),

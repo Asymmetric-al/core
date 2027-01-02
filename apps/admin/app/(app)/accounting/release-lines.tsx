@@ -17,11 +17,13 @@ import type { ReactNode } from "react";
 import { costName } from "./cost-words";
 import { EntryLines } from "./entry-lines";
 import { Day, useDayName } from "./moment";
+import { payoutName } from "./payout-release-words";
 import { HAPPENED_BRIEFLY, REFUND_NAMES } from "./refund-words";
 import { fundsOf, giftsInWords, inMoney, lineInWords } from "./release-words";
 import { ReadingStatus, useEntry } from "./use-entries";
 
 import type { ReleasedCost } from "@asym/api/admin/accounting/processor-costs";
+import type { ReleasedPayout } from "@asym/api/admin/accounting/processor-payouts";
 import type {
   RecordedLine,
   ReleasedRefund,
@@ -306,6 +308,43 @@ export function CostEntries({
   );
 }
 
+export function PayoutEntries({
+  legalEntityId,
+  sequence,
+  payouts,
+}: {
+  legalEntityId: string;
+  sequence: number;
+  payouts: readonly ReleasedPayout[];
+}) {
+  const dayName = useDayName();
+
+  return (
+    <Entries count={payouts.length} sequence={sequence} oneForEach="step">
+      {payouts.map((payout) => {
+        const { dates, entryId } = payout;
+        const says = `${payoutName(payout)}: ${inMoney(payout.amount, "usd")}`;
+
+        return (
+          <ReleaseEntry
+            key={entryId}
+            legalEntityId={legalEntityId}
+            entryId={entryId}
+            label={`${dayName(dates.happenedOn)}, ${says}`}
+          >
+            {says}, <Day on={dates.happenedOn} />
+            {dates.accountingDate === dates.happenedOn ? null : (
+              <>
+                , in the books <Day on={dates.accountingDate} />
+              </>
+            )}
+          </ReleaseEntry>
+        );
+      })}
+    </Entries>
+  );
+}
+
 const Money = ({ cents, currency }: { cents: number; currency: string }) => (
   <div className="text-right tabular-nums">{inMoney(cents, currency)}</div>
 );
@@ -349,7 +388,7 @@ function FundLines({
 
             return (
               <TableRow
-                key={`${line.side}-${line.accountRole}-${line.purpose}-${line.donorRestriction}`}
+                key={`${line.side}-${line.accountRole}-${line.account?.accountId}-${line.purpose}-${line.donorRestriction}`}
               >
                 <TableCell>
                   <div className="flex flex-col gap-0.5 whitespace-normal">
