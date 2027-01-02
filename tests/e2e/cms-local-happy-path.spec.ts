@@ -36,7 +36,7 @@ import {
   siteOf,
   writeHeaders,
 } from "./helpers/web-studio";
-import { takeOverEditing } from "./helpers/web-studio-editing";
+import { editingAnswer, takeOverEditing } from "./helpers/web-studio-editing";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
 const tenantHeaders = {
@@ -3315,9 +3315,12 @@ test.describe("@cms-local strict local CMS happy path", () => {
         await expect(version("Selected version")).toContainText(first);
         await expect(version("Current draft")).toContainText(privateTitle);
         await studioButton(page, "Restore as a new draft").press("Enter");
+        const whoEdits = editingAnswer(page, "GET");
         await studioButton(page.getByRole("dialog"), "Confirm").press("Enter");
         await expect(page).toHaveURL(pageEditor(id));
+        await whoEdits;
         await expect(title(page)).toHaveValue(first);
+        await expect(title(page)).toBeEditable();
         await checkLive();
         await expect(
           page.locator('[data-lexical-editor="true"]').first(),
