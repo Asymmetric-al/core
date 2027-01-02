@@ -1027,6 +1027,8 @@ const NOT_CALLED = {
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
+  "tenant_guard.erase_person(uuid,uuid,uuid,text)":
+    "Erasure returns status, counts and IDs. The household names to check are identified by the household Party IDs.",
   "public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid,text)":
     "returns only the payment state for an individual checkout, with no names",
   "tenant_guard.count_data_import_people(uuid,uuid,jsonb)":

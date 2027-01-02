@@ -49,11 +49,17 @@ export type FieldFile = (typeof TRANSACTIONAL_FILES)[number];
 export const filesFrom = (first: FieldFile): readonly string[] =>
   TRANSACTIONAL_FILES.slice(TRANSACTIONAL_FILES.indexOf(first));
 
+export const PROTECTED_NAME_JOINERS = [
+  "20270357366915_al2671_protected_name_joiners.sql",
+  "20270357366916_al2671_legal_name_joiners.sql",
+] as const;
+
 export const DONOR_MOVE_DEPENDENTS = [
   ...TRANSACTIONAL_FILES.filter((file) =>
     file.includes("_al1806_support_address_"),
   ),
   ...filesFrom("20270357366850_al1184_expense_claims.sql"),
+  ...PROTECTED_NAME_JOINERS,
 ];
 
 export const undoing = (files: readonly string[]) =>

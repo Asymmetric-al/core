@@ -1,6 +1,7 @@
 import type { ColumnMode } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  CLEAR_WORDS,
   columnName,
   fieldUse,
   MODE_NAMES,
@@ -9,7 +10,10 @@ import {
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { ColumnClear } from "./column-clear";
+import type { ClearPress } from "./column-clear";
 import { Choice } from "./parts";
+import type { ColumnClears } from "./use-column-clear";
 
 export type ModeColumn = NonNullable<ImportAnswer["columnModes"]>[number];
 
@@ -22,19 +26,29 @@ export const modesOf = ({
 }: ModeColumn): readonly ColumnMode[] =>
   modes ?? (mayChoose ? MODES_BEFORE_REPLACE : NO_MODES);
 
+const A_MODE = '[role="radio"]';
+
 function ColumnChoice({
   id,
   column,
   mode,
+  clearLost,
+  clearWaits,
+  clearHeldBy,
   onChoose,
+  onClear,
 }: {
   id: string;
   column: ModeColumn;
   mode: ColumnMode;
+  clearLost: string | undefined;
+  clearWaits: boolean;
+  clearHeldBy: string | undefined;
   onChoose: ((mode: ColumnMode) => void) | undefined;
+  onClear: ((press: ClearPress) => void) | undefined;
 }) {
-  const group = useRef<HTMLDivElement>(null);
-  const hasFocus = useRef(false);
+  const block = useRef<HTMLDivElement>(null);
+  const focus = useRef<"clear" | "modes">(null);
   const [hasChosen, setHasChosen] = useState(false);
 
   const modes =
@@ -42,15 +56,33 @@ function ColumnChoice({
       ? modesOf(column)
       : NO_MODES;
 
+  const clear = column.clear ?? undefined;
+  const takesBack = clear?.may.includes("take_back") === true;
+  const adds = clear?.may.includes("add") === true;
+  const confirms = clear?.may.includes("confirm") === true;
+
   useEffect(() => {
-    if (
-      modes.length > 0 &&
-      hasFocus.current &&
-      document.activeElement === document.body
-    ) {
-      group.current?.querySelector<HTMLElement>('[role="radio"]')?.focus();
+    if (focus.current === null || document.activeElement !== document.body) {
+      return;
     }
-  }, [modes]);
+
+    const clears = [
+      ...(takesBack ? ["take_back"] : []),
+      ...(adds ? ["add"] : []),
+      ...(confirms ? ["confirm"] : []),
+    ].map((action) => `[data-clear="${action}"]`);
+
+    const choices = modes.length > 0 ? [A_MODE] : [];
+
+    const [place] =
+      focus.current === "modes"
+        ? [...choices, ...clears]
+        : [...clears, ...choices];
+
+    if (place !== undefined) {
+      block.current?.querySelector<HTMLElement>(place)?.focus();
+    }
+  }, [adds, confirms, modes, takesBack]);
 
   const isOffered = modes.includes(mode);
   const isSaved = mode === column.mode;
@@ -84,8 +116,17 @@ function ColumnChoice({
           {fieldUse(column.label)}
         </p>
       </div>
-      <div className="flex min-w-0 flex-col gap-2 sm:w-72 sm:shrink-0">
-        {isOffered ? null : (
+      <div
+        ref={block}
+        className="flex min-w-0 flex-col gap-2 sm:w-72 sm:shrink-0"
+        onFocus={({ target }) => {
+          focus.current = target.matches(A_MODE) ? "modes" : "clear";
+        }}
+        onBlur={() => {
+          focus.current = null;
+        }}
+      >
+        {isOffered || clear?.isOn ? null : (
           <>
             <p id={`${id}-mode`}>{MODE_NAMES[mode]}</p>
             {facts}
@@ -93,16 +134,9 @@ function ColumnChoice({
         )}
         {modes.length === 0 ? null : (
           <RadioGroup
-            ref={group}
             aria-labelledby={`${id}-name ${id}-field`}
             aria-describedby={describedBy || undefined}
             value={isOffered ? mode : ""}
-            onFocus={() => {
-              hasFocus.current = true;
-            }}
-            onBlur={() => {
-              hasFocus.current = false;
-            }}
             onValueChange={(value: string) => {
               const chosen = modes.find((each) => each === value);
 
@@ -120,6 +154,17 @@ function ColumnChoice({
           </RadioGroup>
         )}
         {isOffered ? facts : null}
+        {clear === undefined ? null : (
+          <ColumnClear
+            id={id}
+            label={column.label}
+            clear={clear}
+            lost={clearLost}
+            waits={clearWaits}
+            heldBy={clearHeldBy}
+            onPress={onClear}
+          />
+        )}
       </div>
     </li>
   );
@@ -129,15 +174,21 @@ export function ColumnModes({
   view,
   isOpen,
   chosen,
+  clears,
   onChoose,
 }: {
   view: ImportAnswer;
   isOpen: boolean;
   chosen: ReadonlyMap<number, ColumnMode>;
+  clears: ColumnClears;
   onChoose: (column: ModeColumn, mode: ColumnMode) => void;
 }) {
   const id = useId();
   const columns = view.columnModes ?? [];
+
+  const isHeld =
+    clears.held !== undefined &&
+    columns.some(({ clear }) => (clear?.may.length ?? 0) > 0);
 
   const modeShown = (each: ModeColumn): ColumnMode =>
     modesOf(each).find((mode) => mode === chosen.get(each.column)) ?? each.mode;
@@ -156,6 +207,12 @@ export function ColumnModes({
       ) ? (
         <p className="text-muted-foreground">{MODE_WORDS.replaceHint}</p>
       ) : null}
+      {columns.some(
+        ({ clear }) => clear?.isOn || clear?.may.includes("add"),
+      ) ? (
+        <p className="text-muted-foreground">{CLEAR_WORDS.hint}</p>
+      ) : null}
+      {isHeld ? <p id={`${id}-held`}>{clears.held}</p> : null}
       <ul className="flex flex-col">
         {columns.map((each) => (
           <ColumnChoice
@@ -163,10 +220,20 @@ export function ColumnModes({
             id={`${id}-${each.column}`}
             column={each}
             mode={modeShown(each)}
+            clearLost={clears.unsaved(each)}
+            clearWaits={clears.waits}
+            clearHeldBy={isHeld ? `${id}-held` : undefined}
             onChoose={
               isOpen
                 ? (mode) => {
                     onChoose(each, mode);
+                  }
+                : undefined
+            }
+            onClear={
+              isOpen
+                ? (press) => {
+                    clears.press(each, press);
                   }
                 : undefined
             }

@@ -43,6 +43,7 @@ const planSchema = z.object({
     ),
   }),
   use: z.object({
+    clear: z.array(z.string()).default([]),
     fields: z.array(z.object({ key: z.string(), kind: z.string() })),
     replace: z.array(z.string()).default([]),
   }),
@@ -98,6 +99,39 @@ export const sourceFieldsIn = (content: string) =>
     kind === "source_id" ? [key] : [],
   );
 
+export function omittedIdentifiers(
+  content: string,
+  leftOut: ReadonlyMap<string, LeftOutField>,
+  earlier: readonly EarlierLoss[],
+) {
+  const { fields } = contentOf(content).use;
+
+  const losses = [
+    ...earlier,
+    ...[...leftOut.values()].map((left) => ({ ...left, last_row: null })),
+  ];
+
+  return Object.fromEntries(
+    ["email", "source_id"].flatMap((wanted) => {
+      const rows = losses.flatMap(
+        ({ field_key: field, first_row: first, last_row: last }) =>
+          fields.some(({ key, kind }) => key === field && kind === wanted)
+            ? [{ first_row: first, last_row: last }]
+            : [],
+      );
+
+      return rows.length === 0
+        ? []
+        : [
+            [
+              wanted,
+              rows.some(({ first_row: first }) => first === null) ? null : rows,
+            ],
+          ];
+    }),
+  );
+}
+
 export function sameFieldsAtConfirm(
   stored: ReadonlyMap<string, LeftOutField>,
   given: Json | undefined,
@@ -124,9 +158,12 @@ export function leftOutAtConfirm(
 ): ReadonlyMap<string, LeftOutField> | undefined {
   const keys = z.array(z.string()).parse(given ?? []);
 
-  const mapped = new Set(
-    contentOf(content).mapping.columns.map(({ field }) => field),
-  );
+  const { mapping, use } = contentOf(content);
+
+  const mapped = new Set([
+    ...mapping.columns.map(({ field }) => field),
+    ...use.clear,
+  ]);
 
   return new Set(keys).size !== keys.length ||
     keys.some((key) => !mapped.has(key))
@@ -198,7 +235,10 @@ export function isWritable(
   const kinds = new Map(use.fields.map(({ key, kind }) => [key, kind]));
   const given = effects.map(({ field }) => field);
 
-  if (!given.some((field) => leftOut.has(field))) {
+  const leavesOutClear =
+    planned !== "new" && use.clear.some((field) => leftOut.has(field));
+
+  if (!leavesOutClear && !given.some((field) => leftOut.has(field))) {
     return true;
   }
 
@@ -230,7 +270,11 @@ export function isWritable(
 }
 
 const changed = z.array(
-  named.extend({ kept: z.boolean(), replaces: z.boolean().optional() }),
+  named.extend({
+    kept: z.boolean(),
+    replaces: z.boolean().optional(),
+    clears: z.boolean().optional(),
+  }),
 );
 
 export function strippedChanges(
@@ -252,17 +296,23 @@ export function strippedChanges(
 
 export const firstRowWith = (
   rows: readonly {
-    readonly ordinal: number;
-    readonly effects: readonly unknown[];
+    readonly content: {
+      readonly ordinal: number;
+      readonly effects: readonly unknown[];
+    };
+    readonly changes?: Json | undefined;
   }[],
   key: string,
 ) =>
   rows
-    .flatMap(({ effects, ordinal }) =>
+    .flatMap(({ content: { effects, ordinal }, changes }) =>
       z
         .array(named)
         .parse(effects)
-        .some(({ field }) => field === key)
+        .some(({ field }) => field === key) ||
+      changed
+        .parse(changes ?? [])
+        .some(({ field, clears }) => field === key && clears === true)
         ? [ordinal]
         : [],
     )
