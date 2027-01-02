@@ -1160,6 +1160,26 @@ describe("#2589 a press that was refused for a reason which is over", () => {
     },
   );
 
+  it.each(CASES)(
+    "goes on asking to try again when the page can't be read later: $what",
+    async ({ code, said, address, name, offered }) => {
+      current = offered;
+      server.on(address, () => refuse(code));
+      await openReview(server);
+      await press(button(name));
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
+
+      server.on("GET reversal", offline);
+      await comeBack();
+      await pass(10_000);
+      expect(timesSaid(PAGE_WORDS.notRefreshed)).toBe(1);
+      expect(isFree(button(name))).toBe(true);
+      expect(timesSaid(said)).toBe(0);
+      expect(timesSaid(PAGE_WORDS.notDone)).toBe(1);
+      expect(timesSaid(REVERSAL_WORDS.pressAgain)).toBe(1);
+    },
+  );
+
   it("keeps the reason beside the button while the page can't be read again", async () => {
     current = summary();
     server.on("POST reversal/prepare", () => {

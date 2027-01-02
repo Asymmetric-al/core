@@ -158,6 +158,10 @@ export function useReversalPress(
   const isSettled = isBack && !isUnknownOutcome(failure);
   const isTold = isHere && !isSettled && failure !== null;
   const told = isTold ? failure : null;
+  const isReadAgain = last?.isPast === true || found.error === null;
+
+  const isPast =
+    hasButton && isReadAgain && OBSTACLES.has(refusalOf(told)?.code);
 
   const isOver =
     isSettled ||
@@ -175,9 +179,10 @@ export function useReversalPress(
       changePress(client, importId, id, {
         toldAt: at,
         ...(!hasButton && { hasLostButton: true }),
+        ...(isPast && { isPast }),
       });
     }
-  }, [at, client, hasButton, id, importId, isOver, isTold]);
+  }, [at, client, hasButton, id, importId, isOver, isPast, isTold]);
 
   const { mutate } = useImportChange<undefined>({
     importId,
@@ -193,8 +198,7 @@ export function useReversalPress(
   return {
     press,
     error: told,
-    isPast:
-      hasButton && found.error === null && OBSTACLES.has(refusalOf(told)?.code),
+    isPast,
     isBusy: last !== undefined && last.at === at && failure === null,
     send: ({ same, send }: Press, from: ReversalAnswer) => {
       const sent = startPress(client, importId, {

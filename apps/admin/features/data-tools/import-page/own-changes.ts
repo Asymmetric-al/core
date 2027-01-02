@@ -26,6 +26,7 @@ export interface OwnPress extends Origin {
   readonly outcome: "accepted" | "sent" | Error;
   readonly toldAt?: string;
   readonly hasLostButton: boolean;
+  readonly isPast: boolean;
 }
 
 type Access = "open" | "refused" | "signed_out";
@@ -74,7 +75,13 @@ export const startPress = (
   const id = crypto.randomUUID();
 
   keep(client, importId, {
-    press: { ...origin, id, outcome: "sent", hasLostButton: false },
+    press: {
+      ...origin,
+      id,
+      outcome: "sent",
+      hasLostButton: false,
+      isPast: false,
+    },
   });
 
   return id;
@@ -85,7 +92,7 @@ export const changePress = (
   importId: string,
   id: string,
   changed:
-    | Partial<Pick<OwnPress, "hasLostButton" | "outcome" | "toldAt">>
+    | Partial<Pick<OwnPress, "hasLostButton" | "isPast" | "outcome" | "toldAt">>
     | undefined,
 ) => {
   const { press } = known(client, importId);
