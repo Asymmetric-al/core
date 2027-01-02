@@ -800,6 +800,17 @@ export function describeImportJob(
         ),
       );
       await expect(record([added(3)])).resolves.toMatchObject(LEASE_LOST);
+
+      const next = await requestOf(s.id, 2);
+
+      const given = dataOf(
+        await world.work.rpc("read_import_chunk", {
+          p_dispatch_request_id: next,
+          p_fencing_token: await claimOf(next),
+        }),
+      );
+
+      expect(given).toMatchObject({ rows: [{ ordinal: CHUNK_ROWS + 2 }] });
     });
 
     it("takes no outcome for a row of the chunk before its own", async () => {
