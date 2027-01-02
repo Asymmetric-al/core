@@ -27,6 +27,21 @@ Hand the returned `url`, including its fragment, directly to the verified person
 
 [Platform operators](platform-operators.md#invite-the-first-administrator) says how the invitation is issued and reissued, and what each refusal means.
 
+## Detach and release a lost or replaced website name
+
+Follow this order. Each step is a POST from an authenticated operations session with a second factor.
+
+1. Fence the name in Core with `/api/operator/domains/fence`. Core stops serving it at once and keeps the claim.
+2. Verify that DNS points away from Core and Vercel. Follow every CNAME to its end and check the final A and AAAA addresses. Do not detach while DNS still points to Core: another Vercel customer could then attach the name and receive its visitors.
+3. Detach the name from **all** Core Vercel projects (donor, admin and missionary), not only the project that served it. A future provider read-back port must confirm that the name is absent from every Core project.
+4. Release the fenced claim with `/api/operator/domains/release`. Core reads DNS again and refuses if any name or address in the chain belongs to Core or Vercel, if the CNAME records loop or run past ten hops, or if a lookup fails.
+
+Step 4 always answers `HOSTING_REMOVAL_UNCONFIRMED` today, because Core has no provider read-back port and an operator's own record is not proof. Leave the name fenced. A DNS proxy can hide Vercel behind its own addresses, so confirm the proxy's origin in step 2.
+
+The networks that step 4 checks are in `packages/api/src/domains/release-dns-check.ts`. They are every block that ARIN registered to Vercel (`VERCEL-01` to `VERCEL-14`, organization `ZEITI`) on 2 January 2027, and `76.223.126.88`, which `vercel-dns-0.com` names answered with that day. Compare them with [the ARIN list](https://whois.arin.net/rest/org/ZEITI/nets) before you release a name, and add any new block to the file first.
+
+To promote an active spare after its Site's primary was fenced, POST to `/api/operator/domains/replace` with `oldHost: null` and `fenceOldAs: null`. Fencing already cleared the primary, so there is no old host to name. To start a new successor instead, use the operator domains panel, which offers it when a Site has only fenced names.
+
 ## Scheduled checks
 
 Every six hours the worker checks attached website generations for DNS control, a matching Core front proof, a cookie-free public root and refusal of the four protected paths. Authorized database operators can inspect the latest observation in `public.site_domains.website_recheck`, including `observed_at`, failed checks, registration status and expiry. Investigate a degraded website before changing DNS. Confirm registration directly with the registrar for a warning (30 days), critical result (7 days), or unknown lookup. An observation records website health independently of activation.

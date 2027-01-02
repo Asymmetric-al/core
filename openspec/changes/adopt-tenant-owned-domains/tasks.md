@@ -191,7 +191,7 @@ package and returns to the owner.
 
 ## 9. N7: replacement and loss
 
-- [x] 9.1 Public website domain replacement and loss: no detach while DNS
+- [ ] 9.1 Public website domain replacement and loss: no detach while DNS
       points; fencing that generation; releasing a claim only after the hosting
       provider confirms removal. (Under item 61, organization-owned names carry
       no sign-in or session cookie, so per-host session tracking, session
@@ -203,14 +203,17 @@ package and returns to the owner.
       for `loss` or `replacement` with fresh proof; an operator also for
       `stranger_control` or `operator`. Only an operator releases, after DNS no
       longer points to Core or its hosting and the hosting read-back answers
-      `not_attached`. A failed lookup, an attached name, an unavailable provider
-      and an operator's own record (`manual_operator_record`) all refuse and
-      leave the name fenced. Generations never repeat and the evidence stays.
-      Verified with two organizations on disposable Postgres and with fakes for
-      DNS and the provider; nothing was run against live DNS or Vercel. The
-      default hosting port still answers `manual_operator_record`, so no name
-      can be released in production until a provider read-back port replaces
-      it.
+      `not_attached`. The DNS check follows every CNAME hop and compares each
+      name with Core's and Vercel's names and each address with every network
+      registered to Vercel. A failed lookup, a CNAME loop, a chain of more than
+      ten hops, an attached name, an unavailable provider and an operator's own
+      record (`manual_operator_record`) all refuse and leave the name fenced.
+      Generations never repeat and the evidence stays.
+      Implemented and verified locally only: two organizations on disposable
+      Postgres, and fakes for DNS and the provider. This item stays unchecked
+      until a real Vercel read-back port that checks every Core project replaces
+      `manual_operator_record`, and a release is verified against live DNS and
+      Vercel. Until then no name can be released in production.
 - [x] 9.2 Public website recovery after domain loss: operator-started successor
       website name and an optional spare website name. (Under item 61, donor,
       staff and missionary accounts stay on Core's own names and are not locked
@@ -222,8 +225,10 @@ package and returns to the owner.
       activates it when it is `ready`, and fences the old name there when asked.
       An operator starts the successor of a Site that had a primary with
       `start_first_domain_verification`, which needed no change, and cuts over
-      with the operator form of the same command. Verified as 9.1 is. Staff and
-      operators reach these commands by API; no screen has buttons for them yet.
+      with the operator form of the same command. The operator panel offers that
+      start for a Site whose only names are fenced. Verified locally, as 9.1 is.
+      Fence, replace and release stay API-only; no screen has buttons for them
+      yet.
 
 ## 10. N8: release
 

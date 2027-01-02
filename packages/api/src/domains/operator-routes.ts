@@ -615,6 +615,15 @@ export function createOperatorDomainRouteHandlers(options?: {
         return body.response;
       }
 
+      const host = normalizeDomainHost(body.data.host);
+
+      if (!host.ok) {
+        return NextResponse.json(
+          { error: host.message, code: host.code, requestId },
+          { status: 400 },
+        );
+      }
+
       const read = await readOperatorOnboarding(
         sessionClient,
         body.data.tenantId,
@@ -627,8 +636,7 @@ export function createOperatorDomainRouteHandlers(options?: {
 
       const domain = read.data.domains.find(
         (item) =>
-          item.host === body.data.host &&
-          item.generation === body.data.generation,
+          item.host === host.host && item.generation === body.data.generation,
       );
 
       if (!domain) {
@@ -641,6 +649,7 @@ export function createOperatorDomainRouteHandlers(options?: {
         domain,
         reason: body.data.reason,
         ports,
+        env: getEnv(),
       });
 
       if (outcome.ok) {

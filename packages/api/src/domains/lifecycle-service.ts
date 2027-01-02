@@ -1,19 +1,14 @@
 import type { Json, RpcArgs } from "@asym/database/types";
 
-import { expectedPointingRecords } from "./host-validator";
+import { checkReleaseDns } from "./release-dns-check";
 
-import type { DnsAddressLookup, DomainOnboardingPorts } from "./ports";
+import type { DomainOnboardingPorts } from "./ports";
 import type { DomainRecord } from "./records";
-
-const PROVIDER_NAME =
-  /(?:^|\.)(?:vercel-dns(?:-\d+)?\.com|vercel\.app|vercel\.com|now\.sh)$/;
-
-const PROVIDER_APEX_NETWORK = "76.76.21.";
-const PROVIDER_NAME_TARGET = "cname.vercel-dns.com";
 
 export type ReleaseRefusalCode =
   | "NOT_FENCED"
   | "DNS_STILL_POINTING"
+  | "DNS_CHAIN_UNRESOLVED"
   | "DNS_LOOKUP_FAILED"
   | "STILL_ATTACHED"
   | "HOSTING_CHECK_UNAVAILABLE"
@@ -35,6 +30,11 @@ const REFUSALS = {
     status: 409,
     message:
       "DNS for this domain still points to Core's hosting. Remove the records, then try again. The domain stays fenced.",
+  },
+  DNS_CHAIN_UNRESOLVED: {
+    status: 409,
+    message:
+      "The CNAME records for this domain loop or run past ten names, so nothing proves where it points. Correct the records, then try again. The domain stays fenced.",
   },
   DNS_LOOKUP_FAILED: {
     status: 503,
@@ -63,30 +63,6 @@ const REFUSALS = {
 
 function refuse(code: ReleaseRefusalCode): ReleaseRefusal {
   return { ok: false, code, ...REFUSALS[code] };
-}
-
-function pointsToHosting(
-  host: string,
-  found: DnsAddressLookup,
-  platform: DnsAddressLookup,
-): boolean {
-  const published = new Set([
-    ...expectedPointingRecords(host).map((record) => record.value),
-    ...platform.a,
-    ...platform.aaaa,
-  ]);
-
-  return (
-    [...found.a, ...found.aaaa].some(
-      (address) =>
-        published.has(address) || address.startsWith(PROVIDER_APEX_NETWORK),
-    ) ||
-    found.cname.some((target) => {
-      const name = target.toLowerCase().replace(/\.$/, "");
-
-      return published.has(name) || PROVIDER_NAME.test(name);
-    })
-  );
 }
 
 export type ReleasableDomain = Pick<
@@ -118,31 +94,26 @@ export async function releaseFencedDomain(input: {
     dns: Pick<DomainOnboardingPorts["dns"], "resolveAddress">;
     projectReadback: DomainOnboardingPorts["projectReadback"];
   };
+  env?: Record<string, string | undefined>;
 }): Promise<ReleaseOutcome> {
-  const { client, tenantId, domain, reason, ports } = input;
+  const { client, tenantId, domain, reason, ports, env = process.env } = input;
 
   if (domain.state !== "fenced") {
     return refuse("NOT_FENCED");
   }
 
   const observedAt = new Date().toISOString();
-  let found: DnsAddressLookup;
-  let platform: DnsAddressLookup;
+  const dns = await checkReleaseDns(domain.host, ports.dns, env);
 
-  try {
-    [found, platform] = await Promise.all([
-      ports.dns.resolveAddress(domain.host),
-      ports.dns.resolveAddress(PROVIDER_NAME_TARGET),
-    ]);
-  } catch {
+  if (dns.kind === "lookup_failed") {
     return refuse("DNS_LOOKUP_FAILED");
   }
 
-  if (platform.a.length + platform.aaaa.length === 0) {
-    return refuse("DNS_LOOKUP_FAILED");
+  if (dns.kind === "unresolved_chain") {
+    return refuse("DNS_CHAIN_UNRESOLVED");
   }
 
-  if (pointsToHosting(domain.host, found, platform)) {
+  if (dns.kind === "pointing") {
     return refuse("DNS_STILL_POINTING");
   }
 
@@ -170,10 +141,8 @@ export async function releaseFencedDomain(input: {
     p_observed_at: observedAt,
     p_evidence: {
       dns: {
-        result: "not_pointing",
-        a: found.a,
-        aaaa: found.aaaa,
-        cname: found.cname,
+        result: dns.kind,
+        ...dns.found,
       },
       hosting: {
         kind: attachment.kind,

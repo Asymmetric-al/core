@@ -1,6 +1,7 @@
 import type { RpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 
+import { normalizeDomainHost } from "./host-validator";
 import { verifyAndRecordLiveProofs } from "./onboarding-service";
 import type { DomainWorkerRpcClient } from "../identity/domains";
 import type { DomainOnboardingPorts } from "./ports";
@@ -113,8 +114,21 @@ export async function replaceSitePrimary(
   const { body, onboarding, command, mapError, ...proofs } = input;
   const { requestId, tenantId } = proofs;
 
+  const host = normalizeDomainHost(body.host);
+
+  if (!host.ok) {
+    return refusal(400, host.code, host.message, requestId);
+  }
+
+  const oldHost =
+    body.oldHost === null ? null : normalizeDomainHost(body.oldHost);
+
+  if (oldHost && !oldHost.ok) {
+    return refusal(400, oldHost.code, oldHost.message, requestId);
+  }
+
   const domain = onboarding.domains.find(
-    (item) => item.host === body.host && item.generation === body.generation,
+    (item) => item.host === host.host && item.generation === body.generation,
   );
 
   if (!domain) {
@@ -152,7 +166,7 @@ export async function replaceSitePrimary(
     p_site_id: body.siteId,
     p_host: domain.host,
     p_generation: domain.generation,
-    p_old_host: body.oldHost,
+    p_old_host: oldHost?.host ?? null,
     p_fence_kind: body.fenceOldAs,
     p_reason: body.reason,
   });

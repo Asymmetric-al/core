@@ -234,7 +234,7 @@ export const adminActivateDomainBodySchema = z.object({
 });
 
 const claimedNameSchema = z.object({
-  host: z.string().min(1).max(300),
+  host: z.string().trim().min(1).max(300),
   generation: z.coerce.number().int().positive(),
 });
 
@@ -261,7 +261,7 @@ export const operatorReleaseBodySchema = claimedNameSchema.extend({
 
 const replacePrimarySchema = claimedNameSchema.extend({
   siteId: uuidSchema,
-  oldHost: z.string().min(1).max(300).nullable(),
+  oldHost: z.string().trim().min(1).max(300).nullable(),
   fenceOldAs: ownFenceKindSchema.nullable(),
 });
 

@@ -557,3 +557,65 @@ test("shows a fenced name without an address to open or records to publish, and 
   expect(ports.projectReadback.readAttachment).not.toHaveBeenCalled();
   expect(command).not.toHaveBeenCalled();
 });
+
+test.each([
+  (host: string) => host.toUpperCase(),
+  (host: string) => `${host}.`,
+  (host: string) => `  ${host.toUpperCase()}. `,
+])("reads a host the same way in every lifecycle command", async (spell) => {
+  onboarding.mockReturnValue({
+    onboarding_enabled: false,
+    tenant_status: "active",
+    home_primary_domain: null,
+    sites: [],
+    domains: [name(OLD, "fenced", 4), name(NEXT, "active", 7)],
+    attempts: [],
+  });
+
+  const release = { ...RELEASE, host: spell(OLD) };
+  const replace = { ...REPLACE, host: spell(NEXT), oldHost: spell(OLD) };
+  const fence = { ...FENCE, host: spell(OLD) };
+
+  expect((await operators().releasePOST(operator(release))).status).toBe(200);
+  expect(command).toHaveBeenLastCalledWith(
+    "release_fenced_site_domain",
+    expect.objectContaining({ p_host: OLD }),
+  );
+
+  for (const response of [
+    await admins().replacePOST(staff(replace)),
+    await operators().replacePOST(operator(replace)),
+  ]) {
+    expect(response.status).toBe(200);
+    expect(command).toHaveBeenLastCalledWith(
+      expect.stringContaining("replace_site_primary_domain"),
+      expect.objectContaining({ p_host: NEXT, p_old_host: OLD }),
+    );
+  }
+
+  for (const response of [
+    await admins().fencePOST(staff(fence)),
+    await operators().fencePOST(operator(fence)),
+  ]) {
+    expect(response.status).toBe(200);
+    expect(command).toHaveBeenLastCalledWith(
+      expect.stringContaining("fence_site_domain"),
+      expect.objectContaining({ p_host: OLD }),
+    );
+  }
+});
+
+test("refuses a host that is no domain name on release and replace", async () => {
+  for (const response of [
+    await operators().releasePOST(operator({ ...RELEASE, host: "not a host" })),
+    await operators().replacePOST(operator({ ...REPLACE, host: "not a host" })),
+    await admins().replacePOST(staff({ ...REPLACE, oldHost: "not a host" })),
+  ]) {
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "INVALID_HOST",
+    });
+  }
+
+  expect(command).not.toHaveBeenCalled();
+});

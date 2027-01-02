@@ -211,6 +211,17 @@ export function OperatorDomainsPanel() {
   const defaultSiteId =
     state?.sites.find((s) => s.is_default)?.id ?? state?.sites[0]?.id ?? null;
 
+  const lostSite = state?.sites.find((site) => {
+    const names = state.domains.filter((name) => name.site_id === site.id);
+
+    return names.length > 0 && names.every((name) => name.state === "fenced");
+  });
+
+  const canStart =
+    state?.home_primary_domain === null &&
+    (lostSite !== undefined ||
+      state.domains.every((name) => name.state === "fenced"));
+
   return (
     <Card>
       <CardHeader>
@@ -336,14 +347,17 @@ export function OperatorDomainsPanel() {
               </Alert>
             ) : null}
 
-            {state.home_primary_domain === null &&
-            state.domains.length === 0 ? (
+            {canStart ? (
               <div className="flex flex-col gap-3 rounded-lg border p-3">
                 <p className="text-sm font-medium">
-                  Start first domain verification
+                  {lostSite
+                    ? `Start successor domain verification for ${lostSite.name}`
+                    : "Start first domain verification"}
                 </p>
                 <Field>
-                  <FieldLabel htmlFor={hostInputId}>First host</FieldLabel>
+                  <FieldLabel htmlFor={hostInputId}>
+                    {lostSite ? "Successor host" : "First host"}
+                  </FieldLabel>
                   <Input
                     id={hostInputId}
                     dir="ltr"
@@ -375,21 +389,23 @@ export function OperatorDomainsPanel() {
                           const started = await startFirstChallenge({
                             tenantId: tenant,
                             host: firstHost.trim(),
-                            siteId: defaultSiteId,
+                            siteId: lostSite?.id ?? defaultSiteId,
                             reason: startReason,
                           });
 
                           return {
                             passed: true,
                             said: started.resumed
-                              ? "Resumed the pending first domain verification."
-                              : "Started first domain verification.",
+                              ? `Resumed the pending ${lostSite ? "successor" : "first"} domain verification.`
+                              : `Started ${lostSite ? "successor" : "first"} domain verification.`,
                           };
                         }),
                       );
                     }}
                   >
-                    Start first challenge
+                    {lostSite
+                      ? "Start successor challenge"
+                      : "Start first challenge"}
                   </Button>
                 </div>
               </div>
