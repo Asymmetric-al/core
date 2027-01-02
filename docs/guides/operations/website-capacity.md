@@ -113,6 +113,7 @@ These operations keep no version:
 - each step for a web address of its own, from adding it to using it
 - closing, hiding or showing a project, pinning it, and changing its code or shortcuts
 - allowing a removed version to be shown again
+- saving or confirming the answers about a picture, and withdrawing permission to use it
 - deleting a picture, although `purge.delayDays` decides when its files go
 
 To use a test run as proof of these records, run the suites on the exact commit against a local PostgreSQL. Only the guard at the top of a suite, which checks that it has a database, may be skipped. A suite without its database address skips everything and passes. Write down the date, the commit, both versions, the command and the number of skipped tests in `docs/ops/phase-evidence/`. The [run of 2 January 2027](../../ops/phase-evidence/2027-01-02_website-capacity-versions.md) is an example.
