@@ -467,7 +467,8 @@ export const SERVICE_COMMANDS = {
     scope: "One document the editing actor may delete",
     effect: "write",
     input: "One document of three kinds.",
-    expectedState: "Nobody else is editing the document.",
+    expectedState:
+      "The document is still there, and nobody else is editing it.",
     repeat: "Keep the same lock and expiry",
     retry: "Read who is editing again, then decide.",
     expiry: transaction,

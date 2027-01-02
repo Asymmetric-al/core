@@ -18,6 +18,7 @@ import { editingAnswer } from "../../../../apps/admin/src/cms/editor-calls";
 import {
   DOCUMENT_NAMES,
   heldByAnother,
+  noLongerHere,
 } from "../../../../apps/admin/src/cms/stale-document";
 import {
   editedDocuments,
@@ -399,6 +400,11 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
     },
   );
 
+  const goneAnswer = (kind: EditedKind) => ({
+    status: 404,
+    json: { errors: [{ message: noLongerHere(DOCUMENT_NAMES[kind]) }] },
+  });
+
   it.each(DELETED)(
     "answers a save of a %s document that is being deleted",
     async (kind) => {
@@ -407,13 +413,24 @@ describe.skipIf(!ADMIN_URL)("Taking over while the other person works", () => {
       await types(ana, kind, id, tab);
       const shown = await seenBy(ana, kind, id, tab);
 
-      const [deleted, saved] = await beginBefore(
+      const answers = await beginBefore(
         checksTheLock,
         async () => await deletes(ana, kind, id),
         async () => await saves(ana, kind, id, shown, tab),
       );
 
-      expect([deleted.status, saved.status]).toEqual([200, 404]);
+      expect(answers).toMatchObject([{ status: 200 }, goneAnswer(kind)]);
+    },
+  );
+
+  it.each(DELETED)(
+    "answers a second Delete of a %s document that is being deleted",
+    async (kind) => {
+      const { id } = await make[kind]();
+      const remove = async () => await deletes(ana, kind, id);
+      const answers = await beginBefore(checksTheLock, remove, remove);
+
+      expect(answers).toMatchObject([{ status: 200 }, goneAnswer(kind)]);
     },
   );
 

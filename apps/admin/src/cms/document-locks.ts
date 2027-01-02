@@ -13,7 +13,7 @@ import {
 } from "./stale-document";
 import { idOf } from "./tenancy/reference-id";
 
-import { Forbidden, Locked } from "payload";
+import { Forbidden, Locked, NotFound } from "payload";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
 import type { JsonBodyValue } from "../../lib/value-guards";
@@ -304,7 +304,7 @@ export const answerGoneDocument: AfterErrorHook = async ({
   const id = req.routeParams?.id;
   const isChange = req.method === "PATCH" || req.method === "DELETE";
 
-  return error instanceof Forbidden &&
+  return (error instanceof Forbidden || error instanceof NotFound) &&
     isChange &&
     isSaveCheckedCollection(slug) &&
     isString(id) &&

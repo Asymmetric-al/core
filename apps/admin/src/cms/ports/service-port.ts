@@ -1,6 +1,6 @@
 import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { sql } from "@payloadcms/db-postgres";
-import { APIError, Locked } from "payload";
+import { APIError, Locked, NotFound } from "payload";
 import { z } from "zod";
 
 import {
@@ -1878,7 +1878,11 @@ export async function lockDeletedDocument(
 ) {
   const { db } = await saveTransaction(req);
   await lockEditingRows(db, document);
-  await lockSavedDocument(req, document.collection, document.id);
+
+  if (!(await lockSavedDocument(req, document.collection, document.id))) {
+    throw new NotFound(req.t);
+  }
+
   await checkEditorLock(db, req, document);
 }
 
