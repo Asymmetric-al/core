@@ -174,6 +174,40 @@ describe("withinReadDeadline when the process stalls before the question is sent
     },
   );
 
+  it.each([
+    { stalls: "once", readAt: [0, 5700], answer: "active" },
+    { stalls: "once", readAt: [0, 5701], answer: null },
+    {
+      stalls: "again in the extra time",
+      readAt: [0, 300, 5700],
+      answer: "active",
+    },
+    { stalls: "again in the extra time", readAt: [0, 300, 9300], answer: null },
+  ])(
+    "when the process stalls $stalls and the answer is read at $readAt, returns $answer",
+    async ({ readAt, answer }) => {
+      vi.useFakeTimers();
+      const clock = vi.spyOn(performance, "now");
+
+      for (const at of readAt) {
+        clock.mockReturnValueOnce(at);
+      }
+
+      const answersAfter = readAt.length === 2 ? 100 : 600;
+
+      const read = withinReadDeadline(
+        () =>
+          new Promise<string>((resolve) => {
+            setTimeout(resolve, answersAfter, "active");
+          }),
+        200,
+      );
+
+      await vi.advanceTimersByTimeAsync(answersAfter);
+      await expect(read).resolves.toBe(answer);
+    },
+  );
+
   it("gives no extra time when the process did not stall", async () => {
     vi.useFakeTimers();
     let captured: AbortSignal | undefined;

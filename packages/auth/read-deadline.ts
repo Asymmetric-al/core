@@ -32,7 +32,12 @@ export async function withinReadDeadline<T>(
   });
 
   try {
-    return await Promise.race([read(controller.signal), timedOut]);
+    const answer = await Promise.race([read(controller.signal), timedOut]);
+    const answeredAfterMs = performance.now() - startedAt;
+
+    return answeredAfterMs > timeoutMs + STALL_LIMIT_MS + STALL_GRACE_MS
+      ? null
+      : answer;
   } finally {
     clearTimeout(timer);
   }

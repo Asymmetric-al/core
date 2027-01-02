@@ -41,10 +41,12 @@ counted the person's rows in every organization they hold one in.
    Since 2027-01-02 (AL-3702) every three-second read of this package runs on
    the one clock in `read-deadline.ts`. When the whole process stands still, the
    clock goes off before the process can read an answer that is already there,
-   or before it has sent the question. So a clock that goes off 25 ms to 5 s
-   late gives the read half a second more, once. On time it gives nothing. Later
-   than 5 s it refuses at once, because an old “active” must not hide a sign-out
-   or a removal. On a busy server the limit is therefore 3.5 seconds in practice.
+   or before it has sent the question. So a clock that goes off more than 25 ms
+   and at most 5 s late gives the read half a second more, once. Otherwise it
+   refuses at once. However often the process stood still, no answer counts that
+   is read more than 8.5 s after the question, because an old “active” must not
+   hide a sign-out or a removal. A busy server is often more than 25 ms late, so
+   there a read without an answer takes about 3.5 s.
 
 3. **One constant per surface compares state.** `SURFACE_ADMISSION` holds, per
    surface, the admitted states and that the name must be home:
