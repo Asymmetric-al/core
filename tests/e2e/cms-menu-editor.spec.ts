@@ -371,8 +371,9 @@ for (const width of [390, 820, 1440]) {
     const db = new Client({ connectionString: process.env.DATABASE_URL });
     await db.connect();
     const stamp = randomUUID();
-    const title = `Welcome ${stamp.slice(0, 8)}`;
-    const names = [`Header ${stamp}`, `Footer ${stamp}`] as const;
+    const mark = stamp.slice(0, 8);
+    const title = `Welcome ${mark}`;
+    const names = [`Header ${mark}`, `Footer ${mark}`] as const;
     const ids: string[] = [];
 
     try {
@@ -471,7 +472,7 @@ for (const width of [390, 820, 1440]) {
       const saved = await draft();
       await page.reload();
       await expect(row(page, title)).toHaveCount(1);
-      const nextTitle = `Renamed ${stamp.slice(0, 8)}`;
+      const nextTitle = `Renamed ${mark}`;
 
       const renamed = await page.request.patch(
         `${root}/api/pages/${pageId}?draft=true`,
