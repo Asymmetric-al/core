@@ -102,7 +102,10 @@ const KINDS: ReadonlyMap<string, Kind> = new Map<string, Kind>([
   ],
   [
     "list_joined",
-    { parts: ["fill_in"], names: ["field_key", "item_id", "parent_id"] },
+    {
+      parts: ["person", "fill_in"],
+      names: ["field_key", "item_id", "parent_id"],
+    },
   ],
 ]);
 

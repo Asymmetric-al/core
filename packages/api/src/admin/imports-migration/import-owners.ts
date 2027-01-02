@@ -317,17 +317,11 @@ export interface FieldToClear extends AboutPerson {
 
 export type AdditionAnswer =
   | (Receipts & { readonly outcome: "added" })
+  | { readonly outcome: "already_there" }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
 
-export type RestoreAnswer =
-  | AdditionAnswer
-  | { readonly outcome: "already_there" };
-
-export type HouseholdAnswer =
-  | AdditionAnswer
-  | { readonly outcome: "already_there" }
-  | { readonly outcome: "kept" };
+export type HouseholdAnswer = AdditionAnswer | { readonly outcome: "kept" };
 
 export type ClearAnswer =
   | (Receipts & { readonly outcome: "cleared" })
@@ -594,7 +588,7 @@ export interface ImportOwners {
   readonly restrictPerson: (
     person: PersonRestricted,
   ) => Promise<AdditionAnswer>;
-  readonly restorePerson: (person: PersonToRestore) => Promise<RestoreAnswer>;
+  readonly restorePerson: (person: PersonToRestore) => Promise<AdditionAnswer>;
   readonly addToHousehold: (
     person: HouseholdMember,
   ) => Promise<HouseholdAnswer>;

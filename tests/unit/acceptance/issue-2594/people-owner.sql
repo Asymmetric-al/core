@@ -88,7 +88,9 @@ CREATE FUNCTION people_owner.touched(p_tenant uuid, p_record uuid, p_import uuid
 AS $$
   SELECT CASE WHEN h.what IN ('merge_source', 'merge_target') THEN 'merged'
               WHEN h.origin = 'import' THEN 'later_import'
-              WHEN h.what = 'edit' THEN 'edited' ELSE h.what END
+              WHEN h.what = 'edit' THEN 'edited'
+              -- Whoever confirms a list has given a consent, which is what the person stays for.
+              WHEN h.what = 'confirmed' THEN 'consent' ELSE h.what END
     FROM people_owner.history AS h
    WHERE h.tenant_id = p_tenant AND h.record_id = p_record AND h.import_id IS DISTINCT FROM p_import
      AND h.what NOT IN ('existed', 'viewed', 'searched', 'exported', 'open_duplicate')

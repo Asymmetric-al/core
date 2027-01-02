@@ -27689,6 +27689,16 @@ export type Database = {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
+      read_import_restored_people: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_people: string[] | null;
+          p_plan_revision: number | null;
+        };
+        Returns: Json;
+      };
       read_import_reversals: {
         Args: {
           p_actor_user_id: string | null;

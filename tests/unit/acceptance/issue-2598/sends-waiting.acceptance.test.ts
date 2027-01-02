@@ -23,7 +23,7 @@ const queueOf = async (total = 1) => {
   const job = {
     ...fixtureJob({ total }),
     sendsWaiting: true,
-    waitingSubjects: [HEAVY_JOBS],
+    waitingSubjects: HEAVY_JOBS,
     onGivenUp: vi.fn(async () => {
       await Promise.resolve();
     }),
@@ -42,14 +42,19 @@ const queueOf = async (total = 1) => {
     return row?.id;
   };
 
-  const ends = await start(world, { tenantId: world.A, subjectId: "ends" });
-  await send(world, box, ends);
-  const [event] = box.events.splice(0);
+  const ending = async (subjectId: string) => {
+    const id = await start(world, { tenantId: world.A, subjectId });
+    await send(world, box, id);
+    const [sent] = box.events.splice(0);
 
-  if (event === undefined) {
-    throw new Error("The job that ends was not sent");
-  }
+    if (sent === undefined) {
+      throw new Error("The job that ends was not sent");
+    }
 
+    return { id, sent };
+  };
+
+  const { id: ends, sent: event } = await ending("ends");
   const waiting = [await wait("import"), await wait("import_reversal")];
 
   for (const type of [...OTHERS, "other_record"]) {
@@ -67,6 +72,7 @@ const queueOf = async (total = 1) => {
     event,
     waiting,
     wait,
+    ending,
     sent: () => box.events.map(({ data }) => data.dispatchRequestId),
   };
 };
@@ -98,7 +104,7 @@ describe("#2598 what the end of a heavy job sends", () => {
   it("does not let many waiting reversals hide an import", async () => {
     const { world, box, job, event, wait, sent } = await queueOf();
 
-    for (let count = 0; count < 6; count += 1) {
+    for (let count = 0; count < 12; count += 1) {
       await wait("import_reversal");
     }
 
@@ -107,22 +113,55 @@ describe("#2598 what the end of a heavy job sends", () => {
     expect(sent()).toContain(last);
   });
 
+  it("holds the reversal that waits longest, also when its first sending failed", async () => {
+    const { world, box, job, event, waiting, wait, sent } = await queueOf();
+    const [, first] = waiting;
+
+    for (const answer of [
+      {
+        p_dispatched: false,
+        p_error_code: "send_failed",
+        p_error_message: "The queue did not answer",
+        p_retry_backoff_seconds: 60,
+      },
+      {
+        p_dispatched: true,
+        p_error_code: null,
+        p_error_message: null,
+        p_retry_backoff_seconds: null,
+      },
+    ]) {
+      await world.rpc("record_workflow_dispatch_outcome", {
+        p_request_id: first,
+        p_event_ids: null,
+        p_attempt_already_counted: false,
+        ...answer,
+      });
+    }
+
+    for (let count = 0; count < 12; count += 1) {
+      await wait("import_reversal");
+    }
+
+    await deliver(world, job, box, event);
+    expect(sent()).toContain(first);
+  });
+
   it("is asked for by every job that takes the ministry's one place", () => {
     expect(
       CHUNK_JOBS.filter(({ sendsWaiting }) => sendsWaiting === true).map(
         ({ subjectType, waitingSubjects }) => ({
           subjectType,
-          waiting: waitingSubjects?.map(({ types }) => types),
+          waiting: waitingSubjects?.map(({ type }) => type),
         }),
       ),
     ).toEqual([
-      { subjectType: "import", waiting: [HEAVY_JOBS.types] },
-      { subjectType: "import_review", waiting: [HEAVY_JOBS.types] },
+      { subjectType: "import", waiting: ["import", "import_reversal"] },
+      { subjectType: "import_review", waiting: ["import", "import_reversal"] },
       {
         subjectType: "import_reversal",
-        waiting: [HEAVY_JOBS.types, ["import_reversal_notice"]],
+        waiting: ["import", "import_reversal", "import_reversal_notice"],
       },
     ]);
-    expect(HEAVY_JOBS).toEqual({ types: ["import", "import_reversal"] });
   });
 });

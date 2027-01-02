@@ -248,6 +248,7 @@ async function applyReviewedRow(
       ports,
       question,
       matchedIdentities(chunk.use, identity),
+      chunk.use,
       reviewed,
     );
 
@@ -587,7 +588,7 @@ export function createHeldReviewJob({
     subjectType: "import_review",
     mismatchReason: carrier.mismatchReason,
     sendsWaiting: true,
-    waitingSubjects: [HEAVY_JOBS],
+    waitingSubjects: HEAVY_JOBS,
     onGivenUp: async (ref, client, token) => {
       const failure = await giveUpHeldReview(client, ref, token);
 

@@ -30,6 +30,13 @@ const countWords = ({ label, count }: ReversalAnswer["results"][number]) =>
 export const isAtWork = ({ state }: ReversalAnswer) =>
   state === "running" || state === "stopping";
 
+export const preparationOf = ({
+  state,
+  reversalId,
+  version,
+}: ReversalAnswer): string | undefined =>
+  state === "prepared" ? `${reversalId}/${version}` : undefined;
+
 export const hasNothingToReverse = ({
   groups,
 }: NonNullable<ReversalAnswer["counts"]>) =>
@@ -217,7 +224,7 @@ export function momentOf(shown: ReversalAnswer): string {
   const { state, waiting, progress } = shown;
 
   if (state !== "running") {
-    return sayingOf(shown);
+    return `${preparationOf(shown) ?? ""}/${sayingOf(shown)}`;
   }
 
   const part =

@@ -78,6 +78,7 @@ import {
   leftOutAtConfirm,
   requiredIn,
   mappedFieldsIn,
+  personRestrictions,
   replacedFieldsIn,
   sameFieldsAtConfirm,
   sourceFieldsIn,
@@ -118,14 +119,22 @@ const heldSchema = z.object({
     .default([]),
 });
 
+const askedOfPeople = (plan: Plan) => {
+  const asked = personRestrictions(plan.content, plan.rows.values());
+
+  return (staged: StagedRow) =>
+    restores(staged) ? (asked.get(staged.record_id) ?? []) : undefined;
+};
+
 const writableIn = (plan: Plan, keys: readonly string[]) => {
   const leftOut = new Set(keys);
+  const askedFor = askedOfPeople(plan);
 
   const mayWrite = (staged: StagedRow) =>
     isWritable(
       plan.content,
       leftOut,
-      { ...staged, restores: restores(staged) },
+      { ...staged, restores: askedFor(staged) },
       householdRows(plan, staged),
     );
 
@@ -476,6 +485,7 @@ const REVIEW_COMMANDS = new Set([
   "read_import_file_values",
   "read_import_duplicates",
   "read_import_people",
+  "read_import_restored_people",
   "read_import_review_records",
   "read_import_option_values",
   "read_import_review_rows",
@@ -805,6 +815,53 @@ const peoplePage = (stored: Stored, args: Arguments): Json => {
     tenant_id: stored.row.tenant_id,
     people: people.slice(0, limit),
     next_after: people.length > limit ? (people[limit - 1] ?? null) : null,
+  };
+};
+
+const askedPeople = z.array(z.guid()).max(1000);
+
+const restoredPeople = (
+  { row, plans, captured }: Stored,
+  args: Arguments,
+): Answer => {
+  const asked = askedPeople.safeParse(args.p_people).data;
+  const plan = plans.get(row.plan_revision ?? 0);
+
+  if (asked === undefined) {
+    return { code: "22023", message: "refused" };
+  }
+
+  if (plan === undefined || row.plan_revision !== args.p_plan_revision) {
+    return { data: { outcome: "changed_elsewhere" } };
+  }
+
+  const restrictions = personRestrictions(plan.content, plan.rows.values());
+
+  const restoredIn = (person: string) =>
+    captured
+      .flatMap(({ effects }) =>
+        effects.flatMap(({ kind, record_id: id, row_number: number }) =>
+          kind === "person_unarchived" && id === person ? [number] : [],
+        ),
+      )
+      .toSorted((one, other) => one - other);
+
+  return {
+    data: {
+      outcome: "found",
+      tenant_id: row.tenant_id,
+      people: [...new Set(asked)].toSorted().flatMap((person) => {
+        const told = {
+          record_id: person,
+          restrictions: [...(restrictions.get(person) ?? [])],
+          restored_in: restoredIn(person),
+        };
+
+        return told.restrictions.length + told.restored_in.length === 0
+          ? []
+          : [told];
+      }),
+    },
   };
 };
 
@@ -2194,6 +2251,10 @@ export function memoryWorld(
       return { data: peoplePage(stored, args) };
     }
 
+    if (name === "read_import_restored_people") {
+      return restoredPeople(stored, args);
+    }
+
     if (name === "read_import_review_rows") {
       return { data: rowsOf(stored, args, user, await doubtIn(stored)) };
     }
@@ -3516,6 +3577,8 @@ export function memoryWorld(
         stored.row = { ...stored.row, handed_out_to: from + size };
       }
 
+      const askedFor = askedOfPeople(plan);
+
       return {
         data: {
           outcome: "found",
@@ -3563,7 +3626,12 @@ export function memoryWorld(
 
             const handed = {
               ordinal: staged.content.ordinal,
-              ...strippedRow(plan.content, stored.leftOut, staged.content),
+              ...strippedRow(
+                plan.content,
+                stored.leftOut,
+                staged.content,
+                askedFor(staged),
+              ),
               has_source_id: staged.source_id !== null,
               planned: staged.planned,
               household_rows: householdRows(plan, staged),

@@ -311,6 +311,18 @@ const keysOf = (
   ...kinds: readonly PeopleFieldKind[]
 ) => fields.flatMap(({ key, kind }) => (kinds.includes(kind) ? [key] : []));
 
+export const tagFieldsOf = (
+  use: Pick<ColumnUse, "fields">,
+): ReadonlySet<string> => new Set(keysOf(use, "tag"));
+
+export const listsOf = (
+  use: Pick<ColumnUse, "fields">,
+  effects: readonly PersonValue[],
+): readonly PersonValue[] =>
+  usedValues(use, effects).flatMap(({ field, value }) =>
+    field.kind === "list" ? [value] : [],
+  );
+
 export const sourceFieldsOf = (
   use: ColumnUse,
   effects: readonly PersonValue[],

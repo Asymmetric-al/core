@@ -30,7 +30,7 @@ import { ChoiceFilter } from "../imports-list/list-filters";
 import { sightOf, useSight } from "./hidden-values";
 import { isOutOfDate, readReversalItems, resultRowsKey } from "./import-api";
 import { Notice, Problem, TryAgain } from "./parts";
-import { askAgain, isWithdrawn } from "./polling";
+import { askAgain, canAskAgain, isWithdrawn } from "./polling";
 import { PLAIN_TABLE } from "./row-values";
 
 import { runDetached } from "@/lib/detached";
@@ -264,6 +264,8 @@ function ItemList({
     getNextPageParam: ({ nextAfterRow }) => nextAfterRow,
     retry: askAgain,
     gcTime: 0,
+    refetchOnWindowFocus: ({ state }) =>
+      canAskAgain(state.error) ? "always" : false,
   });
 
   const { error, isFetching, hasNextPage, refetch, fetchNextPage } = pages;
@@ -426,9 +428,12 @@ export function ReversalItems({
       </div>
       {isOpen ? (
         <>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            {REVERSAL_WORDS.itemsNote}
-          </p>
+          <div className="flex max-w-2xl flex-col gap-1 text-sm text-muted-foreground">
+            <p>{REVERSAL_WORDS.itemsNote}</p>
+            {props.stage === "at_work" ? (
+              <p>{REVERSAL_WORDS.itemsMove}</p>
+            ) : null}
+          </div>
           <div
             role="group"
             aria-label={REVERSAL_WORDS.itemFilters}

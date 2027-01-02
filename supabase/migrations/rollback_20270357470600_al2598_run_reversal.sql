@@ -331,7 +331,7 @@ BEGIN
       ('contact_made_main', ARRAY['fill_in'], true, true, false, ARRAY['absent', 'value'], 'detail'),
       ('address_added', ARRAY['fill_in'], true, true, false, NULL, NULL),
       ('address_ended', ARRAY['fill_in'], true, true, true, ARRAY['null', 'value'], 'date'),
-      ('list_joined', ARRAY['fill_in'], true, true, true, NULL, NULL),
+      ('list_joined', ARRAY['person', 'fill_in'], true, true, true, NULL, NULL),
       ('mailbox_shared', ARRAY['fill_in'], true, false, false, NULL, NULL)
     ) AS v (kind, parts, has_field, has_item, has_parent, states, value_type)
   ), rows AS (

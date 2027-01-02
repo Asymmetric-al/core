@@ -221,7 +221,7 @@ function foundOutcome(
     return undefined;
   }
 
-  const progress = createProgress(personId);
+  const progress = createProgress(personId, chunk.use);
 
   for (const { part, found } of known) {
     if (found.outcome === "written") {
@@ -326,7 +326,7 @@ export async function lookUpRows(
         found === undefined ||
         (found.outcome === "written" &&
           (found.personId !== person ||
-            !receiptFits(found, part.identity, reviewed)))
+            !receiptFits(found, part.identity, chunk.use, reviewed)))
       ) {
         return [{ part, found: { outcome: "unknown" as const } }];
       }

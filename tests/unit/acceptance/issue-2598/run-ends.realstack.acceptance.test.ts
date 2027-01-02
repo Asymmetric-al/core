@@ -5,16 +5,17 @@ import { z } from "zod";
 
 import type { ImportNotices } from "../../../../packages/api/src/admin/imports-migration/import-notices";
 import { createReversalNoticeJob } from "../../../../packages/api/src/admin/imports-migration/reversal-notice-job";
-import { LEDGER } from "../issue-2547/database-world";
 import { deliver, drainOwn, subjectOf } from "../issue-2547/harness";
 import { committed } from "../issue-2571/steps";
 import { preparing, recordOf, REVERSALS } from "../issue-2586/stored-reversals";
+import { importedBy } from "../issue-2594/correction-world";
 import { text } from "../issue-2594/people-owner";
 import {
   ackNoticeRpc,
   claimChunkRpc,
   describeRun,
   readSummaries,
+  runBatch,
 } from "./run-world";
 import type { RunStage, RunSuite } from "./run-world";
 import { confirmableImport } from "./turns";
@@ -63,6 +64,35 @@ const ENDS = [
   },
 ];
 
+const DONE = { state: "completed", last_error_code: null };
+
+type Preparation = ReturnType<typeof preparing>;
+
+const PREPARATION_ENDS = [
+  {
+    end: "its last page",
+    shown: DONE,
+    reach: async ({ step }: Preparation, request: string) => {
+      await step(request, 1000);
+    },
+  },
+  {
+    end: "a failure",
+    shown: { state: "failed", last_error_code: "repeated_failure" },
+    reach: async ({ claim, giveUp }: Preparation, request: string) => {
+      const { token } = await claim(request);
+      await giveUp(request, token);
+    },
+  },
+  {
+    end: "the loss of the right to reverse",
+    shown: { state: "stopped", last_error_code: "authority_lost" },
+    reach: async ({ claim, interrupt }: Preparation, request: string) => {
+      await interrupt(await claim(request), "authority_lost");
+    },
+  },
+];
+
 describeRun(
   "#2598 the end of an Import reversal on a real database",
   (suite) => {
@@ -79,9 +109,11 @@ describeRun(
         const { r } = suite;
         const one = await r.confirmed(2);
         await reach(suite, one);
-        const [newest] = await jobsOf(one.reversalId);
 
-        expect(newest).toMatchObject(shown);
+        await expect(jobsOf(one.reversalId)).resolves.toMatchObject([
+          shown,
+          DONE,
+        ]);
       },
     );
 
@@ -118,32 +150,74 @@ describeRun(
       },
     );
 
-    test("shows a preparation there by its own request, and an Import reversal that waits as work", async () => {
-      const { db, r } = suite;
+    test.each(PREPARATION_ENDS)(
+      "shows a preparation as work until $end, and then as what it came to",
+      async ({ shown, reach }) => {
+        const { db, world, r } = suite;
+        const { id, revision } = await importedBy(db, world, r.people);
+        const preparation = preparing(world, id);
+
+        const { reversal_id: reversalId, request_id: request } =
+          await preparation.started(revision);
+
+        await expect(jobsOf(reversalId)).resolves.toMatchObject([
+          { state: "dispatching", last_error_code: null },
+        ]);
+        await reach(preparation, request);
+        await expect(jobsOf(reversalId)).resolves.toMatchObject([shown]);
+      },
+    );
+
+    test("shows an Import reversal that waits for its place as queued", async () => {
+      const { r } = suite;
       const first = await r.prepared(1);
       const second = await r.prepared(1);
-
-      const [request] = await recordOf(db, LEDGER, "t.subject_id = $1", [
-        second.reversalId,
-      ]);
-
-      await expect(jobsOf(second.reversalId)).resolves.toMatchObject([
-        {
-          dispatch_request_id: request?.id,
-          state: "dispatching",
-          last_error_code: null,
-        },
-      ]);
-
       await r.press("confirm", first.importId);
       await r.press("confirm", second.importId);
-      const [newest] = await jobsOf(second.reversalId);
 
       expect((await r.page(second.importId)).waiting).not.toBeNull();
-      expect(newest).toMatchObject({
-        state: "processing",
-        last_error_code: null,
-      });
+      await expect(jobsOf(second.reversalId)).resolves.toMatchObject([
+        { state: "dispatching", last_error_code: null },
+        DONE,
+      ]);
+    });
+
+    test("shows a batch as done while the next one is still to come", async () => {
+      const { db, world, r } = suite;
+      const { reversalId, request } = await r.confirmed(2);
+      await runBatch(db, world.A, request, 1);
+
+      await expect(jobsOf(reversalId)).resolves.toMatchObject([
+        { state: "processing", last_error_code: null },
+        { ...DONE, dispatch_request_id: request },
+        DONE,
+      ]);
+    });
+
+    test("keeps the run that somebody stopped as stopped when the resumed one ends", async () => {
+      const { r } = suite;
+      const { importId, reversalId, request } = await r.confirmed(2);
+
+      const stopped = {
+        dispatch_request_id: request,
+        state: "stopped",
+        last_error_code: "stopped",
+      };
+
+      await r.press("stop", importId);
+      await r.press("resume", importId);
+
+      await expect(jobsOf(reversalId)).resolves.toMatchObject([
+        { last_error_code: null },
+        stopped,
+        DONE,
+      ]);
+      await r.work();
+      await expect(jobsOf(reversalId)).resolves.toMatchObject([
+        DONE,
+        stopped,
+        DONE,
+      ]);
     });
 
     test("starts the import that waited", async () => {

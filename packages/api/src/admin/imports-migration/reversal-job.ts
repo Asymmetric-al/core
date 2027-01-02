@@ -106,9 +106,9 @@ export function createReversalJob({
     mismatchReason: carrier.mismatchReason,
     sendsWaiting: true,
     waitingSubjects: [
-      HEAVY_JOBS,
+      ...HEAVY_JOBS,
       {
-        types: [NOTICE],
+        type: NOTICE,
         resolveId: async ({ subject }) => await Promise.resolve(subject.id),
       },
     ],

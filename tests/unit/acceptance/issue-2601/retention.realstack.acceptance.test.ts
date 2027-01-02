@@ -26,6 +26,9 @@ import {
 } from "../issue-2586/stored-reversals";
 import { importedBy } from "../issue-2594/correction-world";
 import { text } from "../issue-2594/people-owner";
+import { committedReview } from "../issue-2579/committed-review";
+import { endReviewIn } from "../issue-2579/expiry-scenarios";
+import { reviewStage } from "../issue-2579/review-stage";
 import {
   claimChunkRpc,
   countsFrom,
@@ -33,6 +36,7 @@ import {
   runBatch,
 } from "../issue-2598/run-world";
 import type { RunSuite } from "../issue-2598/run-world";
+import { refuseEveryone, startedImport, storedOf } from "./window-scenarios";
 
 const CLASS = "reversal_prior_values";
 const CORRECTED = "plan_edit_cell_values";
@@ -547,6 +551,44 @@ describeRun(
         });
         await expect(logged(id)).resolves.toEqual([
           [CORRECTED, "confirmed_absent"],
+        ]);
+      },
+    );
+
+    test.each([
+      { end: "saves it", saves: true, answers: ["no_longer_due"] },
+      { end: "saves nothing", saves: false, answers: ["to_delete", "deleted"] },
+    ])(
+      "keep the old and new value of a correction while a held row is being brought in, until that $end",
+      async ({ saves, answers }) => {
+        const { db, world } = suite;
+        const s = await startedImport(world, ["Held", "Fresh"]);
+        refuseEveryone(s);
+        await s.drain();
+        await addCorrection(db, s.id);
+        const before = await correctionOf(s.id);
+        const review = await reviewStage(world, s, committedReview(db));
+        await review.start(await review.select(2));
+        await endReviewIn(world, s.id, -10_000);
+
+        await sweeps.startDeleting(CORRECTED);
+        await sweeps.sweep();
+        await expect(correctionOf(s.id)).resolves.toEqual(before);
+
+        if (!saves) {
+          s.answers.mayEdit = () => false;
+        }
+
+        await review.drain();
+        await nextSweep();
+        const { deadline } = await storedOf(s, s.id);
+        expect(deadline !== null).toBe(saves);
+        await expect(correctionOf(s.id)).resolves.toEqual(
+          saves ? before : { correction: before.correction, values: undefined },
+        );
+        await expect(said(s.id, CORRECTED)).resolves.toEqual([
+          "in_use",
+          ...answers,
         ]);
       },
     );

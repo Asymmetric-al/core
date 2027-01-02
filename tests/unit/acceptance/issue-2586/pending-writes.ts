@@ -13,6 +13,16 @@ interface Pending {
   readonly undo: () => void;
 }
 
+type WritePort = {
+  readonly [Port in keyof ImportOwners]-?: NonNullable<
+    ImportOwners[Port]
+  > extends (asked: infer Asked) => Promise<object>
+    ? Asked extends ImportWrite
+      ? Port
+      : never
+    : never;
+}[keyof ImportOwners];
+
 const RECORDING: ReadonlySet<string> = new Set([
   "record_import_lost_fields",
   "record_import_outcomes",
@@ -96,15 +106,20 @@ export function pendingWrites(
       return await write(asked);
     };
 
-  const held: ImportOwners = {
-    ...owners,
+  const writing: Pick<ImportOwners, WritePort> = {
     addPerson: holding(owners.addPerson),
     fillInPerson: holding(owners.fillInPerson),
     replacePersonFields: holding(owners.replacePersonFields),
     clearPersonField: holding(owners.clearPersonField),
     restrictPerson: holding(owners.restrictPerson),
+    restorePerson: holding(owners.restorePerson),
     addToHousehold: holding(owners.addToHousehold),
     keepOptInEvidence: holding(owners.keepOptInEvidence),
+  };
+
+  const held: ImportOwners = {
+    ...owners,
+    ...writing,
     writesOf: async (question) => {
       const { actingPerson, identities } = question;
       const found = await owners.writesOf(question);

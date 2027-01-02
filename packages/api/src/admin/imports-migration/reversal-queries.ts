@@ -11,6 +11,7 @@ import type { ImportCommandPorts, ReviewCaller } from "./import-commands";
 import { LIVE_IMPORT_OWNERS } from "./import-owners";
 import type { RecordSight } from "./import-owners";
 import { OUTCOMES } from "./outcome-codes";
+import type { OutcomeCode } from "./outcome-codes";
 import { LIVE_PEOPLE_CORRECTION } from "./people-reversal";
 import { readSights } from "./record-sight";
 import type {
@@ -38,6 +39,7 @@ import {
   secondLabelOf,
   standingOf,
   summaryOf,
+  wasSwitchedOff,
 } from "./reversal-summary";
 import {
   ALIAS_WORDS,
@@ -250,10 +252,22 @@ export function createReversalQueries({
     };
   };
 
-  const barrierTo = async (
-    { subject, client }: ReviewCaller,
+  const switchedOff = async ({
+    subject,
+    client,
+  }: ReviewCaller): Promise<OutcomeCode | undefined> => {
+    const isOn = await checkImportReversal(
+      staffSwitchReader(client),
+      subject.tenantId,
+    );
+
+    return isOn.on ? undefined : isOn.code;
+  };
+
+  const barrierTo = (
     { reverse }: Rights,
-  ): Promise<string | undefined> => {
+    off: OutcomeCode | undefined,
+  ): string | undefined => {
     if (!reverse) {
       return ASK_TO_RESUME;
     }
@@ -262,12 +276,7 @@ export function createReversalQueries({
       return OUTCOMES.temporarily_unavailable.nextStep;
     }
 
-    const isOn = await checkImportReversal(
-      staffSwitchReader(client),
-      subject.tenantId,
-    );
-
-    return isOn.on ? undefined : OUTCOMES[isOn.code].nextStep;
+    return off === undefined ? undefined : OUTCOMES[off].nextStep;
   };
 
   const showItems = async (
@@ -378,8 +387,15 @@ export function createReversalQueries({
 
       const press = nextPress(standing, opened, stored, now);
 
-      const barrier =
-        press === undefined ? undefined : await barrierTo(caller, rights);
+      const isPossible =
+        press !== undefined && rights.reverse && people !== undefined;
+
+      const off =
+        isPossible || wasSwitchedOff(standing)
+          ? await switchedOff(caller)
+          : undefined;
+
+      const barrier = press === undefined ? undefined : barrierTo(rights, off);
 
       return {
         outcome: "found",
@@ -388,10 +404,12 @@ export function createReversalQueries({
           opened,
           standing,
           viewer: { userId: caller.assignment.userId, hidden },
+          isConnected: people !== undefined,
           mayFollow: rights.reverse || rights.prepare,
           mayStop: rights.reverse,
           press: barrier === undefined ? press : undefined,
           barrier,
+          off,
           timeZone: found.time_zone,
           now,
           routes,

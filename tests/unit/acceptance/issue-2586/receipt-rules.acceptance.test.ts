@@ -77,6 +77,9 @@ const madeMain = (field = "phone", itemId = ITEM) =>
     before: earlier("detail", randomUUID()),
   });
 
+const listed = (field = "list", itemId: string = randomUUID()) =>
+  effect("list_joined", { field, itemId, parentId: HOME });
+
 const moved = (field = "home") =>
   effect("address_added", { field, itemId: ITEM });
 
@@ -88,13 +91,16 @@ const endedAt = (field = "home", parentId = ITEM) =>
     before: earlier("date", "2027-01-01"),
   });
 
+const TAGS = new Set(["tag", "interest"]);
+
 const fits = (
   identity: string,
   did: Receipt["did"],
   effects: readonly PersonEffect[],
   asked?: Asked,
   fieldKeys?: Receipt["fieldKeys"],
-) => effectsFit(identity, { personId: ANA, did, effects, fieldKeys }, asked);
+) =>
+  effectsFit(identity, { personId: ANA, did, effects, fieldKeys }, TAGS, asked);
 
 type Wrong = readonly [string, readonly PersonEffect[]];
 
@@ -160,6 +166,68 @@ describe("#2586 the receipt of a person that the import adds", () => {
     ["is empty", []],
   ])("is refused when it %s", (_problem, effects) => {
     expect(fits(ADDED, ["added"], effects, asked)).toBe(false);
+  });
+
+  const values = (...lists: readonly (readonly [string, string])[]) => ({
+    restrictions: [],
+    lists: lists.map(([field, value]) => ({ field, value })),
+  });
+
+  it("names each list that the row puts the person on", () => {
+    const news = values(["list", "News"]);
+    const two = values(["list", "News"], ["list", "Prayer"]);
+
+    expect(fits(ADDED, ["added"], [created(), listed()], news)).toBe(true);
+    expect(fits(ADDED, ["added"], [created(), listed(), listed()], two)).toBe(
+      true,
+    );
+    expect(fits(ADDED, ["added"], [created(), listed()])).toBe(true);
+  });
+
+  it("may name a list once that two columns of the row name", () => {
+    const same = values(["list", "News"], ["letters", " news "]);
+    const both = [created(), listed(), listed("letters")];
+
+    expect(fits(ADDED, ["added"], [created(), listed()], same)).toBe(true);
+    expect(fits(ADDED, ["added"], both, same)).toBe(true);
+  });
+
+  it.each<Wrong>([
+    ["leaves out both lists", [created()]],
+    ["leaves out one of two lists", [created(), listed()]],
+    [
+      "brings a list more than the row names",
+      [created(), listed(), listed(), listed()],
+    ],
+    [
+      "names a list in a column that holds none",
+      [created(), listed(), listed("letters")],
+    ],
+    [
+      "names one membership twice",
+      [created(), listed("list", ITEM), listed("list", ITEM)],
+    ],
+    [
+      "puts somebody else on a list",
+      [
+        created(),
+        listed(),
+        effect("list_joined", {
+          personId: BEN,
+          field: "list",
+          itemId: ITEM,
+          parentId: HOME,
+        }),
+      ],
+    ],
+  ])("is refused when it %s", (_problem, effects) => {
+    const two = values(["list", "News"], ["list", "Prayer"]);
+
+    expect(fits(ADDED, ["added"], effects, two)).toBe(false);
+  });
+
+  it("names no list when the row holds none", () => {
+    expect(fits(ADDED, ["added"], [created(), listed()], values())).toBe(false);
   });
 });
 
@@ -248,6 +316,19 @@ describe("#2586 the receipt of one change", () => {
       );
     },
   );
+
+  it.each([
+    ["restriction", "no_mail", restricted],
+    ["optIn", "opted_in", kept],
+  ] as const)(
+    "names no change when the %s was there before",
+    (part, field, change) => {
+      const identity = partIdentity[part](MATCHED, field);
+
+      expect(fits(identity, ["already_there"], [])).toBe(true);
+      expect(fits(identity, ["already_there"], [change(field)])).toBe(false);
+    },
+  );
 });
 
 describe("#2586 the receipt of the fields of a person who was there", () => {
@@ -333,6 +414,34 @@ describe("#2586 the receipt of the fields of a person who was there", () => {
 
     expect(fits(MATCHED, ["added"], effects, {}, ["employer"])).toBe(true);
     expect(fits(MATCHED, ["added"], effects, {}, ["city"])).toBe(false);
+  });
+
+  it.each<readonly [string, Receipt["did"], readonly string[]]>([
+    ["tags of one column", ["added", "added"], ["tag", "tag"]],
+    ["tags of two columns", ["added", "added"], ["interest", "tag"]],
+    [
+      "one tag beside one that was there",
+      ["already_there", "added"],
+      ["tag", "tag"],
+    ],
+  ])("names one change for %s", (_what, did, fieldKeys) => {
+    expect(fits(MATCHED, did, [tagged()], {}, fieldKeys)).toBe(true);
+  });
+
+  it.each<readonly [string, readonly string[] | undefined]>([
+    ["behind a tag", ["tag", "employer"]],
+    ["before a tag", ["employer", "tag"]],
+    ["in place of a tag", ["employer", "employer"]],
+    ["in a receipt that names no field", undefined],
+  ])("is refused when a change is missing %s", (_where, fieldKeys) => {
+    expect(fits(MATCHED, ["added", "added"], [tagged()], {}, fieldKeys)).toBe(
+      false,
+    );
+  });
+
+  it("is refused when the only change is missing and a tag stands in for it", () => {
+    expect(fits(MATCHED, ["added"], [tagged()], {}, ["tag"])).toBe(true);
+    expect(fits(MATCHED, ["added"], [tagged()], {}, ["employer"])).toBe(false);
   });
 
   const phone = (primary: boolean): PersonAddition => ({

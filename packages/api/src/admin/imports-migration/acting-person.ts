@@ -23,9 +23,10 @@ import type { Identifier, TelemetryPorts } from "./telemetry";
 
 const PRODUCT_AREA = "imports-migration";
 
-export const HEAVY_JOBS: WaitingSubject = {
-  types: ["import", "import_reversal"],
-};
+export const HEAVY_JOBS: readonly WaitingSubject[] = [
+  { type: "import" },
+  { type: "import_reversal" },
+];
 
 const AUTHORITY_LOST = "authority_lost" as const satisfies OutcomeCode;
 const REQUEST_REFUSED = "job_request_refused" as const satisfies OutcomeCode;

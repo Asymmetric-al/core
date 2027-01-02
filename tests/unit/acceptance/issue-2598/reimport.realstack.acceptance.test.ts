@@ -39,6 +39,7 @@ import {
   importsAgain,
 } from "./importing-again";
 import { describeReimport } from "./reimport-scenarios";
+import { describeRestoredWishes } from "./restored-wishes-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const MIGRATION = "20270357470900_al2598_reimport.sql";
@@ -155,6 +156,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describeReimport("the shared scenarios", makeWorld);
+
+    describeRestoredWishes(
+      "what the rows of a restored person ask for",
+      makeWorld,
+    );
 
     describe("what the database itself accepts", () => {
       const opened = async () => {
@@ -457,6 +463,142 @@ describe.skipIf(!ADMIN_URL)(
           new: 0,
           updates: 0,
         });
+      });
+    });
+
+    describe("asked about the people a file restores", () => {
+      type Asking = ReturnType<RealWorld["assignmentOf"]>;
+
+      const ask = async (
+        { assignmentId, userId }: Asking,
+        importId: string,
+        people: string[] | null,
+        planRevision = 1,
+      ) =>
+        await committed(
+          db,
+          service("read_import_restored_people", {
+            p_membership_id: assignmentId,
+            p_actor_user_id: userId,
+            p_import_id: importId,
+            p_plan_revision: planRevision,
+            p_people: people,
+          }),
+        );
+
+      const decided = async () => {
+        const world = await makeWorld();
+        const { file } = await importsAgain(world);
+
+        const people = await file.again([
+          ANA,
+          { ...ANA, no_contact: "yes", no_mail: "yes" },
+          BEN,
+          { ...CARA, no_mail: "yes" },
+        ]);
+
+        return { world, file, own: world.assignmentOf(world.A), ...people };
+      };
+
+      const inOrder = <Row extends { readonly record_id: string }>(
+        rows: readonly Row[],
+      ) =>
+        rows.toSorted((one, other) =>
+          one.record_id < other.record_id ? -1 : 1,
+        );
+
+      it("names what the rows of each person ask for, and the rows that restored somebody", async () => {
+        const { world, file, own, ana, ben, cara, id } = await decided();
+        const everybody = [cara, ana, ben, ana, randomUUID()];
+        const silent = { record_id: cara, restrictions: ["no_mail"] };
+
+        await expect(ask(own, id, everybody)).resolves.toEqual({
+          data: {
+            outcome: "found",
+            tenant_id: world.A,
+            people: [{ ...silent, restored_in: [] }],
+          },
+        });
+
+        await file.decide(id, "use_match");
+        const wishes = ["no_contact", "no_mail"];
+
+        await expect(ask(own, id, everybody)).resolves.toEqual({
+          data: {
+            outcome: "found",
+            tenant_id: world.A,
+            people: inOrder([
+              { record_id: ana, restrictions: wishes, restored_in: [] },
+              { ...silent, restored_in: [] },
+            ]),
+          },
+        });
+
+        await file.run(id);
+
+        await expect(ask(own, id, everybody)).resolves.toEqual({
+          data: {
+            outcome: "found",
+            tenant_id: world.A,
+            people: inOrder([
+              { record_id: ana, restrictions: wishes, restored_in: [2] },
+              { record_id: ben, restrictions: [], restored_in: [4] },
+              { ...silent, restored_in: [] },
+            ]),
+          },
+        });
+        await expect(ask(own, id, [ben])).resolves.toMatchObject({
+          data: { people: [{ record_id: ben, restored_in: [4] }] },
+        });
+      });
+
+      it("says nothing about another check of the file or another organization", async () => {
+        const { world, file, own, ana, id } = await decided();
+        await file.decide(id, "use_match");
+        const stranger = world.assignmentOf(world.B);
+
+        await expect(ask(own, id, [ana], 2)).resolves.toEqual(CHANGED);
+
+        for (const [who, importId] of [
+          [stranger, id],
+          [own, randomUUID()],
+        ] as const) {
+          await expect(ask(who, importId, [ana])).resolves.toEqual({
+            data: { outcome: "not_found" },
+          });
+        }
+
+        for (const who of [
+          { ...own, userId: stranger.userId },
+          { ...own, assignmentId: stranger.assignmentId },
+          { ...own, assignmentId: randomUUID() },
+        ]) {
+          await expect(ask(who, id, [ana])).resolves.toMatchObject({
+            code: "42501",
+          });
+        }
+
+        await world.endAssignment(world.A);
+        await expect(ask(own, id, [ana])).resolves.toMatchObject({
+          code: "42501",
+        });
+      });
+
+      it("takes up to 1000 people at once", async () => {
+        const { file, own, ana, id } = await decided();
+        await file.decide(id, "use_match");
+        const many = [ana, ...Array.from({ length: 999 }, () => randomUUID())];
+
+        await expect(ask(own, id, many)).resolves.toMatchObject({
+          data: { people: [{ record_id: ana }] },
+        });
+
+        for (const people of [[...many, randomUUID()], null]) {
+          await expect(ask(own, id, people)).resolves.toMatchObject({
+            code: "22023",
+            message: "imports: ask about at most 1000 people at once",
+          });
+        }
       });
     });
 

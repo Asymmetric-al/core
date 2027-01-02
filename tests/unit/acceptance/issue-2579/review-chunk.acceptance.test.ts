@@ -45,7 +45,7 @@ async function queuedReview(chunks = 1) {
     sendsWaiting: true,
     waitingSubjects: [
       {
-        types: ["import"],
+        type: "import",
         resolveId: async (ref) =>
           ref.tenantId === world.A &&
           ref.dispatchRequestId === requestId &&
@@ -170,7 +170,7 @@ describe("#2579 held review chunks", () => {
   it("wakes nothing when the review has no known parent", async () => {
     const { world, box, job, event } = await queuedReview();
     job.waitingSubjects = [
-      { types: ["import"], resolveId: async () => undefined },
+      { type: "import", resolveId: async () => undefined },
     ];
     await expect(deliver(world, job, box, event)).resolves.toMatchObject({
       outcome: "completed",
@@ -187,7 +187,7 @@ describe("#2579 held review chunks", () => {
       nextEvent: takeNext,
     } = await queuedReview(2);
 
-    job.waitingSubjects = [{ types: ["import"] }];
+    job.waitingSubjects = [{ type: "import" }];
 
     await expect(deliver(world, job, box, event)).resolves.toMatchObject({
       outcome: "completed",

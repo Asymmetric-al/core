@@ -286,8 +286,10 @@ GRANT EXECUTE ON FUNCTION tenant_guard.correct_reversal_item(public.imports_migr
   TO tenant_guard;
 
 -- The next corrections of a running attempt: fields, details and links first, then people, then households.
--- A household goes in the transaction of its last member, also when its own place comes later. When the owner
--- can't go on, nothing of the page stays, and the answer is "paused" or "authority_lost".
+-- A household goes in the transaction of its last member, also when its own place comes later. It counts to
+-- the size of the page, so that a page never corrects or locks more, and somebody who presses Stop waits for
+-- no more than one page. Only a page of one correction takes its household along on top. When the owner can't
+-- go on, nothing of the page stays, and the answer is "paused" or "authority_lost".
 CREATE FUNCTION tenant_guard.correct_reversal_page(p_attempt public.imports_migration_import_reversals, p_size integer, p_dispatch_request_id uuid, p_fencing_token bigint, OUT interrupted text, OUT last_rank smallint, OUT last_no bigint, OUT examined bigint, OUT applied bigint)
  RETURNS record
  LANGUAGE plpgsql
@@ -295,6 +297,9 @@ CREATE FUNCTION tenant_guard.correct_reversal_page(p_attempt public.imports_migr
 AS $function$
 DECLARE
   v_items public.imports_migration_reversal_items[];
+  v_households public.imports_migration_reversal_items[];
+  v_count integer;
+  v_over integer;
   v_changes jsonb;
   v_locked text;
   v_line record;
@@ -317,6 +322,17 @@ BEGIN
   IF pg_catalog.cardinality(v_items) = 0 THEN
     RAISE EXCEPTION 'imports: no correction of this attempt is left' USING ERRCODE = '55000';
   END IF;
+
+  -- Each pass takes fewer people, who never touch more households than those before. One pass is enough as
+  -- long as nobody belongs to two households of the import.
+  LOOP
+    v_households := tenant_guard.waiting_households(p_attempt, v_items);
+    v_count := pg_catalog.cardinality(v_items);
+    v_over := v_count + pg_catalog.cardinality(v_households) - p_size;
+    EXIT WHEN v_over <= 0 OR v_count = 1;
+    v_items := v_items[1:GREATEST(v_count - v_over, v_count / 2)];
+  END LOOP;
+
   last_rank := (v_items[pg_catalog.cardinality(v_items)]).work_rank;
   last_no := (v_items[pg_catalog.cardinality(v_items)]).item_no;
 
@@ -329,8 +345,7 @@ BEGIN
   BEGIN
     SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(c)) INTO v_changes
       FROM tenant_guard.reversal_changes(
-        p_attempt, v_items || tenant_guard.waiting_households(p_attempt, v_items),
-        p_dispatch_request_id, p_fencing_token) AS c;
+        p_attempt, v_items || v_households, p_dispatch_request_id, p_fencing_token) AS c;
 
     v_locked := tenant_guard.lock_people_corrections(p_attempt.tenant_id, (
       SELECT pg_catalog.jsonb_agg(c.line -> 'change') FROM pg_catalog.jsonb_array_elements(v_changes) AS c (line)));

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { expect } from "vitest";
+
 import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import type {
@@ -21,6 +23,7 @@ import {
   turnOn,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
+import { recoverImport } from "../issue-2557/job-scenarios";
 import { csv, findKnownPeople, knownPeople } from "../issue-2568/known-people";
 import { boundSources } from "../issue-2569/people";
 
@@ -66,10 +69,9 @@ export function importingAgain(
       registry: REGISTRY,
     });
 
-  const run = async (
+  const start = async (
     importId: string,
     notWritten: readonly string[] = [],
-    work: WorkflowWorld = world.work,
   ) => {
     const confirmed = await pressConfirm(s, importId, {
       notWritten: [...notWritten],
@@ -80,7 +82,51 @@ export function importingAgain(
     }
 
     await sendJob(confirmed.job, s.planBox.dispatcher);
+  };
+
+  const run = async (
+    importId: string,
+    notWritten: readonly string[] = [],
+    work: WorkflowWorld = s.world.work,
+  ) => {
+    await start(importId, notWritten);
     await drain(work, importJob(), s.planBox);
+  };
+
+  const loseAnswerAbout = async (importId: string, person: string) => {
+    await start(importId);
+
+    s.crm.hooks.after = ({ port, request }) => {
+      if (port === "restorePerson" && request.personId === person) {
+        throw new Error("The answer was lost");
+      }
+    };
+
+    const job = importJob();
+    await expect(drain(world.work, job, s.planBox)).rejects.toThrow(
+      "unexpected_failure",
+    );
+    s.crm.hooks.after = undefined;
+
+    return async () => {
+      await recoverImport(world, s.planBox);
+
+      return await drain(world.work, job, s.planBox);
+    };
+  };
+
+  const alsoBind = async (
+    changes: Partial<
+      Parameters<typeof bindings.owners.bindingCommand.record>[0]
+    >,
+  ) => {
+    const [own] = bindings.saved();
+
+    if (own === undefined) {
+      throw new Error("Nothing was bound");
+    }
+
+    await bindings.owners.bindingCommand.record({ ...own, ...changes });
   };
 
   const personIn = (importId: string, row: number) => {
@@ -189,6 +235,9 @@ export function importingAgain(
     );
   };
 
+  const kindsIn = async (importId: string) =>
+    (await world.captured(importId)).effects.map(({ kind }) => kind);
+
   const isArchived = (id: string) => s.crm.archived.has(id);
 
   const portsFor = (id: string) =>
@@ -203,7 +252,10 @@ export function importingAgain(
     mapped,
     plan,
     importJob,
+    start,
     run,
+    loseAnswerAbout,
+    alsoBind,
     personIn,
     importedBefore,
     again,
@@ -213,6 +265,7 @@ export function importingAgain(
     groupsOf,
     stored,
     restoredIn,
+    kindsIn,
     isArchived,
     portsFor,
   };
@@ -220,7 +273,10 @@ export function importingAgain(
 
 export type ImportingAgain = ReturnType<typeof importingAgain>;
 
-export async function importsAgain(made: World) {
+export async function importsAgain(
+  made: World,
+  options?: Parameters<typeof stage>[4],
+) {
   const reads: unknown[] = [];
 
   const world: World = {
@@ -243,7 +299,7 @@ export async function importsAgain(made: World) {
 
   await turnOn(world);
   const bindings = boundSources();
-  const s = stage(world, undefined, bindings);
+  const s = stage(world, undefined, bindings, undefined, options);
 
   const readsFor = async <Answer extends object>(
     task: () => Promise<Answer>,

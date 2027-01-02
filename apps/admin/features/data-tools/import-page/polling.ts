@@ -23,6 +23,9 @@ export const isWithdrawn = (error: Error | null) =>
 export const isSignedOut = (error: Error | null) =>
   refusalOf(error)?.code === "sign_in_needed";
 
+export const canAskAgain = (error: Error | null) =>
+  error === null || isOutage(error);
+
 export const askAgain = (count: number, error: Error) =>
   refusalOf(error) === undefined && count < RETRIES;
 
@@ -34,7 +37,7 @@ export const pollEvery = (
   view: ImportAnswer | undefined,
   error: Error | null,
 ): number | false => {
-  if (view === undefined || (error !== null && !isOutage(error))) {
+  if (view === undefined || !canAskAgain(error)) {
     return false;
   }
 

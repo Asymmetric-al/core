@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { ColumnUse } from "./column-use";
 import { effectsFit, effectsSchema, inRow, isResult } from "./import-effects";
 import type { Asked, Receipt, Written } from "./import-effects";
 import type {
@@ -23,7 +24,6 @@ import type {
   PersonFilledIn,
   PersonRefusal,
   PersonValue,
-  RestoreAnswer,
   RowEffect,
   RowReason,
 } from "./import-owners";
@@ -31,6 +31,7 @@ import {
   additionFields,
   fieldsToClear,
   householdFieldsOf,
+  listsOf,
   needsFillIn,
   ownPortWrites,
   partIdentity,
@@ -38,6 +39,7 @@ import {
   personIdentity,
   personValues,
   sourceFieldsOf,
+  tagFieldsOf,
 } from "./row-writes";
 import type { RowWrites } from "./row-writes";
 import { createWriteGate, leftOutOnAdd, matchesRequest } from "./write-gate";
@@ -108,19 +110,14 @@ const personAnswer = z.discriminatedUnion("outcome", [
 
 const additionAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("added"), effects: effectsSchema }),
+  z.object({ outcome: z.literal("already_there") }),
   z.object({ outcome: z.literal("refused"), code: refusal }),
   z.object({ outcome: z.literal("authority_lost") }),
 ]);
 
 const householdAnswer = z.discriminatedUnion("outcome", [
   ...additionAnswer.options,
-  z.object({ outcome: z.literal("already_there") }),
   z.object({ outcome: z.literal("kept") }),
-]);
-
-const restoreAnswer = z.discriminatedUnion("outcome", [
-  ...additionAnswer.options,
-  z.object({ outcome: z.literal("already_there") }),
 ]);
 
 const clearAnswer = z.discriminatedUnion("outcome", [
@@ -153,14 +150,18 @@ const KEPT: ReadonlySet<FieldResult> = new Set([
 ]);
 
 const AS_WRITTEN: readonly EffectPart[] = [
-  "person",
   "restriction",
+  "person",
   "fill_in",
   "opt_in",
   "household",
 ];
 
-export function createProgress(personId: string) {
+export function createProgress(
+  personId: string,
+  use: Pick<ColumnUse, "fields">,
+) {
+  const tagFields = tagFieldsOf(use);
   const saved = new Map<string, readonly RowEffect[]>();
   let shared = false;
   let bindingSaved = false;
@@ -180,7 +181,7 @@ export function createProgress(personId: string) {
     receipt: Omit<Receipt, "personId">,
     asked?: Asked,
   ) => {
-    if (!effectsFit(identity, { ...receipt, personId }, asked)) {
+    if (!effectsFit(identity, { ...receipt, personId }, tagFields, asked)) {
       throw new Error("unexpected_failure");
     }
 
@@ -193,6 +194,7 @@ export function createProgress(personId: string) {
       }
     }
 
+    saved.delete(identity);
     saved.set(identity, inRow(identity, receipt.effects));
   };
 
@@ -237,7 +239,7 @@ export function createProgress(personId: string) {
 
 export type Progress = ReturnType<typeof createProgress>;
 
-type Addition = GatedWrite<ClearAnswer | HouseholdAnswer | RestoreAnswer> & {
+type Addition = GatedWrite<ClearAnswer | HouseholdAnswer> & {
   readonly asked?: Asked;
 };
 
@@ -335,7 +337,7 @@ const restoring = (
           identity,
           fields: [],
           write: async () =>
-            restoreAnswer.parse(
+            additionAnswer.parse(
               await owners.restorePerson({
                 ...write,
                 identity,
@@ -560,7 +562,7 @@ async function addRow(
     throw new Error("unexpected_failure");
   }
 
-  const progress = createProgress(personId);
+  const progress = createProgress(personId, use);
 
   if (person.outcome === "written") {
     progress.found(identity, person);
@@ -568,7 +570,7 @@ async function addRow(
     progress.save(
       identity,
       { did: ["added"], effects: person.effects },
-      { restrictions },
+      { restrictions, lists: listsOf(use, effects) },
     );
   }
 
@@ -744,7 +746,7 @@ async function fillInRow(
   const { ordinal, effects, changes, record_id: personId } = row;
   const { binding } = await prepared();
   const bound = { ...write, binding, chosen };
-  const progress = createProgress(personId);
+  const progress = createProgress(personId, use);
 
   for (const [identity, found] of known) {
     if (identity !== write.identity) {
@@ -873,12 +875,13 @@ export async function applyImportRow(
   owners: GateOwners & RowOwners,
   asked: RowToApply,
 ): Promise<WrittenRow> {
-  const { write, row, known, isProtected, reviewed } = asked;
+  const { write, chunk, row, known, isProtected, reviewed } = asked;
   const { actingPerson, origin } = write;
 
   const gate = createWriteGate(
     owners,
     { actingPerson, importId: origin.importId },
+    chunk.use,
     known,
     isProtected,
     reviewed,

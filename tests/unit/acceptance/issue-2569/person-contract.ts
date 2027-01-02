@@ -98,6 +98,17 @@ const restricted = (personId: string) => ({
   effects: [restrictionFor(personId)],
 });
 
+const listed = (personId: string) => ({
+  kind: "list_joined",
+  personId,
+  write: ID,
+  field: "list",
+  itemId: ID,
+  parentId: ID,
+});
+
+const alreadyThere = () => ({ outcome: "already_there" });
+
 const tagged =
   (did: "added" | "already_there", bindingSaved: boolean) =>
   (personId: string) => ({
@@ -142,6 +153,7 @@ interface Asked {
   readonly sourceSystem?: string;
   readonly separateFrom?: readonly string[];
   readonly restrictions?: readonly string[];
+  readonly lists?: readonly string[];
   readonly subject?: ImportedPerson["actingPerson"];
 }
 
@@ -168,6 +180,7 @@ export function describePersonContract(
       sourceSystem = SYSTEM,
       separateFrom = [],
       restrictions = [],
+      lists = [],
       subject = world.subject,
     }: Asked = {}) =>
       await world.owner.addPerson({
@@ -184,6 +197,7 @@ export function describePersonContract(
           { field: "first_name", value: firstName },
           { field: "last_name", value: lastName },
           ...(email === undefined ? [] : [{ field: "email", value: email }]),
+          ...lists.map((value) => ({ field: "list", value })),
         ],
         binding:
           sourceId === undefined
@@ -298,6 +312,26 @@ export function describePersonContract(
         await expect(world.people()).resolves.toEqual([personId]);
         await expect(world.knownOf(personId)).resolves.toMatchObject({
           restrictions: 1,
+        });
+      });
+    });
+
+    describe("the lists of a new person", () => {
+      it("are named in the receipt, and a list that two columns name just once", async () => {
+        const answer = await add({ lists: ["News", "Prayer", "News"] });
+        const [personId = ""] = await world.people();
+
+        expect(answer).toEqual({
+          outcome: "added",
+          personId,
+          effects: [
+            { kind: "person_created", personId, write: ID },
+            listed(personId),
+            listed(personId),
+          ],
+        });
+        await expect(world.knownOf(personId)).resolves.toMatchObject({
+          details: 2,
         });
       });
     });
@@ -654,7 +688,7 @@ export function describePersonContract(
             known: { details: 0, restrictions: 1 },
             first: restricted,
             withoutBinding: restricted,
-            again: restricted,
+            again: alreadyThere,
           },
         ],
       ] as const;

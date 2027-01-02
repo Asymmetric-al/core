@@ -85,6 +85,14 @@ export const ENDED = by({
   before: { state: "null", write_id: LAST_WRITE },
 });
 
+export const JOINED = by({
+  kind: "list_joined",
+  part: "fill_in",
+  field_key: "list",
+  item_id: ITEM,
+  parent_id: PARENT,
+});
+
 export const RESTRICTED = by({
   kind: "restriction_added",
   part: "restriction",
@@ -124,13 +132,7 @@ export const ON_A_MATCH: readonly JsonObject[] = [
     item_id: ITEM,
   }),
   ENDED,
-  by({
-    kind: "list_joined",
-    part: "fill_in",
-    field_key: "list",
-    item_id: ITEM,
-    parent_id: PARENT,
-  }),
+  JOINED,
   SHARED,
 ];
 

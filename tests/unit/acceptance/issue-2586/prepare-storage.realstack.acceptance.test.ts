@@ -106,6 +106,11 @@ const COMMANDS = [
   "stop_import_reversal",
 ];
 
+const FOR_STAFF: readonly string[] = [
+  "admin_workflow_run_summaries",
+  "read_data_import",
+];
+
 const QUEUE_COMMANDS: readonly (readonly [string, string])[] = [
   ["admin_workflow_run_summaries", "authenticated"],
   ["apply_reversal_chunk", "service_role"],
@@ -363,18 +368,16 @@ describe.skipIf(!ADMIN_URL)("#2586 an Import reversal is prepared", () => {
       );
     });
 
-    it("are reached by the server's reversal functions, and by a signed-in caller only for the history of an import", async () => {
+    it("are reached by the server's reversal functions, and by a signed-in caller only for the history of an import and the list of background jobs", async () => {
       await expect(reach(RECORDS)).resolves.toEqual(
         bothSchemas(
-          [...COMMANDS, "read_data_import", "request_waiting_import"]
+          [...COMMANDS, ...FOR_STAFF, "request_waiting_import"]
             .toSorted((left, right) => left.localeCompare(right))
             .map(
               (name) =>
                 [
                   name,
-                  name === "read_data_import"
-                    ? "authenticated"
-                    : "service_role",
+                  FOR_STAFF.includes(name) ? "authenticated" : "service_role",
                 ] as const,
             ),
         ),

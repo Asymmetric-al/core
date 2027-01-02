@@ -34,6 +34,8 @@ import type { KnownWrites } from "./write-gate";
 
 export type FieldRights = Pick<ImportOwners, "mayEditFields">;
 
+type Review = ReturnType<typeof createReviewRecords>;
+
 export async function editableAmong(
   owners: FieldRights,
   actingPerson: AccessSubject,
@@ -200,10 +202,50 @@ const proposesWrite = (row: ReviewRow) =>
   ((row.group === "fill_in" || row.group === "kept") &&
     row.changes?.some(({ kept }) => !kept) === true);
 
+export type LockedRestrictions = ReadonlyMap<string | null, readonly string[]>;
+
+export async function lockedRestrictions(
+  review: Review,
+  wanted: Pick<RowsWanted, "importId" | "planRevision">,
+  people: Iterable<string>,
+  fields: readonly PeopleField[],
+  locked: ReadonlySet<string>,
+): Promise<LockedRestrictions | Refused> {
+  const canLack = fields.some(
+    ({ key, kind }) => kind === "restriction" && locked.has(key),
+  );
+
+  const ids = canLack ? [...people] : [];
+
+  if (ids.length === 0) {
+    return new Map();
+  }
+
+  const found = await review.readRestored(wanted, ids);
+
+  if (found.outcome === "refused") {
+    return found;
+  }
+
+  return new Map(
+    found.people.flatMap(({ record_id: id, restrictions }) => {
+      const lacking = restrictions.filter((key) => locked.has(key));
+
+      return lacking.length === 0 ? [] : [[id, lacking] as const];
+    }),
+  );
+}
+
+export const restoredPeople = (rows: readonly ReviewRow[]) =>
+  rows.flatMap((row) =>
+    restoresPerson(row) && row.record_id !== null ? [row.record_id] : [],
+  );
+
 export function blockingFields(
   row: ReviewRow,
   fields: readonly PeopleField[],
   locked: ReadonlySet<string>,
+  lacking: LockedRestrictions,
 ): readonly string[] {
   if (locked.size === 0 || !proposesWrite(row)) {
     return [];
@@ -223,6 +265,17 @@ export function blockingFields(
     field === null || value.trim() === "" ? [] : [{ field, value }],
   );
 
+  const use = { fields: [...fields] };
+
+  const restrictions = [
+    ...restrictionsOf(use, values).filter((key) => locked.has(key)),
+    ...(restoresPerson(row) ? (lacking.get(row.record_id) ?? []) : []),
+  ];
+
+  if (restrictions.length > 0 || restoresPerson(row)) {
+    return restrictions;
+  }
+
   const changes = row.changes ?? [];
   const lockedClears = fieldsToClear(changes).filter((key) => locked.has(key));
 
@@ -232,20 +285,6 @@ export function blockingFields(
   ];
 
   if (without.length === 0) {
-    return [];
-  }
-
-  const use = { fields: [...fields] };
-
-  const restrictions = restrictionsOf(use, values).filter((key) =>
-    locked.has(key),
-  );
-
-  if (restrictions.length > 0) {
-    return restrictions;
-  }
-
-  if (restoresPerson(row)) {
     return [];
   }
 
@@ -270,8 +309,6 @@ export function blockingFields(
 
   return blocked.length === 0 ? without : blocked;
 }
-
-type Review = ReturnType<typeof createReviewRecords>;
 
 type Sight = Pick<ImportOwners, "sightOf"> | undefined;
 
@@ -518,7 +555,7 @@ export async function visibleWrites(
   }
 
   const wanted = { importId, planRevision: plan.revision };
-  const people = new Set<string | null>();
+  const people = new Set<string>();
   const decided: DecidedRows[] = [];
   let hidden = false;
 
@@ -541,7 +578,7 @@ export async function visibleWrites(
     const reasons = new Set<string>();
 
     for (const record of sight.visible) {
-      if (isDecidedTogether(record)) {
+      if (isDecidedTogether(record) && record.record_id !== null) {
         people.add(record.record_id);
       } else if (record.reason_code !== null) {
         reasons.add(record.reason_code);
@@ -551,7 +588,19 @@ export async function visibleWrites(
     decided.push(...[...reasons].map((reason) => ({ group, reason })));
   }
 
-  const restored = people.size;
+  const lacking = await lockedRestrictions(
+    review,
+    wanted,
+    people,
+    fields,
+    locked,
+  );
+
+  if ("outcome" in lacking) {
+    return lacking;
+  }
+
+  const restored = people.size - lacking.size;
 
   if (!hidden) {
     const seen = await areFitsSeen(review, owners, subject, wanted, decided);
@@ -607,7 +656,7 @@ export async function visibleWrites(
           }
         } else if (
           proposesWrite(row) &&
-          blockingFields(row, fields, locked).length === 0
+          blockingFields(row, fields, locked, lacking).length === 0
         ) {
           writable = true;
         }

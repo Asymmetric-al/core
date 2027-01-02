@@ -68,6 +68,7 @@ import {
   ENDED,
   FILLED,
   ITEM,
+  JOINED,
   kindOf,
   LAST_WRITE,
   LINKED,
@@ -111,6 +112,7 @@ const PARTS = ["person", "restriction", "fill_in", "opt_in", "household"];
 const ALSO_IN = new Map([
   ["person_created", "household"],
   ["restriction_added", "person"],
+  ["list_joined", "person"],
 ]);
 
 const refusal = (message: string, code = "22023") => ({ code, message });
@@ -891,12 +893,15 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
     });
 
     const HIDDEN = { ...RESTRICTED, part: "person" };
+    const LISTED = { ...JOINED, part: "person" };
 
     it.each<readonly [string, JsonObject]>([
       ["a new person twice", added([created(), created()])],
       ["no new person", added([])],
       ["a restriction without its new person", added([HIDDEN])],
       ["a new person with a filled field", added([created(), PHONE])],
+      ["a list without its new person", added([LISTED])],
+      ["a list of another part", added([created(), JOINED])],
       ["a new person on a match", matched([created(), PHONE])],
       ["a filled-in row that changed nothing", matched([])],
       ["a person who was not added", added([created()], NOT_ADDED)],
@@ -912,6 +917,7 @@ describe.skipIf(!ADMIN_URL)("#2586 what an import changed is stored", () => {
 
     it.each<readonly [string, JsonObject, number]>([
       ["a new person", added([created(), HIDDEN, LINKED]), 3],
+      ["a new person on a list", added([created(), LISTED]), 2],
       ["a kept row that saved the rest", matched([PHONE], SAVED), 1],
       [
         "a restriction before a refusal",

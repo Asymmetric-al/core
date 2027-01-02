@@ -263,6 +263,7 @@ async function groupRows(
     { effects }: ChunkRow,
     match: MatchAnswer,
   ): Pick<PersonToValidate, "emailMatch"> =>
+    match.match === "archived" ||
     ("by" in match && match.by === "source_id") ||
     !hasEmail(source.use, effects)
       ? {}

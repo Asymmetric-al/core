@@ -8,6 +8,7 @@ import type {
   FoundWrite,
   PersonAddition,
   PersonEffect,
+  PersonValue,
   RowEffect,
 } from "./import-owners";
 import { partOf } from "./row-writes";
@@ -21,6 +22,7 @@ export type Receipt = Pick<
 
 export interface Asked {
   readonly restrictions?: readonly string[] | undefined;
+  readonly lists?: readonly PersonValue[] | undefined;
   readonly additions?: readonly PersonAddition[] | undefined;
   readonly mayAddPerson?: boolean | undefined;
 }
@@ -164,20 +166,36 @@ const hasOwnItems = (effects: readonly PersonEffect[]) => {
 const isAbout = (personId: string, effects: readonly PersonEffect[]) =>
   effects.every((effect) => effect.personId === personId);
 
+function listsFit(
+  joined: readonly PersonEffect[],
+  lists: readonly PersonValue[],
+): boolean {
+  const fields = new Set<string | undefined>(lists.map(({ field }) => field));
+  const names = new Set(lists.map(({ value }) => value.trim().toLowerCase()));
+
+  return (
+    joined.length >= names.size &&
+    joined.length <= lists.length &&
+    joined.every(({ field }) => fields.has(field))
+  );
+}
+
 function personFits(
   { personId, effects }: Receipt,
-  restrictions: readonly string[] | undefined,
+  { restrictions, lists }: Asked,
 ): boolean {
   const saved = ofKind(effects, "restriction_added").map(({ field }) => field);
+  const joined = ofKind(effects, "list_joined");
   const kept = new Set(saved);
   const wanted = new Set(restrictions ?? saved);
 
   return (
     isAbout(personId, effects) &&
     ofKind(effects, "person_created").length === 1 &&
-    effects.length === 1 + kept.size &&
+    effects.length === 1 + kept.size + joined.length &&
     kept.size === wanted.size &&
-    [...wanted].every((field) => kept.has(field))
+    [...wanted].every((field) => kept.has(field)) &&
+    (lists === undefined || listsFit(joined, lists))
   );
 }
 
@@ -243,6 +261,7 @@ function isAsAsked(
 
 function fillInFits(
   { personId, did, fieldKeys, effects }: Receipt,
+  tagFields: ReadonlySet<string>,
   additions: readonly PersonAddition[] | undefined,
 ): boolean {
   const results = did.map((result, index) => ({
@@ -285,14 +304,21 @@ function fillInFits(
   );
 
   const tags = ofKind(effects, "tags_changed");
-  const [firstTag] = open;
+
+  const isTag = (result: (typeof results)[number]) =>
+    result.did === "added" &&
+    (result.field === undefined
+      ? open.length === 1
+      : tagFields.has(result.field));
 
   return (
     fits &&
     isAbout(personId, effects) &&
-    tags.length === Number(firstTag !== undefined) &&
-    open.every((result) => result.did === "added") &&
-    tags.every(({ field }) => (firstTag?.field ?? field) === field) &&
+    tags.length === Number(open.length > 0) &&
+    open.every(isTag) &&
+    tags.every(({ field }) =>
+      open.some((result) => (result.field ?? field) === field),
+    ) &&
     (additions === undefined || isAsAsked(effects, results, additions))
   );
 }
@@ -300,7 +326,8 @@ function fillInFits(
 export function effectsFit(
   identity: string,
   receipt: Receipt,
-  { restrictions, additions, mayAddPerson = true }: Asked = {},
+  tagFields: ReadonlySet<string>,
+  asked: Asked = {},
 ): boolean {
   const written = partOf(identity);
   const { did, effects, personId } = receipt;
@@ -314,7 +341,7 @@ export function effectsFit(
   }
 
   if (written.part === "fill_in" && written.gives === undefined) {
-    return fillInFits(receipt, additions);
+    return fillInFits(receipt, tagFields, asked.additions);
   }
 
   if (!did.some((result) => WROTE.has(result))) {
@@ -332,8 +359,8 @@ export function effectsFit(
   }
 
   return written.part === "person"
-    ? personFits(receipt, restrictions)
-    : householdFits(receipt, mayAddPerson);
+    ? personFits(receipt, asked)
+    : householdFits(receipt, asked.mayAddPerson ?? true);
 }
 
 export const inRow = (

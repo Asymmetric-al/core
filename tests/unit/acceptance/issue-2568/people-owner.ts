@@ -23,7 +23,6 @@ import type {
   PersonValue,
   PersonWithReplacements,
   ReplaceResult,
-  RestoreAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { FIELD_RESULTS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type {
@@ -76,7 +75,7 @@ export type Asked =
 
 type Port = Asked["port"];
 
-type Refused = Exclude<AdditionAnswer, { outcome: "added" }>;
+type Refused = Exclude<AdditionAnswer, { outcome: "added" | "already_there" }>;
 
 interface Hooks {
   before?: ((asked: Asked) => void) | undefined;
@@ -211,7 +210,7 @@ export function createPeopleOwner(
   const replaced = new Map<string, FillInAnswer<ReplaceResult>>();
   const added = new Map<string, AdditionAnswer>();
   const grouped = new Map<string, HouseholdAnswer>();
-  const restored = new Map<string, RestoreAnswer>();
+  const restored = new Map<string, AdditionAnswer>();
   const cleared = new Map<string, ClearAnswer>();
   const clearedUnder = new Map<string, number>();
 
@@ -777,7 +776,13 @@ export function createPeopleOwner(
         { port: "restrictPerson", request },
         () => {
           const { personId, restriction } = request;
-          personOf(personId).restrictions.add(restriction);
+          const { restrictions } = personOf(personId);
+
+          if (restrictions.has(restriction)) {
+            return { outcome: "already_there" };
+          }
+
+          restrictions.add(restriction);
 
           return {
             outcome: "added" as const,
@@ -794,7 +799,7 @@ export function createPeopleOwner(
         },
       ),
     restorePerson: async (request) =>
-      await once<RestoreAnswer>(
+      await once<AdditionAnswer>(
         restored,
         { port: "restorePerson", request },
         () => {
@@ -850,7 +855,18 @@ export function createPeopleOwner(
         { port: "keepOptInEvidence", request },
         () => {
           const { personId, given } = request;
-          personOf(personId).evidence.push(given);
+          const { evidence } = personOf(personId);
+
+          if (
+            evidence.some(
+              ({ field, value }) =>
+                field === given.field && value === given.value,
+            )
+          ) {
+            return { outcome: "already_there" };
+          }
+
+          evidence.push(given);
 
           return {
             outcome: "added" as const,
@@ -940,16 +956,7 @@ export function createPeopleOwner(
         restrictions.add(restriction);
       }
 
-      for (const { field, value } of person.values) {
-        if (field === "email" && person.sharedAddress?.keeps === false) {
-          continue;
-        }
-
-        fields.set(field, { value, changedIn: 1 });
-        marks.set(`field/${field}`, write);
-      }
-
-      return [
+      const effects: PersonEffect[] = [
         { kind: "person_created", personId: id, write },
         ...[...new Set(person.restrictions)].map((field): PersonEffect => ({
           kind: "restriction_added",
@@ -959,6 +966,26 @@ export function createPeopleOwner(
           itemId: randomUUID(),
         })),
       ];
+
+      for (const value of person.values) {
+        const { field } = value;
+
+        if (field === "email" && person.sharedAddress?.keeps === false) {
+          continue;
+        }
+
+        if (kindOf(field) === "list") {
+          addOne(
+            { id, revision: "r1", write, effects },
+            { add: "list", field, value },
+          );
+        } else {
+          fields.set(field, { value: value.value, changedIn: 1 });
+          marks.set(`field/${field}`, write);
+        }
+      }
+
+      return effects;
     },
     archive: (id: string, by: "import_reversal" | "person") => {
       personOf(id).version += 1;

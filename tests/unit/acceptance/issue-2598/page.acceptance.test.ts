@@ -395,7 +395,7 @@ describe("#2598 the page of an import reversal that stopped or failed", () => {
     ],
     [
       { cause: "import_reversal_off" },
-      "Stopped. Import reversal is switched off.",
+      "Stopped. Import reversal was switched off.",
     ],
     [
       { cause: "switch_unknown" },

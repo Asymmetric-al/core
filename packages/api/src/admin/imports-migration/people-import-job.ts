@@ -372,6 +372,7 @@ export function createPeopleImportJob({
                   row.planned !== "new" && row.restores,
                 ),
               ],
+              chunk.use,
               reviewed,
             )
           : NOTHING_KNOWN;
@@ -1063,7 +1064,7 @@ export function createPeopleImportJob({
     subjectType: "import",
     mismatchReason: carrier.mismatchReason,
     sendsWaiting: true,
-    waitingSubjects: [HEAVY_JOBS],
+    waitingSubjects: HEAVY_JOBS,
 
     onGivenUp: async (ref, client, heldToken) => {
       const failure = await giveUpImport(client, ref, heldToken);

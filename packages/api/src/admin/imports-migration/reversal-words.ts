@@ -1,4 +1,5 @@
 import { OUTCOMES } from "./outcome-codes";
+import type { OutcomeCode } from "./outcome-codes";
 import type { ReversalReason } from "./reversal-families";
 import type { RecordFamily, ReversalBucket } from "./reversal-groups";
 
@@ -17,6 +18,10 @@ export const REVERSAL_WORDS = {
   showMore: "Show more items",
   itemsNote:
     "You see items for the records that you can open. The counts are for the whole import.",
+  itemsMove:
+    "While we reverse this import, items can move to another group. When it ends, the list starts again from the top.",
+  preparedAgain: "This was prepared again, so its numbers are new.",
+  checkAgain: "Check them before you continue.",
   wholeRecord: "The whole record",
   itemFilters: "Choose which items to show",
   itemsHidden: "Values are hidden, so items aren't shown.",
@@ -426,21 +431,24 @@ export interface ReversalProblem {
 }
 
 const outcomeWords = (
-  code: keyof typeof OUTCOMES,
+  code: OutcomeCode,
   nextStep: string = OUTCOMES[code].nextStep,
 ): ReversalProblem => ({ happened: OUTCOMES[code].reason, nextStep });
 
 export const canPrepareAgain = (code: ClosedCode): boolean =>
-  code !== "window_closed" &&
-  code !== "import_reversal_off" &&
-  code !== "evidence_unavailable";
+  code !== "window_closed" && code !== "evidence_unavailable";
 
 export function closedWords(
   code: ClosedCode,
   {
     mayPrepare,
     deadline,
-  }: { readonly mayPrepare: boolean; readonly deadline: string | null },
+    off,
+  }: {
+    readonly mayPrepare: boolean;
+    readonly deadline: string | null;
+    readonly off: OutcomeCode | undefined;
+  },
 ): ReversalProblem {
   const prepareAgain = mayPrepare ? "Prepare again." : SOMEBODY_ELSE;
 
@@ -467,7 +475,13 @@ export function closedWords(
     }
 
     case "import_reversal_off": {
-      return outcomeWords("import_reversal_off");
+      return off === undefined
+        ? {
+            happened:
+              "Import reversal was switched off while we prepared this.",
+            nextStep: prepareAgain,
+          }
+        : outcomeWords(off);
     }
 
     case "authority_lost": {

@@ -323,14 +323,19 @@ const REVERSAL_STRINGS: readonly string[] = [
   pageExpires("4 December 2026, 10:42 AM Indochina Time"),
   ...CLOSED_CODES.flatMap((code) =>
     [true, false].flatMap((mayPrepare) =>
-      [null, "4 December 2026, 10:42 AM Indochina Time"].flatMap((deadline) => {
-        const { happened, nextStep } = closedWords(code, {
-          mayPrepare,
-          deadline,
-        });
+      [null, "4 December 2026, 10:42 AM Indochina Time"].flatMap((deadline) =>
+        (
+          [undefined, "import_reversal_off", "switch_unreadable"] as const
+        ).flatMap((off) => {
+          const { happened, nextStep } = closedWords(code, {
+            mayPrepare,
+            deadline,
+            off,
+          });
 
-        return [happened, nextStep];
-      }),
+          return [happened, nextStep];
+        }),
+      ),
     ),
   ),
   ...[

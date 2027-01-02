@@ -490,7 +490,8 @@ describe.skipIf(!ADMIN_URL)("#2594 the owner of people decides", () => {
         ]),
       ).toEqual([
         [1, 2, 2],
-        [2, 2, 1],
+        [1, 1, 0],
+        [2, 1, 1],
         [3, 2, 2],
       ]);
       await expect(

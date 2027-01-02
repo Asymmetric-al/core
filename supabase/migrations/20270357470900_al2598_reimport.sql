@@ -7,15 +7,21 @@
 --    nothing.
 -- 2. record_import_plan_rows accepts such a row only as one that needs a decision, for a person who is known
 --    and can't be added. A new check asks again: it takes no earlier decision over.
--- 3. read_import_chunk tells the worker which rows restore their person.
+-- 3. read_import_chunk tells the worker which rows restore their person. Nobody is restored without the
+--    restrictions that any of their rows asks for, wherever that row stands in the file. So each of these rows
+--    brings them along, and the worker saves them first. If one can't be saved, the person stays archived.
 -- 4. count_writable_import_people counts a row that restores somebody also when nothing else of it may be
---    written.
+--    written, but not when a restriction of their rows may not be written.
 -- 5. public.decide_import_review_rows may run for 60 seconds. One decision can now be about each of the 100,000
 --    rows a file may have, and that takes longer than the 8 seconds of an ordinary call.
 -- 6. private.check_crm_people says what a row would fill in for an archived person when the row restores them.
 --    For every other archived person it still names nothing to fill in.
+-- 7. import_person_restrictions collects the restrictions that the rows of a person ask for. It reads only the
+--    rows that ask for one, by an index of its own.
+-- 8. read_import_restored_people tells the page these restrictions, and after the import the rows that restored
+--    somebody. A colleague can restore a person between the check and the import, and then no row did.
 --
--- Lock order: as before. No table changes.
+-- Lock order: as before. No table changes except for the index.
 --
 -- Recovery. A second run changes nothing. This check is true after commit:
 -- SELECT pg_catalog.pg_get_functiondef('tenant_guard.read_import_chunk(uuid,uuid,bigint)'::regprocedure) LIKE '%''restores''%';
@@ -24,6 +30,42 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+
+-- Few rows restrict somebody. A row without the list in its content was planned before the list existed.
+CREATE INDEX IF NOT EXISTS imports_migration_staged_rows_restrictions_idx
+  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, record_id)
+  WHERE record_id IS NOT NULL AND (content -> 'restrictions') IS DISTINCT FROM '[]'::jsonb;
+
+-- Only rows that the import may write count. A row that needs fixing, is held or left out asks for nothing.
+CREATE OR REPLACE FUNCTION tenant_guard.import_person_restrictions(p_import public.imports_migration_imports, p_people uuid[])
+ RETURNS TABLE(record_id uuid, fields text[])
+ LANGUAGE sql
+ STABLE STRICT
+ SET search_path TO ''
+AS $function$
+  SELECT r.record_id, pg_catalog.array_agg(DISTINCT f.field_key ORDER BY f.field_key)
+    FROM public.imports_migration_staged_rows AS r
+   CROSS JOIN LATERAL pg_catalog.jsonb_array_elements_text(tenant_guard.import_row_restrictions(r.content, (
+     SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction'])
+       FROM public.imports_migration_plan_revisions AS p
+      WHERE p.tenant_id = p_import.tenant_id
+        AND p.environment = p_import.environment
+        AND p.import_id = p_import.id
+        AND p.revision = p_import.plan_revision))) AS f (field_key)
+   WHERE r.tenant_id = p_import.tenant_id
+     AND r.environment = p_import.environment
+     AND r.import_id = p_import.id
+     AND r.plan_revision = p_import.plan_revision
+     AND r.record_id IS NOT NULL
+     AND r.record_id = ANY (p_people)
+     AND (r.content -> 'restrictions') IS DISTINCT FROM '[]'::jsonb
+     AND r.planned IN ('fill_in', 'kept')
+   GROUP BY r.record_id;
+$function$;
+
+REVOKE ALL ON FUNCTION tenant_guard.import_person_restrictions(public.imports_migration_imports, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_person_restrictions(public.imports_migration_imports, uuid[]) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import public.imports_migration_imports, p_left_out_fields text[])
  RETURNS jsonb
@@ -58,6 +100,19 @@ AS $function$
        AND p.environment = p_import.environment
        AND p.import_id = p_import.id
        AND p.revision = p_import.plan_revision
+  ), stays_archived AS MATERIALIZED (
+    SELECT w.record_id
+      FROM tenant_guard.import_person_restrictions(p_import, CASE WHEN pg_catalog.cardinality(p_left_out_fields) > 0 THEN ARRAY(
+             SELECT DISTINCT r.record_id
+               FROM public.imports_migration_staged_rows AS r
+              WHERE r.tenant_id = p_import.tenant_id
+                AND r.environment = p_import.environment
+                AND r.import_id = p_import.id
+                AND r.plan_revision = p_import.plan_revision
+                AND r.planned = 'fill_in'
+                AND r.reason_code = 'archived_by_import'
+                AND r.decision = 'use_match') END) AS w
+     WHERE w.fields && p_left_out_fields
   ), every_row AS MATERIALIZED (
     SELECT r.row_number, r.planned, r.record_id, r.address_role, r.address_basis, r.relation, r.related_row,
            CASE WHEN plan.emails <> '[]'::jsonb THEN (
@@ -79,7 +134,7 @@ AS $function$
                  OFFSET 0) AS m)
            END AS email,
            CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
-           (pg_catalog.cardinality(p_left_out_fields) = 0
+           ((pg_catalog.cardinality(p_left_out_fields) = 0
             -- Most people keep at least one change. That is known sooner than which fields the row names.
             OR (r.planned <> 'new'
                 AND NOT coalesce(r.content -> 'restrictions',
@@ -108,9 +163,9 @@ AS $function$
                           AND NOT plan.not_alone ? (e.item ->> 'field')
                           AND NOT (family.alone AND plan.households ? (e.item ->> 'field')))))
             -- Somebody can be restored even if no other value of the row may be written.
-            OR (coalesce(r.reason_code = 'archived_by_import' AND r.decision = 'use_match', false)
-                AND NOT coalesce(r.content -> 'restrictions',
-                                 tenant_guard.import_row_restrictions(r.content, plan.restrictions)) ?| p_left_out_fields)
+            OR coalesce(r.reason_code = 'archived_by_import' AND r.decision = 'use_match', false))
+            AND (r.reason_code IS DISTINCT FROM 'archived_by_import' OR r.decision IS DISTINCT FROM 'use_match'
+                 OR r.record_id NOT IN (SELECT a.record_id FROM stays_archived AS a))
            ) AS is_writable,
            CASE WHEN plan.replaced IS NOT NULL OR plan.cleared IS NOT NULL THEN found.fields END AS marked_fields
       FROM public.imports_migration_staged_rows AS r
@@ -1016,6 +1071,7 @@ DECLARE
   v_run integer;
   v_left_out text[];
   v_restrictions jsonb;
+  v_asked_for jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -1077,6 +1133,21 @@ BEGIN
 
   v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
 
+  -- Once for each person of the batch: one person can have thousands of rows.
+  SELECT pg_catalog.jsonb_object_agg(w.record_id, w.fields)
+    INTO v_asked_for
+    FROM tenant_guard.import_person_restrictions(v_import, ARRAY(
+      SELECT DISTINCT s.record_id
+        FROM public.imports_migration_staged_rows AS s
+       WHERE s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.position > v_from
+         AND s.position <= v_from + v_lease.chunk_size
+         AND s.reason_code = 'archived_by_import'
+         AND s.decision = 'use_match')) AS w;
+
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
@@ -1128,15 +1199,23 @@ BEGIN
                             'field', e.item -> 'field', 'value', e.item -> 'value',
                             'date', e.item -> 'date', 'country', e.item -> 'country')) ORDER BY e.place), '[]'::jsonb)
                      FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') WITH ORDINALITY AS e (item, place)
-                    WHERE NOT (e.item ->> 'field' = ANY (v_left_out))),
+                    WHERE NOT (e.item ->> 'field' = ANY (v_left_out))) || (
+                   SELECT coalesce(pg_catalog.jsonb_agg(
+                            pg_catalog.jsonb_build_object('field', w.field_key, 'value', 'yes')), '[]'::jsonb)
+                     FROM pg_catalog.unnest(others.fields) AS w (field_key)
+                    WHERE NOT (w.field_key = ANY (v_left_out))),
                  'withheld', (
-                   SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT e.item ->> 'field'), '[]'::jsonb)
-                     FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
-                    WHERE e.item ->> 'field' = ANY (v_left_out)),
+                   SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT w.field_key), '[]'::jsonb)
+                     FROM (SELECT e.item ->> 'field'
+                             FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+                            UNION ALL
+                           SELECT pg_catalog.unnest(others.fields)) AS w (field_key)
+                    WHERE w.field_key = ANY (v_left_out)),
                  'withheld_restrictions', (
                    SELECT coalesce(pg_catalog.jsonb_agg(w.field_key), '[]'::jsonb)
                      FROM pg_catalog.jsonb_array_elements_text(
-                            tenant_guard.import_row_restrictions(s.content, v_restrictions)) AS w (field_key)
+                            tenant_guard.import_row_restrictions(s.content, v_restrictions)
+                            || pg_catalog.to_jsonb(others.fields)) AS w (field_key)
                     WHERE w.field_key = ANY (v_left_out)),
                  'household_rows', CASE WHEN s.household_key IS NULL THEN 0 ELSE (
                                      SELECT pg_catalog.count(DISTINCT coalesce(
@@ -1176,6 +1255,14 @@ BEGIN
                                 s.reason_code = 'archived_by_import' AND s.decision = 'use_match', false)) END END
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
+       CROSS JOIN LATERAL (
+         SELECT ARRAY(
+           SELECT w.field_key
+             FROM pg_catalog.jsonb_array_elements_text(
+                    CASE WHEN s.reason_code = 'archived_by_import' AND s.decision = 'use_match'
+                         THEN v_asked_for -> s.record_id::text END) AS w (field_key)
+            WHERE NOT tenant_guard.import_row_restrictions(s.content, v_restrictions) ? w.field_key
+            ORDER BY w.field_key) AS fields) AS others
        WHERE v_import.finished_at IS NULL
          AND s.tenant_id = v_import.tenant_id
          AND s.environment = v_import.environment
@@ -1194,7 +1281,97 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_restored_people(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_people uuid[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx,
+    CASE WHEN 'imports.prepare' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
+         THEN 'imports.prepare' ELSE 'imports.view' END);
+
+  IF (pg_catalog.cardinality(p_people) <= 1000) IS NOT TRUE THEN
+    RAISE EXCEPTION 'imports: ask about at most 1000 people at once' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id FOR SHARE OF i;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  IF v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'people', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'record_id', person.id,
+               'restrictions', coalesce(w.fields, '{}'),
+               'restored_in', e.rows) ORDER BY person.id), '[]'::jsonb)
+        FROM (SELECT DISTINCT asked.id FROM pg_catalog.unnest(p_people) AS asked (id)) AS person
+        LEFT JOIN tenant_guard.import_person_restrictions(v_import, p_people) AS w ON w.record_id = person.id
+       CROSS JOIN LATERAL (
+         SELECT ARRAY(
+           SELECT e.row_number
+             FROM public.imports_migration_import_effects AS e
+            WHERE e.tenant_id = v_import.tenant_id
+              AND e.environment = v_import.environment
+              AND e.import_id = v_import.id
+              AND e.record_id = person.id
+              AND e.kind = 'person_unarchived'
+            ORDER BY e.row_number) AS rows) AS e
+       WHERE w.fields IS NOT NULL OR e.rows <> '{}'));
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION tenant_guard.read_import_restored_people(uuid, uuid, uuid, uuid, integer, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_import_restored_people(uuid, uuid, uuid, uuid, integer, uuid[]) TO service_role;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE OR REPLACE FUNCTION public.read_import_restored_people(p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_people uuid[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT m.tenant_id INTO v_tenant
+    FROM authz.memberships AS m
+   WHERE m.id = p_membership_id;
+
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN tenant_guard.read_import_restored_people(
+    v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_plan_revision, p_people);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.read_import_restored_people(uuid, uuid, uuid, integer, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.read_import_restored_people(uuid, uuid, uuid, integer, uuid[]) TO service_role;
 
 COMMIT;

@@ -10,24 +10,34 @@ import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announ
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useCallback, useEffect, useEffectEvent, useId, useRef } from "react";
-import type { ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useSight } from "./hidden-values";
 import { refusalOf } from "./import-api";
 import { Notice, Problem, TryAgain } from "./parts";
 import { ReversalItems } from "./reversal-items";
-import { ReversalPress } from "./reversal-press";
+import { canAskAgain, isWithdrawn } from "./polling";
+import { ReversalPress, useReversalPress } from "./reversal-press";
 import {
   hasNothingToReverse,
   isAtWork,
   momentOf,
+  preparationOf,
   ReversalDeadline,
   ReversalStanding,
   sayingOf,
 } from "./reversal-standing";
 import { PLAIN_TABLE } from "./row-values";
-import { useReversal } from "./use-reversal";
+import { useFollowedReversal } from "./use-reversal";
+import type { FollowedReversal } from "./use-reversal";
 
 import { runDetached } from "@/lib/detached";
 
@@ -137,7 +147,7 @@ interface SectionProps {
   readonly shown: ReversalAnswer;
   readonly reread: () => Promise<object>;
   readonly refresh: () => Promise<void>;
-  readonly afterRefusal: () => Promise<void>;
+  readonly pressing: ComponentProps<typeof ReversalPress>["pressing"];
 }
 
 const NOTHING = (
@@ -180,7 +190,6 @@ function Counts({
       reversalId !== null &&
       listed !== null ? (
         <ReversalItems
-          key={reversalId}
           importId={importId}
           hidden={hidden}
           reread={reread}
@@ -214,13 +223,29 @@ function useSayMoments(shown: ReversalAnswer) {
   }, [moment]);
 }
 
+function useIsPreparedAgain(shown: ReversalAnswer): boolean {
+  const preparation = preparationOf(shown);
+  const [seen, setSeen] = useState({ preparation, isAgain: false });
+
+  if (seen.preparation !== preparation) {
+    setSeen({
+      preparation,
+      isAgain: seen.preparation !== undefined && preparation !== undefined,
+    });
+  }
+
+  return seen.isAgain;
+}
+
 function ReversalSection(props: SectionProps) {
-  const { importId, hidden, shown, reread, refresh, afterRefusal } = props;
-  const { state, counts, expires } = shown;
+  const { importId, hidden, shown, refresh, pressing } = props;
+  const { state, counts, expires, offers } = shown;
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
+  const again = useRef<HTMLDivElement>(null);
   const message = useRef<HTMLDivElement>(null);
   const hasFocus = useRef(false);
+  const isPreparedAgain = useIsPreparedAgain(shown);
 
   useSayMoments(shown);
 
@@ -233,17 +258,15 @@ function ReversalSection(props: SectionProps) {
 
   useEffect(() => {
     if (hasFocus.current && document.activeElement === document.body) {
-      (message.current ?? title.current)?.focus();
+      (message.current ?? again.current ?? title.current)?.focus();
     }
   });
 
   const press = (
     <ReversalPress
-      key={state}
       importId={importId}
       shown={shown}
-      reread={reread}
-      afterRefusal={afterRefusal}
+      pressing={pressing}
       message={message}
     />
   );
@@ -269,6 +292,15 @@ function ReversalSection(props: SectionProps) {
       >
         {REVERSAL_WORDS.title}
       </h3>
+      {isPreparedAgain ? (
+        <div className="max-w-2xl">
+          <Notice
+            ref={again}
+            title={REVERSAL_WORDS.preparedAgain}
+            nextStep={offers.confirm ? REVERSAL_WORDS.checkAgain : undefined}
+          />
+        </div>
+      ) : null}
       <ReversalStanding shown={shown} />
       {isPrepared && expires !== null ? (
         <p className="text-sm">{pageExpires(expires)}</p>
@@ -291,7 +323,7 @@ function Loading() {
 
 function NotRefreshed({
   found: { error, refetch },
-}: Pick<ReturnType<typeof useReversal>, "found">) {
+}: Pick<FollowedReversal, "found">) {
   return (
     <Problem error={error} otherwise={PAGE_WORDS.notRefreshed}>
       <TryAgain query={{ refetch }} />
@@ -302,26 +334,40 @@ function NotRefreshed({
 export function ImportReversal({
   importId,
   hidden,
+  isPromised,
   refresh,
-}: Pick<SectionProps, "importId" | "hidden" | "refresh">) {
-  const { found, shown } = useReversal(importId, hidden, true);
+}: Pick<SectionProps, "hidden" | "importId" | "refresh"> & {
+  isPromised: boolean;
+}) {
+  const followed = useFollowedReversal(importId, hidden);
+  const { found, shown } = followed;
+  const pressing = useReversalPress(importId, followed, refresh);
   const state = shown?.state;
   const known = useRef(state);
+  const isGone = isWithdrawn(found.error);
 
   const readImport = useEffectEvent(() => {
     runDetached(refresh());
   });
 
+  const isFirstNews = useEffectEvent(() => isPromised && shown?.hint === null);
+
   useEffect(() => {
     if (state !== undefined && known.current !== state) {
-      const isFirst = known.current === undefined;
+      const isNews = known.current === undefined ? isFirstNews() : true;
       known.current = state;
 
-      if (!isFirst) {
+      if (isNews) {
         readImport();
       }
     }
   }, [state]);
+
+  useEffect(() => {
+    if (isGone) {
+      readImport();
+    }
+  }, [isGone]);
 
   if (found.isPending) {
     return <Loading />;
@@ -335,7 +381,11 @@ export function ImportReversal({
     return neverShown ? null : <NotRefreshed found={found} />;
   }
 
-  if (shown.state === "none" && !shown.offers.prepare) {
+  if (
+    shown.state === "none" &&
+    !shown.offers.prepare &&
+    pressing.error === null
+  ) {
     return null;
   }
 
@@ -348,7 +398,7 @@ export function ImportReversal({
         shown={shown}
         reread={found.refetch}
         refresh={refresh}
-        afterRefusal={refresh}
+        pressing={pressing}
       />
     </div>
   );
@@ -365,12 +415,15 @@ export function ReversalAlone({
   onHidden: (() => void) | undefined;
   children: ReactNode;
 }) {
-  const { found, shown } = useReversal(importId, hidden, true);
+  const followed = useFollowedReversal(importId, hidden);
+  const { found, shown } = followed;
   const { refetch } = found;
 
   const readAgain = useCallback(async () => {
     await refetch();
   }, [refetch]);
+
+  const pressing = useReversalPress(importId, followed, readAgain);
 
   const refresh = useCallback(async () => {
     onHidden?.();
@@ -381,19 +434,26 @@ export function ReversalAlone({
     return <Loading />;
   }
 
-  return shown === undefined ? (
-    children
-  ) : (
+  if (shown === undefined && !canAskAgain(found.error)) {
+    return children;
+  }
+
+  return (
     <div className="flex flex-col gap-6">
-      <ReversalDeadline deadline={shown.deadline} hint={shown.hint} />
-      <ReversalSection
-        importId={importId}
-        hidden={hidden}
-        shown={shown}
-        reread={refetch}
-        refresh={refresh}
-        afterRefusal={readAgain}
-      />
+      <NotRefreshed found={found} />
+      {shown === undefined ? null : (
+        <>
+          <ReversalDeadline deadline={shown.deadline} hint={shown.hint} />
+          <ReversalSection
+            importId={importId}
+            hidden={hidden}
+            shown={shown}
+            reread={refetch}
+            refresh={refresh}
+            pressing={pressing}
+          />
+        </>
+      )}
     </div>
   );
 }

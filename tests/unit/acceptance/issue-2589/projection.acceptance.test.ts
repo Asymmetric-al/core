@@ -257,6 +257,8 @@ describe("#2589 the summary of a prepared page", () => {
 
     await expect(live.summary()).resolves.toMatchObject({
       offers: { prepare: false },
+      deadline: null,
+      hint: null,
     });
   });
 
@@ -329,10 +331,10 @@ describe("#2589 the summary of a prepared page", () => {
       false,
     ],
     [
-      "Import reversal was switched off",
+      "Import reversal was switched off and is on again",
       { state: "preparing", abandon_code: "import_reversal_off" },
-      "Ask Asym when it will be available again.",
-      false,
+      "Prepare again.",
+      true,
     ],
     [
       "changes of the import are missing",
@@ -350,6 +352,60 @@ describe("#2589 the summary of a prepared page", () => {
         state: "closed",
         problem: { nextStep },
         offers: { ...NO_OFFER, prepare },
+      });
+    },
+  );
+
+  it.each<
+    [string, (world: ProjectionWorld) => void, { [key: string]: string }]
+  >([
+    [
+      "it is still off",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.isOn = false;
+      },
+      {
+        happened:
+          "Import reversal isn't available for your ministry right now.",
+        nextStep: "Ask Asym when it will be available again.",
+      },
+    ],
+    [
+      "nobody can tell whether it is on",
+      (world) => {
+        world.grant("imports.view", "imports.reverse");
+        world.state.failing = "read_imports_switches";
+      },
+      {
+        happened: "We couldn't check whether this is switched on.",
+        nextStep: "Try again in a few minutes.",
+      },
+    ],
+    [
+      "it is on again, for a person who may not prepare it",
+      (world) => {
+        world.grant("imports.view");
+      },
+      {
+        happened: "Import reversal was switched off while we prepared this.",
+        nextStep: "Ask a colleague who can prepare it again.",
+      },
+    ],
+  ])(
+    "says what is true now of a preparation that the switch ended: %s",
+    async (_reason, change, problem) => {
+      change(w);
+      w.prepared([restored(randomUUID())], {
+        state: "preparing",
+        abandon_code: "import_reversal_off",
+        counts: null,
+      });
+
+      await expect(w.summary()).resolves.toMatchObject({
+        state: "closed",
+        problem,
+        offers: NO_OFFER,
       });
     },
   );
@@ -902,10 +958,16 @@ describe("#2589 words", () => {
   });
 
   it.each(CLOSED_CODES)("tells everybody one next step after %s", (code) => {
-    for (const mayPrepare of [true, false]) {
-      const { nextStep } = closedWords(code, { mayPrepare, deadline: null });
+    for (const off of [undefined, "switch_unreadable"] as const) {
+      for (const mayPrepare of [true, false]) {
+        const { nextStep } = closedWords(code, {
+          mayPrepare,
+          deadline: null,
+          off,
+        });
 
-      expect(nextStep.match(/[.!?]/g)).toHaveLength(1);
+        expect(nextStep.match(/[.!?]/g)).toHaveLength(1);
+      }
     }
   });
 });

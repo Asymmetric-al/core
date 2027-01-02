@@ -188,7 +188,7 @@ export function stoppedWords(
     }
 
     case "import_reversal_off": {
-      return "Stopped. Import reversal is switched off.";
+      return "Stopped. Import reversal was switched off.";
     }
 
     case "switch_unknown": {

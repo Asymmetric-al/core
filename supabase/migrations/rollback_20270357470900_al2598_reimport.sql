@@ -1152,4 +1152,9 @@ $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+DROP FUNCTION public.read_import_restored_people(uuid, uuid, uuid, integer, uuid[]);
+DROP FUNCTION tenant_guard.read_import_restored_people(uuid, uuid, uuid, uuid, integer, uuid[]);
+DROP FUNCTION tenant_guard.import_person_restrictions(public.imports_migration_imports, uuid[]);
+DROP INDEX public.imports_migration_staged_rows_restrictions_idx;
+
 COMMIT;

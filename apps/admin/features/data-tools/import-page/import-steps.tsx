@@ -1546,9 +1546,6 @@ function OpenImport({
   );
 }
 
-const showsReversal = ({ reversal, followOnly }: ImportAnswer) =>
-  reversal === true && !followOnly;
-
 interface ImportProps {
   importId: string;
   hidden: boolean;
@@ -1794,7 +1791,7 @@ function CurrentImport({
         <SecondLabel
           importId={importId}
           hidden={hidden}
-          enabled={showsReversal(view)}
+          enabled={view.reversal === true}
         />
         <p className="text-sm wrap-anywhere text-muted-foreground">
           {LIST_WORDS.startedBy} <bdi>{view.startedBy}</bdi>
@@ -1869,8 +1866,13 @@ function CurrentImport({
         }}
         readImportAgain={found.refetch}
       />
-      {showsReversal(view) ? (
-        <ImportReversal importId={importId} hidden={hidden} refresh={refresh} />
+      {view.reversal ? (
+        <ImportReversal
+          importId={importId}
+          hidden={hidden}
+          isPromised={Boolean(view.reversalHint)}
+          refresh={refresh}
+        />
       ) : null}
       <ImportHistory entries={view.history} />
     </div>

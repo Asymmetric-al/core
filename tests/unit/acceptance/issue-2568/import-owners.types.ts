@@ -191,10 +191,10 @@ expectTypeOf<{
   addToHousehold: NothingWritten | "already_there" | "kept";
   clearPersonField: NothingWritten | "kept";
   fillInPerson: NothingWritten;
-  keepOptInEvidence: NothingWritten;
+  keepOptInEvidence: NothingWritten | "already_there";
   replacePersonFields: NothingWritten;
   restorePerson: NothingWritten | "already_there";
-  restrictPerson: NothingWritten;
+  restrictPerson: NothingWritten | "already_there";
 }>();
 
 expectTypeOf<WithReceipt<FoundWrite>>().toEqualTypeOf<"written">();

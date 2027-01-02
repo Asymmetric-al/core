@@ -820,7 +820,7 @@ BEGIN
       ('contact_made_main', ARRAY['fill_in'], true, true, false, ARRAY['absent', 'value'], 'detail'),
       ('address_added', ARRAY['fill_in'], true, true, false, NULL, NULL),
       ('address_ended', ARRAY['fill_in'], true, true, true, ARRAY['null', 'value'], 'date'),
-      ('list_joined', ARRAY['fill_in'], true, true, true, NULL, NULL),
+      ('list_joined', ARRAY['person', 'fill_in'], true, true, true, NULL, NULL),
       ('mailbox_shared', ARRAY['fill_in'], true, false, false, NULL, NULL)
     ) AS v (kind, parts, has_field, has_item, has_parent, states, value_type)
   ), rows AS (
@@ -987,7 +987,9 @@ BEGIN
            private.imports_deletion_date('plan_edit_cell_values', pg_catalog.jsonb_build_object(
              'reversal_window_ends_at', coalesce(
                i.reversal_deadline, coalesce(i.first_finished_at, i.finished_at) + interval '720 hours'))),
-           CASE WHEN i.finished_at IS NULL THEN 'in_use' END
+           -- A request to bring held rows in can still save something after that date.
+           CASE WHEN i.finished_at IS NULL OR (i.reversal_deadline IS NULL
+                     AND i.id = tenant_guard.import_with_open_review(i.tenant_id)) THEN 'in_use' END
       FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = p_tenant_id AND i.environment = private.imports_environment()
        AND i.confirmed_at IS NOT NULL
@@ -3236,6 +3238,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
+  -- Whoever continues an import acts for it from then on.
   SELECT n.item ->> 'key'
     INTO v_missing
     FROM pg_catalog.jsonb_array_elements(v_import.acting_needs) WITH ORDINALITY AS n (item, place)
@@ -3265,6 +3268,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'other_import_running');
   END IF;
 
+  -- The retention worker holds this same import lock while deleting any part.
   SELECT pg_catalog.count(*) INTO v_count
     FROM public.imports_migration_staged_rows AS s
    WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
@@ -3309,6 +3313,8 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
+  -- A previous delivery may still finish and ask for its successor. Skip that
+  -- number too, keeping the old leases and every row identity intact.
   SELECT coalesce(pg_catalog.max((r.context ->> 'chunk')::integer), 0) + 2 INTO v_chunk
     FROM public.workflow_dispatch_requests AS r
    WHERE r.tenant_id = v_import.tenant_id AND r.subject_type = 'import'
@@ -3381,11 +3387,14 @@ BEGIN
 
   RETURN QUERY
     WITH base AS (
-      SELECT r.*,
+      -- A request of an Import reversal belongs to its preparation, which is run 1, or to one of its later runs.
+      SELECT r.*, q.context ->> 'planRevision' AS run,
              pg_catalog.row_number() OVER (
-               PARTITION BY r.subject_type, r.subject_id
-               ORDER BY r.created_at DESC, r.dispatch_request_id DESC) AS subject_rank
+               PARTITION BY r.subject_type, r.subject_id, q.context ->> 'planRevision'
+               ORDER BY r.created_at DESC, r.dispatch_request_id DESC) AS run_rank
         FROM private.workflow_dispatch_summaries() AS r
+        LEFT JOIN public.workflow_dispatch_requests AS q
+          ON r.subject_type = 'import_reversal' AND q.tenant_id = v_ctx.tenant_id AND q.id = r.dispatch_request_id
        -- The notice at the end of an Import reversal is no job that staff follow.
        WHERE r.subject_type IS DISTINCT FROM 'import_reversal_notice'
     )
@@ -3425,25 +3434,34 @@ BEGIN
            AND i.id = CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid') THEN r.subject_id::uuid END
            AND i.status IN ('done', 'needs_attention', 'stopped', 'failed')
       ) AS ended ON true
+      -- Each request shows what its own run came to. Without an answer here the request itself says it, as
+      -- for a preparation that is under way.
       LEFT JOIN LATERAL (
         SELECT CASE
-                 WHEN t.released_at IS NULL THEN 'processing'
+                 -- The next batch of the same run is stored only when this one is done.
+                 WHEN r.run_rank > 1 OR (r.run = '1' AND a.state <> 'preparing') THEN 'completed'
+                 WHEN a.abandon_code = 'repeated_failure' THEN 'failed'
+                 WHEN a.abandon_code IS NOT NULL THEN 'stopped'
                  WHEN t.release_code = 'paused' THEN 'retrying'
-                 WHEN t.release_code = 'stopped' THEN 'stopped'
-                 WHEN t.release_code = 'failed' THEN 'failed'
-                 WHEN t.release_code IN ('finished', 'finished_left') THEN 'completed' END AS state,
+                 WHEN t.release_code IN ('stopped', 'failed') THEN t.release_code
+                 WHEN t.release_code IS NOT NULL THEN 'completed'
+                 WHEN t.started_at IS NOT NULL THEN 'processing'
+                 WHEN t.queued_at IS NOT NULL THEN 'dispatching' END AS state,
                CASE
-                 WHEN t.released_at IS NULL THEN NULL
-                 WHEN t.release_code = 'paused' THEN 'paused'
-                 WHEN t.release_code = 'stopped' THEN 'stopped'
+                 WHEN r.run_rank > 1 OR t.release_code = 'finished' THEN NULL
                  WHEN t.release_code = 'failed' THEN 'repeated_failure'
-                 WHEN t.release_code = 'finished_left' THEN 'finished_left' END AS code
-          FROM public.imports_migration_job_turns AS t
+                 ELSE coalesce(a.abandon_code, t.release_code) END AS code
+          FROM public.imports_migration_import_reversals AS a
+          LEFT JOIN LATERAL (
+            SELECT j.queued_at, j.started_at, j.release_code
+              FROM public.imports_migration_job_turns AS j
+             WHERE j.tenant_id = a.tenant_id AND j.environment = a.environment AND j.job_id = a.reversal_id
+               AND j.generation::text = r.run
+             ORDER BY j.turn_no DESC LIMIT 1
+          ) AS t ON true
          WHERE r.subject_type = 'import_reversal' AND r.workflow_name = 'workflows/chunk.requested'
-           AND r.subject_rank = 1
-           AND t.tenant_id = v_ctx.tenant_id AND t.environment = private.imports_environment()
-           AND t.job_id = CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid') THEN r.subject_id::uuid END
-         ORDER BY t.turn_no DESC LIMIT 1
+           AND a.tenant_id = v_ctx.tenant_id AND a.environment = private.imports_environment()
+           AND a.reversal_id = CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid') THEN r.subject_id::uuid END
       ) AS rev ON true
      ORDER BY r.created_at DESC;
 END;

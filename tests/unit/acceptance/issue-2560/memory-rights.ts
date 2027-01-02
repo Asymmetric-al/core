@@ -184,7 +184,7 @@ interface Staged {
   readonly content: unknown;
   readonly planned: string;
   readonly changes?: Json | undefined;
-  readonly restores?: boolean;
+  readonly restores?: readonly string[] | undefined;
 }
 
 const restrictionsOf = (content: string, staged: unknown) => {
@@ -202,18 +202,52 @@ const restrictionsOf = (content: string, staged: unknown) => {
   );
 };
 
+export function personRestrictions(
+  content: string,
+  rows: Iterable<{
+    readonly content: unknown;
+    readonly planned: string;
+    readonly record_id: string | null;
+  }>,
+): ReadonlyMap<string | null, readonly string[]> {
+  const found = new Map<string | null, readonly string[]>();
+
+  for (const { content: staged, planned, record_id: person } of rows) {
+    const asked = restrictionsOf(content, staged);
+
+    if (
+      person !== null &&
+      asked.length > 0 &&
+      (planned === "fill_in" || planned === "kept")
+    ) {
+      const known = found.get(person) ?? [];
+      found.set(person, [...new Set([...known, ...asked])].toSorted());
+    }
+  }
+
+  return found;
+}
+
 export function strippedRow(
   content: string,
   leftOut: ReadonlyMap<string, LeftOutField>,
   staged: unknown,
+  forPerson: readonly string[] = [],
 ) {
-  const { effects } = stagedSchema.parse(staged);
+  const own = restrictionsOf(content, staged);
+  const others = forPerson.filter((field) => !own.includes(field));
+
+  const effects = [
+    ...stagedSchema.parse(staged).effects,
+    ...others.map((field) => ({ field, value: "yes" })),
+  ];
+
   const isLeftOut = (field: string) => leftOut.has(field);
 
   return {
     effects: effects.filter(({ field }) => !isLeftOut(field)),
     withheld: [...new Set(effects.map(({ field }) => field))].filter(isLeftOut),
-    withheld_restrictions: restrictionsOf(content, staged).filter(isLeftOut),
+    withheld_restrictions: [...own, ...others].filter(isLeftOut),
   };
 }
 
@@ -227,7 +261,7 @@ const NOT_ALONE = new Set([
 export function isWritable(
   content: string,
   leftOut: ReadonlySet<string>,
-  { content: staged, planned, changes, restores = false }: Staged,
+  { content: staged, planned, changes, restores }: Staged,
   householdRows: number,
 ) {
   const { effects } = stagedSchema.parse(staged);
@@ -239,16 +273,16 @@ export function isWritable(
   const leavesOutClear =
     planned !== "new" && use.clear.some((field) => leftOut.has(field));
 
+  if (restores !== undefined) {
+    return ![...restrictions, ...restores].some((field) => leftOut.has(field));
+  }
+
   if (!leavesOutClear && !given.some((field) => leftOut.has(field))) {
     return true;
   }
 
   if (restrictions.some((field) => leftOut.has(field))) {
     return false;
-  }
-
-  if (restores) {
-    return true;
   }
 
   const hasSecond = given.some(

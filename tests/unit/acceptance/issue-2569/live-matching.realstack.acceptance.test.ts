@@ -30,9 +30,22 @@ import {
 } from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
-import { codeOf } from "../issue-2557/real-world";
+import { codeOf, realWorld } from "../issue-2557/real-world";
+import {
+  ANA,
+  ARCHIVED,
+  BEN,
+  importsAgain,
+} from "../issue-2598/importing-again";
 import { household, setKind } from "../issue-570/harness";
-import { addPerson, countOf, liveWorld, mergeInto, row } from "./live-people";
+import {
+  addPerson,
+  countOf,
+  liveWorld,
+  mergeInto,
+  ownerWithin,
+  row,
+} from "./live-people";
 import type { LiveWorld, NewPerson } from "./live-people";
 import {
   asItIsNow,
@@ -1798,6 +1811,48 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
       await expect(planned(id)).resolves.toMatchObject([
         { planned: "no_change", record_id: mary, changes: [] },
+      ]);
+    });
+
+    it("asks about an archived person found by their source ID, though nobody searched for the new address", async () => {
+      const world = await realWorld(db);
+      const owner = ownerWithin(db, world);
+      const { s, file } = await importsAgain(world);
+      await file.importedBefore([BEN]);
+      const ana = await add({ name: "Ana" }, world.A);
+      await live.archive(ana);
+
+      await file.alsoBind({
+        sourceId: ANA.donor,
+        target: { kind: "person", id: ana },
+      });
+
+      const { peopleFields } = s.owners;
+
+      Object.assign(s.owners, owner, {
+        peopleFields,
+        restorableAmong: async ({ people }: { people: readonly string[] }) =>
+          await owner.revisionsOf({ tenantId: world.A, recordIds: people }),
+        validate: async (question: Parameters<typeof owner.validate>[0]) =>
+          await owner.validate({
+            ...question,
+            people: question.people.map((person) => ({
+              ...person,
+              values: person.values.filter(({ field }) => field !== "donor"),
+            })),
+          }),
+      });
+
+      const { id } = await file.plan([
+        { first_name: "Ana", donor: ANA.donor, email: "new@example.org" },
+      ]);
+
+      expect((await file.rowsIn(id, "needs_decision")).rows).toMatchObject([
+        {
+          row: 2,
+          reason: { code: ARCHIVED },
+          changes: [{ label: "Email", result: "new@example.org" }],
+        },
       ]);
     });
 

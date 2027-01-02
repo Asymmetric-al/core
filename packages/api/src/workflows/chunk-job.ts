@@ -66,7 +66,7 @@ export type ChunkPart<Reason extends string> =
 type WaitingRef = ChunkRequestRef & Pick<ChunkRef, "subject">;
 
 export interface WaitingSubject {
-  types: readonly string[];
+  type: string;
   resolveId?: (
     ref: WaitingRef,
     client: ChunkJobClient,
@@ -217,7 +217,7 @@ type WaitingJob<Reason extends string> = Pick<
 async function sendSubject<Reason extends string>(
   { client, dispatcher }: Omit<ChunkJobDeps<Reason>, "jobs">,
   ref: WaitingRef,
-  { types, resolveId }: WaitingSubject,
+  { type, resolveId }: WaitingSubject,
 ): Promise<void> {
   const { tenantId, dispatchRequestId } = ref;
 
@@ -227,7 +227,7 @@ async function sendSubject<Reason extends string>(
       .select("*")
       .eq("tenant_id", tenantId)
       .eq("workflow_name", WORKFLOW_CHUNK_EVENT)
-      .in("subject_type", [...types]);
+      .eq("subject_type", type);
 
     if (resolveId) {
       const id = await resolveId(ref, client);
@@ -242,8 +242,8 @@ async function sendSubject<Reason extends string>(
     const { data, error } = await requests
       .in("status", ["pending", "dispatched"])
       .not("lease_expires_at", "is", null)
-      .order("next_attempt_at", { ascending: true })
-      .limit(WAITING_LIMIT * types.length);
+      .order("created_at", { ascending: true })
+      .limit(WAITING_LIMIT);
 
     if (error) {
       throw new Error(`workflow_chunk_waiting_read_failed: ${error.message}`);
@@ -276,7 +276,7 @@ async function sendWaiting<Reason extends string>(
     return;
   }
 
-  for (const waiting of waitingSubjects ?? [{ types: [ref.subject.type] }]) {
+  for (const waiting of waitingSubjects ?? [{ type: ref.subject.type }]) {
     await sendSubject(deps, ref, waiting);
   }
 }

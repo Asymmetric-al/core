@@ -29,6 +29,8 @@ import {
 import type { ReviewServer } from "./review-page-fixture";
 import {
   comeBack,
+  CONFIRM,
+  confirmable,
   countsOf,
   EXPIRES,
   finished,
@@ -176,6 +178,7 @@ describe("#2589 the page of an Import reversal", () => {
       const problem = closedWords(code, {
         mayPrepare: prepare,
         deadline: UNTIL,
+        off: undefined,
       });
 
       shows(
@@ -250,7 +253,164 @@ describe("#2589 preparing", () => {
   });
 });
 
+describe("#2589 a Prepare that didn't happen", () => {
+  it("leaves the reason on the screen, and in focus, when it can't be pressed again", async () => {
+    let current = summary();
+    server.on("GET reversal", () => answer(current));
+    server.on("POST reversal/prepare", () => {
+      current = summary({ offers: offering() });
+
+      return refuse("import_reversal_off");
+    });
+    await openReview(server);
+    await press(button("Prepare reversal"));
+
+    const { reason, nextStep } = OUTCOMES.import_reversal_off;
+    expect(
+      screen.queryByRole("button", { name: "Prepare reversal" }),
+    ).toBeNull();
+    expect(region("Import reversal").textContent).toContain(reason);
+    expect(document.activeElement?.textContent).toBe(`${reason}${nextStep}`);
+  });
+
+  it("says that no answer came, also when it can't be pressed any more", async () => {
+    let current = summary();
+    server.on("GET reversal", () => answer(current));
+    server.on("POST reversal/prepare", () => {
+      throw new Error("offline");
+    });
+    await openReview(server);
+    await press(button("Prepare reversal"));
+    await pass(10_000);
+    expect(screen.getByText(PAGE_WORDS.notKnown)).toBeDefined();
+
+    current = summary({ offers: offering() });
+    await comeBack();
+    expect(screen.getByText(PAGE_WORDS.notKnown)).toBeDefined();
+
+    current = prepared();
+    await comeBack();
+    expect(screen.queryByText(PAGE_WORDS.notKnown)).toBeNull();
+    expect(part("Can be reversed now")).toBeDefined();
+  });
+
+  it("forgets the reason for good once the page has shown another state", async () => {
+    let current = summary();
+    server.on("GET reversal", () => answer(current));
+    server.on("POST reversal/prepare", () => refuse("changed_elsewhere"));
+    await openReview(server);
+    await press(button("Prepare reversal"));
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+
+    current = prepared();
+    await comeBack();
+    current = summary();
+    await comeBack();
+    expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
+    expect(button("Prepare reversal")).toBeDefined();
+  });
+});
+
+describe("#2589 a page that somebody prepared again", () => {
+  const AGAIN = "4d1a7b6f-2222-4a0a-8d0e-0c8b6c1f2a33";
+
+  const prepareAgain = async (
+    rows: readonly [string, string],
+    changes: Partial<ReversalAnswer> = {},
+  ) => {
+    let current = confirmable();
+    server.on("GET reversal", () => answer(current));
+    server.on("GET reversal/items", ({ query }) =>
+      answer(
+        itemsPage([itemOf(query.reversalId === AGAIN ? rows[1] : rows[0])]),
+      ),
+    );
+    await openReview(server);
+    await press(button("Show each item"));
+    expect(screen.getByText(rows[0])).toBeDefined();
+    const before = button(CONFIRM);
+    before.focus();
+
+    current = confirmable({ reversalId: AGAIN, ...changes });
+    await comeBack();
+    await pass(3000);
+
+    return before;
+  };
+
+  it("says so, and takes the place away from the button that stood for the earlier one", async () => {
+    const before = await prepareAgain(["Ana", "Ben"]);
+
+    expect(before.isConnected).toBe(false);
+    expect(button(CONFIRM)).not.toBe(document.activeElement);
+    expect(document.activeElement?.textContent).toBe(
+      `${REVERSAL_WORDS.preparedAgain}${REVERSAL_WORDS.checkAgain}`,
+    );
+    expect(server.spoken.join(" ")).toContain(
+      "Reversal prepared. Can be reversed now: 1,200 items.",
+    );
+  });
+
+  it("starts the open list again with the items of the new one", async () => {
+    await prepareAgain(["Ana", "Ben"]);
+
+    expect(screen.queryByText("Ana")).toBeNull();
+    expect(screen.getByText("Ben")).toBeDefined();
+    expect(screen.getByText(REVERSAL_WORDS.itemsChanged)).toBeDefined();
+    expect(server.askedFor("GET reversal/items").at(-1)?.query).toMatchObject({
+      reversalId: AGAIN,
+    });
+  });
+
+  it("asks nobody to check who can't confirm", async () => {
+    await prepareAgain(["Ana", "Ben"], {
+      confirm: null,
+      offers: offering("items"),
+    });
+
+    expect(screen.getByText(REVERSAL_WORDS.preparedAgain)).toBeDefined();
+    expect(screen.queryByText(REVERSAL_WORDS.checkAgain)).toBeNull();
+  });
+
+  it("says nothing of it to a person who followed the preparation", async () => {
+    let current = confirmable();
+    server.on("GET reversal", () => answer(current));
+    await openReview(server);
+    current = summary({
+      state: "preparing",
+      reversalId: AGAIN,
+      version: 1,
+      offers: offering(),
+    });
+    await comeBack();
+    current = confirmable({ reversalId: AGAIN });
+    await pass(4000);
+
+    expect(button(CONFIRM)).toBeDefined();
+    expect(screen.queryByText(REVERSAL_WORDS.preparedAgain)).toBeNull();
+  });
+});
+
 describe("#2589 losing the right or the connection", () => {
+  it("takes the whole import off the screen once its right is gone as well", async () => {
+    server.shows(finished({ startedBy: "Jo Rivers" }));
+    shows(prepared());
+    await openReview(server);
+    expect(shownText()).toContain("Jo Rivers");
+
+    server.on("GET", () => refuse("access_refused"));
+    server.on("GET reversal", () => refuse("access_refused"));
+    await comeBack();
+    await pass(1000);
+
+    expect(shownText()).not.toContain("Jo Rivers");
+    expect(screen.getAllByText(OUTCOMES.access_refused.reason)).toHaveLength(1);
+
+    const before = server.asked.length;
+    await pass(30_000);
+    expect(server.asked).toHaveLength(before);
+  });
+
   it("takes the numbers off the screen after the right is lost", async () => {
     shows(prepared());
     await openReview(server);
@@ -378,6 +538,31 @@ describe("#2589 the itemised results", () => {
     expect(server.spoken).toContain("2 items shown.");
   });
 
+  it("reads every item again when somebody comes back, so that no record stays that they may no longer see", async () => {
+    let names = ["Ana", "Ben"];
+    shows(prepared());
+    server.on("GET reversal/items", ({ query }) =>
+      answer(
+        query.after === "next"
+          ? itemsPage([itemOf("Cleo")])
+          : itemsPage(
+              names.map((name) => itemOf(name)),
+              { nextAfterRow: "next" },
+            ),
+      ),
+    );
+    await open();
+    await press(button("Show more items"));
+    expect(screen.getByText("Cleo")).toBeDefined();
+
+    names = ["Ben"];
+    await comeBack();
+
+    expect(screen.queryByText("Ana")).toBeNull();
+    expect(screen.getByText("Ben")).toBeDefined();
+    expect(screen.getByText("Cleo")).toBeDefined();
+  });
+
   it("starts the list again when the page was prepared again", async () => {
     let current = prepared();
     server.on("GET reversal", () => answer(current));
@@ -458,6 +643,31 @@ describe("#2589 the itemised results while values are hidden", () => {
   );
 });
 
+describe("#2589 a person who can't change the import", () => {
+  beforeEach(() => {
+    server.shows(finished({ followOnly: true, prepared: null }));
+  });
+
+  it("reverses it when that is what they may do", async () => {
+    shows(confirmable());
+    await openReview(server);
+
+    expect(shownText()).toContain(PAGE_WORDS.followOnly);
+    expect(button(CONFIRM)).toBeDefined();
+    expect(document.querySelector('[data-reversal="prepared"]')).not.toBeNull();
+  });
+
+  it("sees the counts and no button when they only follow it", async () => {
+    shows(prepared({ offers: offering() }));
+    await openReview(server);
+
+    expect(part("Can be reversed now").textContent).toContain("1,200 items");
+    expect(within(region("Import reversal")).queryAllByRole("button")).toEqual(
+      [],
+    );
+  });
+});
+
 describe("#2589 a person who can only reverse", () => {
   beforeEach(() => {
     server.on("GET", () => refuse("access_refused"));
@@ -480,6 +690,25 @@ describe("#2589 a person who can only reverse", () => {
     await mountPage();
 
     expect(screen.getByText(REVERSAL_WORDS.notPrepared)).toBeDefined();
+  });
+
+  it("is told of an outage, and not that they have no right", async () => {
+    server.on("GET reversal", () => refuse("temporarily_unavailable"));
+    await mountPage();
+
+    const { reason } = OUTCOMES.temporarily_unavailable;
+    expect(screen.getByText(reason)).toBeDefined();
+    expect(screen.queryByText(OUTCOMES.access_refused.reason)).toBeNull();
+
+    shows(prepared());
+    await press(button(PAGE_WORDS.tryAgain));
+    expect(part("Can be reversed now")).toBeDefined();
+    expect(screen.queryByText(reason)).toBeNull();
+
+    server.on("GET reversal", () => refuse("temporarily_unavailable"));
+    await comeBack();
+    expect(part("Can be reversed now")).toBeDefined();
+    expect(screen.getByText(reason)).toBeDefined();
   });
 
   it("loses the name too when values become hidden in another tab", async () => {

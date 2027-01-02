@@ -110,7 +110,7 @@ describe("#2579 the held review job", () => {
 
     expect(job).toMatchObject({
       sendsWaiting: true,
-      waitingSubjects: [{ types: ["import", "import_reversal"] }],
+      waitingSubjects: [{ type: "import" }, { type: "import_reversal" }],
     });
     expect(DEFERRED_ACTIONS).toContainEqual({
       name: "workflows/chunk.requested/import_review",

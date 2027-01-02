@@ -214,6 +214,22 @@ const peopleSchema = z.object({
   next_after: z.guid().nullable(),
 });
 
+const restoredPeopleSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  people: z.array(
+    z.object({
+      record_id: z.guid(),
+      restrictions: z.array(z.string()),
+      restored_in: z.array(z.int().positive()),
+    }),
+  ),
+});
+
+export type RestoredPerson = z.output<
+  typeof restoredPeopleSchema
+>["people"][number];
+
 const ownSavedSchema = savedSchema.extend({ tenant_id: z.guid() });
 
 const decidedSchema = ownSavedSchema.extend({
@@ -534,6 +550,41 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
           }),
         ),
       ),
+
+    readRestored: async (
+      { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
+      people: readonly string[],
+    ): Promise<
+      | {
+          readonly outcome: "found";
+          readonly people: readonly RestoredPerson[];
+        }
+      | Refused
+    > => {
+      const ids = [...new Set(people)];
+      const found: RestoredPerson[] = [];
+
+      for (let first = 0; first < ids.length; first += ROWS_AT_ONCE) {
+        const answer = own(
+          answered(
+            restoredPeopleSchema,
+            await review.readRestored({
+              p_import_id: importId,
+              p_plan_revision: planRevision,
+              p_people: ids.slice(first, first + ROWS_AT_ONCE),
+            }),
+          ),
+        );
+
+        if (answer.outcome === "refused") {
+          return answer;
+        }
+
+        found.push(...answer.people);
+      }
+
+      return { outcome: "found", people: found };
+    },
 
     decideHolder: async (asked: {
       readonly operationId: string;

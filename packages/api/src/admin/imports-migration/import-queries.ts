@@ -68,10 +68,13 @@ import {
   isWriteWithheld,
   optionFieldFor,
   lockedAmong,
+  lockedRestrictions,
   fitsSeen,
+  restoredPeople,
   visibleFits,
   visibleWrites,
 } from "./field-rights";
+import type { LockedRestrictions } from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { MatchReason, PeopleField, RowReason } from "./import-owners";
 import {
@@ -1320,12 +1323,14 @@ function rowView(
     showsValues,
     omitted,
     emailClosed,
+    lacking,
   }: {
     seesCells: boolean;
     mayDecide: boolean;
     showsValues: boolean;
     omitted: OmittedIdentifiers;
     emailClosed: boolean;
+    lacking: LockedRestrictions;
   },
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
@@ -1367,8 +1372,12 @@ function rowView(
                       sights,
                       fields,
                       locked,
-                      blockingFields(candidate, [...fields.values()], locked)
-                        .length > 0,
+                      blockingFields(
+                        candidate,
+                        [...fields.values()],
+                        locked,
+                        lacking,
+                      ).length > 0,
                       hiddenFields,
                     )
                   : undefined,
@@ -1380,7 +1389,7 @@ function rowView(
   const labelOf = cellLabels(fields, hidden);
 
   const blocked = seesCells
-    ? blockingFields(row, [...fields.values()], locked)
+    ? blockingFields(row, [...fields.values()], locked, lacking)
     : [];
 
   const without =
@@ -1704,17 +1713,20 @@ function outcomeRow(
     showsValues,
     omitted,
     fitting,
+    restoredIn,
   }: {
     fields: KnownFields;
     seesCells: boolean;
     showsValues: boolean;
     omitted: OmittedIdentifiers;
     fitting: ReadonlyMap<number, number>;
+    restoredIn: ReadonlySet<number>;
   },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
   const reason = code === null ? null : reasonWords(code, outcome);
   const tellsCells = seesCells && showsValues;
+  const restored = restoredIn.has(row.row) ? [RESTORE_WORDS.restored] : [];
 
   const notes = [
     ...leftOutNotes(row, omitted, fitting),
@@ -1736,7 +1748,11 @@ function outcomeRow(
       };
     }
 
-    return { row: row.row, ...(reason ?? NOT_WRITTEN_WORDS), notes };
+    return {
+      row: row.row,
+      ...(reason ?? NOT_WRITTEN_WORDS),
+      notes: [...restored, ...notes],
+    };
   }
 
   const done = {
@@ -1749,7 +1765,7 @@ function outcomeRow(
     row: row.row,
     happened: done[outcome],
     notes: [
-      ...(isDecidedTogether(row) ? [RESTORE_WORDS.restored] : []),
+      ...restored,
       ...(reason === null ? [] : [`${reason.happened} ${reason.nextStep}`]),
       ...notes,
     ],
@@ -3577,8 +3593,13 @@ export function createImportQueries({
               hidden,
             );
 
+      const review = createReviewRecords(
+        openReview(caller.assignment),
+        subject.tenantId,
+      );
+
       const fitting = await visibleFits(
-        createReviewRecords(openReview(caller.assignment), subject.tenantId),
+        review,
         owners,
         subject,
         request.data,
@@ -3593,6 +3614,18 @@ export function createImportQueries({
 
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
+
+      const lacking = await lockedRestrictions(
+        review,
+        request.data,
+        mayDecide ? restoredPeople(found.listed.map(({ row }) => row)) : [],
+        fields,
+        locked,
+      );
+
+      if ("outcome" in lacking) {
+        return lacking;
+      }
 
       const closedKinds = new Set(
         fields.flatMap(({ key, kind }) => (locked.has(key) ? [kind] : [])),
@@ -3627,6 +3660,7 @@ export function createImportQueries({
               showsValues: !hidden,
               omitted,
               emailClosed,
+              lacking,
             },
             known,
             protectedColumns,
@@ -3725,6 +3759,22 @@ export function createImportQueries({
 
       const { shown, fitting } = duplicates;
 
+      const restored = await createReviewRecords(
+        openReview(caller.assignment),
+        subject.tenantId,
+      ).readRestored(
+        { importId, planRevision: plan?.revision ?? 0 },
+        restoredPeople(listed.map(({ row }) => row)),
+      );
+
+      if (restored.outcome === "refused") {
+        return restored;
+      }
+
+      const restoredIn = new Set(
+        restored.people.flatMap(({ restored_in: rows }) => rows),
+      );
+
       return {
         outcome: "found",
         rows: listed.map(({ row, sights }) => {
@@ -3736,6 +3786,7 @@ export function createImportQueries({
             seesCells,
             showsValues: !hidden,
             fitting,
+            restoredIn,
           });
 
           if (duplicate === "unfinished") {

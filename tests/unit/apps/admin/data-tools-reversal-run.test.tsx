@@ -189,6 +189,50 @@ describe("#2598 confirming an import reversal", () => {
     expect(getQueryClient().getQueryState(list)?.isInvalidated).toBe(true);
   });
 
+  it.each([
+    ["a person who sees the import", () => openReview(server)],
+    [
+      "a person who can only reverse",
+      async () => {
+        server.on("GET", () => refuse("access_refused"));
+        await mountPage();
+      },
+    ],
+  ])(
+    "offers it no second time while the new state can't be read, and goes on by itself (%s)",
+    async (_who, open) => {
+      let isDown = false;
+
+      current = confirmable();
+      server.on("GET reversal", () =>
+        isDown ? refuse("temporarily_unavailable") : answer(current),
+      );
+      server.on("POST reversal/confirm", () => {
+        isDown = true;
+        current = running();
+
+        return changed("recorded", 3);
+      });
+      await open();
+      await press(button(CONFIRM));
+
+      const waits = button(REVERSAL_WORDS.starting);
+      expect(waits.getAttribute("aria-disabled")).toBe("true");
+      expect(
+        screen.getByText(OUTCOMES.temporarily_unavailable.reason),
+      ).toBeDefined();
+      fireEvent.click(waits);
+      await pass(6000);
+      expect(server.askedFor("POST reversal/confirm")).toHaveLength(1);
+      expect(button(REVERSAL_WORDS.starting)).toBeDefined();
+
+      isDown = false;
+      await pass(2100);
+      expect(within(section()).getByRole("progressbar")).toBeDefined();
+      expect(button("Stop")).toBeDefined();
+    },
+  );
+
   it("drops the refusal once the page shows another state", async () => {
     current = confirmable();
     server.on("POST reversal/confirm", () => {
@@ -514,6 +558,26 @@ describe("#2598 each item of an import reversal that runs", () => {
   });
 });
 
+describe("#2598 the note beside the items of an import reversal", () => {
+  it("says while it runs that items can move, and no longer at the end", async () => {
+    current = running(300);
+    server.on("GET reversal/items", () => answer(itemsPage([itemOf("Ana")])));
+    await openReview(server);
+    expect(shownText()).not.toContain(REVERSAL_WORDS.itemsMove);
+    await press(button("Show each item"));
+    expect(shownText()).toContain(REVERSAL_WORDS.itemsMove);
+
+    current = running(700, { state: "stopping", offers: offering("items") });
+    await pass(2100);
+    expect(shownText()).toContain(REVERSAL_WORDS.itemsMove);
+
+    current = ended("finished");
+    await pass(2100);
+    expect(shownText()).not.toContain(REVERSAL_WORDS.itemsMove);
+    expect(shownText()).toContain(REVERSAL_WORDS.itemsNote);
+  });
+});
+
 describe("#2598 the steps of an import reversal", () => {
   it("keeps two pauses of one minute apart, each with its own moment", async () => {
     const problems = vi.spyOn(console, "error").mockReturnValue(undefined);
@@ -637,17 +701,46 @@ describe("#2601 until when an import can be reversed", () => {
   });
 
   it.each([
-    ["it is over or somebody confirmed", { reversalHint: null }],
+    ["it is over or somebody confirmed", null, { reversalHint: null }],
     [
       "nobody can reverse an import here",
+      "in 27 days",
       { reversalHint: "in 27 days", reversal: undefined },
     ],
-  ])("isn't promised when %s", async (_when, changes) => {
-    current = summary({ offers: offering() });
+  ])("isn't promised when %s", async (_when, hint, changes) => {
+    current = summary({ hint, offers: offering() });
     server.shows(finished({ reversalDeadline: UNTIL, ...changes }));
     await openReview(server);
 
     expect(shownText()).not.toContain("You can reverse this import until");
+  });
+
+  const open = { reversalDeadline: UNTIL, reversalHint: "in 27 days" };
+
+  it("isn't promised beside a reversal that a colleague started meanwhile, and the import is read again", async () => {
+    current = running(300);
+    server.shows(finished(open));
+    await openReview(server);
+
+    expect(within(section()).getByRole("progressbar")).toBeDefined();
+    expect(shownText()).not.toContain("You can reverse this import until");
+    expect(server.askedFor("GET")).toHaveLength(2);
+    await pass(10_000);
+    expect(server.askedFor("GET")).toHaveLength(2);
+  });
+
+  it("is told with the time that is left now, also a day later", async () => {
+    current = summary();
+    server.shows(finished(open));
+    await openReview(server);
+    expect(shownText()).toContain(LINE);
+
+    current = summary({ hint: "in 26 days" });
+    await comeBack();
+    expect(shownText()).toContain(
+      `You can reverse this import until ${UNTIL} (in 26 days).`,
+    );
+    expect(shownText()).not.toContain("in 27 days");
   });
 
   it("is told to a person who can only reverse", async () => {

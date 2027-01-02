@@ -556,9 +556,9 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
   });
 
   describe("a household", () => {
-    const familyOf = async (...members: readonly string[]) => {
+    const family = async (...members: readonly string[]) => {
       const effects: JsonObject[] = [];
-      const created: string[] = [];
+      const links: string[] = [];
 
       for (const member of members) {
         const { effects: own } = await newer.writes.person(member);
@@ -574,15 +574,25 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
       for (const member of members) {
         const link = await newer.writes.link(member, id);
         effects.push(...link.effects);
-        created.push(link.id);
+        links.push(link.id);
       }
 
-      await newer.wrote(...effects);
-
-      return { id, links: created };
+      return { id, links, effects };
     };
 
-    const [ANA, BEN, CEM] = [personAt(1), personAt(2), personAt(3)];
+    const familyOf = async (...members: readonly string[]) => {
+      const one = await family(...members);
+      await newer.wrote(...one.effects);
+
+      return one;
+    };
+
+    const [ANA, BEN, CEM, DAN] = [
+      personAt(1),
+      personAt(2),
+      personAt(3),
+      personAt(4),
+    ];
 
     it("that was there before loses only the link", async () => {
       const ana = await people.record("person");
@@ -652,6 +662,27 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
           "person_archived",
         ]);
         expect(archived[0]?.chunk).toBe(archived[1]?.chunk);
+      },
+    );
+
+    it.each([2, 3, 8])(
+      "counts like its members to the %i corrections of one page",
+      async (size) => {
+        const couples = [await family(ANA, BEN), await family(CEM, DAN)];
+        await newer.wrote(...couples.flatMap(({ effects }) => effects));
+        const reversalId = await newer.prepared(newer.revision);
+        await newer.confirm(reversalId);
+        const pages = await newer.all(reversalId, size);
+        const counts = pages.map(({ examined }) => examined ?? 0);
+
+        expect(Math.max(...counts)).toBeLessThanOrEqual(size);
+        expect(counts.reduce((sum, count) => sum + count, 0)).toBe(10);
+
+        for (const { id } of couples) {
+          await expect(people.life(id)).resolves.toMatchObject({
+            is_archived: true,
+          });
+        }
       },
     );
 
@@ -841,14 +872,12 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
     it("keeps the values that a later row gave them, whether they are archived or stay", async () => {
       const { id: ana, effects } = await newer.writes.person(personAt(1));
       const phone = await newer.writes.mainContact(ana, "phone");
-      const list = await newer.writes.list(ana);
 
       await newer.wrote(
         ...effects,
         await newer.writes.field(ana, "city", text("Berlin")),
         await newer.writes.tags(ana, "camp"),
         ...phone.effects,
-        ...list.effects,
       );
       const now = await people.snapshot();
       await db.query("savepoint imported");
@@ -871,6 +900,58 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
         person: "stays gift",
       });
       await expect(people.snapshot()).resolves.toEqual(now);
+    });
+
+    it.each([
+      ["are archived", "viewed", "person_archived"],
+      ["stay because of a gift", "gift", "gift"],
+    ])(
+      "come off a list that the import put them on, also when they %s",
+      async (_, since, answer) => {
+        const { id: ana, effects } = await newer.writes.person();
+        const list = await newer.writes.list(ana);
+        const city = await newer.writes.field(ana, "city", text("Berlin"));
+        await newer.wrote(...effects, ...list.effects, city);
+
+        const done = await preparedThen(people, newer, async () => {
+          await people.happened(ana, since);
+        });
+
+        await expect(done.planned(ana)).resolves.toEqual({
+          [`list_joined/${list.id}`]: "now unused",
+          person: "now untouched",
+        });
+        await expect(done.outcomes(ana)).resolves.toEqual({
+          [`list_joined/${list.id}`]: "removed",
+          person: answer,
+        });
+        await expect(people.detail(list.id)).resolves.toEqual({
+          is_wrong: true,
+          ended_on: null,
+        });
+        await expect(people.field(ana, "city")).resolves.toMatchObject({
+          value: "Berlin",
+        });
+      },
+    );
+
+    it.each([
+      ["they confirmed", "confirmed", "consent"],
+      ["something was sent to", "sent", "sent"],
+    ])("stay on a list that %s since", async (_, what, answer) => {
+      const { id: ana, effects } = await newer.writes.person();
+      const list = await newer.writes.list(ana);
+      await newer.wrote(...effects, ...list.effects);
+
+      const done = await preparedThen(people, newer, async () => {
+        await people.happened(ana, what, { detail: list.id });
+      });
+
+      await expect(done.outcomes(ana)).resolves.toEqual({
+        [`list_joined/${list.id}`]: what,
+        person: answer,
+      });
+      await expect(people.snapshot()).resolves.toEqual(done.now);
     });
   });
 
@@ -946,6 +1027,27 @@ describe.skipIf(!ADMIN_URL)("#2594 people are corrected", () => {
       await expect(people.life(ana)).resolves.toMatchObject({
         is_archived: false,
       });
+    });
+
+    it("isn't archived again after they confirmed a list that the import put them on", async () => {
+      const ana = await archivedAna();
+      const back = await newer.writes.restored(ana);
+      const list = await newer.writes.list(ana);
+      await newer.wrote(back, ...list.effects);
+
+      const done = await preparedThen(people, newer, async () => {
+        await people.happened(ana, "confirmed", { detail: list.id });
+      });
+
+      await expect(done.planned(ana)).resolves.toEqual({
+        [`list_joined/${list.id}`]: "now unused",
+        person: "now untouched",
+      });
+      await expect(done.outcomes(ana)).resolves.toEqual({
+        [`list_joined/${list.id}`]: "confirmed",
+        person: "consent",
+      });
+      await expect(people.snapshot()).resolves.toEqual(done.now);
     });
 
     it("takes the household of the import along only when they go themselves", async () => {

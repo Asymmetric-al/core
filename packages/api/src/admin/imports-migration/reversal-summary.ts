@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { reversalOf } from "./import-list-words";
 import { reversalMoment } from "./import-words";
+import type { OutcomeCode } from "./outcome-codes";
 import type {
   ReversalAnswer,
   SecondLabel,
@@ -94,6 +95,9 @@ export function standingOf(
     }
   }
 }
+
+export const wasSwitchedOff = (standing: ReversalStanding): boolean =>
+  standing.state === "closed" && standing.code === "import_reversal_off";
 
 function labelCodeOf(state: ReversalAnswer["state"]): SecondLabelCode | null {
   switch (state) {
@@ -278,17 +282,19 @@ export interface ReversalView {
   readonly opened: ReversedImport;
   readonly standing: ReversalStanding;
   readonly viewer: ReversalViewer;
+  readonly isConnected: boolean;
   readonly mayFollow: boolean;
   readonly mayStop: boolean;
   readonly press: ReversalPress | undefined;
   readonly barrier: string | undefined;
+  readonly off: OutcomeCode | undefined;
   readonly timeZone: string;
   readonly now: Date;
   readonly routes: FamilyRoutes;
 }
 
 function problemOf(
-  { stored, standing, viewer, press, barrier = RESUME_IT }: ReversalView,
+  { stored, standing, viewer, press, off, barrier = RESUME_IT }: ReversalView,
   deadline: string | null,
 ): ReversalAnswer["problem"] {
   switch (standing.state) {
@@ -296,6 +302,7 @@ function problemOf(
       return closedWords(standing.code, {
         mayPrepare: press === "prepare",
         deadline,
+        off,
       });
     }
 
@@ -421,8 +428,8 @@ export function summaryOf(view: ReversalView): ReversalAnswer {
       isPrepared && stored?.expires_at
         ? reversalMoment(stored.expires_at, timeZone)
         : null,
-    deadline,
-    hint,
+    deadline: view.isConnected ? deadline : null,
+    hint: view.isConnected ? hint : null,
     counts:
       counts === null
         ? null

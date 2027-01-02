@@ -1314,7 +1314,7 @@ BEGIN
                 SELECT FROM public.account_links AS a
                   JOIN public.parties AS p ON p.tenant_id = a.tenant_id AND p.id = a.party_id
                  WHERE a.tenant_id = v_ctx.tenant_id
-                   AND a.user_id = s.created_by
+                   AND a.user_id = ANY (private.person_logins(s.created_by))
                    AND (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE) AS is_protected
      ) AS r
   ), matched AS MATERIALIZED (

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { detailOf } from "./column-use";
+import type { ColumnUse } from "./column-use";
 import type { AccessSubject } from "./data-tools-access";
 import { lockedAmong } from "./field-rights";
 import type { FieldRights } from "./field-rights";
@@ -14,7 +15,7 @@ import type {
   PersonFilledIn,
   PersonValue,
 } from "./import-owners";
-import { fieldClearedBy, personChanges } from "./row-writes";
+import { fieldClearedBy, personChanges, tagFieldsOf } from "./row-writes";
 
 export type GateOwners = FieldRights & Pick<ImportOwners, "writesOf">;
 
@@ -184,9 +185,10 @@ const answersClear = ({ did, fieldKeys }: Written, cleared: string) =>
 export function receiptFits(
   written: Written,
   identity: string,
+  use: Pick<ColumnUse, "fields">,
   reviewed?: ReviewedReplacements,
 ): boolean {
-  if (!effectsFit(identity, written)) {
+  if (!effectsFit(identity, written, tagFieldsOf(use))) {
     return false;
   }
 
@@ -216,6 +218,7 @@ export async function writtenAmong(
   owners: Pick<ImportOwners, "writesOf">,
   question: { readonly actingPerson: AccessSubject; readonly importId: string },
   identities: readonly string[],
+  use: Pick<ColumnUse, "fields">,
   reviewed?: ReviewedReplacements,
 ): Promise<KnownWrites> {
   const answers = foundWrites.parse(
@@ -229,7 +232,7 @@ export async function writtenAmong(
         answer.outcome === "unknown" ||
         (answer.outcome === "written" &&
           (answer.did.length !== answer.requested ||
-            !receiptFits(answer, identities[index] ?? "", reviewed))),
+            !receiptFits(answer, identities[index] ?? "", use, reviewed))),
     )
   ) {
     throw new Error("temporarily_unavailable");
@@ -251,6 +254,7 @@ export const createWriteGate =
       readonly actingPerson: AccessSubject;
       readonly importId: string;
     },
+    use: Pick<ColumnUse, "fields">,
     known: KnownWrites | undefined,
     isProtected: boolean,
     reviewed?: ReviewedReplacements,
@@ -277,7 +281,7 @@ export const createWriteGate =
     }
 
     const found = (
-      await writtenAmong(owners, question, [identity], reviewed)
+      await writtenAmong(owners, question, [identity], use, reviewed)
     ).get(identity);
 
     return found === undefined
