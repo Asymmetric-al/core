@@ -32,6 +32,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
+import { setLimitForTest } from "../../../fixtures/cms-capacity";
 import { OldAddresses } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/old-addresses";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import { createPublishNotice } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-notice";
@@ -336,6 +337,24 @@ describe("Old web addresses", () => {
     return dialog;
   };
 
+  it("uses the address time limit for both reading and repairing a link", async ({
+    onTestFinished,
+  }) => {
+    setLimitForTest("address.requestTime", 4321);
+    const timeouts = vi.spyOn(AbortSignal, "timeout");
+    onTestFinished(() => timeouts.mockRestore());
+    const dialog = await open();
+    expect(timeouts).toHaveBeenCalledWith(4321);
+    timeouts.mockClear();
+    fireEvent.click(dialog.getByRole("button", { name: "Remove /manual" }));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Changed" }, { status: 409 }),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    await dialog.findByRole("alert");
+    expect(timeouts).toHaveBeenCalledWith(4321);
+  });
+
   it("shows automatic links without actions, counts hidden addresses and confirms removal against the reviewed revision", async () => {
     const dialog = await open();
     expect(dialog.getByText("1 address is hidden for safety.")).toBeTruthy();
@@ -452,6 +471,18 @@ describe("Old web addresses", () => {
     ).resolves.toBeTruthy();
   });
 
+  it("asks for the next batch after the configured number of old addresses", async () => {
+    setLimitForTest("address.historyRows", 2);
+    const dialog = await openWith({ ...history, more: true });
+    await dialog.findByText("Showing 1–2.");
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...history, rows: [history.rows[0]] }),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+    await dialog.findByText("Showing 3–3.");
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("offset=2");
+  });
+
   it("keeps the list and the keyboard's place while more old addresses load, and says which ones are shown", async () => {
     const dialog = await openWith({
       rows: Array.from({ length: 20 }, (_, index) => ({
@@ -501,6 +532,9 @@ describe("Old web addresses", () => {
   });
 
   it("keeps the keyboard's place while more pages load in the page search", async () => {
+    setLimitForTest("address.searchCharacters", 8);
+    setLimitForTest("page.addressCharacters", 13);
+    setLimitForTest("address.targetRows", 1);
     const dialog = await open();
 
     const page = (title: string, more: boolean) =>
@@ -515,6 +549,15 @@ describe("Old web addresses", () => {
     );
     await dialog.findByRole("button", { name: /Welcome/ });
 
+    expect(dialog.getByLabelText("Find a listed page")).toHaveProperty(
+      "maxLength",
+      8,
+    );
+    expect(dialog.getByLabelText("Old web address")).toHaveProperty(
+      "maxLength",
+      14,
+    );
+
     for (const [name, title, more] of [
       ["Next", "Later", false],
       ["Previous", "Earlier", true],
@@ -525,6 +568,9 @@ describe("Old web addresses", () => {
       control.focus();
       fireEvent.click(control);
       await dialog.findByText("Looking for pages…");
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toContain(
+        name === "Next" ? "offset=1" : "offset=0",
+      );
       expect(control.hasAttribute("disabled")).toBe(false);
       expect(document.activeElement).toBe(control);
       answer.resolve(page(title, more));
@@ -4506,8 +4552,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       },
     );
 
-    async function openBranchList() {
-      fetchMock.mockResolvedValueOnce(reviewAnswer());
+    async function openBranchList(count = 101) {
+      fetchMock.mockResolvedValueOnce(reviewAnswer({ count }));
       const view = render(livePageProps());
 
       fireEvent.click(screen.getByRole("button", { name: "Publish" }));
@@ -4521,6 +4567,19 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
       return { view, dialog, search };
     }
+
+    it("uses the profile for the branch search field and the next batch", async () => {
+      setLimitForTest("publish.branchSearchCharacters", 9);
+      setLimitForTest("publish.branchReviewRows", 40);
+      const { dialog, search } = await openBranchList(75);
+      expect(search).toHaveProperty("maxLength", 9);
+      fetchMock.mockResolvedValueOnce(
+        reviewAnswer({ title: "Next team", count: 75 }),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+      await dialog.findByText("Next team");
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("offset=40");
+    });
 
     it("keeps typing and focus in one search field, ignores obsolete answers and blocks publishing until the current result arrives", async () => {
       const { dialog, search } = await openBranchList();
@@ -5040,7 +5099,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       ).resolves.toBeTruthy();
     });
 
-    it("aborts a hung branch review after 10 seconds and lets staff check again", async () => {
+    it("aborts a hung branch review at the profile deadline and lets staff check again", async () => {
+      setLimitForTest("publish.branchRequestTime", 8675);
       const timeoutController = new AbortController();
 
       const timeoutSpy = vi
@@ -5061,7 +5121,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         fireEvent.click(screen.getByRole("button", { name: "Publish" }));
         const dialog = within(await screen.findByRole("dialog"));
 
-        expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+        expect(timeoutSpy).toHaveBeenCalledWith(8675);
         await act(async () => {
           timeoutController.abort(
             new DOMException("Timed out", "TimeoutError"),

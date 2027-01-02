@@ -541,6 +541,15 @@ async function holdOwnCalls(page: Page) {
   };
 }
 
+async function saveDraftAgain(page: Page, allowSaveRetry: () => void) {
+  const saveDraft = page.getByRole("button", { name: /^Save Draft$/i });
+  await expect(saveDraft).toBeEnabled();
+  await saveDraft.hover();
+  allowSaveRetry();
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
 function excerptAround(text: string, title: string) {
   const at = text.indexOf(title);
 
@@ -1617,8 +1626,7 @@ test("@cms Save in a page opened for one organization, after another tab switche
         r.request().method() === "PATCH",
     );
 
-    allowSaveRetry();
-    await saveDraft.click();
+    await saveDraftAgain(page, allowSaveRetry);
     const save = await saved;
     expect(save.request().headers()[key]).toBe(originalKey);
     expect(save.status()).toBe(409);
@@ -2268,8 +2276,18 @@ test("@cms Switch website keeps unsaved menu text on Stay, then discards it on L
     expect((await saved).ok()).toBe(true);
     await requestWebsiteSwitch(page);
     await chooseNamedOrganization(page, "Site 2");
-    await page.goto(url);
+    const preview = `${base}/web-studio/preview/navigation/${id}`;
+    await page.goto(preview);
+    await expect(
+      page.getByRole("heading", {
+        name: /This menu belongs to another website/,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText("Private preview")).toHaveCount(0);
     await page.getByRole("button", { name: "Switch to it" }).click();
+    await expect(page).toHaveURL(preview);
+    await expect(page.getByText("Private preview")).toBeVisible();
+    await page.goto(url);
     await expect(label).toHaveValue(`Saved ${name}`);
     expect(dialogs).toEqual([]);
   } finally {
@@ -2405,8 +2423,7 @@ test("@cms Switch website in a second tab refuses a pending page save, then lets
         response.request().method() === "PATCH",
     );
 
-    allowSaveRetry();
-    await page.getByRole("button", { name: /^Save Draft$/i }).click();
+    await saveDraftAgain(page, allowSaveRetry);
     const saved = await saving;
     expect(saved.status()).toBe(409);
     expect(saved.headers()["x-asym-web-studio-refusal"]).toBe("site_mismatch");
@@ -2735,6 +2752,60 @@ test("@cms closing the tab gives the edit lock back, also one that was taken ove
     await expect.poll(locks).toBe(0);
   } finally {
     await second.close();
+    await remove();
+  }
+});
+
+test("@cms a lock check that a closing tab still sends takes no edit lock (FR-183)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock late ${Date.now()}`;
+  const { id, locks, remove } = await createMenu(page, name);
+
+  try {
+    await page.goto(`${base}/web-studio/collections/navigation/${id}`);
+
+    const checked = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        (request.postData() ?? "").includes('"returnLockStatus":true'),
+    );
+
+    await typeUnsaved(page, name, locks);
+    const check = await checked;
+
+    const released = page.waitForResponse(
+      (response) =>
+        response.request().method() === "DELETE" &&
+        new URL(response.url()).pathname.endsWith("/payload-locked-documents"),
+    );
+
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new PageTransitionEvent("pagehide", { persisted: false }),
+      ),
+    );
+    expect((await released).status()).toBe(200);
+    await expect(locks()).resolves.toBe(0);
+
+    const answer = await page.evaluate(
+      async ({ body, headers }) => {
+        const response = await fetch(window.location.href, {
+          method: "POST",
+          body,
+          headers,
+        });
+
+        return response.status;
+      },
+      { body: check.postData(), headers: check.headers() },
+    );
+
+    expect(answer).toBe(200);
+    await expect(locks()).resolves.toBe(0);
+  } finally {
     await remove();
   }
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { createContext, useContext, useState } from "react";
 
 import type { FormState } from "payload";
@@ -16,7 +17,7 @@ type SavedTexts = {
   readonly remember: (key: string, text: RecordedText) => void;
 };
 
-const TEXTS_KEPT = 10;
+const TEXTS_KEPT = budgetLimit("save.cachedTexts");
 
 const SavedTextsContext = createContext<SavedTexts>({
   read: () => null,

@@ -43,21 +43,53 @@ export async function storedNavigation(id: string) {
   };
 }
 
-export async function storedMenuItems(id: string) {
-  const rows = await readRows(
-    "select id, label, page_id as page from cms.navigation_items where _parent_id = $1 order by _order",
-    id,
-  );
+const storedLink = z.object({
+  id: z.string(),
+  label: z.string(),
+  page: z.guid().nullable(),
+  sitePath: z.string().nullable(),
+  href: z.string().nullable(),
+  openInNewTab: z.boolean().nullable(),
+});
 
-  return z
-    .array(
-      z.object({
-        id: z.string(),
-        label: z.string(),
-        page: z.guid().nullable(),
-      }),
-    )
-    .parse(rows);
+const storedMenu = z.object({
+  id: z.guid(),
+  site: z.guid(),
+  purpose: z.enum(["primary", "footer"]),
+  updatedAt: z.date().transform((date) => date.toISOString()),
+  items: z.array(
+    storedLink.extend({
+      kind: z.enum(["link", "group"]),
+      prominent: z.boolean().nullable(),
+      links: z.array(storedLink),
+    }),
+  ),
+});
+
+const MENUS = `select menu.id, menu.site_id as site, menu.purpose, menu.updated_at as "updatedAt",
+  (select coalesce(json_agg(json_build_object(
+      'id', item.id, 'kind', item.kind, 'label', item.label, 'page', item.page_id,
+      'sitePath', item.site_path, 'href', item.href, 'openInNewTab', item.open_in_new_tab,
+      'prominent', item.prominent,
+      'links', (select coalesce(json_agg(json_build_object(
+          'id', link.id, 'label', link.label, 'page', link.page_id,
+          'sitePath', link.site_path, 'href', link.href, 'openInNewTab', link.open_in_new_tab
+        ) order by link._order), '[]')
+        from cms.navigation_items_links link where link._parent_id = item.id)
+    ) order by item._order), '[]')
+    from cms.navigation_items item where item._parent_id = menu.id) as items
+  from cms.navigation menu where`;
+
+export async function storedMenus(site: string) {
+  const rows = await readRows(`${MENUS} menu.site_id = $1`, site);
+
+  return z.array(storedMenu).parse(rows);
+}
+
+export async function storedMenuItems(id: string) {
+  const rows = await readRows(`${MENUS} menu.id = $1`, id);
+
+  return storedMenu.parse(rows[0]).items;
 }
 
 export async function firstPageVersion(id: string) {

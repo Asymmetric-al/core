@@ -4,10 +4,9 @@ import { isNumber, isString } from "../../../../lib/value-guards";
 import { pageAddressFromParts } from "../../../cms/page-address";
 
 import type { GeneratePreviewURL } from "payload";
+import type { WebStudioPreviewCollection } from "../../../cms/preview/authenticated-preview";
 
 export { resolveDonorOrigin } from "./resolve-donor-origin";
-
-type PreviewCollectionSlug = "pages";
 
 /**
  * Resolves the public donor URL for a published CMS page slug (matches `[...cmsSlug]` routing).
@@ -31,7 +30,7 @@ export function buildWebStudioAuthenticatedPreviewPath({
   collectionSlug,
   id,
 }: {
-  collectionSlug: PreviewCollectionSlug;
+  collectionSlug: WebStudioPreviewCollection;
   id: string | number;
 }): string {
   return withAppBasePath(
@@ -42,7 +41,7 @@ export function buildWebStudioAuthenticatedPreviewPath({
 }
 
 export function createWebStudioAuthenticatedPreviewURL(
-  collectionSlug: PreviewCollectionSlug,
+  collectionSlug: WebStudioPreviewCollection,
 ): GeneratePreviewURL {
   return (doc) => {
     const id = readDocumentId(doc);

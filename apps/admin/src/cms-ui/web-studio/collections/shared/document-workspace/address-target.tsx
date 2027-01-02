@@ -1,5 +1,6 @@
 "use client";
 
+import { budgetLimit } from "@asym/lib/cms/capacity-profile";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Input } from "@asym/ui/components/shadcn/input";
@@ -42,7 +43,7 @@ export function useAddressRead<T>(
             credentials: "same-origin",
             signal: AbortSignal.any([
               controller.signal,
-              AbortSignal.timeout(10_000),
+              AbortSignal.timeout(budgetLimit("address.requestTime")),
             ]),
           },
         );
@@ -144,7 +145,7 @@ export function AddressTarget({
         ref={focusSearch ? focusControl : undefined}
         type="search"
         placeholder="Title or web address"
-        maxLength={200}
+        maxLength={budgetLimit("address.searchCharacters")}
         disabled={disabled}
         value={search}
         onKeyDown={(event) => {
@@ -192,7 +193,9 @@ export function AddressTarget({
             variant="outline"
             disabled={!offset || !data || disabled}
             focusableWhenDisabled
-            onClick={() => setOffset(offset - 5)}
+            onClick={() =>
+              setOffset(offset - budgetLimit("address.targetRows"))
+            }
           >
             Previous
           </Button>
@@ -202,7 +205,7 @@ export function AddressTarget({
             disabled={!data?.more || disabled}
             focusableWhenDisabled
             onClick={() => {
-              setOffset(offset + 5);
+              setOffset(offset + budgetLimit("address.targetRows"));
               setPaged(true);
             }}
           >

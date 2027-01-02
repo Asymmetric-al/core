@@ -17,6 +17,7 @@ import { CORRECTION_WORDS, KIND_WORDS, SOURCE_WORDS } from "./entries-words";
 import { EntryLines } from "./entry-lines";
 import { Day, Moment } from "./moment";
 import { useBookHold } from "./use-book-check";
+import { payoutsHref } from "./settlements/payout-address";
 import { ReadingStatus, useEntry } from "./use-entries";
 
 import type { Writing } from "./entry-form";
@@ -37,15 +38,34 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 }
 
 function Source({
-  source: { event, contributionId, cost, releaseSequence },
+  source: { event, contributionId, cost, payout, releaseSequence },
+  legalEntityId,
 }: {
   source: NonNullable<EntryDetail["source"]>;
+  legalEntityId: string;
 }) {
   const release = `release ${releaseSequence}`;
 
   const what = cost
     ? costName({ class: cost.class, event })
     : `A ${SOURCE_WORDS[event]}`;
+
+  if (payout) {
+    return (
+      <>
+        <Link
+          href={payoutsHref({
+            entity: legalEntityId,
+            payout: payout.payoutId,
+          })}
+          className="underline underline-offset-4"
+        >
+          {what} of {inDollars(payout.amount)}
+        </Link>
+        , posted by {release}
+      </>
+    );
+  }
 
   return contributionId ? (
     <>
@@ -62,15 +82,28 @@ function Source({
   );
 }
 
-function dateTerm(source: EntryDetail["source"]) {
-  if (source?.cost) {
-    return "Date of the fee";
-  }
+const DAY_OF: Partial<
+  Record<NonNullable<EntryDetail["source"]>["event"], string>
+> = {
+  processor_cost: "Date of the fee",
+  processor_cost_returned: "Date of the fee",
+  dispute_opened: "Date in the dispute",
+  dispute_won: "Date in the dispute",
+  dispute_called_off: "Date in the dispute",
+  dispute_lost: "Date in the dispute",
+  dispute_won_after_loss: "Date in the dispute",
+  payout_left: "Left your payment processor",
+  payout_arrived: "Arrived, says your payment processor",
+  payout_returned: "Came back",
+};
 
-  return source?.dispute ? "Date in the dispute" : "Money moved";
-}
-
-function EntryFacts({ entry }: { entry: EntryDetail }) {
+function EntryFacts({
+  entry,
+  legalEntityId,
+}: {
+  entry: EntryDetail;
+  legalEntityId: string;
+}) {
   const dates = entry.source?.dates;
   const cost = entry.source?.cost;
   const revised = cost ? revisedInWords(cost) : null;
@@ -83,12 +116,14 @@ function EntryFacts({ entry }: { entry: EntryDetail }) {
       <Fact term="Kind">{KIND_WORDS[entry.entryKind]}</Fact>
       {entry.source ? (
         <Fact term="Comes from">
-          <Source source={entry.source} />
+          <Source source={entry.source} legalEntityId={legalEntityId} />
         </Fact>
       ) : null}
       {dates ? (
         <>
-          <Fact term={dateTerm(entry.source)}>
+          <Fact
+            term={(entry.source && DAY_OF[entry.source.event]) ?? "Money moved"}
+          >
             <Day on={dates.happenedOn} />
           </Fact>
           <Fact term="Recorded in Asym">
@@ -119,6 +154,7 @@ function FromSource({
 }: Pick<EntryDetail, "source"> & { onOpen: (entryId: string) => void }) {
   const giftEntryId = source?.giftEntryId;
   const returnsEntryId = source?.returnsEntryId;
+  const leftEntryId = source?.payout?.leftEntryId;
 
   return (
     <div className="flex flex-col gap-3 text-sm">
@@ -130,12 +166,12 @@ function FromSource({
           of this gift, and Asym hasn’t recorded that part in your books yet.
         </p>
       ) : null}
-      {source?.dates && !source.cost && !giftEntryId ? (
+      {source?.dates && !source.cost && !source.payout && !giftEntryId ? (
         <p className="text-muted-foreground">
           Its gift is from before your books opened, so it has no entry here.
         </p>
       ) : null}
-      {giftEntryId || returnsEntryId ? (
+      {giftEntryId || returnsEntryId || leftEntryId ? (
         <div className="flex flex-wrap gap-2">
           {giftEntryId ? (
             <Button
@@ -155,6 +191,15 @@ function FromSource({
               {source.event === "refund_returned"
                 ? "Open the entry of the refund that failed"
                 : "Open the entry before this one in the dispute"}
+            </Button>
+          ) : null}
+          {leftEntryId ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpen(leftEntryId)}
+            >
+              Open the entry of when it left
             </Button>
           ) : null}
         </div>
@@ -339,7 +384,7 @@ export function EntryPage({
               </Badge>
             ) : null}
           </div>
-          <EntryFacts entry={entry} />
+          <EntryFacts entry={entry} legalEntityId={legalEntityId} />
           <EntryLines lines={entry.lines} funds={entry.funds} />
           <Corrections
             entry={entry}

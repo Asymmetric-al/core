@@ -241,7 +241,12 @@ export function installWebStudioDocumentFetch(
   }
 
   const original = target.fetch.bind(target);
-  const nextEditorCall = countEditorCalls();
+  const editorCalls = countEditorCalls();
+  let isClosing = false;
+
+  target.addEventListener("pagehide", ({ persisted }) => {
+    isClosing = !persisted;
+  });
 
   const refused = () =>
     retiredScopeResponse({ errors: [{ message: "Unauthorized" }] });
@@ -325,7 +330,10 @@ export function installWebStudioDocumentFetch(
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
       headers.set(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER, scope.assignmentId);
-      headers.set(EDITOR_CALL_HEADER, nextEditorCall());
+      headers.set(
+        EDITOR_CALL_HEADER,
+        isClosing ? editorCalls.sentWhileClosing : editorCalls.next(),
+      );
 
       if (scope.generation !== undefined) {
         headers.set(
@@ -351,7 +359,7 @@ export function installWebStudioDocumentFetch(
     const isRelease = leavesWithThePage(method, pathname, init);
 
     if (isRelease) {
-      headers.set(EDITOR_LEFT_HEADER, nextEditorCall());
+      headers.set(EDITOR_LEFT_HEADER, editorCalls.next());
     }
 
     const request = () =>

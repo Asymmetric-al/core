@@ -1,23 +1,18 @@
 import { z } from "zod";
 
-import { bookHoldSchema, policyBlockSchema } from "./answer";
-import { CORRECTION_TREATMENTS } from "./corrections-answer";
-import { transactionClassSchema } from "./payouts-answer";
-import { PERIOD_STATES } from "./periods-answer";
-import { COST_EVENTS, COST_ROLES } from "./processor-costs";
+import { policyBlockSchema } from "./answer";
 import {
-  RELEASE_BLOCKED,
-  recordedLineSchema,
-  releaseHeldSchema,
-} from "./releases-answer";
+  EVIDENCE_STATES,
+  LATE_MONTHS,
+  evidenceMonthSchema,
+  evidenceReviewSchema,
+  monthDecisionSchema,
+} from "./evidence-review-answer";
+import { transactionClassSchema } from "./payouts-answer";
+import { COST_EVENTS, COST_ROLES } from "./processor-costs";
+import { RELEASE_BLOCKED } from "./releases-answer";
 
 import type { ReleaseBlock } from "./releases-answer";
-
-export const COST_LIMIT = 100;
-
-export const COST_STATES = ["in", "choose", "waits", "held"] as const;
-
-export type CostState = (typeof COST_STATES)[number];
 
 export const UNREAD_COSTS = [
   "cost_not_read",
@@ -33,34 +28,9 @@ export const UNREAD_COSTS = [
 
 export type UnreadCost = (typeof UNREAD_COSTS)[number];
 
-export const LATE_COSTS = [
-  ...bookHoldSchema.options,
-  "cost_date_not_usable",
-  "choice_needs_permission",
-  "correction_rules_not_confirmed",
-  "month_soft_closed",
-  "month_must_be_reopened",
-  "policy_names_no_treatment",
-  "no_open_month",
-  "later_fiscal_year",
-  "several_ways",
-] as const;
+export const LATE_COSTS = [...LATE_MONTHS, "cost_date_not_usable"] as const;
 
 export type LateCost = (typeof LATE_COSTS)[number];
-
-const treatmentSchema = z.enum(CORRECTION_TREATMENTS);
-
-export type CostTreatment = z.infer<typeof treatmentSchema>;
-
-export const costTreatmentSchema = treatmentSchema.nullable();
-
-export const costIdsSchema = z
-  .array(z.guid())
-  .min(1)
-  .max(COST_LIMIT)
-  .refine(
-    (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
-  );
 
 const cents = z.number().int();
 
@@ -75,7 +45,7 @@ const reviewedCostSchema = z.object({
   amount: cents.positive().nullable(),
   whole: cents.nullable(),
   bookedBefore: cents,
-  state: z.enum(COST_STATES),
+  state: z.enum(EVIDENCE_STATES),
   reason: z.enum([...UNREAD_COSTS, ...LATE_COSTS]).nullable(),
   happenedOn: z.iso.date(),
   recordedOn: z.iso.date(),
@@ -84,47 +54,17 @@ const reviewedCostSchema = z.object({
 
 export type ReviewedCost = z.infer<typeof reviewedCostSchema>;
 
-const decisionSchema = z.object({
-  state: z.enum(["ready", "choose", "waits"]),
-  reason: z.enum(LATE_COSTS).nullable(),
-  treatment: treatmentSchema.nullable(),
-  treatments: z.array(treatmentSchema),
-  firstOpenMonth: z.iso.date().nullable(),
-});
+const decisionSchema = monthDecisionSchema(z.enum(LATE_COSTS));
 
 export type CostDecision = z.infer<typeof decisionSchema>;
 
-export const costReviewSchema = z.object({
-  legalEntityId: z.string(),
-  openingDate: z.iso.date(),
-  inTheOpening: z.number().int().nonnegative(),
-  inOtherCurrency: z.number().int().nonnegative(),
-  evidence: z.object({
-    accounts: z.number().int().nonnegative(),
-    knownUntil: z.string().nullable(),
-  }),
-  limit: z.number().int().positive(),
+export const costReviewSchema = evidenceReviewSchema.extend({
   stoppedBy: z.literal("costs").nullable(),
-  nextAfter: z.string().nullable(),
-  mayRelease: z.boolean(),
-  mayChoose: z.boolean(),
   months: z.array(
-    z.object({
-      monthStart: z.iso.date(),
-      state: z.enum(PERIOD_STATES),
-      costs: z.number().int().positive(),
-    }),
+    evidenceMonthSchema.extend({ costs: z.number().int().positive() }),
   ),
-  monthStart: z.iso.date().nullable(),
-  periodStart: z.iso.date().nullable(),
-  periodState: z.enum(PERIOD_STATES).nullable(),
   decision: decisionSchema.nullable(),
-  policyVersion: z.number().int().positive().nullable(),
-  correctionVersion: z.number().int().positive().nullable(),
-  blocks: z.array(releaseHeldSchema),
   costs: z.array(reviewedCostSchema),
-  recorded: z.array(recordedLineSchema),
-  reviewSha256: z.string().length(64).nullable(),
 });
 
 export type CostReview = z.infer<typeof costReviewSchema>;

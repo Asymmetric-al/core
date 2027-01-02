@@ -17897,6 +17897,7 @@ export type Database = {
         Row: {
           audience: string;
           body: NonNullable<Json>;
+          capacity_profile: number | null;
           content_digest: string;
           doc_id: string;
           doc_kind: string;
@@ -17925,6 +17926,7 @@ export type Database = {
         Insert: {
           audience?: string;
           body: NonNullable<Json>;
+          capacity_profile?: number | null;
           content_digest: string;
           doc_id: string;
           doc_kind: string;
@@ -17952,6 +17954,7 @@ export type Database = {
         Update: {
           audience?: string;
           body?: NonNullable<Json>;
+          capacity_profile?: number | null;
           content_digest?: string;
           doc_id?: string;
           doc_kind?: string;
@@ -22834,6 +22837,7 @@ export type Database = {
           p_correlation_id: string | null;
           p_costs?: Json | null;
           p_legal_entity_id: string | null;
+          p_payouts?: Json | null;
           p_posted_gift_ids: string[] | null;
           p_reason: string | null;
           p_refunds?: Json | null;
@@ -25049,6 +25053,20 @@ export type Database = {
         Args: { p_selector: string | null };
         Returns: boolean;
       };
+      link_payout_destination: {
+        Args: {
+          p_bank_account_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_destination_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_settlement_account_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       list_agent_connections: {
         Args: { p_agent_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -27247,6 +27265,16 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_payout_review: {
+        Args: {
+          p_after_fact_id: string | null;
+          p_legal_entity_id: string | null;
+          p_month_start: string | null;
+          p_tenant_id: string;
+          p_treatment: string | null;
+        };
+        Returns: Json;
+      };
       read_accounting_periods: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -27824,6 +27852,10 @@ export type Database = {
           p_payout_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      read_payout_destinations: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_payouts: {
@@ -31819,6 +31851,15 @@ export type Database = {
           worker_security_level_source: string;
         }[];
       };
+      web_studio_links_to_page: {
+        Args: {
+          p_hrefs: string[] | null;
+          p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: string[];
+      };
       web_studio_live_site_pages: {
         Args: {
           p_locale?: string | null;
@@ -31833,6 +31874,22 @@ export type Database = {
       web_studio_menu_placements: {
         Args: {
           p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      web_studio_menu_placements_v2: {
+        Args: {
+          p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      web_studio_menu_preview: {
+        Args: {
+          p_body: Json | null;
           p_site_id: string | null;
           p_tenant_id: string;
         };
