@@ -211,4 +211,6 @@ package and returns to the owner.
       name, beside the three project health checks on Core's own names. (The command
       is `scripts/release/vercel-release.mjs check-domains`, described in
       `docs/ops/release-job.md`, "The domain release check". Open until it has
-      passed with `--require-sign-in` against a hosted test domain.)
+      passed against a hosted test domain with `--require-sign-in`,
+      `RELEASE_SUPABASE_PROJECT_REF` and all three
+      `VERCEL_<APP>_AUTOMATION_BYPASS_SECRET` values.)

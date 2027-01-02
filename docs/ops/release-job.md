@@ -956,11 +956,15 @@ It prints no account, password, cookie or bypass value.
 
 Read `signIn.proof` in the verdict. `signed-in` proves a sign-in. `login-screen`
 proves only that the page answers: without the test account the command can pass
-on that alone, so a release record needs `--require-sign-in`. With
-`RELEASE_SUPABASE_PROJECT_REF` set, the made-up cookies include the project's
-own `__Host-sb-<ref>-auth-token`, holding an expired session in the real shape.
-Without it, they carry no cookie the website's Supabase client would read. No
-real session is sent either way; the proxy's own tests cover that.
+on that alone. A release record therefore needs `--require-sign-in`,
+`RELEASE_SUPABASE_PROJECT_REF` and all three
+`VERCEL_<APP>_AUTOMATION_BYPASS_SECRET` values (which the command already
+requires once the project reference is set). With `RELEASE_SUPABASE_PROJECT_REF`
+set, the made-up cookies include the project's own
+`__Host-sb-<ref>-auth-token`, holding an expired session in the real shape;
+without it, they carry no cookie the website's Supabase client would read. Runs
+that are not release evidence can keep the project reference optional. No real
+session is sent either way; the proxy's own tests cover that.
 
 ### If the route probe stops a promotion
 
