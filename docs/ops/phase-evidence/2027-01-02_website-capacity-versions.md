@@ -1,19 +1,20 @@
-# The version of the limits in the record of every operation
+# The version of the limits in the record of an operation
 
 On 2 January 2027 the suites below ran on a fresh local database. They show that
-each operation in the
+each operation in the table of the
 [guide](../../guides/operations/website-capacity.md#the-version-in-the-record-of-an-operation)
-records the version of the limits it ran under.
+records the version of the limits. The guide also names the operations that keep
+no version.
 
 | Fact | Value |
 | --- | --- |
-| Commit | `53176d10e90807bf50798dab5c003ed850270faf` |
+| Commit | `fe368401b5e940a190992f7cddce596cca772e46` |
 | Version of the application | 4 |
 | Version of the database | 4 |
 | Last Supabase migration | `20270357366969` |
 | Last Payload migration | `20270102_000100_operation_capacity` |
 | Software | PostgreSQL 17.11, Node 24.22.3, Vitest 5.0.5 |
-| Result | 11 files, 315 tests passed, 0 failed, 11 skipped |
+| Result | 11 files, 316 tests passed, 0 failed, 11 skipped |
 
 The 11 skipped tests are the guards at the top of each file. They run only when
 the database address is missing.
@@ -28,11 +29,11 @@ the database address is missing.
 | `issue-2679/media-purge` | 20 |
 | `issue-2679/service-command-matrix` | 23 |
 | `issue-2680/address-repairs` | 37 |
-| `issue-2680/capacity-profile` | 74 |
+| `issue-2680/capacity-profile` | 75 |
 | `issue-2680/large-moves` | 17 |
 | `issue-2680/restriction-preview` | 50 |
 
-These files ran together with 28 related ones, one after the other. The command
+These files ran together with 27 related ones, one after the other. The command
 was `vitest run --maxWorkers=1 --no-file-parallelism`, with the files as
 arguments and `TENANT_GUARD_IT_ADMIN_DATABASE_URL` set to the local database.
 

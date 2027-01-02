@@ -37,19 +37,23 @@ The place named as owner refuses the work and says what to do. One request is sh
 `budgetLimit` reads a broken limit as 0, so that a page or a job can still load. Ask what 0 would do in the new place:
 
 - If 0 could mean "no limit", "the smallest amount", "skip the check" or "nothing is there", read the number with `requireLimit`. It throws an error that names the limit, and the work does not start.
+- If 0 would block urgent work, such as taking a page or picture offline, or would hide something that is live, read the number with `safeLimit`. It uses a fixed number while the limit is broken, never "no limit". `SAFE_LIMITS` in the profile holds these numbers. A test keeps each one equal to the list, so change both.
 - Otherwise the code must refuse the work at 0.
 
 What people notice while one of these limits is broken:
 
-| Broken limit                            | What happens                                                                                                                                                                                              |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `studio.dashboardRows`                  | The dashboard opens. Its three lists say that they could not be read.                                                                                                                                     |
-| `studio.listRows`, `studio.sitePages`   | The page list of a website shows a failed read, not a website without pages.                                                                                                                              |
-| `save.editLockSeconds`                  | Saving a page, menu, form or picture and restoring a page over a lock fail with a server error. The words stay in the form. Autosave repeats the save five times, waits longer each time and then pauses. |
-| `save.departureMinutes`                 | Leaving a page works. Old notes about closed editors stay.                                                                                                                                                |
-| `save.retryTime`                        | The browser waits as long as the server asks, up to one minute.                                                                                                                                           |
-| `purge.batchRows`, `purge.leaseSeconds` | The picture purge fails before it opens a run or deletes a file.                                                                                                                                          |
-| `purge.parallelRuns`                    | The same, before the job starts its work.                                                                                                                                                                 |
+| Broken limit                                                       | What happens                                                                                                                                                                                              |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `studio.dashboardRows`                                             | The dashboard opens. Its three lists say that they could not be read.                                                                                                                                     |
+| `studio.listRows`, `studio.sitePages`                              | The page list of a website shows a failed read, not a website without pages.                                                                                                                              |
+| `save.editLockSeconds`                                             | Saving a page, menu, form or picture and restoring a page over a lock fail with a server error. The words stay in the form. Autosave repeats the save five times, waits longer each time and then pauses. |
+| `save.departureMinutes`                                            | Leaving a page works. Old notes about closed editors stay.                                                                                                                                                |
+| `save.retryTime`                                                   | The browser waits as long as the server asks, up to one minute.                                                                                                                                           |
+| `purge.batchRows`, `purge.leaseSeconds`                            | The picture purge fails before it opens a run or deletes a file.                                                                                                                                          |
+| `purge.parallelRuns`                                               | The same, before the job starts its work.                                                                                                                                                                 |
+| `publish.reasonCharacters`, `picture.reasonCharacters`             | Pages, menus and pictures can still be taken offline. A reason can be as long as the database allows.                                                                                                     |
+| `publish.confirmationRequestTime`, `publish.confirmationRetryTime` | The browser still sends a publication or withdrawal, waits for the answer and tries again as usual.                                                                                                       |
+| `public.projectNameCharacters`                                     | Projects stay in the public list and keep their heading and Give button. A name can be as long as the database allows.                                                                                    |
 
 The limits live in the code. To repair a broken one quickly, put the earlier application back.
 
@@ -65,7 +69,7 @@ A few numbers live in two places, because a database function cannot read the li
 
 1. Change the number in the profile and in every other place that holds it. The tests that compare the pairs name them.
 2. Raise `version` by one.
-3. Add a migration that sets the default of `public.site_releases.capacity_profile` to the new version. Update the matching default in the field-policy manifest.
+3. Add a migration that sets the default of `public.site_releases.capacity_profile` to the new version. Write a plain number, such as `SET DEFAULT 5`. An expression, such as `5::smallint` or `'5'`, is recorded as 0. Update the matching default in the field-policy manifest.
 4. Add the fingerprint of the new version to `tests/unit/cms/capacity-profile.test.ts`. Keep the older lines.
 5. Say why in `basis`. For a measured number, add the measurement to `docs/ops/phase-evidence/`.
 
@@ -99,11 +103,20 @@ Each operation in this table writes its version into the record it already keeps
 | Change folders                                            | `cms.library_folder_audit`                                                           | `app_profile`              | The application |
 | Remove old versions of a page or menu                     | `cms.publish_capacity_audit`, phase `history_cleaned`, only if something was removed | `app_profile`              | The application |
 
-A number is the version. In `database_profile`, 0 means that the version could not be read. The operation went on. An empty field means an older record, an earlier application or a purge that did not finish. Never fill in old records: nobody knows which limits ran.
+A number is the version when the record was written. An operation that is running while the version changes therefore records the new one. An upload names the version of its last checked step. The version at its start is not kept, although the limits for open uploads and for continuing later were applied then.
+
+In `database_profile`, 0 means that the version could not be read. The operation went on. An empty field means an older record, an earlier application, an upload whose picture is not prepared yet or a purge that did not finish. A purge that stopped halfway can have deleted files. Never fill in old records: nobody knows which limits ran.
 
 `/api/health/migrations` names the version of the running application as `release.capacityProfile`, only to a caller with the protection header. Visitors see no version.
 
-Saving a draft, ordering pages and removing old save receipts keep no version.
+These operations keep no version:
+
+- saving a draft, ordering pages and removing old save receipts
+- switching a whole website on or off
+- each step for a web address of its own, from adding it to using it
+- closing, hiding or showing a project, pinning it, and changing its code or shortcuts
+- allowing a removed version to be shown again
+- deleting a picture, although `purge.delayDays` decides when its files go
 
 To use a test run as proof of these records, run the suites on the exact commit against a local PostgreSQL. Only the guard at the top of a suite, which checks that it has a database, may be skipped. A suite without its database address skips everything and passes. Write down the date, the commit, both versions, the command and the number of skipped tests in `docs/ops/phase-evidence/`. The [run of 2 January 2027](../../ops/phase-evidence/2027-01-02_website-capacity-versions.md) is an example.
 
@@ -117,7 +130,7 @@ Each authenticated, in-scope publication with valid input records `started` befo
 
 ### Take the migration back
 
-If people cannot take a page offline and the error names `fill_database_profile`, run `rollback_20270357366969_al1416_operation_capacity.sql` first. It removes only the triggers and their function. It never refuses, keeps every recorded version, and the migration can run again later. Until then, new records name no version of the database.
+If people cannot take a page offline and the error names `fill_database_profile`, run `rollback_20270357366969_al1416_operation_capacity.sql` first. It removes only the triggers and their function. It keeps every recorded version, and none of them can stop it. If another session holds one of the tables for five seconds, it stops and changes nothing. Run it again. The migration can run again later. Until then, new records name no version of the database, and an upload that is already running keeps its last number.
 
 Keep the Payload migration `20270102_000100_operation_capacity` when you put an earlier application back. The earlier application works with it. Going back is refused once a folder change or a removal has recorded its version.
 
