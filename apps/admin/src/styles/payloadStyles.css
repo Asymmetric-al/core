@@ -510,7 +510,37 @@ div.table {
   display: flex;
 }
 
+/* Payload's line at the top while a page change runs. CSS moves it, because a
+   count in React state holds the new page up (web-studio-route-transition.tsx). */
+.progress-bar {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.progress-bar__progress {
+  background-color: var(--primary);
+}
+
+.progress-bar:not(.progress-bar--fade-out) > .progress-bar__progress {
+  animation: web-studio-page-change calc(var(--duration-drawer) * 4)
+    var(--ease-in-out-soft) infinite;
+}
+
+@keyframes web-studio-page-change {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .progress-bar:not(.progress-bar--fade-out) > .progress-bar__progress {
+    width: 100% !important;
+    animation: none;
+  }
+
   .payload-admin-wrapper *,
   .payload-admin-wrapper *::before,
   .payload-admin-wrapper *::after {

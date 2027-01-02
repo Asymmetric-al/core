@@ -112,6 +112,8 @@ Payload's cookie check applies to its local sign-in strategy. Web Studio uses Co
 
 List pages redirect once when a bookmark needs nested filter groups. The list drawer applies the same grouping before rendering. This keeps rows, totals, selection and bulk actions on the same filter.
 
+While a page change runs, Payload's route transition counts up a progress value four times a second. Every count draws all links, forms and lists again, and React starts a page that still waits for its code or data from the beginning. On a slow computer the new page could fail to arrive. `StudioRouteTransition` (`apps/admin/src/cms/web-studio-route-transition.tsx`) stands directly below Payload's provider, in the router adapter, and gives everything below it the same functions without the counter. `useRouteTransition` still says whether a page change runs, and CSS moves Payload's line at the top (`payloadStyles.css`). Payload exports the provider but not its context, so the context comes from the element that the provider returns. If a Payload upgrade changes that, or puts the line outside the adapter, `web-studio-route-transition.test.tsx` fails: it opens Payload's own root, counts how often the shown page is drawn and reads the width of the line.
+
 The Web Studio shell renders inside the Payload `(payload)` layout. `MCShell`
 (`apps/admin/app/mc-shell.tsx`) skips its own chrome for `/web-studio` paths, so
 do not wrap Web Studio views in the Mission Control shell a second time.
