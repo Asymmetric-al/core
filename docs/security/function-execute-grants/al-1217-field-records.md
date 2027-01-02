@@ -71,3 +71,5 @@ Audit rows carry IDs, versions, dates and counts, never a name and never the ref
 Nothing here removes, exports or moves a record, posts, pays or closes anything, and nothing that does asks it.
 
 Hold history checks staff names across linked logins. Support access and notice choices include every linked party in this tenant when checking whether to withhold a record. Both readers resolve logins once per membership in the requested legal entity.
+
+The digests touched by `read_field_records`, `save_field_records_period` and `record_field_record_results` (`sha256`, `reviewed_sha256`, `content_sha256`, `keys_sha256` and `rulesSha256`) cover only retention schedules, cohort counts and record keys of due Field Account records for the selected legal entity. They cover no gift, donor or worker-to-gift pairing, and only a holder of `field_accounts.manage_records` receives `sha256` alongside the same due-record counts in plain form.
