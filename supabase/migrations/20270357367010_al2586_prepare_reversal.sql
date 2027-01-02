@@ -12,7 +12,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION tenant_guard.reversal_target (42723) and changes
 -- nothing. This check is true after commit:
 -- SELECT to_regclass('public.imports_migration_import_reversals') IS NOT NULL;
--- Down: rollback_20270357366973_al2586_prepare_reversal.sql, only before the first attempt.
+-- Down: rollback_20270357367010_al2586_prepare_reversal.sql, only before the first attempt.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -692,7 +692,7 @@ ALTER TABLE public.imports_migration_job_turns ENABLE ALWAYS TRIGGER imports_mig
 
 -- PostgreSQL itself looks up the effect of every new correction, for the foreign key. Without statistics it takes
 -- any index and reads the whole import for each line. One ANALYZE ends that, also when it is old afterwards, but
--- only with the statistics about the columns of an import together (20270357366972). Those of a handful of rows
+-- only with the statistics about the columns of an import together (20270357367009). Those of a handful of rows
 -- mislead it, too: the number of imports is then stored as a share of the rows, below zero, and grows with the
 -- table. tenant_guard may not analyse a table, its owner may.
 CREATE FUNCTION private.analyze_import_effects_once()

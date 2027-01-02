@@ -16,7 +16,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION tenant_guard.hold_heavy_queue (42723) and changes
 -- nothing. This check is true after commit:
 -- SELECT to_regprocedure('tenant_guard.hold_heavy_queue(uuid)') IS NOT NULL;
--- Down: rollback_20270357366974_al2598_heavy_jobs.sql, only before the first Import reversal is confirmed.
+-- Down: rollback_20270357367011_al2598_heavy_jobs.sql, only before the first Import reversal is confirmed.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

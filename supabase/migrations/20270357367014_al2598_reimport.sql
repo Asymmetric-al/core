@@ -40,7 +40,7 @@
 --
 -- Recovery. A second run changes nothing. This check is true after commit:
 -- SELECT pg_catalog.pg_get_functiondef('tenant_guard.read_import_chunk(uuid,uuid,bigint)'::regprocedure) LIKE '%''restores''%';
--- Down: rollback_20270357366977_al2598_reimport.sql, only while no plan asks about an archived person.
+-- Down: rollback_20270357367014_al2598_reimport.sql, only while no plan asks about an archived person.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

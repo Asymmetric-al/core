@@ -11,7 +11,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION tenant_guard.lock_people_corrections (42723) and changes
 -- nothing. This check is true after commit:
 -- SELECT to_regprocedure('tenant_guard.correct_people_record(uuid,jsonb)') IS NOT NULL;
--- Down: rollback_20270357366975_al2594_correct_people.sql
+-- Down: rollback_20270357367012_al2594_correct_people.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

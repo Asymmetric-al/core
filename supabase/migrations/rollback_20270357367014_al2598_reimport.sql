@@ -1,4 +1,4 @@
--- Rollback for 20270357366977_al2598_reimport.sql.
+-- Rollback for 20270357367014_al2598_reimport.sql.
 -- Only while no plan has rows of people whom an Import reversal archived. The functions before this step would
 -- decide such rows one by one. Restore the earlier application and workers before this step.
 

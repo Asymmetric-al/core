@@ -11,7 +11,7 @@
 | `tenant_guard.reversal_changes(public.imports_migration_import_reversals, public.imports_migration_reversal_items[], uuid, bigint)` | INVOKER  | `postgres` (owner), `tenant_guard` |
 | `tenant_guard.waiting_households(public.imports_migration_import_reversals, public.imports_migration_reversal_items[])`             | INVOKER  | `postgres` (owner), `tenant_guard` |
 
-Migration `20270357366975_al2594_correct_people.sql` adds all of these functions and replaces none.
+Migration `20270357367012_al2594_correct_people.sql` adds all of these functions and replaces none.
 
 Nobody can call them from outside: they have no `public` wrapper. The worker entry `apply_reversal_chunk` of AL-2598 calls `correct_reversal_page`, which makes the next corrections of an attempt that its caller has locked, and stores one outcome for each in the same transaction.
 

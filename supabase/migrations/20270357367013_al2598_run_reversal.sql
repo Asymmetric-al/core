@@ -15,7 +15,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION tenant_guard.timely_reversal (42723) and changes
 -- nothing. This check is true after commit:
 -- SELECT pg_catalog.to_regprocedure('public.confirm_import_reversal(uuid,uuid,uuid,uuid,uuid,bigint,integer,jsonb)') IS NOT NULL;
--- Down: rollback_20270357366976_al2598_run_reversal.sql, only before the first confirmed reversal.
+-- Down: rollback_20270357367013_al2598_run_reversal.sql, only before the first confirmed reversal.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

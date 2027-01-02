@@ -14,7 +14,7 @@
 --
 -- Recovery. A second run stops at ADD COLUMN captured_effects (42701) and changes nothing. This check
 -- is true after commit: SELECT to_regclass('public.imports_migration_reversal_prior_values') IS NOT NULL;
--- Down: rollback_20270357366972_al2586_import_effects.sql, only before the first effect.
+-- Down: rollback_20270357367009_al2586_import_effects.sql, only before the first effect.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

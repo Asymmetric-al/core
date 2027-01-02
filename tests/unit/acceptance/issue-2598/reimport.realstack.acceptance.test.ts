@@ -51,7 +51,7 @@ import { describeReimport } from "./reimport-scenarios";
 import { describeRestoredWishes } from "./restored-wishes-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const MIGRATION = "20270357366977_al2598_reimport.sql";
+const MIGRATION = "20270357367014_al2598_reimport.sql";
 
 const REPLACED = [
   "count_writable_import_people",
